@@ -19,6 +19,11 @@ import java.util.List;
  *
  * <p>Les sorties vivent sous {@code build/} (jetables), l'état sous {@code .forge/}
  * (persistant) — jamais l'inverse, jamais mélangés aux sources.</p>
+ *
+ * <p>Depuis le branchement de l'import Gradle (L0, F-5), un module peut porter un
+ * nom-chemin Gradle ({@code libs:core}) : son répertoire est la traduction
+ * ({@code libs/core}), son fichier jar le nom aplati ({@code libs-core.jar}) — le
+ * nom reste la clé du modèle et des tâches ({@code libs:core:jar}).</p>
  */
 public final class ProjectLayout {
 
@@ -43,13 +48,36 @@ public final class ProjectLayout {
     }
 
     /**
+     * Répertoire d'un module nommé à la Gradle : un chemin ({@code libs:core})
+     * vit en {@code libs/core} (F-5) ; un nom simple reste lui-même.
+     *
+     * @param moduleName nom du module (chemin Gradle ou nom simple).
+     * @return le chemin relatif du répertoire du module.
+     */
+    public static String toModuleDirectory(String moduleName) {
+        return moduleName.replace(':', '/');
+    }
+
+    /**
+     * Nom de fichier aplati d'un module : {@code libs:core} → {@code libs-core}
+     * (un « : » est légal dans un nom de fichier Linux, jamais dans un artefact
+     * partageable).
+     *
+     * @param moduleName nom du module (chemin Gradle ou nom simple).
+     * @return le nom aplati.
+     */
+    public static String flatModuleName(String moduleName) {
+        return moduleName.replace(':', '-');
+    }
+
+    /**
      * Répertoire d'un module.
      *
      * @param moduleName nom du module.
      * @return {@code <racine>/<module>}.
      */
     public Path moduleDir(String moduleName) {
-        return root.resolve(moduleName);
+        return root.resolve(toModuleDirectory(moduleName));
     }
 
     /**
@@ -59,7 +87,7 @@ public final class ProjectLayout {
      * @return {@code <racine>/build/<module>}.
      */
     public Path buildDir(String moduleName) {
-        return root.resolve("build").resolve(moduleName);
+        return root.resolve("build").resolve(toModuleDirectory(moduleName));
     }
 
     /**
@@ -76,11 +104,12 @@ public final class ProjectLayout {
      * Artefact jar d'un module.
      *
      * @param moduleName nom du module.
-     * @return {@code <racine>/build/<module>/libs/<module>.jar}.
+     * @return {@code <racine>/build/<module>/libs/<module>.jar} (nom aplati).
      */
     public Path jarFile(String moduleName) {
-        return root.resolve("build").resolve(moduleName).resolve("libs")
-                .resolve(moduleName + ".jar");
+        return root.resolve("build").resolve(toModuleDirectory(moduleName))
+                .resolve("libs")
+                .resolve(flatModuleName(moduleName) + ".jar");
     }
 
     /**

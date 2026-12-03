@@ -235,4 +235,215 @@ class ImportGradleTest {
         fichier.getParent().toFile().mkdirs();
         java.nio.file.Files.writeString(fichier, contenu);
     }
+
+    /**
+     * Correctif F-1 (KTS) : les formes parenthésées
+     * {@code id("com.android.application")} et
+     * {@code implementation("g:a:v")} s'importent comme leurs formes Groovy —
+     * un module Android ne devient plus un java-library silencieux.
+     */
+    @Test
+    void ktsParenthéséImporteAndroidEtDépendances() throws IOException {
+        écrire("settings.gradle.kts", """
+                include(":app")
+                """);
+        écrire("app/build.gradle.kts", """
+                plugins {
+                    id("com.android.application")
+                }
+                android {
+                    namespace = "demo.app"
+                    compileSdk = 34
+                    defaultConfig {
+                        minSdk = 28
+                        targetSdk = 34
+                    }
+                }
+                dependencies {
+                    implementation("androidx.core:core:1.12.0")
+                }
+                """);
+
+        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
+        ForgeModule app = résultat.modèle().module("app").orElseThrow();
+        assertEquals(ModuleType.APPLICATION, app.type(),
+                "id(\"com.android.application\") est reconnu (KTS)");
+        assertEquals("demo.app", app.android().orElseThrow().namespace(),
+                "namespace = \"x\" (KTS, avec =) est lu");
+        assertEquals(28, app.android().orElseThrow().minSdk(),
+                "minSdk = 28 (KTS, avec =) est lu");
+        assertTrue(app.dependencies().stream()
+                        .anyMatch(d -> d instanceof ModuleDependency.MavenDependency m
+                                && "androidx.core".equals(m.group())),
+                "implementation(\"g:a:v\") est reconnu (KTS)");
+        assertTrue(résultat.avertissements().isEmpty(),
+                "aucune construction inconnue : " + résultat.avertissements());
+    }
+
+    /**
+     * Correctif F-2 (mesuré au rapport, annexe A) : une interpolation
+     * {@code "${v}"} dans une coordonnée ne ferme plus le bloc dependencies —
+     * les dépendances qui suivent ne disparaissent plus, et la version non
+     * résolue est signalée (jamais une perte silencieuse).
+     */
+    @Test
+    void interpolationNeTronquePlusLesDépendances() throws IOException {
+        écrire("settings.gradle", "include ':app'\n");
+        écrire("app/build.gradle", """
+                plugins { id 'java-library' }
+                dependencies {
+                    implementation "com.exemple:outils:${outilsVersion}"
+                    implementation 'com.exemple:autre:2.0'
+                    implementation project(':core')
+                }
+                """);
+        écrire("core/build.gradle", "plugins { id 'java-library' }\n");
+
+        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
+        ForgeModule app = résultat.modèle().module("app").orElseThrow();
+        assertEquals(3, app.dependencies().size(),
+                "les trois dépendances sont importées, l'interpolation incluse : "
+                        + app.dependencies());
+        assertTrue(résultat.avertissements().stream()
+                        .anyMatch(a -> a.contains("version interpolée non résolue")),
+                "la version non résolue est signalée : " + résultat.avertissements());
+        assertEquals(1, résultat.avertissements().size(),
+                "une seule construction non comprise (l'interpolation) : "
+                        + résultat.avertissements());
+    }
+
+    /**
+     * Correctif F-4 (mesuré : le dépôt Forge lui-même importait ZÉRO dépôt) :
+     * {@code dependencyResolutionManagement { repositories { … } }} du
+     * settings.gradle est lu — la forme Gradle 7+.
+     */
+    @Test
+    void dépôtsDuDependencyResolutionManagementLus() throws IOException {
+        écrire("settings.gradle", """
+                pluginManagement {
+                    repositories {
+                        google()
+                        mavenCentral()
+                        gradlePluginPortal()
+                    }
+                }
+                dependencyResolutionManagement {
+                    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+                    repositories {
+                        mavenCentral()
+                        google()
+                    }
+                }
+                include ':a'
+                """);
+        écrire("a/build.gradle", "plugins { id 'java-library' }\n");
+
+        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
+        assertEquals(2, résultat.modèle().repositories().size(),
+                "mavenCentral() et google() du settings : "
+                        + résultat.modèle().repositories());
+        assertTrue(résultat.avertissements().isEmpty(),
+                "pluginManagement est hors périmètre (silencieux) et repositoriesMode "
+                        + "n'est pas pris pour un dépôt : " + résultat.avertissements());
+    }
+
+    /**
+     * Correctif F-5 (mesuré) : un {@code include} multi-lignes — parenthèses ou
+     * virgules en continuation — est réuni, et un module imbriqué
+     * {@code :libs:core} vit dans le répertoire {@code libs/core}.
+     */
+    @Test
+    void includeMultiLignesEtModulesImbriqués() throws IOException {
+        écrire("settings.gradle", """
+                include(
+                        ':app',
+                        ':libs:core'
+                )
+                """);
+        écrire("app/build.gradle", """
+                plugins { id 'java-library' }
+                dependencies {
+                    implementation project(':libs:core')
+                }
+                """);
+        écrire("libs/core/build.gradle", "plugins { id 'java-library' }\n");
+
+        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
+        assertEquals(2, résultat.modèle().modules().size(),
+                "l'include multi-lignes est réuni : " + résultat.modèle().modules());
+        assertTrue(résultat.modèle().module("libs:core").isPresent(),
+                "le module imbriqué garde son nom Gradle comme clé");
+        ForgeModule app = résultat.modèle().module("app").orElseThrow();
+        assertTrue(app.dependencies().stream()
+                        .anyMatch(d -> d instanceof ModuleDependency.ProjectDependency p
+                                && p.module().equals("libs:core")),
+                "project(':libs:core') réfère le module imbriqué");
+        assertTrue(résultat.avertissements().isEmpty(),
+                "aucun avertissement parasite : " + résultat.avertissements());
+    }
+
+    /**
+     * Correctif F-8 (mesuré : 15 des 49 avertissements du dépôt Forge étaient
+     * du bruit de commentaire) : les commentaires ne sont plus signalés.
+     */
+    @Test
+    void commentairesSansAvertissementParasite() throws IOException {
+        écrire("settings.gradle", "include ':a'\n");
+        écrire("a/build.gradle", """
+                plugins {
+                    // java-library, pas autre chose
+                    id 'java-library' // le plugin du module
+                }
+                dependencies {
+                    /* une dépendance commentée ne compte pas
+                    implementation 'com.exemple:parti:1.0'
+                    */
+                    implementation 'com.exemple:present:1.0'
+                }
+                """);
+
+        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
+        assertTrue(résultat.avertissements().isEmpty(),
+                "aucun avertissement sur du commentaire : "
+                        + résultat.avertissements());
+        assertEquals(1, résultat.modèle().module("a").orElseThrow()
+                        .dependencies().size(),
+                "la dépendance commentée est ignorée, l'autre est importée");
+    }
+
+    /**
+     * Critère d'acceptation 6.7.1 : le dépôt Forge LUI-MÊME s'importe — six
+     * modules, dépôts non vides (F-4), et zéro avertissement parasite : les
+     * seuls signalements sont les dépendances test* et les configurations
+     * propres du moteur (kotlinCompiler, composeCompiler).
+     */
+    @Test
+    void leDépôtForgeLuiMêmeSimporteProprement() {
+        Path racineDépôt = Path.of("..").toAbsolutePath().normalize();
+        ImportGradle.RésultatImport résultat =
+                ImportGradle.importerAverti(racineDépôt);
+        assertEquals(6, résultat.modèle().modules().size(),
+                "api, json, client, setup, engine, app : "
+                        + résultat.modèle().modules().stream()
+                        .map(ForgeModule::name).toList());
+        assertTrue(!résultat.modèle().repositories().isEmpty(),
+                "les dépôts du dependencyResolutionManagement sont lus (F-4)");
+        assertTrue(résultat.avertissements().stream()
+                        .noneMatch(a -> a.contains("//") || a.contains("source unique")),
+                "aucun avertissement parasite (commentaires, F-8) : "
+                        + résultat.avertissements());
+        assertTrue(résultat.avertissements().stream()
+                        .allMatch(a -> a.contains("test") || a.contains("kotlinCompiler")
+                                || a.contains("composeCompiler")),
+                "seuls test* et les configurations propres sont signalés (jusqu'au "
+                        + "lot L3) : " + résultat.avertissements());
+        ForgeModule app = résultat.modèle().module("app").orElseThrow();
+        assertEquals(ModuleType.APPLICATION, app.type());
+        assertEquals("jo.forge.app", app.android().orElseThrow().namespace());
+        assertEquals(28, app.android().orElseThrow().minSdk());
+        ForgeModule engine = résultat.modèle().module("engine").orElseThrow();
+        assertTrue(engine.dependencies().stream()
+                        .anyMatch(d -> d instanceof ModuleDependency.ProjectDependency p
+                                && p.module().equals("api")));
+    }
 }
