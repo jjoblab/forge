@@ -1,4 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Palette de la coquille Forge : ardoise profonde (métal de l'enclume),
+    accent braise (le feu de la forge), surfaces claires et nettes.
+    Aucune dépendance : tout vit ici pour rester auditable d'un regard.
+-->
 <resources>
-    <color name="ic_launcher_background">#263238</color>
+    <!-- Fonds et surfaces -->
+    <color name="forge_background">#F4F6F9</color>
+    <color name="forge_surface">#FFFFFF</color>
+    <color name="forge_surface_alt">#EDF1F6</color>
+    <color name="forge_border">#E2E7EF</color>
+
+    <!-- Encre -->
+    <color name="forge_text_primary">#1B2432</color>
+    <color name="forge_text_secondary">#5B6474</color>
+    <color name="forge_text_disabled">#9AA3B2</color>
+
+    <!-- Marque -->
+    <color name="forge_primary">#20293A</color>
+    <color name="forge_primary_deep">#161D2A</color>
+    <color name="forge_accent">#E8590C</color>
+    <color name="forge_accent_deep">#C74A08</color>
+    <color name="forge_on_accent">#FFFFFF</color>
+
+    <!-- États -->
+    <color name="forge_success">#1E8E4D</color>
+    <color name="forge_error">#C03528</color>
+    <color name="forge_warning">#A85E00</color>
+    <color name="forge_warning_bg">#FFF4E3</color>
+
+    <!-- Console (terminal sombre) -->
+    <color name="forge_log_bg">#161B24</color>
+    <color name="forge_log_text">#D9E0EC</color>
+    <color name="forge_log_border">#2A3140</color>
+
+    <!-- Icône -->
+    <color name="ic_launcher_background">#20293A</color>
 </resources>

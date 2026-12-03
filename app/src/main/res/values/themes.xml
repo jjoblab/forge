@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Forge" parent="android:Theme.Material.Light.DarkActionBar">
-        <item name="android:colorPrimary">#37474F</item>
-        <item name="android:colorPrimaryDark">#263238</item>
-        <item name="android:colorAccent">#E65100</item>
-        <item name="android:statusBarColor">#263238</item>
+    <!--
+        Thème de la coquille : sans barre d'action (l'en-tête vit dans la
+        disposition), fond clair, barre d'état assortie à l'en-tête ardoise.
+    -->
+    <style name="Theme.Forge" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/forge_accent</item>
+        <item name="android:colorPrimaryDark">@color/forge_primary_deep</item>
+        <item name="android:colorAccent">@color/forge_accent</item>
+        <item name="android:statusBarColor">@color/forge_primary_deep</item>
+        <item name="android:navigationBarColor">@color/forge_primary_deep</item>
+        <item name="android:windowBackground">@color/forge_background</item>
+        <item name="android:colorControlActivated">@color/forge_accent</item>
+        <item name="android:colorControlHighlight">#1A20293A</item>
     </style>
 </resources>
