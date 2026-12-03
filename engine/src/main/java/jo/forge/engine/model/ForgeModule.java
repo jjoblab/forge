@@ -8,7 +8,15 @@ import java.util.Optional;
  *
  * <p>Le module est purement déclaratif : des chemins relatifs, des dépendances, des
  * options. Toute la logique de build vit dans les tâches, pas ici. Le répertoire du
- * module sur le disque porte son nom ({@code <racine>/<nom>/}).</p>
+ * module sur le disque porte son nom ({@code <racine>/<nom>/} — le nom-chemin Gradle
+ * d'un module imbriqué se traduit, {@code libs:core} vit en {@code libs/core}).</p>
+ *
+ * <p>Depuis le lot L3, le module porte un SOURCE SET DE TEST : répertoires et
+ * dépendances propres ({@code testSources}, {@code testResources},
+ * {@code testDependencies} — conventions {@code src/test/java},
+ * {@code src/test/resources}). Les tâches {@code <module>:compileTestJava} et
+ * {@code <module>:test} l'exécutent (les agrégats {@code test} et {@code build}
+ * existent dès lors — le constat F-6 est fermé).</p>
  *
  * @param name        nom unique du module (identifiant de répertoire et de tâche).
  * @param type        type du module (pipeline applicable).
@@ -23,11 +31,20 @@ import java.util.Optional;
  * @param language    langage principal du module depuis v0.2.9 : {@code java}
  *                    (défaut) ou {@code kotlin} (feuille de route langages —
  *                    {@code compileKotlin} avant {@code compileJava}).
+ * @param testSources répertoires sources de TEST (convention selon le langage :
+ *                    {@code src/test/java} PUIS {@code src/test/kotlin} pour un
+ *                    module Kotlin — null = convention, liste vide = aucun test).
+ * @param testResources répertoires de ressources de TEST (null =
+ *                    {@code src/test/resources}).
+ * @param testDependencies dépendances de TEST ({@code testImplementation} et sœurs —
+ *                    jamais sur le classpath de la compilation principale).
  */
 public record ForgeModule(String name, ModuleType type, int javaRelease,
                           List<String> sources, List<String> resources,
                           List<ModuleDependency> dependencies,
-                          Optional<AndroidFacet> android, String language) {
+                          Optional<AndroidFacet> android, String language,
+                          List<String> testSources, List<String> testResources,
+                          List<ModuleDependency> testDependencies) {
 
     /** Langage par défaut quand le modèle ne le précise pas. */
     public static final String LANGUAGE_JAVA = "java";
@@ -59,6 +76,26 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
     }
 
     /**
+     * Constructeur avec langage, sans source set de test (conventions appliquées).
+     *
+     * @param name        nom unique du module.
+     * @param type        type du module.
+     * @param javaRelease niveau Java de compilation.
+     * @param sources     répertoires sources.
+     * @param resources   répertoires de ressources.
+     * @param dependencies dépendances du module.
+     * @param android     facette Android (facultative).
+     * @param language    langage principal du module.
+     */
+    public ForgeModule(String name, ModuleType type, int javaRelease,
+                       List<String> sources, List<String> resources,
+                       List<ModuleDependency> dependencies,
+                       Optional<AndroidFacet> android, String language) {
+        this(name, type, javaRelease, sources, resources, dependencies, android,
+                language, null, null, null);
+    }
+
+    /**
      * Valide et fige le module.
      *
      * @throws ModelException si un nom est vide, si le langage est inconnu, si la
@@ -75,6 +112,17 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
         dependencies = dependencies == null ? List.of() : List.copyOf(dependencies);
         android = android == null ? Optional.empty() : android;
         language = language == null || language.isBlank() ? LANGUAGE_JAVA : language;
+        // Source set de test (L3) : null = convention du langage, liste explicite
+        // (même vide) = la valeur déclarée.
+        testSources = testSources == null
+                ? (LANGUAGE_KOTLIN.equals(language)
+                ? List.of("src/test/kotlin", "src/test/java")
+                : List.of("src/test/java"))
+                : List.copyOf(testSources);
+        testResources = testResources == null
+                ? List.of("src/test/resources") : List.copyOf(testResources);
+        testDependencies = testDependencies == null
+                ? List.of() : List.copyOf(testDependencies);
         boolean androidType = type == ModuleType.APPLICATION
                 || type == ModuleType.ANDROID_LIBRARY;
         if (!LANGUAGE_JAVA.equals(language) && !LANGUAGE_KOTLIN.equals(language)) {
@@ -104,6 +152,34 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
      */
     public boolean estKotlin() {
         return LANGUAGE_KOTLIN.equals(language);
+    }
+
+    /**
+     * Les sources de test du module, convention comprise — null se résout
+     * (convention du langage), une liste explicite reste telle quelle.
+     *
+     * @return les répertoires de sources de test (jamais nul).
+     */
+    public List<String> effectiveTestSources() {
+        return testSources;
+    }
+
+    /**
+     * Nom de la tâche de compilation des tests de ce module.
+     *
+     * @return {@code <module>:compileTestJava}.
+     */
+    public String compileTestTaskName() {
+        return name + ":compileTestJava";
+    }
+
+    /**
+     * Nom de la tâche d'exécution des tests de ce module.
+     *
+     * @return {@code <module>:test}.
+     */
+    public String testTaskName() {
+        return name + ":test";
     }
 
     /**

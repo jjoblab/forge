@@ -208,6 +208,7 @@ public final class JavaPipeline {
 
             ResolveDependenciesTask resolve = new ResolveDependenciesTask(module, layout,
                     ResolveDependenciesTask.racinesDe(parNom, module),
+                    ResolveDependenciesTask.racinesTestDe(module),
                     model.repositories(), horsLigne, cachesPartagés);
             tasks.add(resolve);
             if (module.estKotlin()) {
@@ -234,6 +235,15 @@ public final class JavaPipeline {
                         resolve.cheminClasspath()));
             }
             tasks.add(new JarTask(module, layout));
+            // Source set de test (lot L3, constat F-6) : la compilation des
+            // tests puis leur exécution — les agrégats test et build existent
+            // dès lors. Le classpath de test est PROPRE : la compilation
+            // principale ne voit jamais les dépendances de test.
+            List<String> dépendancesTest = new ArrayList<>(dependances);
+            tasks.add(new CompileTestJavaTask(module, layout, dépendancesTest,
+                    new ArrayList<>(classpath), plateformeJava,
+                    resolve.cheminClasspathTest()));
+            tasks.add(new TestTask(module, layout, resolve.cheminClasspathTest()));
         }
         return tasks;
     }

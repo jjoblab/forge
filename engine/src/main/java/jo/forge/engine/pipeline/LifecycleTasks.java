@@ -431,6 +431,10 @@ public final class LifecycleTasks {
         return concrètes.stream()
                 .map(Task::name)
                 .filter(nom -> !dépendues.contains(nom))
+                // Les tâches de vérification (:test, :lint depuis le lot L3) sont
+                // terminales sans être des SORTIES : assemble ne les exécute pas —
+                // build les ajoute aux terminales (cibleDeBuild).
+                .filter(nom -> !SUFFIXES_VÉRIFICATION.contains(suffixe(nom)))
                 .sorted()
                 .toList();
     }
