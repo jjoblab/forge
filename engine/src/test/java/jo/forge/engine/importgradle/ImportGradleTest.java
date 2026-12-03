@@ -230,6 +230,126 @@ class ImportGradleTest {
         assertEquals(résultat.modèle(), relu);
     }
 
+    /**
+     * Critère d'acceptation 6.7.3 : pour une fixture Groovy, la version KTS
+     * ÉQUIVALENTE produit un ForgeModel égal — les deux DSL disent la même
+     * chose, l'import le comprend pareil (test de propriété du lot L1).
+     */
+    @Test
+    void paritéGroovyEtKts() throws IOException {
+        // Groovy (DSL originel).
+        écrire("settings.gradle", String.join("\n",
+                "dependencyResolutionManagement {",
+                "    repositories {",
+                "        mavenCentral()",
+                "        google()",
+                "    }",
+                "}",
+                "include ':core', ':app'",
+                ""));
+        écrire("core/build.gradle", String.join("\n",
+                "plugins { id 'java-library' }",
+                "repositories { mavenCentral() }",
+                "dependencies {",
+                "    api 'com.exemple:outils:1.2.3'",
+                "    implementation project(':core')".replace("':core'", "':app'"),
+                "}",
+                "compileOptions { sourceCompatibility JavaVersion.VERSION_17 }",
+                ""));
+        écrire("app/build.gradle", String.join("\n",
+                "plugins {",
+                "    id 'com.android.application'",
+                "    id 'org.jetbrains.kotlin.android'",
+                "}",
+                "android {",
+                "    namespace 'demo.app'",
+                "    compileSdk 34",
+                "    defaultConfig {",
+                "        applicationId 'fr.demo.app'",
+                "        minSdk 28",
+                "        targetSdk 34",
+                "        versionCode 7",
+                "        versionName '1.7'",
+                "        manifestPlaceholders = [hôte: 'frais.exemple.com']",
+                "        buildConfigField 'String', 'API_HOST', '\"https://api.exemple.com\"'",
+                "    }",
+                "    buildFeatures {",
+                "        viewBinding true",
+                "    }",
+                "    compileOptions {",
+                "        sourceCompatibility JavaVersion.VERSION_17",
+                "    }",
+                "}",
+                "dependencies {",
+                "    implementation 'androidx.core:core:1.12.0'",
+                "    implementation project(':core')",
+                "}",
+                ""));
+
+        ImportGradle.RésultatImport groovy = ImportGradle.importerAverti(temporaire);
+        assertTrue(groovy.avertissements().isEmpty(),
+                "la fixture Groovy s'importe sans bruit : " + groovy.avertissements());
+
+        // KTS : mêmes déclarations, autre syntaxe.
+        java.nio.file.Files.move(temporaire.resolve("settings.gradle"),
+                temporaire.resolve("settings.gradle.kts"));
+        écrire("settings.gradle.kts", String.join("\n",
+                "dependencyResolutionManagement {",
+                "    repositories {",
+                "        mavenCentral()",
+                "        google()",
+                "    }",
+                "}",
+                "include(\":core\", \":app\")",
+                ""));
+        java.nio.file.Files.deleteIfExists(temporaire.resolve("core/build.gradle"));
+        écrire("core/build.gradle.kts", String.join("\n",
+                "plugins { id(\"java-library\") }",
+                "repositories { mavenCentral() }",
+                "dependencies {",
+                "    api(\"com.exemple:outils:1.2.3\")",
+                "    implementation(project(\":app\"))",
+                "}",
+                "compileOptions { sourceCompatibility = JavaVersion.VERSION_17 }",
+                ""));
+        java.nio.file.Files.deleteIfExists(temporaire.resolve("app/build.gradle"));
+        écrire("app/build.gradle.kts", String.join("\n",
+                "plugins {",
+                "    id(\"com.android.application\")",
+                "    id(\"org.jetbrains.kotlin.android\")",
+                "}",
+                "android {",
+                "    namespace = \"demo.app\"",
+                "    compileSdk = 34",
+                "    defaultConfig {",
+                "        applicationId = \"fr.demo.app\"",
+                "        minSdk = 28",
+                "        targetSdk = 34",
+                "        versionCode = 7",
+                "        versionName = \"1.7\"",
+                "        manifestPlaceholders = mapOf(\"hôte\" to \"frais.exemple.com\")",
+                "        buildConfigField(\"String\", \"API_HOST\", \"\\\"https://api.exemple.com\\\"\")",
+                "    }",
+                "    buildFeatures {",
+                "        viewBinding = true",
+                "    }",
+                "    compileOptions {",
+                "        sourceCompatibility = JavaVersion.VERSION_17",
+                "    }",
+                "}",
+                "dependencies {",
+                "    implementation(\"androidx.core:core:1.12.0\")",
+                "    implementation(project(\":core\"))",
+                "}",
+                ""));
+
+        ImportGradle.RésultatImport kts = ImportGradle.importerAverti(temporaire);
+        assertTrue(kts.avertissements().isEmpty(),
+                "la fixture KTS s'importe sans bruit : " + kts.avertissements());
+        assertEquals(groovy.modèle(), kts.modèle(),
+                "les deux DSL produisent le MÊME modèle (critère 6.7.3)");
+    }
+
     private void écrire(String chemin, String contenu) throws IOException {
         Path fichier = temporaire.resolve(chemin);
         fichier.getParent().toFile().mkdirs();
