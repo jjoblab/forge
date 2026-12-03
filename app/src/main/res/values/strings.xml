@@ -2,6 +2,11 @@
 <resources>
     <string name="app_name">Forge</string>
 
+    <!-- En-tête. -->
+    <string name="header_tagline">Moteur de build Java / Kotlin / Android, sur l\'appareil</string>
+    <string name="chip_engine_shell">coquille</string>
+    <string name="section_console">Console de build</string>
+
     <!-- État du moteur (tant qu'aucun moteur n'est installé, les fonctions de build
          sont désactivées avec un message clair — cahier des charges §2.2). -->
     <string name="status_engine_missing">Aucun moteur installé</string>

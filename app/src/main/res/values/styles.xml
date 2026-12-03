@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Typographie et petits styles composables de la coquille.
+    Aucune bibliothèque : uniquement les attributs du cadre (API 28+).
+    Noms plats avec parent explicite (l'héritage implicite par points
+    exigerait de définir toute la chaîne d'ancêtres).
+-->
+<resources>
+
+    <!-- Étiquette de section : petites majuscules espacées, couleur marque. -->
+    <style name="ForgeSectionLabel">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/forge_accent</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <!-- Titre d'état (état du moteur). -->
+    <style name="ForgeTitle">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textColor">@color/forge_text_primary</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <!-- Texte secondaire d'une carte. -->
+    <style name="ForgeBody">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/forge_text_secondary</item>
+        <item name="android:lineSpacingMultiplier">1.25</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <!-- Pastille d'état du moteur (pilule discrète). -->
+    <style name="ForgeChip">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/forge_text_secondary</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:background">@drawable/bg_chip</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <!-- Boutons : pleins pour l'action principale, contours pour le reste. -->
+    <style name="ForgeButtonPrimary" parent="android:Widget.Material.Button">
+        <item name="android:background">@drawable/bg_btn_primary</item>
+        <item name="android:textColor">@color/forge_on_accent</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0.02</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <style name="ForgeButtonSecondary" parent="android:Widget.Material.Button">
+        <item name="android:background">@drawable/bg_btn_secondary</item>
+        <item name="android:textColor">@color/forge_primary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0.02</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <!-- Champ de saisie rempli, discret. -->
+    <style name="ForgeInput">
+        <item name="android:background">@drawable/bg_input</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/forge_text_primary</item>
+        <item name="android:textColorHint">@color/forge_text_disabled</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <!-- Carte : surface blanche, coins doux, filet hairline. -->
+    <style name="ForgeCard">
+        <item name="android:background">@drawable/bg_card</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:paddingTop">18dp</item>
+        <item name="android:paddingBottom">18dp</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+</resources>
