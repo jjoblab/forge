@@ -41,38 +41,69 @@ class ConsoleDeBuildTest {
         ConsoleDeBuild console = new ConsoleDeBuild(null);
         assertEquals("BUILD RÉUSSI en 12 s — 4 tâches : 3 exécutées, 1 à jour",
                 console.verdict(new BuildEvent.BuildFinished("b1", 1, true, null,
-                        12_400, "4 tâches : 3 exécutées, 1 à jour")));
+                        12_400, "4 tâches : 3 exécutées, 1 à jour", false)));
         assertEquals("BUILD RÉUSSI en 1 min 05 s — ok",
                 console.verdict(new BuildEvent.BuildFinished("b1", 1, true, null,
-                        65_000, "ok")));
+                        65_000, "ok", false)));
+        // R3 (constat L-4) : la durée sous la seconde s'affiche en millisecondes
+        // — plus de plancher à 1 s (un build de 300 ms affichait « 1 s »).
+        assertEquals("BUILD RÉUSSI en 300 ms — 1 tâche : aucune",
+                console.verdict(new BuildEvent.BuildFinished("b1", 1, true, null,
+                        300, "1 tâche : aucune", false)));
+        assertEquals("BUILD RÉUSSI en 740 ms — ok",
+                console.verdict(new BuildEvent.BuildFinished("b1", 1, true, null,
+                        740, "ok", false)));
     }
 
     @Test
-    void verdictÉchouéEtAnnulé() {
+    void verdictÉchouéSansRedondance() {
         ConsoleDeBuild console = new ConsoleDeBuild(null);
-        assertEquals("BUILD ÉCHOUÉ à la tâche app:dex — 2 tâches : 1 exécutée",
+        // R3 (constat L-4) : la tâche fautive est dite UNE fois, le message
+        // (le décompte) ne répète plus le verdict.
+        assertEquals("BUILD ÉCHOUÉ à la tâche app:dex en 3 s — 2 tâches : 1 exécutée",
                 console.verdict(new BuildEvent.BuildFinished("b1", 1, false, "app:dex",
-                        3_000, "2 tâches : 1 exécutée")));
-        assertEquals("BUILD ANNULÉ — build annulé — 2 tâches sautées",
+                        3_000, "2 tâches : 1 exécutée", false)));
+        assertEquals("BUILD ÉCHOUÉ en 300 ms — modèle invalide",
                 console.verdict(new BuildEvent.BuildFinished("b1", 1, false, null,
-                        3_000, "build annulé — 2 tâches sautées")));
-        assertEquals("BUILD ÉCHOUÉ — modèle invalide",
+                        300, "modèle invalide", false)));
+    }
+
+    /**
+     * R3 (constat L-4, mesuré) : un échec dont le message CONTIENT « annulé »
+     * reste un échec — l'annulation est un champ TYPÉ de BuildFinished
+     * (protocole 7), plus une recherche de sous-chaîne.
+     */
+    @Test
+    void annulationTypéePasUneRechercheDeTexte() {
+        ConsoleDeBuild console = new ConsoleDeBuild(null);
+        assertEquals("BUILD ÉCHOUÉ en 800 ms — chemin annulé.xml introuvable",
                 console.verdict(new BuildEvent.BuildFinished("b1", 1, false, null,
-                        300, "modèle invalide")));
+                        800, "chemin annulé.xml introuvable", false)),
+                "un échec dont le message contient « annulé » n'est pas une annulation");
+        assertEquals("BUILD ANNULÉ en 240 ms — 2 tâches sautées (non actionnables)",
+                console.verdict(new BuildEvent.BuildFinished("b1", 1, false, null,
+                        240, "2 tâches sautées (non actionnables)", true)),
+                "seul le champ typé cancelled fait un BUILD ANNULÉ");
     }
 
     @Test
-    void ligneDiagnosticEtNiveauCorrespondant() {
+    void ligneDiagnosticAvecSévéritéEtColonne() {
         ConsoleDeBuild console = new ConsoleDeBuild(null);
-        assertEquals("⚠ src/Demo.java:7 — symbole introuvable",
+        // R3 (constat L-3) : sévérité dans la ligne (error:/warning:), colonne
+        // quand elle existe — le symbole ⚠ ne distinguait rien.
+        assertEquals("error: src/Demo.java:7:12 — symbole introuvable",
                 console.ligneDiagnostic(new BuildEvent.DiagnosticEvent("b1", 1,
                         BuildEvent.Severity.ERROR, "src/Demo.java", 7, 12,
                         "javac:err", "symbole introuvable", "java-compiler")));
-        assertEquals("⚠ ? — diagnostic sans fichier",
+        assertEquals("warning: src/Demo.java:8 — ressource non citée",
                 console.ligneDiagnostic(new BuildEvent.DiagnosticEvent("b1", 1,
-                        BuildEvent.Severity.WARNING, null, 0, 0, null,
-                        "diagnostic sans fichier", "outil")));
-
+                        BuildEvent.Severity.WARNING, "src/Demo.java", 8, 0,
+                        null, "ressource non citée", "aapt2")));
+        assertEquals("error: diagnostic sans fichier",
+                console.ligneDiagnostic(new BuildEvent.DiagnosticEvent("b1", 1,
+                        BuildEvent.Severity.ERROR, null, 0, 0, null,
+                        "diagnostic sans fichier", "outil")),
+                "sans fichier : plus de « ⚠ ? — » (constat L-3 mesuré)");
         assertEquals(BuildEvent.LogEvent.LogLevel.ERROR,
                 ConsoleDeBuild.niveauDiagnostic(BuildEvent.Severity.ERROR));
         assertEquals(BuildEvent.LogEvent.LogLevel.WARN,

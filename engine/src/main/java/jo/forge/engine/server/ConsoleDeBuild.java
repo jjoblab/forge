@@ -22,15 +22,21 @@ import java.util.Locale;
  * de la trace, lui, reçoit TOUT (post-mortem complet même sur une console silencieuse
  * — le modèle du scan Gradle).</p>
  *
- * <p>Formats (stables, testés) :</p>
+ * <p>Formats (stables, testés — R3, constats L-3 et L-4) :</p>
  * <ul>
  *   <li>tâche : {@code > Tâche app:compileJava} — sans badge si elle a travaille,
  *       {@code — À JOUR}, {@code — DU CACHE}, {@code — SAUTÉE}, {@code — ÉCHOUÉE}
  *       sinon (rien au démarrage, comme les consoles classiques) ;</li>
  *   <li>verdict : {@code BUILD RÉUSSI en 12 s — 4 tâches : 3 exécutées, 1 à jour} ou
- *       {@code BUILD ÉCHOUÉ à la tâche fautive — …} ou {@code BUILD ANNULÉ — …} ;</li>
+ *       {@code BUILD ÉCHOUÉ à la tâche fautive en 740 ms — …} ou
+ *       {@code BUILD ANNULÉ en 240 ms — …} — la nature de la fin vient des champs
+ *       TYPÉS ({@code success}, {@code failedTask}, {@code cancelled}), pas du
+ *       texte du message, et le message n'est jamais la répétition du verdict ;</li>
  *   <li>téléchargement fini (INFO) : {@code ↓ ui-android-1.7.1.aar (4,2 Mio)} ;</li>
- *   <li>diagnostic : {@code ⚠ src/Main.java:7 — symbole introuvable}.</li>
+ *   <li>diagnostic : {@code error: src/Main.java:7:12 — symbole introuvable} —
+ *       sévérité ({@code error:}/{@code warning:}/{@code info:}), position avec
+ *       colonne quand elle existe, message ; sans fichier, la sévérité précède
+ *       le message seul ({@code error: — } n'existe plus).</li>
  * </ul>
  */
 public final class ConsoleDeBuild {
@@ -90,7 +96,9 @@ public final class ConsoleDeBuild {
     }
 
     /**
-     * Compose le verdict final du build.
+     * Compose le verdict final du build (R3, constat L-4) : la nature de la fin
+     * vient des champs TYPÉS — jamais d'une recherche de « annulé » dans le
+     * message — et le message ne répète plus le verdict qu'il accompagne.
      *
      * @param fin l'événement de fin (toujours le dernier du build).
      * @return la ligne de verdict.
@@ -100,30 +108,44 @@ public final class ConsoleDeBuild {
         if (fin.success()) {
             return "BUILD RÉUSSI en " + durée + " — " + fin.message();
         }
+        if (fin.cancelled()) {
+            return "BUILD ANNULÉ en " + durée + " — " + fin.message();
+        }
         if (fin.failedTask() != null) {
-            return "BUILD ÉCHOUÉ à la tâche " + fin.failedTask() + " — " + fin.message();
+            return "BUILD ÉCHOUÉ à la tâche " + fin.failedTask() + " en " + durée
+                    + " — " + fin.message();
         }
-        // Annulation ou échec avant toute tâche : le message dit lequel.
-        if (fin.message().contains("annulé")) {
-            return "BUILD ANNULÉ — " + fin.message();
-        }
-        return "BUILD ÉCHOUÉ — " + fin.message();
+        return "BUILD ÉCHOUÉ en " + durée + " — " + fin.message();
     }
 
     /**
-     * Compose la ligne humaine d'un diagnostic (l'événement structuré reste le canal
-     * de l'éditeur : saut à l'erreur, filtrage par fichier).
+     * Compose la ligne humaine d'un diagnostic (R3, constat L-3) : sévérité en
+     * préfixe ({@code error:}/{@code warning:}/{@code info:}), position avec
+     * colonne quand elle existe — l'événement structuré reste le canal de
+     * l'éditeur (saut à l'erreur, filtrage par fichier).
      *
      * @param diagnostic l'événement de diagnostic.
      * @return la ligne de console.
      */
     public String ligneDiagnostic(BuildEvent.DiagnosticEvent diagnostic) {
-        String position = (diagnostic.file() == null || diagnostic.file().isEmpty()
-                ? "?" : diagnostic.file());
-        if (diagnostic.line() > 0) {
-            position += ":" + diagnostic.line();
+        String gravité = switch (diagnostic.severity()) {
+            case ERROR -> "error:";
+            case WARNING -> "warning:";
+            case INFO -> "info:";
+        };
+        boolean localisé = diagnostic.file() != null && !diagnostic.file().isEmpty();
+        if (!localisé) {
+            return gravité + " " + diagnostic.message();
         }
-        return "⚠ " + position + " — " + diagnostic.message();
+        StringBuilder position = new StringBuilder(gravité)
+                .append(" ").append(diagnostic.file());
+        if (diagnostic.line() > 0) {
+            position.append(":").append(diagnostic.line());
+            if (diagnostic.column() > 0) {
+                position.append(":").append(diagnostic.column());
+            }
+        }
+        return position.append(" — ").append(diagnostic.message()).toString();
     }
 
     /**
@@ -169,13 +191,19 @@ public final class ConsoleDeBuild {
     }
 
     /**
-     * Durée lisible : secondes sous la minute, sinon minutes et secondes.
+     * Durée lisible (R3) : millisecondes sous la seconde, secondes sous la
+     * minute, sinon minutes et secondes — plus de plancher à 1 s (un build de
+     * 300 ms affichait « 1 s »).
      *
      * @param duréeMs durée en millisecondes.
-     * @return la forme lisible (ex. {@code 12 s}, {@code 1 min 05 s}).
+     * @return la forme lisible (ex. {@code 740 ms}, {@code 12 s},
+     *         {@code 1 min 05 s}).
      */
     private static String duréeLisible(long duréeMs) {
-        long secondes = Math.max(1, duréeMs / 1000);
+        if (duréeMs < 1000) {
+            return duréeMs + " ms";
+        }
+        long secondes = duréeMs / 1000;
         if (secondes < 60) {
             return secondes + " s";
         }

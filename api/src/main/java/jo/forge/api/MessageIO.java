@@ -498,6 +498,9 @@ public final class MessageIO {
             writeString(out, finished.failedTask());
             out.writeLong(finished.durationMs());
             writeString(out, finished.message());
+            // Protocole 7 (additif, fin de charge) : annulation TYPÉE — un moteur
+            // plus ancien ne l'écrit pas, un lecteur plus ancien ignore l'excédent.
+            out.writeBoolean(finished.cancelled());
         } else {
             throw new ProtocolException("Type d'événement non géré : " + event.getClass());
         }
@@ -536,14 +539,35 @@ public final class MessageIO {
                 return new BuildEvent.HeartbeatEvent(buildId, timestamp, readString(in),
                         readString(in), in.readLong());
             case KIND_FINISHED:
+                // Protocole 7 (additif) : l'annulation typée est le DERNIER champ —
+                // absent d'un moteur plus ancien, la fin de charge y vaut « non ».
                 return new BuildEvent.BuildFinished(buildId, timestamp, in.readBoolean(),
-                        readString(in), in.readLong(), readString(in));
+                        readString(in), in.readLong(), readString(in),
+                        readCancelledField(in));
             default:
                 throw new ProtocolException("Type d'événement inconnu : " + kind);
         }
     }
 
     // ---- Erreurs -----------------------------------------------------------
+
+    /**
+     * Lit le champ d'annulation TYPÉ en fin de charge (protocole 7, R3) : le
+     * champ est le DERNIER de la charge — un moteur plus ancien ne l'écrit
+     * pas, une fin de charge y vaut donc « non » (l'information vivait alors
+     * dans le texte du message, imparfaitement — constat L-4).
+     *
+     * @param in flux source, positionné sur le dernier champ s'il existe.
+     * @return la valeur lue, ou {@code false} si la charge est épuisée.
+     * @throws IOException en cas d'erreur de lecture autre que la fin.
+     */
+    private static boolean readCancelledField(DataInput in) throws IOException {
+        try {
+            return in.readBoolean();
+        } catch (java.io.EOFException chargeÉpuisée) {
+            return false;
+        }
+    }
 
     /**
      * Encode le message d'une trame d'erreur ({@code PROTOCOL_ERROR}, {@code INTERNAL_ERROR}).

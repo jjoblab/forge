@@ -243,12 +243,14 @@ public final class TaskExecutor {
                 && terminees.get() + bloquables.get() == graph.size()
                 && events.dernierEchec() == null;
         String tacheFautive = events.dernierEchec();
-        String message = annule ? "build annulé — " + issues.résumé()
-                : succes ? "build réussi — " + issues.résumé()
-                : "échec à la tâche " + tacheFautive + " — " + issues.résumé();
+        // R3 (constat L-4) : le message de synthèse ne RÉPÈTE plus le verdict —
+        // la nature de la fin (réussite, échec, annulation) vit dans les champs
+        // TYPÉS (success, failedTask, cancelled), la ligne de verdict la compose
+        // une seule fois, le message porte le décompte seul.
+        String message = issues.résumé();
         events.buildFinished(new BuildEvent.BuildFinished(buildId,
                 System.currentTimeMillis(), succes, tacheFautive,
-                System.currentTimeMillis() - debut, message));
+                System.currentTimeMillis() - debut, message, annule));
         return new BuildResult(succesBuild(annule, succes), tacheFautive,
                 System.currentTimeMillis() - debut, annule);
     }

@@ -280,8 +280,28 @@ public sealed interface BuildEvent permits
      * @param failedTask nom de la tâche fautive, ou {@code null} en cas de succès.
      * @param durationMs durée totale du build en millisecondes.
      * @param message    message de synthèse, jamais nul.
+     * @param cancelled  {@code true} si le build s'est terminé par une ANNULATION
+     *                  (protocole 7, R3 : champ TYPÉ — la nature de la fin ne
+     *                  dépend plus du texte du message, constat L-4 : un échec
+     *                  dont le message contient « annulé » était affiché comme
+     *                  une annulation).
      */
     record BuildFinished(String buildId, long timestamp, boolean success, String failedTask,
-                         long durationMs, String message) implements BuildEvent {
+                         long durationMs, String message, boolean cancelled) implements BuildEvent {
+
+        /**
+         * Forme héritée sans information d'annulation (annulation = non).
+         *
+         * @param buildId    identifiant du build.
+         * @param timestamp  horodatage côté moteur.
+         * @param success    {@code true} si le build a réussi.
+         * @param failedTask nom de la tâche fautive, ou {@code null}.
+         * @param durationMs durée totale du build en millisecondes.
+         * @param message    message de synthèse, jamais nul.
+         */
+        public BuildFinished(String buildId, long timestamp, boolean success,
+                             String failedTask, long durationMs, String message) {
+            this(buildId, timestamp, success, failedTask, durationMs, message, false);
+        }
     }
 }
