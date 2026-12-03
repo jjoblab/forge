@@ -178,7 +178,7 @@ jobs:
           # GitHub est monotone — chaque publication signe un numéro STRICTEMENT
           # supérieur au précédent, et les coquilles refusent tout manifeste plus
           # ancien rejoué (miroir périmé, canal compromis).
-          FORGE_SEQUENCE_MANIFESTE: ${{ github.run_number }}
+          FORGE_MANIFEST_SEQUENCE: ${{ github.run_number }}
           # Le composant platform-34 (android.jar) est publié depuis v0.2.7 :
           # sans lui, aucune compilation ne résout java.lang.Object sur ART
           # (ECJ ne peut pas lire la plate-forme dex/oat de l'appareil).
@@ -195,7 +195,7 @@ jobs:
           # l'appareil ne re-télécharge jamais un contenu identique (cache local
           # par empreinte de contenu).
           FORGE_TOOLS_URL: https://github.com/jjoblab/forge/releases/download/outils
-          FORGE_VERSION_AAPT2: "1.1.0"
+          FORGE_AAPT2_VERSION: "1.1.0"
         run: |
           echo "$FORGE_MANIFEST_KEY" > /tmp/private-key.b64
           FORGE_PRIVATE_KEY=/tmp/private-key.b64 ./gradlew --no-daemon :engine:assembleComponents
