@@ -244,11 +244,17 @@ public final class ResolverCache {
     /**
      * Écriture atomique : temporaire caché puis renommage ; le temporaire est détruit
      * à l'échec.
+     *
+     * <p>Correctif v0.4.2 : le temporaire est UNIQUE par écriture — deux tâches
+     * parallèles peuvent écrire la même coordonnée (le POM de la stdlib résolu
+     * par deux modules d'un projet) ; un temporaire partagé faisait s'entrelacer
+     * deux flux dans le même {@code .part} (somme invalide, échec de build).</p>
      */
     private static Path writingAtomic(Path target, InputStream contenu)
             throws IOException {
         Files.createDirectories(target.getParent());
-        Path temporary = target.resolveSibling(target.getFileName() + ".part");
+        Path temporary = Files.createTempFile(target.getParent(),
+                target.getFileName().toString(), ".part");
         try {
             try (var exited = Files.newOutputStream(temporary)) {
                 contenu.transferTo(exited);

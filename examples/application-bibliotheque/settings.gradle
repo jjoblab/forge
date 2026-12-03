@@ -1,0 +1,4 @@
+// Réglages de l'exemple bibliothèque Android : la source du modèle pour le
+// moteur Forge (décision D-24) — le forge.json voisin sert de test de parité.
+rootProject.name = 'application-bibliotheque'
+include ':ui', ':app'

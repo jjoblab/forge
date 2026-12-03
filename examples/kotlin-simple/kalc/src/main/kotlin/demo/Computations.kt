@@ -5,9 +5,9 @@ package demo
  * ses sources .kt vivent dans src/main/kotlin (convention), le Java du module
  * cohabite dans src/main/java et compile CONTRE les classes Kotlin.
  */
-object Calculs {
+object Computations {
 
-    fun doubler(x: Int): Int = x * 2
+    fun twice(x: Int): Int = x * 2
 
-    fun saluer(nom: String): String = "Salut, $nom !"
+    fun greet(name: String): String = "Salut, $name !"
 }

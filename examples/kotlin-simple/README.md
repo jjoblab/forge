@@ -2,15 +2,15 @@
 
 Premier projet Kotlin du moteur Forge (feuille de route langages, v0.2.9) :
 
-- `kalc` — bibliothèque Kotlin et Java mélangées : `object Calculs` en Kotlin
-  (`src/main/kotlin`), `Principal` en Java (`src/main/java`) qui l'appelle.
+- `kalc` — bibliothèque Kotlin et Java mélangées : `object Computations` en Kotlin
+  (`src/main/kotlin`), `Main` en Java (`src/main/java`) qui l'appelle.
 
 ## Construire avec le moteur
 
 Depuis une coquille Forge installée : pointer un build sur ce répertoire (le moteur y
-lit `forge.json`). La chaîne du module est `resolveDependencies` → `compileKotlin` →
-`compileJava` → `jar` — le Java compile contre les classes Kotlin fraîches, le jar
-porte les deux.
+lit les scripts Gradle — `settings.gradle` à la racine, sinon `forge.json`). La chaîne
+du module est `resolveDependencies` → `compileKotlin` → `compileJava` → `jar` — le
+Java compile contre les classes Kotlin fraîches, le jar porte les deux.
 
 ## Prérequis composant
 
@@ -29,5 +29,5 @@ référence `kotlin.jvm.internal.*`).
 ## Exécuter le résultat (JVM)
 
 ```
-java -cp build/kalc/classes:.forge/deps/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.jar demo.Principal
+java -cp build/kalc/classes:.forge/deps/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.jar demo.Main
 ```

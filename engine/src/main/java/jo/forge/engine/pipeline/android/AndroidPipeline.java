@@ -97,11 +97,12 @@ public final class AndroidPipeline {
         List<String> dependenciesCompilation = new ArrayList<>();
         List<Path> classesDependencies = new ArrayList<>();
         for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
-            // La tâche d'un frère porte SON langage (kotlin → compileKotlin) —
-            // un module Android peut être Kotlin depuis v0.2.11.
-            ForgeModule brother = perName.get(dep.module());
-            dependenciesCompilation.add(brother != null && brother.isKotlin()
-                    ? brother.kotlinCompileTaskName() : dep.module() + ":compileJava");
+            // Correctif v0.4.2 : la dépendance est le compileJAVA du frère —
+            // pour un frère Kotlin, compileJava SUIT compileKotlin (les classes
+            // Java du frère, le BuildConfig généré d'une android-library
+            // compris, n'existent qu'après lui) : dépendre du seul compileKotlin
+            // laissait le consommateur compiler contre un répertoire INCOMPLET.
+            dependenciesCompilation.add(dep.module() + ":compileJava");
             classesDependencies.add(layout.classesDir(dep.module()));
         }
         Path jarKotlinCompiler = KotlinCompiler.jarComponent(engineHome);

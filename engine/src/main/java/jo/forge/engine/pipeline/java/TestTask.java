@@ -97,8 +97,17 @@ public final class TestTask implements Task {
         for (Path jar : jars) {
             urls.add(jar.toUri().toURL());
         }
+        // Correctif v0.4.2 : le parent du chargeur de test est le chargeur de
+        // PLATE-FORME, pas le moteur — sur la JVM de développement (les tests
+        // du moteur lui-même), le classpath du moteur PORTE JUnit : la
+        // délégation parent-d'abord volait les classes Jupiter au parent, et
+        // le moteur de test (chargé du parent) ne voyait plus LES CLASSES DE
+        // TEST du chargeur fils (« ClassSelector resolution failed »). Avec le
+        // chargeur de plate-forme, TOUT le framework de test vient du classpath
+        // DE TEST du projet — même isolation que sur l'appareil (le moteur
+        // dexé ne porte pas JUnit).
         try (URLClassLoader loader = new URLClassLoader(urls.toArray(URL[]::new),
-                TestTask.class.getClassLoader())) {
+                ClassLoader.getPlatformClassLoader())) {
             List<String> candidates = classesCandidate(classesTest, loader);
             if (candidates.isEmpty()) {
                 context.logger().info("aucune classe de test (ni @Test JUnit 4 ni"
@@ -153,8 +162,25 @@ public final class TestTask implements Task {
         }
         ResultTrial total = new ResultTrial(0, 0, 0);
         if (!jupiter.isEmpty()) {
-            if (loader.loadClass("org.junit.platform.launcher.LauncherFactory")
-                    .getClassLoader() == loader) {
+            // Correctif v0.4.2 : la sonde du lanceur vérifiait
+            // « org.junit.platform.launcher.LauncherFactory » — une classe qui
+            // N'EXISTE PAS (le lanceur vit dans
+            // org.junit.platform.launcher.core.LauncherFactory, celui qu'invoque
+            // jupiter() ci-dessous) : toute tentative Jupiter échouait d'un
+            // ClassNotFoundException avant la première exécution. La sonde
+            // n'exige plus non plus que la classe vienne DU chargeur de test :
+            // un moteur qui porterait lui-même le lanceur (le classpath de test
+            // des TESTS du moteur le porte) l'emprunte légitimement — la voie
+            // Jupiter n'était couverte par AUCUN test du dépôt avant l'exemple
+            // kotlin-dsl (un VRAI test Jupiter).
+            boolean launcherPresent;
+            try {
+                launcherPresent = loader.loadClass(
+                        "org.junit.platform.launcher.core.LauncherFactory") != null;
+            } catch (ClassNotFoundException absent) {
+                launcherPresent = false;
+            }
+            if (launcherPresent) {
                 total = total.plus(jupiter(jupiter, loader, context));
             } else {
                 context.logger().warn(jupiter.size() + " classe(s) Jupiter mais"
@@ -174,6 +200,28 @@ public final class TestTask implements Task {
 
     /** JUnit 5 : launcher + SummaryGeneratingListener, tout par réflexion. */
     private ResultTrial jupiter(List<String> classes, URLClassLoader loader,
+                                   TaskContext context) throws Exception {
+        // Correctif v0.4.2 : le chargeur de CONTEXTE du fil doit être le
+        // chargeur de TEST pendant l'exécution — le lanceur Jupiter découvre
+        // ses moteurs par ServiceLoader, SANS chargeur explicite (c'est le
+        // chargeur de contexte qui sert) : sans lui, les moteurs venaient du
+        // classpath du MOTEUR (sur la JVM de développement, le classpath de
+        // test du moteur lui-même porte JUnit) et l'identité des classes se
+        // rompait (« JupiterTestEngine not a subtype »). Le lanceur de
+        // référence fait de même : le fil d'exécution porte le classpath de
+        // test pendant l'exécution des tests.
+        Thread threadCurrent = Thread.currentThread();
+        ClassLoader loaderContextBefore = threadCurrent.getContextClassLoader();
+        threadCurrent.setContextClassLoader(loader);
+        try {
+            return jupiterUnderClassLoader(classes, loader, context);
+        } finally {
+            threadCurrent.setContextClassLoader(loaderContextBefore);
+        }
+    }
+
+    /** L'exécution Jupiter proprement dite (chargeur de contexte en place). */
+    private ResultTrial jupiterUnderClassLoader(List<String> classes, URLClassLoader loader,
                                    TaskContext context) throws Exception {
         Class<?> selectors = loader.loadClass(
                 "org.junit.platform.engine.discovery.DiscoverySelectors");
@@ -196,25 +244,48 @@ public final class TestTask implements Task {
         Object listener = loader.loadClass(
                 "org.junit.platform.launcher.listeners.SummaryGeneratingListener")
                 .getConstructor().newInstance();
-        launcher.getClass().getMethod("execute",
-                        loader.loadClass("org.junit.platform.launcher.LauncherDiscoveryRequest"),
-                        loader.loadClass("org.junit.platform.launcher.TestExecutionListener"))
-                .invoke(launcher, request, listener);
-        Object summary = listener.getClass().getMethod("getSummary").invoke(listener);
-        long succeeded = (long) summary.getClass().getMethod("getTestsSucceededCount")
+        // Correctif v0.4.2 : execute() reçoit les écouteurs en VARARGS
+        // (execute(LauncherDiscoveryRequest, TestExecutionListener...)) — la
+        // signature réfléchie est le type TABLEAU, l'argument un tableau d'un
+        // écouteur. Un getMethod avec le type simple échouait toujours
+        // (NoSuchMethodException) : la voie Jupiter n'avait jamais tourné.
+        // La méthode est prise sur l'INTERFACE publique Launcher : create()
+        // rend une implémentation « package-private » (SessionPerRequestLauncher)
+        // dont l'invocation directe serait IllegalAccessException.
+        Class<?> typeListener = loader.loadClass(
+                "org.junit.platform.launcher.TestExecutionListener");
+        Object listeners = Array.newInstance(typeListener, 1);
+        Array.set(listeners, 0, listener);
+        Class<?> typeLauncher = loader.loadClass(
+                "org.junit.platform.launcher.Launcher");
+        Class<?> typeRequest = loader.loadClass(
+                "org.junit.platform.launcher.LauncherDiscoveryRequest");
+        typeLauncher.getMethod("execute", typeRequest, listeners.getClass())
+                .invoke(launcher, request, listeners);
+        // Correctif v0.4.2 : le résumé se lit sur l'INTERFACE publique
+        // TestExecutionSummary — getSummary() rend une implémentation
+        // « package-private » (MutableTestExecutionSummary) dont l'accès
+        // réfléchi serait IllegalAccessException.
+        Class<?> typeSummary = loader.loadClass(
+                "org.junit.platform.launcher.listeners.TestExecutionSummary");
+        Class<?> typeFailure = loader.loadClass(
+                "org.junit.platform.launcher.listeners.TestExecutionSummary$Failure");
+        Object summary = listener.getClass()
+                .getMethod("getSummary").invoke(listener);
+        long succeeded = (long) typeSummary.getMethod("getTestsSucceededCount")
                 .invoke(summary);
-        long failures = (long) summary.getClass().getMethod("getTestsFailedCount")
+        long failures = (long) typeSummary.getMethod("getTestsFailedCount")
                 .invoke(summary);
-        long ignored = (long) summary.getClass().getMethod("getTestsSkippedCount")
+        long ignored = (long) typeSummary.getMethod("getTestsSkippedCount")
                 .invoke(summary);
         // Les échecs : diagnostics structurés (l'éditeur saute au test fautif).
         @SuppressWarnings("unchecked")
-        List<Object> failureList = (List<Object>) summary.getClass()
+        List<Object> failureList = (List<Object>) typeSummary
                 .getMethod("getFailures").invoke(summary);
         for (Object failure : failureList) {
-            String header = (String) failure.getClass().getMethod("getTestHeader")
+            String header = (String) typeFailure.getMethod("getTestHeader")
                     .invoke(failure);
-            Throwable cause = (Throwable) failure.getClass().getMethod("getException")
+            Throwable cause = (Throwable) typeFailure.getMethod("getException")
                     .invoke(failure);
             context.diagnostics().report(Diagnostic.error("test",
                     header + " : " + (cause == null ? "" : cause.getMessage())));

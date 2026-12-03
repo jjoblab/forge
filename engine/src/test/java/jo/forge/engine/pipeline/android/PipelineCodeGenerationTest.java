@@ -269,6 +269,8 @@ class PipelineCodeGenerationTest {
                 new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<String> allLines =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<String> states =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
         final StringBuffer errors = new StringBuffer();
 
         @Override
@@ -278,6 +280,7 @@ class PipelineCodeGenerationTest {
 
         @Override
         public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
+            states.add(event.taskName() + ":" + event.state());
         }
 
         @Override
@@ -301,11 +304,22 @@ class PipelineCodeGenerationTest {
         @Override
         public void taskFailed(String nameTask) {
             errors.append(nameTask).append(' ');
+            // Correctif v0.4.2 : l'harnais MEMORISAIT la première tâche échouée —
+            // son lastFailure() rendait TOUJOURS null, le TaskExecutor croyait le
+            // build réussi et le test réseau opt-in affirmait « success » sur un
+            // build ÉCHOUÉ (l'exemple application-android cassé depuis le
+            // renommage v0.4.0 passait la première assertion pour cette raison).
+            if (firstFailure == null) {
+                firstFailure = nameTask;
+            }
         }
+
+        /** Première tâche échouée (null si aucune) — l'harnais est honnête. */
+        volatile String firstFailure;
 
         @Override
         public String lastFailure() {
-            return null;
+            return firstFailure;
         }
     }
 }
