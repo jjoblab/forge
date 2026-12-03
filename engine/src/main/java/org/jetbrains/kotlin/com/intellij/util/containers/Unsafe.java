@@ -48,7 +48,7 @@ import java.lang.invoke.MethodType;
  * par kotlin-compiler-embeddable 2.0.21 (dix descripteurs exacts, aucun de plus dans
  * le jar). Toute montée de version du compilateur doit re-balayer les sites d'appel
  * (javap, cible {@code containers/Unsafe.}) et ré-auditer cette ombre — le champ
- * {@link #OMBRE_FORGE} permet au moteur de VÉRIFIER sur ART que c'est bien l'ombre qui
+ * {@link #SHADOW_FORGE} permet au moteur de VÉRIFIER sur ART que c'est bien l'ombre qui
  * est chargée (garde franche dans {@code KotlinCompiler.compiler}, échec nommé sinon).
  * Aucune référence de COMPILATION à {@code sun.misc} : tout par réflexion, le dexage
  * reste propre.</p>

@@ -75,7 +75,7 @@ class CaptureDiagnosticsEngineTest {
     @Timeout(30)
     void codePublishedSameWhenSentinelNePublishedNever() throws Exception {
         // Connexion NON démarrée : aucun fil ne tourne — le pire cas d'une sentinelle
-        // muette. Le processus meurt seul (code 7 du même MoteurBavard).
+        // muette. Le processus meurt seul (code 7 du même ChattyEngine).
         Process process = new ProcessBuilder(java(), "-cp",
                 System.getProperty("java.class.path"),
                 "jo.forge.client.fixtures.ChattyEngine").start();

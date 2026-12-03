@@ -561,7 +561,7 @@ public final class KotlinCompiler {
      * Vérifie que l'ombre Forge du conteneur Unsafe du compilateur (tolérante aux
      * API cachées d'ART — {@code copyMemory} notamment, rapport v0.2.12) est bien
      * la classe que le chargeur retient : elle porte le champ marqueur
-     * {@code OMBRE_FORGE}, absent de l'originale. Ne s'exécute que sur ART (sur
+     * {@code SHADOW_FORGE}, absent de l'originale. Ne s'exécute que sur ART (sur
      * JVM, l'originale fonctionne et l'ombre n'a rien à sauver… mais elle est
      * quand même première, et les tests la traversent).
      */
@@ -569,7 +569,7 @@ public final class KotlinCompiler {
         try {
             Class<?> shadow = Class.forName(
                     "org.jetbrains.kotlin.com.intellij.util.containers.Unsafe");
-            shadow.getField("OMBRE_FORGE");
+            shadow.getField("SHADOW_FORGE");
             return true;
         } catch (Throwable stepShadow) {
             return false;

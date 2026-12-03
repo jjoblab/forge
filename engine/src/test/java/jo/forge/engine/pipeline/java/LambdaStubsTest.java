@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Tests des tranches lambda embarquées : la ressource /lambda-stubs.jar est
  * produite par la construction du moteur (tâches compilerTranchesLambda et
- * tranchesLambdaJar) et portée par le classpath — ici celui des tests, qui
+ * lambdaStubsJar) et portée par le classpath — ici celui des tests, qui
  * inclut les ressources du module principal.
  */
 class LambdaStubsTest {

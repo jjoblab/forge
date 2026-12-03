@@ -17,8 +17,8 @@ import java.util.zip.ZipInputStream;
  * résoudre pour abaisser concaténations et lambdas en {@code invokedynamic}.
  *
  * <p>Le jar est fabriqué par la construction du moteur (tâche
- * {@code tranchesLambdaJar} d'{@code engine/build.gradle}, sources sous
- * {@code src/stubsLambda/java}) et voyage comme entrée
+ * {@code lambdaStubsJar} d'{@code engine/build.gradle}, sources sous
+ * {@code src/lambdaStubs/java}) et voyage comme entrée
  * {@code /lambda-stubs.jar} du jar du moteur : une entrée non-classe survit au
  * dexage (correctif v0.2.4) et le chargeur d'ART la sert via
  * {@code getResource} — le même mécanisme que les messages d'ECJ. Le

@@ -204,7 +204,7 @@ jobs:
       - name: Vérifier le manifeste contre la clé publique épinglée
         run: |
           # La signature publiée doit être valide pour la clé PUBLIQUE épinglée dans
-          # la coquille (ClesForge) : prouve que le jeton CI et la coquille parlent
+          # la coquille (ForgeKeys) : prouve que le jeton CI et la coquille parlent
           # de la même paire de clés.
           python3 - <<'PY'
           import re
@@ -271,4 +271,4 @@ jobs:
             engine/build/components/manifest.sig \
             app/build/outputs/apk/debug/app-debug.apk \
             --title "Forge $GITHUB_REF_NAME" \
-            --notes "Composants du moteur (dexés pour ART ; platform-34 embarque android.jar, aapt2-arm64-v8a embarque le prébuilt Android de ReVanced/aapt2, kotlin-compiler embarque le compilateur Kotlin — expérimental sur ART), manifeste signé (ECDSA P-256) et coquille (APK de débogage, installable). Les composants d'outils résident sur la release « outils » pérenne : une mise à jour du moteur ne re-télécharge que ce qui a changé (cache local par empreinte de contenu). Vérifiez le manifeste avec la clé publique épinglée dans la coquille (ClesForge) avant toute installation."
+            --notes "Composants du moteur (dexés pour ART ; platform-34 embarque android.jar, aapt2-arm64-v8a embarque le prébuilt Android de ReVanced/aapt2, kotlin-compiler embarque le compilateur Kotlin — expérimental sur ART), manifeste signé (ECDSA P-256) et coquille (APK de débogage, installable). Les composants d'outils résident sur la release « outils » pérenne : une mise à jour du moteur ne re-télécharge que ce qui a changé (cache local par empreinte de contenu). Vérifiez le manifeste avec la clé publique épinglée dans la coquille (ForgeKeys) avant toute installation."
