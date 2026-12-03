@@ -1,29 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Enclume stylisée : le moteur au cœur de la coquille. -->
+<!-- Enclume stylisée : le moteur au cœur de la coquille.
+     Géométrie affinée (v0.4.0) : cornes pleines, braise sous le billot. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.5"
-        android:scaleY="0.5"
-        android:translateX="27"
-        android:translateY="27">
+        android:scaleX="0.52"
+        android:scaleY="0.52"
+        android:translateX="26"
+        android:translateY="26">
+        <!-- corne gauche -->
         <path
             android:fillColor="#ECEFF1"
-            android:pathData="M24,40 L80,40 L74,52 L30,52 Z" />
+            android:pathData="M14,34 L34,34 L34,42 L10,42 C8,38 10,34 14,34 Z" />
+        <!-- corne droite -->
         <path
             android:fillColor="#ECEFF1"
-            android:pathData="M20,32 L88,32 L88,40 L20,40 Z" />
+            android:pathData="M70,34 L90,34 C94,34 96,38 94,42 L70,42 Z" />
+        <!-- billot (masse) -->
         <path
             android:fillColor="#ECEFF1"
-            android:pathData="M42,56 L66,56 L70,72 L38,72 Z" />
+            android:pathData="M24,22 L62,22 L66,32 L22,32 Z" />
+        <!-- taille (taille de l'enclume) -->
+        <path
+            android:fillColor="#ECEFF1"
+            android:pathData="M20,44 L88,44 L84,56 L24,56 Z" />
+        <!-- pied -->
+        <path
+            android:fillColor="#ECEFF1"
+            android:pathData="M42,56 L66,56 L70,70 L38,70 Z" />
+        <!-- base -->
+        <path
+            android:fillColor="#ECEFF1"
+            android:pathData="M32,70 L76,70 L76,78 L32,78 Z" />
+        <!-- braise (le feu de la forge) -->
         <path
             android:fillColor="#FF7043"
-            android:pathData="M38,72 L70,72 L70,80 L38,80 Z" />
-        <path
-            android:fillColor="#ECEFF1"
-            android:pathData="M32,20 L60,20 L64,28 L32,28 Z" />
+            android:pathData="M32,78 L76,78 L76,86 L32,86 Z" />
     </group>
 </vector>

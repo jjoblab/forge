@@ -1,269 +1,356 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Écran principal de la coquille : en-tête ardoise, cartes blanches sur fond
+    clair, console sombre. Les identifiants sont stables (garde WiringViewsTest) ;
+    seule l'apparence change — aucun nouvel état côté MainActivity.
+-->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:fillViewport="true"
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingBottom="28dp">
 
-        <TextView
-            android:id="@+id/engine_section_title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/section_engine"
-            android:textAppearance="@android:style/TextAppearance.Material.Subhead"
-            android:textColor="#263238"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/engine_status"
+        <!-- En-tête : marque + devise de la forge. -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/status_engine_missing"
-            android:textAppearance="@android:style/TextAppearance.Material.Title" />
+            android:background="@color/forge_primary"
+            android:orientation="vertical"
+            android:paddingStart="22dp"
+            android:paddingEnd="22dp"
+            android:paddingTop="26dp"
+            android:paddingBottom="26dp">
 
-        <TextView
-            android:id="@+id/engine_status_hint"
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.08"
+                android:text="@string/app_name"
+                android:textColor="@color/forge_on_accent"
+                android:textSize="26sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/header_tagline"
+                android:textColor="#B8C0CE"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- ===== Carte : état du moteur ===== -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/status_engine_missing_hint"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
-
-        <Button
-            android:id="@+id/action_test_engine"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
             android:layout_marginTop="16dp"
-            android:text="@string/action_test_engine" />
+            android:orientation="vertical">
 
-        <!-- Assistant d'installation du moteur : canal, composants, progression. -->
+            <TextView
+                android:id="@+id/engine_section_title"
+                style="@style/ForgeSectionLabel"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="10dp"
+                android:text="@string/section_engine" />
+
+            <LinearLayout style="@style/ForgeCard"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/engine_status"
+                        style="@style/ForgeTitle"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="@string/status_engine_missing" />
+
+                    <TextView
+                        android:id="@+id/engine_status_hint_chip"
+                        style="@style/ForgeChip"
+                        android:layout_marginStart="10dp"
+                        android:text="@string/chip_engine_shell"
+                        android:visibility="visible" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/engine_status_hint"
+                    style="@style/ForgeBody"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/status_engine_missing_hint" />
+
+                <Button
+                    android:id="@+id/action_test_engine"
+                    style="@style/ForgeButtonSecondary"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/action_test_engine" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== Carte : installation du moteur ===== -->
         <LinearLayout
             android:id="@+id/install_section"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginTop="18dp"
             android:orientation="vertical">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/section_install"
-                android:textAppearance="@android:style/TextAppearance.Material.Subhead"
-                android:textColor="#263238"
-                android:textStyle="bold" />
+                style="@style/ForgeSectionLabel"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="10dp"
+                android:text="@string/section_install" />
 
-            <EditText
-                android:id="@+id/install_channel_url"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:hint="@string/install_channel_hint"
-                android:inputType="textUri"
-                android:importantForAutofill="no" />
+            <LinearLayout style="@style/ForgeCard"
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/action_load_manifest"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/action_load_manifest" />
+                <EditText
+                    android:id="@+id/install_channel_url"
+                    style="@style/ForgeInput"
+                    android:hint="@string/install_channel_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri" />
+
+                <Button
+                    android:id="@+id/action_load_manifest"
+                    style="@style/ForgeButtonSecondary"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/action_load_manifest" />
+
+                <TextView
+                    android:id="@+id/install_components"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/forge_text_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/install_warning"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_input"
+                    android:lineSpacingMultiplier="1.25"
+                    android:padding="12dp"
+                    android:text="@string/install_mobile_data_warning"
+                    android:textColor="@color/forge_warning"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/action_install_engine"
+                        style="@style/ForgeButtonPrimary"
+                        android:enabled="false"
+                        android:text="@string/action_install_engine" />
+
+                    <Button
+                        android:id="@+id/action_cancel_install"
+                        style="@style/ForgeButtonSecondary"
+                        android:layout_marginStart="10dp"
+                        android:enabled="false"
+                        android:text="@string/action_cancel_install" />
+                </LinearLayout>
+
+                <ProgressBar
+                    android:id="@+id/install_progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="10dp"
+                    android:layout_marginTop="14dp"
+                    android:indeterminate="false"
+                    android:max="1"
+                    android:progress="0"
+                    android:progressDrawable="@drawable/progress_forge" />
+
+                <TextView
+                    android:id="@+id/install_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/forge_text_primary"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/action_uninstall_engine"
+                    style="@style/ForgeButtonSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_btn_danger"
+                    android:text="@string/action_uninstall_engine"
+                    android:textColor="@color/forge_error" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== Carte : construire un projet ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginTop="18dp"
+            android:orientation="vertical">
 
             <TextView
-                android:id="@+id/install_components"
+                android:id="@+id/build_section_title"
+                style="@style/ForgeSectionLabel"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="10dp"
+                android:text="@string/section_build" />
+
+            <LinearLayout style="@style/ForgeCard"
+                android:orientation="vertical">
+
+                <EditText
+                    android:id="@+id/build_project_path"
+                    style="@style/ForgeInput"
+                    android:hint="@string/build_project_path_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="text" />
+
+                <Button
+                    android:id="@+id/action_import_examples"
+                    style="@style/ForgeButtonSecondary"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/action_import_examples" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/action_build"
+                        style="@style/ForgeButtonPrimary"
+                        android:text="@string/action_build" />
+
+                    <Button
+                        android:id="@+id/action_sync"
+                        style="@style/ForgeButtonSecondary"
+                        android:layout_marginStart="10dp"
+                        android:text="@string/action_sync" />
+
+                    <Button
+                        android:id="@+id/action_cancel_build"
+                        style="@style/ForgeButtonSecondary"
+                        android:layout_marginStart="10dp"
+                        android:enabled="false"
+                        android:text="@string/action_cancel_build" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/action_install_apk"
+                    style="@style/ForgeButtonSecondary"
+                    android:layout_marginTop="10dp"
+                    android:enabled="false"
+                    android:text="@string/action_install_apk" />
+
+                <ProgressBar
+                    android:id="@+id/build_progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="10dp"
+                    android:layout_marginTop="14dp"
+                    android:indeterminate="false"
+                    android:max="1"
+                    android:progress="0"
+                    android:progressDrawable="@drawable/progress_forge" />
+
+                <TextView
+                    android:id="@+id/build_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/forge_text_primary"
+                    android:textSize="14sp" />
+
+                <!-- Verbosité du journal : essentiel (tâches et verdict), détaillé
+                     (+ téléchargements), tout (+ débogage) — le modèle des consoles
+                     de build classiques. Le texte est posé en code (chaîne formatée). -->
+                <Button
+                    android:id="@+id/action_log_verbosity"
+                    style="@style/ForgeButtonSecondary"
+                    android:layout_marginTop="6dp"
+                    android:minHeight="38dp"
+                    android:textColor="@color/forge_text_secondary" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===== Carte : console de build ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginTop="18dp"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/ForgeSectionLabel"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="10dp"
+                android:text="@string/section_console" />
+
+            <TextView
+                android:id="@+id/build_log"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_log"
                 android:fontFamily="monospace"
-                android:textAppearance="@android:style/TextAppearance.Material.Caption"
+                android:minHeight="220dp"
+                android:padding="14dp"
+                android:scrollbars="vertical"
+                android:textColor="@color/forge_log_text"
                 android:textSize="12sp" />
 
-            <TextView
-                android:id="@+id/install_warning"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/install_mobile_data_warning"
-                android:textAppearance="@android:style/TextAppearance.Material.Body1"
-                android:textColor="#B26A00"
-                android:visibility="gone" />
-
+            <!-- Diagnostic : exporter les journaux (build, moteur, trace) pour
+                 déboguer sur appareil — copie dans le presse-papiers ou partage
+                 direct. -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="12dp"
                 android:orientation="horizontal">
 
                 <Button
-                    android:id="@+id/action_install_engine"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:enabled="false"
-                    android:text="@string/action_install_engine" />
+                    android:id="@+id/action_copy_logs"
+                    style="@style/ForgeButtonSecondary"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/action_copy_logs" />
 
                 <Button
-                    android:id="@+id/action_cancel_install"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:enabled="false"
-                    android:text="@string/action_cancel_install" />
+                    android:id="@+id/action_share_logs"
+                    style="@style/ForgeButtonPrimary"
+                    android:layout_width="0dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:text="@string/action_share_logs" />
             </LinearLayout>
-
-            <ProgressBar
-                android:id="@+id/install_progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:indeterminate="false"
-                android:max="1"
-                android:progress="0" />
-
-            <TextView
-                android:id="@+id/install_summary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textAppearance="@android:style/TextAppearance.Material.Body1"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/action_uninstall_engine"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/action_uninstall_engine" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/build_section_title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
-            android:text="@string/section_build"
-            android:textAppearance="@android:style/TextAppearance.Material.Subhead"
-            android:textColor="#263238"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/build_project_path"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="@string/build_project_path_hint"
-            android:inputType="text"
-            android:importantForAutofill="no" />
-
-        <Button
-            android:id="@+id/action_import_examples"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/action_import_examples" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/action_build"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/action_build" />
-
-            <Button
-                android:id="@+id/action_sync"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/action_sync" />
-
-            <Button
-                android:id="@+id/action_cancel_build"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:enabled="false"
-                android:text="@string/action_cancel_build" />
-
-            <Button
-                android:id="@+id/action_install_apk"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:enabled="false"
-                android:text="@string/action_install_apk" />
-        </LinearLayout>
-
-        <ProgressBar
-            android:id="@+id/build_progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:indeterminate="false"
-            android:max="1"
-            android:progress="0" />
-
-        <TextView
-            android:id="@+id/build_summary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1"
-            android:textStyle="bold" />
-
-        <!-- Verbosité du journal : essentiel (tâches et verdict), détaillé
-             (+ téléchargements), tout (+ débogage) — le modèle des consoles
-             de build classiques. Le texte est posé en code (chaîne formatée). -->
-        <Button
-            android:id="@+id/action_log_verbosity"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:minHeight="36dp" />
-
-        <TextView
-            android:id="@+id/build_log"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="#F5F5F5"
-            android:fontFamily="monospace"
-            android:minHeight="160dp"
-            android:padding="8dp"
-            android:scrollbars="vertical"
-            android:textAppearance="@android:style/TextAppearance.Material.Caption"
-            android:textSize="12sp" />
-
-        <!-- Diagnostic : exporter les journaux (build, moteur, trace) pour déboguer
-             sur appareil — copie dans le presse-papiers ou partage direct. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/action_copy_logs"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/action_copy_logs" />
-
-            <Button
-                android:id="@+id/action_share_logs"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/action_share_logs" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
