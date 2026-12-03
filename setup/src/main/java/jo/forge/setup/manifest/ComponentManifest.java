@@ -29,7 +29,7 @@ import java.util.List;
  */
 public record ComponentManifest(String id, String version, long size, String sha256,
                                 List<String> urls, List<String> abis, int minAppVersion,
-                                List<String> depends, String empreinte) {
+                                List<String> depends, String fingerprint) {
 
     /**
      * Valide le composant.
@@ -55,7 +55,7 @@ public record ComponentManifest(String id, String version, long size, String sha
         urls = List.copyOf(urls);
         abis = abis == null ? List.of("all") : List.copyOf(abis);
         depends = depends == null ? List.of() : List.copyOf(depends);
-        if (empreinte != null && !empreinte.matches("[0-9a-f]{64}")) {
+        if (fingerprint != null && !fingerprint.matches("[0-9a-f]{64}")) {
             throw new ManifestException("Empreinte de contenu invalide pour " + id);
         }
     }

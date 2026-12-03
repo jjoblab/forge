@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 public final class SecretRedactor {
 
     /** Marque substituée aux secrets. */
-    public static final String MARQUE = "[rédigé]";
+    public static final String BRAND = "[rédigé]";
 
     /**
      * Mots-clés de secret qu'une étiquette d'affectation peut contenir (casse
@@ -81,7 +81,7 @@ public final class SecretRedactor {
      * @return le message nettoyé (étiquettes et séparateurs conservés, valeurs
      *         intégralement remplacées par la marque).
      */
-    public static String rédiger(String message) {
+    public static String write(String message) {
         String result = replaceLabeled(ASSIGNMENT, message);
         result = replaceLabeled(BEARER, result);
         result = replaceLabeled(LONG_VALUE, result);
@@ -114,13 +114,13 @@ public final class SecretRedactor {
     private static String redactedValue(String value) {
         if (value.length() >= 2 && value.charAt(0) == '"'
                 && value.charAt(value.length() - 1) == '"') {
-            return "\"" + MARQUE + "\"";
+            return "\"" + BRAND + "\"";
         }
         if (value.length() >= 2 && value.charAt(0) == '\''
                 && value.charAt(value.length() - 1) == '\'') {
-            return "'" + MARQUE + "'";
+            return "'" + BRAND + "'";
         }
-        return MARQUE;
+        return BRAND;
     }
 
     /**
@@ -132,7 +132,7 @@ public final class SecretRedactor {
         StringBuilder result = new StringBuilder();
         while (matcher.find()) {
             matcher.appendReplacement(result, Matcher.quoteReplacement(
-                    matcher.group(1) + MARQUE + matcher.group(4)));
+                    matcher.group(1) + BRAND + matcher.group(4)));
         }
         matcher.appendTail(result);
         return result.toString();
@@ -143,7 +143,7 @@ public final class SecretRedactor {
      *
      * @return les noms des familles.
      */
-    public static List<String> familles() {
+    public static List<String> families() {
         return List.of("affectation", "porteur", "valeur-longue", "url-identifiants");
     }
 }

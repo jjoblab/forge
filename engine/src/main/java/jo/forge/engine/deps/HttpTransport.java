@@ -39,31 +39,31 @@ import java.util.function.Consumer;
 public final class HttpTransport {
 
     /** Temps d'attente maximal à l'établissement d'une connexion. */
-    static final Duration DÉLAI_CONNEXION = Duration.ofSeconds(10);
+    static final Duration TIMEOUT_CONNECTION = Duration.ofSeconds(10);
 
     /** Temps d'attente maximal entre deux lectures. */
-    static final Duration DÉLAI_LECTURE = Duration.ofSeconds(30);
+    static final Duration TIMEOUT_READ = Duration.ofSeconds(30);
 
     /** Taille maximale acceptée pour un fichier d'empreinte (défense). */
-    private static final int TAILLE_SOMME_MAX = 1024;
+    private static final int SIZE_SUM_MAX = 1024;
 
     /** Taille de la mémoire tampon de flux. */
-    private static final int TAILLE_TAMPON = 64 * 1024;
+    private static final int SIZE_BUFFER = 64 * 1024;
 
     /** Écart minimal entre deux émissions d'avancement (128 Kio). */
-    private static final long SEUIL_AVANCEMENT = 128 * 1024;
+    private static final long THRESHOLD_AVANCEMENT = 128 * 1024;
 
-    private final Consumer<String> avertissements;
-    private final BooleanSupplier annulation;
-    private final ProgressionTéléchargement progression;
+    private final Consumer<String> warnings;
+    private final BooleanSupplier cancellation;
+    private final DownloadProgress progress;
 
     /**
      * Crée le transport.
      *
      * @param avertissements consommateur d'avertissements (journal du build).
      */
-    public HttpTransport(Consumer<String> avertissements) {
-        this(avertissements, null, null);
+    public HttpTransport(Consumer<String> warnings) {
+        this(warnings, null, null);
     }
 
     /**
@@ -74,11 +74,11 @@ public final class HttpTransport {
      *                       avant chaque connexion et à chaque tampon reçu.
      * @param progression    observateur des transferts (null : silencieux).
      */
-    public HttpTransport(Consumer<String> avertissements, BooleanSupplier annulation,
-                         ProgressionTéléchargement progression) {
-        this.avertissements = avertissements == null ? message -> { } : avertissements;
-        this.annulation = annulation;
-        this.progression = progression == null ? new ProgressionTéléchargement() { } : progression;
+    public HttpTransport(Consumer<String> warnings, BooleanSupplier cancellation,
+                         DownloadProgress progress) {
+        this.warnings = warnings == null ? message -> { } : warnings;
+        this.cancellation = cancellation;
+        this.progress = progress == null ? new DownloadProgress() { } : progress;
     }
 
     /**
@@ -87,14 +87,14 @@ public final class HttpTransport {
      * @param url l'URL du dépôt.
      * @throws ResolverException si le protocole est refusé.
      */
-    public static void vérifierUrlDépôt(String url) {
+    public static void verifyUrlRepository(String url) {
         try {
             URI uri = URI.create(url);
-            String schéma = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
-            String hôte = uri.getHost() == null ? "" : uri.getHost();
-            boolean boucleLocale = hôte.equals("localhost") || hôte.equals("127.0.0.1")
-                    || hôte.equals("::1") || hôte.equals("[::1]");
-            if (!"https".equals(schéma) && !("http".equals(schéma) && boucleLocale)) {
+            String schema = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+            String host = uri.getHost() == null ? "" : uri.getHost();
+            boolean loopLocale = host.equals("localhost") || host.equals("127.0.0.1")
+                    || host.equals("::1") || host.equals("[::1]");
+            if (!"https".equals(schema) && !("http".equals(schema) && loopLocale)) {
                 throw new ResolverException("Dépôt refusé (HTTPS exigé, HTTP toléré "
                         + "uniquement en boucle locale) : " + url);
             }
@@ -116,96 +116,96 @@ public final class HttpTransport {
      * @throws IOException       erreur réseau ou d'écriture.
      * @throws ResolverException si la somme publiée ne correspond pas au contenu reçu.
      */
-    public String téléchargerVersFichier(String url, Path destination, String urlSomme)
+    public String downloadToFile(String url, Path destination, String urlSum)
             throws IOException {
-        vérifierAnnulation(url);
+        verifyCancellation(url);
         // Constat B-5 : la somme la plus FORTE publiée gagne — .sha256 d'abord
         // (de plus en plus de dépôts le publient), .sha1 (Maven classique) ensuite.
         // Vérifier sur la même origine protège de la corruption ; une somme plus
         // longue protège en plus des collisions construites du SHA-1.
-        String somme256 = téléchargerSomme(url + ".sha256", 64);
-        String sommeAttendue = urlSomme == null ? null : téléchargerSomme(urlSomme, 40);
-        String ressource = nomCourt(url);
-        byte[] tampon = new byte[TAILLE_TAMPON];
+        String sum256 = downloadSum(url + ".sha256", 64);
+        String sumExpected = urlSum == null ? null : downloadSum(urlSum, 40);
+        String resource = nameShort(url);
+        byte[] buffer = new byte[SIZE_BUFFER];
         MessageDigest sha1 = digest("SHA-1");
         MessageDigest sha256 = digest("SHA-256");
-        HttpURLConnection connexion = ouvrir(url);
-        int code = connexion.getResponseCode();
+        HttpURLConnection connection = open(url);
+        int code = connection.getResponseCode();
         if (code == HttpURLConnection.HTTP_NOT_FOUND || code == 410) {
             throw new Introuvable(url);
         }
         if (code != HttpURLConnection.HTTP_OK) {
             throw new IOException("HTTP " + code + " pour " + url);
         }
-        long total = connexion.getContentLengthLong();
+        long total = connection.getContentLengthLong();
         Files.createDirectories(destination.getParent());
-        Path temporaire = destination.resolveSibling(
+        Path temporary = destination.resolveSibling(
                 destination.getFileName() + ".part");
-        long lus = 0;
-        long dernierAvancement = 0;
-        progression.début(ressource, total);
-        try (InputStream entrée = connexion.getInputStream();
-             OutputStream sortie = Files.newOutputStream(temporaire)) {
-            int lusTampon;
-            while ((lusTampon = entrée.read(tampon)) >= 0) {
-                if (annulation != null && annulation.getAsBoolean()) {
-                    throw new Annulée(url);
+        long read = 0;
+        long lastAvancement = 0;
+        progress.start(resource, total);
+        try (InputStream entered = connection.getInputStream();
+             OutputStream exited = Files.newOutputStream(temporary)) {
+            int readBuffer;
+            while ((readBuffer = entered.read(buffer)) >= 0) {
+                if (cancellation != null && cancellation.getAsBoolean()) {
+                    throw new Cancelled(url);
                 }
-                sha1.update(tampon, 0, lusTampon);
-                sha256.update(tampon, 0, lusTampon);
-                sortie.write(tampon, 0, lusTampon);
-                lus += lusTampon;
-                if (lus - dernierAvancement >= SEUIL_AVANCEMENT || (total >= 0
-                        && lus == total)) {
-                    dernierAvancement = lus;
-                    progression.avance(lus, total);
+                sha1.update(buffer, 0, readBuffer);
+                sha256.update(buffer, 0, readBuffer);
+                exited.write(buffer, 0, readBuffer);
+                read += readBuffer;
+                if (read - lastAvancement >= THRESHOLD_AVANCEMENT || (total >= 0
+                        && read == total)) {
+                    lastAvancement = read;
+                    progress.ahead(read, total);
                 }
             }
-        } catch (IOException echec) {
-            Files.deleteIfExists(temporaire);
-            throw echec;
+        } catch (IOException failure) {
+            Files.deleteIfExists(temporary);
+            throw failure;
         }
-        if (somme256 != null) {
-            String sommeCalculée = hex(sha256.digest());
-            if (!somme256.equalsIgnoreCase(sommeCalculée)) {
-                Files.deleteIfExists(temporaire);
+        if (sum256 != null) {
+            String sumComputed = hex(sha256.digest());
+            if (!sum256.equalsIgnoreCase(sumComputed)) {
+                Files.deleteIfExists(temporary);
                 throw new ResolverException("Intégrité refusée pour " + url
-                        + " : sha256 attendu " + somme256 + ", calculé "
-                        + sommeCalculée);
+                        + " : sha256 attendu " + sum256 + ", calculé "
+                        + sumComputed);
             }
-        } else if (sommeAttendue != null) {
-            String sommeCalculée = hex(sha1.digest());
-            if (!sommeAttendue.equalsIgnoreCase(sommeCalculée)) {
-                Files.deleteIfExists(temporaire);
+        } else if (sumExpected != null) {
+            String sumComputed = hex(sha1.digest());
+            if (!sumExpected.equalsIgnoreCase(sumComputed)) {
+                Files.deleteIfExists(temporary);
                 throw new ResolverException("Intégrité refusée pour " + url
-                        + " : sha1 attendu " + sommeAttendue + ", calculé "
-                        + sommeCalculée);
+                        + " : sha1 attendu " + sumExpected + ", calculé "
+                        + sumComputed);
             }
         } else {
-            avertissements.accept("aucune somme publiée pour " + url
+            warnings.accept("aucune somme publiée pour " + url
                     + " — intégrité assurée par HTTPS seul");
         }
         try {
-            Files.move(temporaire, destination, StandardCopyOption.ATOMIC_MOVE,
+            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException pasAtomique) {
-            Files.move(temporaire, destination, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException stepAtomic) {
+            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
         }
-        progression.fin(ressource, lus);
+        progress.end(resource, read);
         return hex(sha256.digest());
     }
 
     /** Le fichier court d'une URL (dernier segment — lisible dans une console). */
-    private static String nomCourt(String url) {
-        int barre = url.lastIndexOf('/');
-        return barre >= 0 && barre < url.length() - 1
-                ? url.substring(barre + 1) : url;
+    private static String nameShort(String url) {
+        int bar = url.lastIndexOf('/');
+        return bar >= 0 && bar < url.length() - 1
+                ? url.substring(bar + 1) : url;
     }
 
     /** Lève avant toute connexion si l'annulation est déjà demandée. */
-    private void vérifierAnnulation(String url) throws Annulée {
-        if (annulation != null && annulation.getAsBoolean()) {
-            throw new Annulée(url);
+    private void verifyCancellation(String url) throws Cancelled {
+        if (cancellation != null && cancellation.getAsBoolean()) {
+            throw new Cancelled(url);
         }
     }
 
@@ -215,30 +215,30 @@ public final class HttpTransport {
      * pour SHA-1, 64 pour SHA-256) — une page d'erreur servie avec un code 200
      * ne doit jamais passer pour une somme (constat B-5).
      */
-    private String téléchargerSomme(String urlSomme, int longueurAttendue) {
+    private String downloadSum(String urlSum, int lengthExpected) {
         try {
-            HttpURLConnection connexion = ouvrir(urlSomme);
-            if (connexion.getResponseCode() != HttpURLConnection.HTTP_OK) {
+            HttpURLConnection connection = open(urlSum);
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
                 return null;
             }
-            if (connexion.getContentLengthLong() > TAILLE_SOMME_MAX) {
+            if (connection.getContentLengthLong() > SIZE_SUM_MAX) {
                 return null;
             }
-            try (InputStream entrée = connexion.getInputStream()) {
-                byte[] octets = entrée.readNBytes(TAILLE_SOMME_MAX);
-                String texte = new String(octets, java.nio.charset.StandardCharsets.UTF_8)
+            try (InputStream entered = connection.getInputStream()) {
+                byte[] bytes = entered.readNBytes(SIZE_SUM_MAX);
+                String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
                         .trim();
                 // Format Maven : "somme" ou "somme  nom-du-fichier".
-                int espace = texte.indexOf(' ');
-                String somme = espace > 0 ? texte.substring(0, espace) : texte;
-                if (somme.length() != longueurAttendue
-                        || !somme.matches("[0-9a-fA-F]+")) {
+                int espace = text.indexOf(' ');
+                String sum = espace > 0 ? text.substring(0, espace) : text;
+                if (sum.length() != lengthExpected
+                        || !sum.matches("[0-9a-fA-F]+")) {
                     return null; // Pas une empreinte de l'algorithme attendu.
                 }
-                return somme;
+                return sum;
             }
         } catch (IOException | RuntimeException e) {
-            avertissements.accept("somme illisible pour " + urlSomme
+            warnings.accept("somme illisible pour " + urlSum
                     + " (" + e.getMessage() + ") — téléchargement non vérifié");
             return null;
         }
@@ -247,32 +247,32 @@ public final class HttpTransport {
     /**
      * Ouvre une connexion avec temporisations et sans suivi de redirection.
      */
-    private static HttpURLConnection ouvrir(String url) throws IOException {
-        URL cible = new URL(url);
-        HttpURLConnection connexion = (HttpURLConnection) cible.openConnection();
-        connexion.setConnectTimeout((int) DÉLAI_CONNEXION.toMillis());
-        connexion.setReadTimeout((int) DÉLAI_LECTURE.toMillis());
-        connexion.setInstanceFollowRedirects(false);
-        connexion.setRequestProperty("User-Agent", "Forge-moteur/0.2");
-        return connexion;
+    private static HttpURLConnection open(String url) throws IOException {
+        URL target = new URL(url);
+        HttpURLConnection connection = (HttpURLConnection) target.openConnection();
+        connection.setConnectTimeout((int) TIMEOUT_CONNECTION.toMillis());
+        connection.setReadTimeout((int) TIMEOUT_READ.toMillis());
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestProperty("User-Agent", "Forge-moteur/0.2");
+        return connection;
     }
 
-    private static MessageDigest digest(String algorithme) {
+    private static MessageDigest digest(String algorithm) {
         try {
-            return MessageDigest.getInstance(algorithme);
+            return MessageDigest.getInstance(algorithm);
         } catch (Exception impossible) {
-            throw new IllegalStateException(algorithme + " absent de la plate-forme",
+            throw new IllegalStateException(algorithm + " absent de la plate-forme",
                     impossible);
         }
     }
 
-    private static String hex(byte[] somme) {
-        StringBuilder texte = new StringBuilder(somme.length * 2);
-        for (byte octet : somme) {
-            texte.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            texte.append(Character.forDigit(octet & 0xF, 16));
+    private static String hex(byte[] sum) {
+        StringBuilder text = new StringBuilder(sum.length * 2);
+        for (byte octet : sum) {
+            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
+            text.append(Character.forDigit(octet & 0xF, 16));
         }
-        return texte.toString();
+        return text.toString();
     }
 
     /** Signal d'absence définitive (à mémoriser dans le cache négatif). */
@@ -286,11 +286,11 @@ public final class HttpTransport {
     }
 
     /** Signal d'annulation demandée pendant un transfert (jamais une erreur réseau). */
-    static final class Annulée extends IOException {
+    static final class Cancelled extends IOException {
 
         private static final long serialVersionUID = 1L;
 
-        Annulée(String url) {
+        Cancelled(String url) {
             super("téléchargement annulé : " + url);
         }
     }

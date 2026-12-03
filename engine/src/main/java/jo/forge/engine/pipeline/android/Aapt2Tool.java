@@ -42,13 +42,13 @@ public final class Aapt2Tool {
     public static final String TOOL = "aapt2";
 
     /** Délai maximal d'une commande aapt2. */
-    static final Duration DÉLAI = Duration.ofMinutes(5);
+    static final Duration TIMEOUT = Duration.ofMinutes(5);
 
     /**
      * Mot d'erreur en ligne non localisée (R6, constat L-7) : « error » ou
      * « erreur », insensible à la casse, comme mot isolé.
      */
-    private static final Pattern MOT_ERREUR = Pattern.compile(
+    private static final Pattern WORD_ERROR = Pattern.compile(
             "(?i)(?<![a-z])(error|erreur)(?![a-z])");
 
     /**
@@ -57,18 +57,18 @@ public final class Aapt2Tool {
      * erreurs — avant, « BUILD SUCCESSFUL, 0 errors » devenait un
      * diagnostic ERROR.
      */
-    private static final Pattern ERREURS_NIÉES = Pattern.compile(
+    private static final Pattern ERRORS_DENIED = Pattern.compile(
             "(?i)(?<![a-z0-9])((\\d+)|(no|zero|without|sans))\\s+(errors?|erreurs?)"
                     + "(?![a-z])");
 
     /** Ligne aapt2 : chemin:ligne[:colonne][-ligne[:colonne]]: (error|warning): message — casse indifférente (« Error: » aussi). */
-    private static final Pattern LIGNE_LOCALISÉE = Pattern.compile(
+    private static final Pattern LINE_LOCALIZED = Pattern.compile(
             "(?i)^(.+?):(\\d+)(?::(\\d+))?(?:-\\d+(?::\\d+)?)?:\\s*(error|warning):\\s*(.*)$");
 
-    private final Path binaire;
+    private final Path binary;
 
     /** Bit exécutable déjà assuré pour ce binaire (une seule tentative par outil). */
-    private boolean exécutableAssuré;
+    private boolean executableEnsured;
 
     /**
      * Crée l'outil.
@@ -76,8 +76,8 @@ public final class Aapt2Tool {
      * @param binaire chemin exécutable d'aapt2 (fourni par le composant installé, par
      *                ABI — décision D-04).
      */
-    public Aapt2Tool(Path binaire) {
-        this.binaire = binaire;
+    public Aapt2Tool(Path binary) {
+        this.binary = binary;
     }
 
     /**
@@ -85,8 +85,8 @@ public final class Aapt2Tool {
      *
      * @return le chemin.
      */
-    public Path binaire() {
-        return binaire;
+    public Path binary() {
+        return binary;
     }
 
     /**
@@ -96,11 +96,11 @@ public final class Aapt2Tool {
      */
     public List<String> autotest() {
         try {
-            Résultat résultat = exécuter(List.of("version"));
-            String bannière = (String.join(" ", résultat.sortie) + " "
-                    + String.join(" ", résultat.erreurs)).trim();
-            if (résultat.succès) {
-                return List.of("[diagnostic] aapt2 version répond (" + bannière
+            Result result = execute(List.of("version"));
+            String banner = (String.join(" ", result.exited) + " "
+                    + String.join(" ", result.errors)).trim();
+            if (result.success) {
+                return List.of("[diagnostic] aapt2 version répond (" + banner
                         + ") : le binaire s'exécute, l'échec vient des entrées");
             }
             return List.of("[diagnostic] aapt2 version ÉCHOUE aussi :"
@@ -118,17 +118,17 @@ public final class Aapt2Tool {
      * Répare le bit exécutable avant la première exécution (voir la javadoc de
      * classe) ; idempotent, jamais fatal deux fois.
      */
-    private void assurerExécutable() throws IOException {
-        if (exécutableAssuré) {
+    private void ensureExecutable() throws IOException {
+        if (executableEnsured) {
             return;
         }
-        if (Files.isRegularFile(binaire) && !Files.isExecutable(binaire)
-                && !binaire.toFile().setExecutable(true, true)) {
+        if (Files.isRegularFile(binary) && !Files.isExecutable(binary)
+                && !binary.toFile().setExecutable(true, true)) {
             throw new IOException("aapt2 n'est pas exécutable et le droit ne peut pas "
-                    + "être posé : " + binaire
+                    + "être posé : " + binary
                     + " (réinstallez le composant aapt2 ou posez +x à la main)");
         }
-        exécutableAssuré = true;
+        executableEnsured = true;
     }
 
     /**
@@ -140,10 +140,10 @@ public final class Aapt2Tool {
      * @throws IOException en cas d'échec du sous-processus (le détail est dans les
      *                     diagnostics et le journal).
      */
-    public void compiler(Path répertoireRes, Path archive, DiagnosticSink diagnostics)
+    public void compiler(Path directoryRes, Path archive, DiagnosticSink diagnostics)
             throws IOException, InterruptedException {
         Files.createDirectories(archive.getParent());
-        exiger(exécuter(List.of("compile", "--dir", répertoireRes.toString(),
+        require(execute(List.of("compile", "--dir", directoryRes.toString(),
                 "-o", archive.toString())), diagnostics);
     }
 
@@ -171,19 +171,19 @@ public final class Aapt2Tool {
      * @param diagnostics  puits des diagnostics.
      * @throws IOException en cas d'échec (détail dans diagnostics/journal).
      */
-    public void lier(List<Path> archives, Path manifeste, Path androidJar,
-                     String namespace, List<String> paquetsSupplémentaires,
+    public void link(List<Path> archives, Path manifest, Path androidJar,
+                     String namespace, List<String> packagesAdditional,
                      int minSdk, int targetSdk, int versionCode, String versionName,
-                     Path sortieApk, Path sourcesR,
+                     Path exitedApk, Path sourcesR,
                      List<Path> assetsDirs, DiagnosticSink diagnostics)
             throws IOException, InterruptedException {
         Files.createDirectories(sourcesR);
-        Files.createDirectories(sortieApk.getParent());
+        Files.createDirectories(exitedApk.getParent());
         List<String> arguments = new ArrayList<>(List.of(
                 "link",
-                "-o", sortieApk.toString(),
+                "-o", exitedApk.toString(),
                 "-I", androidJar.toString(),
-                "--manifest", manifeste.toString(),
+                "--manifest", manifest.toString(),
                 "--java", sourcesR.toString(),
                 "--custom-package", namespace,
                 "--min-sdk-version", Integer.toString(minSdk),
@@ -191,72 +191,72 @@ public final class Aapt2Tool {
                 "--auto-add-overlay",
                 "--version-code", Integer.toString(versionCode),
                 "--version-name", versionName));
-        if (!paquetsSupplémentaires.isEmpty()) {
+        if (!packagesAdditional.isEmpty()) {
             arguments.add("--extra-packages");
-            arguments.add(String.join(":", paquetsSupplémentaires));
+            arguments.add(String.join(":", packagesAdditional));
         }
         for (Path assets : assetsDirs) {
             arguments.add("-A");
             arguments.add(assets.toString());
         }
         archives.forEach(archive -> arguments.add(archive.toString()));
-        exiger(exécuter(arguments), diagnostics);
+        require(execute(arguments), diagnostics);
     }
 
     /**
      * Exécute une commande aapt2 avec délai et interruption.
      */
-    private Résultat exécuter(List<String> arguments) throws IOException, InterruptedException {
-        assurerExécutable();
-        List<String> commande = new ArrayList<>();
-        commande.add(binaire.toString());
-        commande.addAll(arguments);
-        ProcessBuilder constructeur = new ProcessBuilder(commande);
+    private Result execute(List<String> arguments) throws IOException, InterruptedException {
+        ensureExecutable();
+        List<String> command = new ArrayList<>();
+        command.add(binary.toString());
+        command.addAll(arguments);
+        ProcessBuilder constructeur = new ProcessBuilder(command);
         constructeur.redirectErrorStream(false);
-        Process processus = constructeur.start();
-        List<String> sortie = new ArrayList<>();
-        List<String> erreurs = new ArrayList<>();
+        Process process = constructeur.start();
+        List<String> exited = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
         // Lecteurs en arrière-plan : sans eux, un tampon plein bloquerait aapt2.
-        Thread lectureSortie = lire(processus.getInputStream(), sortie);
-        Thread lectureErreurs = lire(processus.getErrorStream(), erreurs);
-        lectureSortie.start();
-        lectureErreurs.start();
-        boolean fini;
+        Thread readExited = read(process.getInputStream(), exited);
+        Thread readErrors = read(process.getErrorStream(), errors);
+        readExited.start();
+        readErrors.start();
+        boolean finished;
         try {
-            fini = processus.waitFor(DÉLAI.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException annulation) {
+            finished = process.waitFor(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException cancellation) {
             // D-08 : le build est annulé — pas d'orphelin.
-            processus.destroyForcibly();
-            throw annulation;
+            process.destroyForcibly();
+            throw cancellation;
         }
-        if (!fini) {
-            processus.destroyForcibly();
+        if (!finished) {
+            process.destroyForcibly();
             throw new IOException("aapt2 " + arguments.get(0) + " : délai de "
-                    + DÉLAI + " dépassé (processus détruit)");
+                    + TIMEOUT + " dépassé (processus détruit)");
         }
-        attendre(lectureSortie);
-        attendre(lectureErreurs);
-        return new Résultat(processus.exitValue() == 0, sortie, erreurs);
+        wait(readExited);
+        wait(readErrors);
+        return new Result(process.exitValue() == 0, exited, errors);
     }
 
     /**
      * Exige la réussite ; à l'échec : diagnostics parsés + autotest, puis exception
      * lisible.
      */
-    private void exiger(Résultat résultat, DiagnosticSink diagnostics) throws IOException {
-        for (String ligne : résultat.erreurs) {
-            Diagnostic diagnostic = parserLigne(ligne);
+    private void require(Result result, DiagnosticSink diagnostics) throws IOException {
+        for (String line : result.errors) {
+            Diagnostic diagnostic = parserLine(line);
             if (diagnostic != null) {
                 diagnostics.report(diagnostic);
             }
         }
-        if (résultat.succès) {
+        if (result.success) {
             return;
         }
         List<String> autotest = autotest();
         StringBuilder message = new StringBuilder("aapt2 a échoué");
-        for (String ligne : autotest) {
-            message.append(" — ").append(ligne);
+        for (String line : autotest) {
+            message.append(" — ").append(line);
         }
         throw new IOException(message.toString());
     }
@@ -264,40 +264,40 @@ public final class Aapt2Tool {
     /**
      * Parse une ligne de diagnostic aapt2 en diagnostic structuré.
      */
-    static Diagnostic parserLigne(String ligne) {
-        if (ligne.isBlank()) {
+    static Diagnostic parserLine(String line) {
+        if (line.isBlank()) {
             return null;
         }
-        Matcher forme = LIGNE_LOCALISÉE.matcher(ligne.trim());
-        if (forme.matches()) {
+        Matcher shape = LINE_LOCALIZED.matcher(line.trim());
+        if (shape.matches()) {
             return new Diagnostic(
-                    forme.group(4).equalsIgnoreCase("error")
+                    shape.group(4).equalsIgnoreCase("error")
                             ? jo.forge.api.BuildEvent.Severity.ERROR
                             : jo.forge.api.BuildEvent.Severity.WARNING,
-                    forme.group(1),
-                    Integer.parseInt(forme.group(2)),
-                    forme.group(3) == null ? 0 : Integer.parseInt(forme.group(3)),
+                    shape.group(1),
+                    Integer.parseInt(shape.group(2)),
+                    shape.group(3) == null ? 0 : Integer.parseInt(shape.group(3)),
                     "aapt2",
-                    forme.group(5),
+                    shape.group(5),
                     TOOL);
         }
         // Ligne non localisée (R6, constat L-7) : le mot d'erreur compte SANS
         // la casse (« Error: … » aussi — avant : ignoré), mais jamais dans un
         // contexte manifestement sain (décompte ou négation).
-        if (MOT_ERREUR.matcher(ligne).find()
-                && !ERREURS_NIÉES.matcher(ligne).find()) {
-            return Diagnostic.error(TOOL, ligne.trim());
+        if (WORD_ERROR.matcher(line).find()
+                && !ERRORS_DENIED.matcher(line).find()) {
+            return Diagnostic.error(TOOL, line.trim());
         }
         return null;
     }
 
-    private static Thread lire(java.io.InputStream flux, List<String> cible) {
+    private static Thread read(java.io.InputStream stream, List<String> target) {
         return new Thread(() -> {
-            try (BufferedReader lecteur = new BufferedReader(
-                    new InputStreamReader(flux, StandardCharsets.UTF_8))) {
-                String ligne;
-                while ((ligne = lecteur.readLine()) != null) {
-                    cible.add(ligne);
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    target.add(line);
                 }
             } catch (IOException ignored) {
                 // Processus mort : flux fermé.
@@ -305,11 +305,11 @@ public final class Aapt2Tool {
         }, "aapt2-lecture");
     }
 
-    private static void attendre(Thread fil) throws InterruptedException {
-        fil.join(TimeUnit.SECONDS.toMillis(10));
+    private static void wait(Thread thread) throws InterruptedException {
+        thread.join(TimeUnit.SECONDS.toMillis(10));
     }
 
     /** Résultat d'une commande. */
-    private record Résultat(boolean succès, List<String> sortie, List<String> erreurs) {
+    private record Result(boolean success, List<String> exited, List<String> errors) {
     }
 }

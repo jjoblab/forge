@@ -30,31 +30,31 @@ public final class BuildTrace {
      * les 20 plus récentes restent — un répertoire traces/ ne croît plus
      * sans borne (un build par fichier, jamais purgé avant).
      */
-    public static final int RÉTENTION = 20;
+    public static final int RETENTION = 20;
 
     /** Caractères autorisés dans un identifiant de build (R5, L-6) : [A-Za-z0-9._-]. */
-    private static final String IDENTIFIANT_VALIDE = "[A-Za-z0-9._-]+";
+    private static final String IDENTIFIER_VALID = "[A-Za-z0-9._-]+";
 
     /** État final d'une tâche dans la trace (pile d'exception si échec, R2). */
-    public record Tâche(String nom, String état, long duréeMs, List<String> pile) {
+    public record Task(String name, String state, long durationMs, List<String> stack) {
 
         /** Forme sans pile (tâche réussie, ou trace d'avant R2). */
-        public Tâche(String nom, String état, long duréeMs) {
-            this(nom, état, duréeMs, List.of());
+        public Task(String name, String state, long durationMs) {
+            this(name, state, durationMs, List.of());
         }
 
         /** Fige la pile (jamais nulle). */
-        public Tâche {
-            pile = pile == null ? List.of() : List.copyOf(pile);
+        public Task {
+            stack = stack == null ? List.of() : List.copyOf(stack);
         }
     }
 
     private final String buildId;
-    private final String projet;
-    private final String versionMoteur;
-    private final List<Tâche> tâches = new ArrayList<>();
-    private final Map<String, Long> diagnosticsParSévérité = new LinkedHashMap<>();
-    private final List<String> journal;
+    private final String project;
+    private final String versionEngine;
+    private final List<Task> tasks = new ArrayList<>();
+    private final Map<String, Long> diagnosticsPerSeverity = new LinkedHashMap<>();
+    private final List<String> log;
 
     /**
      * Crée la trace d'un build terminé.
@@ -66,10 +66,10 @@ public final class BuildTrace {
      * @param diagnosticsParSévérité nombre de diagnostics par sévérité.
      * @param journal        journal borné du build (déjà rédigé des secrets).
      */
-    public BuildTrace(String buildId, String projet, String versionMoteur,
-                      List<Tâche> tâches, Map<String, Long> diagnosticsParSévérité,
-                      List<String> journal) {
-        if (buildId == null || !buildId.matches(IDENTIFIANT_VALIDE)) {
+    public BuildTrace(String buildId, String project, String versionEngine,
+                      List<Task> tasks, Map<String, Long> diagnosticsPerSeverity,
+                      List<String> log) {
+        if (buildId == null || !buildId.matches(IDENTIFIER_VALID)) {
             // R5 (constat L-6) : l'identifiant venait de la coquille sans
             // autre validation que « non vide » — un « ../ » sortait du
             // répertoire des traces. La liste blanche ferme la porte.
@@ -77,11 +77,11 @@ public final class BuildTrace {
                     + buildId + " (autorisé : [A-Za-z0-9._-])");
         }
         this.buildId = buildId;
-        this.projet = projet;
-        this.versionMoteur = versionMoteur;
-        this.tâches.addAll(tâches);
-        this.diagnosticsParSévérité.putAll(diagnosticsParSévérité);
-        this.journal = List.copyOf(journal);
+        this.project = project;
+        this.versionEngine = versionEngine;
+        this.tasks.addAll(tasks);
+        this.diagnosticsPerSeverity.putAll(diagnosticsPerSeverity);
+        this.log = List.copyOf(log);
     }
 
     /**
@@ -93,42 +93,42 @@ public final class BuildTrace {
      * @return le chemin du fichier écrit.
      * @throws IOException si l'écriture échoue.
      */
-    public Path écrire(Path répertoireTraces, long duréeMs, boolean succès)
+    public Path write(Path directoryTraces, long durationMs, boolean success)
             throws IOException {
-        Map<String, Object> racine = new LinkedHashMap<>();
-        racine.put("version", VERSION_FORMAT);
-        racine.put("buildId", buildId);
-        racine.put("projet", projet);
-        racine.put("moteur", versionMoteur);
-        racine.put("succès", succès);
-        racine.put("duréeMs", duréeMs);
-        List<Object> tâchesJson = new ArrayList<>();
-        for (Tâche tâche : tâches) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("version", VERSION_FORMAT);
+        root.put("buildId", buildId);
+        root.put("projet", project);
+        root.put("moteur", versionEngine);
+        root.put("succès", success);
+        root.put("duréeMs", durationMs);
+        List<Object> tasksJson = new ArrayList<>();
+        for (Task task : tasks) {
             Map<String, Object> carte = new LinkedHashMap<>();
-            carte.put("nom", tâche.nom());
-            carte.put("état", tâche.état());
-            carte.put("duréeMs", tâche.duréeMs());
-            if (!tâche.pile().isEmpty()) {
-                carte.put("pile", tâche.pile());
+            carte.put("nom", task.name());
+            carte.put("état", task.state());
+            carte.put("duréeMs", task.durationMs());
+            if (!task.stack().isEmpty()) {
+                carte.put("pile", task.stack());
             }
-            tâchesJson.add(carte);
+            tasksJson.add(carte);
         }
-        racine.put("tâches", tâchesJson);
-        racine.put("diagnostics", diagnosticsParSévérité);
-        racine.put("journal", journal);
+        root.put("tâches", tasksJson);
+        root.put("diagnostics", diagnosticsPerSeverity);
+        root.put("journal", log);
 
-        Files.createDirectories(répertoireTraces);
-        Path cible = répertoireTraces.resolve(buildId + ".json");
-        Path temporaire = cible.resolveSibling(cible.getFileName() + ".part");
-        Files.writeString(temporaire, Json.write(racine));
+        Files.createDirectories(directoryTraces);
+        Path target = directoryTraces.resolve(buildId + ".json");
+        Path temporary = target.resolveSibling(target.getFileName() + ".part");
+        Files.writeString(temporary, Json.write(root));
         try {
-            Files.move(temporaire, cible, StandardCopyOption.ATOMIC_MOVE,
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException pasAtomique) {
-            Files.move(temporaire, cible, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException stepAtomic) {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
         }
-        purgerAnciennes(répertoireTraces);
-        return cible;
+        purgeAnciennes(directoryTraces);
+        return target;
     }
 
     /**
@@ -136,14 +136,14 @@ public final class BuildTrace {
      * les plus récentes — les plus anciennes sortent, SILENCIEUSEMENT pour le
      * build (un échec de purge ne doit jamais faire échouer un build réussi).
      */
-    private static void purgerAnciennes(Path répertoireTraces) {
-        try (var fichiers = Files.list(répertoireTraces)) {
-            List<Path> traces = fichiers
+    private static void purgeAnciennes(Path directoryTraces) {
+        try (var files = Files.list(directoryTraces)) {
+            List<Path> traces = files
                     .filter(f -> f.getFileName().toString().endsWith(".json"))
                     .sorted(java.util.Comparator.comparingLong(
                             f -> f.toFile().lastModified()))
                     .toList();
-            for (int i = 0; i + RÉTENTION < traces.size(); i++) {
+            for (int i = 0; i + RETENTION < traces.size(); i++) {
                 Files.deleteIfExists(traces.get(i));
             }
         } catch (IOException purgeImpossible) {

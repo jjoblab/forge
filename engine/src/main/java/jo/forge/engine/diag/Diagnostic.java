@@ -57,17 +57,17 @@ public record Diagnostic(BuildEvent.Severity severity, String file, int line, in
      * @return la forme texte.
      */
     public String toLogLine() {
-        StringBuilder ligne = new StringBuilder();
+        StringBuilder lineBuilder = new StringBuilder();
         if (!file.isEmpty()) {
-            ligne.append(file);
+            lineBuilder.append(file);
             if (line > 0) {
-                ligne.append(':').append(line);
+                lineBuilder.append(':').append(line);
                 if (column > 0) {
-                    ligne.append(':').append(column);
+                    lineBuilder.append(':').append(column);
                 }
             }
-            ligne.append(" : ");
+            lineBuilder.append(" : ");
         }
-        return ligne.append(message).toString();
+        return lineBuilder.append(message).toString();
     }
 }

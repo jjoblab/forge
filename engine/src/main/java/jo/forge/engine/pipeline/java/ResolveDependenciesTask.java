@@ -4,7 +4,7 @@ import jo.forge.api.BuildEvent;
 import jo.forge.engine.deps.ConflictPolicy;
 import jo.forge.engine.deps.Coordinate;
 import jo.forge.engine.deps.DependencyResolver;
-import jo.forge.engine.deps.ProgressionTéléchargement;
+import jo.forge.engine.deps.DownloadProgress;
 import jo.forge.engine.deps.ResolutionResultCache;
 import jo.forge.engine.deps.ResolverCache;
 import jo.forge.engine.model.DependencyScope;
@@ -46,11 +46,11 @@ public final class ResolveDependenciesTask implements Task {
 
     private final ForgeModule module;
     private final ProjectLayout layout;
-    private final List<DependencyResolver.RootDependency> racines;
-    private final List<DependencyResolver.RootDependency> racinesTest;
-    private final List<String> dépôts;
-    private final boolean horsLigne;
-    private final Path cachePartagé;
+    private final List<DependencyResolver.RootDependency> roots;
+    private final List<DependencyResolver.RootDependency> rootsTest;
+    private final List<String> repositories;
+    private final boolean offline;
+    private final Path cacheShared;
 
     /**
      * Crée la tâche.
@@ -62,9 +62,9 @@ public final class ResolveDependenciesTask implements Task {
      * @param horsLigne  mode hors ligne (cache seul).
      */
     public ResolveDependenciesTask(ForgeModule module, ProjectLayout layout,
-                                   List<DependencyResolver.RootDependency> racines,
-                                   List<String> dépôts, boolean horsLigne) {
-        this(module, layout, racines, List.of(), dépôts, horsLigne, null);
+                                   List<DependencyResolver.RootDependency> roots,
+                                   List<String> repositories, boolean offline) {
+        this(module, layout, roots, List.of(), repositories, offline, null);
     }
 
     /**
@@ -80,10 +80,10 @@ public final class ResolveDependenciesTask implements Task {
      * @param horsLigne  mode hors ligne (cache seul).
      */
     public ResolveDependenciesTask(ForgeModule module, ProjectLayout layout,
-                                   List<DependencyResolver.RootDependency> racines,
-                                   List<DependencyResolver.RootDependency> racinesTest,
-                                   List<String> dépôts, boolean horsLigne) {
-        this(module, layout, racines, racinesTest, dépôts, horsLigne, null);
+                                   List<DependencyResolver.RootDependency> roots,
+                                   List<DependencyResolver.RootDependency> rootsTest,
+                                   List<String> repositories, boolean offline) {
+        this(module, layout, roots, rootsTest, repositories, offline, null);
     }
 
     /**
@@ -104,10 +104,10 @@ public final class ResolveDependenciesTask implements Task {
      *                     comportement d'avant — développement et tests).
      */
     public ResolveDependenciesTask(ForgeModule module, ProjectLayout layout,
-                                   List<DependencyResolver.RootDependency> racines,
-                                   List<String> dépôts, boolean horsLigne,
-                                   Path cachePartagé) {
-        this(module, layout, racines, List.of(), dépôts, horsLigne, cachePartagé);
+                                   List<DependencyResolver.RootDependency> roots,
+                                   List<String> repositories, boolean offline,
+                                   Path cacheShared) {
+        this(module, layout, roots, List.of(), repositories, offline, cacheShared);
     }
 
     /**
@@ -122,17 +122,17 @@ public final class ResolveDependenciesTask implements Task {
      * @param cachePartagé racine des caches partagés (null : cache du projet).
      */
     public ResolveDependenciesTask(ForgeModule module, ProjectLayout layout,
-                                   List<DependencyResolver.RootDependency> racines,
-                                   List<DependencyResolver.RootDependency> racinesTest,
-                                   List<String> dépôts, boolean horsLigne,
-                                   Path cachePartagé) {
+                                   List<DependencyResolver.RootDependency> roots,
+                                   List<DependencyResolver.RootDependency> rootsTest,
+                                   List<String> repositories, boolean offline,
+                                   Path cacheShared) {
         this.module = module;
         this.layout = layout;
-        this.racines = List.copyOf(racines);
-        this.racinesTest = List.copyOf(racinesTest);
-        this.dépôts = List.copyOf(dépôts);
-        this.horsLigne = horsLigne;
-        this.cachePartagé = cachePartagé;
+        this.roots = List.copyOf(roots);
+        this.rootsTest = List.copyOf(rootsTest);
+        this.repositories = List.copyOf(repositories);
+        this.offline = offline;
+        this.cacheShared = cacheShared;
     }
 
     @Override
@@ -147,88 +147,88 @@ public final class ResolveDependenciesTask implements Task {
 
     @Override
     public TaskIO io() {
-        Map<String, String> propriétés = new TreeMap<>();
-        propriétés.put("dépôts", String.join("|", dépôts));
-        racines.forEach(racine -> propriétés.put(
-                "dép:" + racine.coordinate(),
-                racine.scope().wireName()));
-        racinesTest.forEach(racine -> propriétés.put(
-                "dépTest:" + racine.coordinate(),
-                racine.scope().wireName()));
-        List<Path> sorties = new ArrayList<>(List.of(cheminClasspath()));
-        if (!racinesTest.isEmpty() || Files.isRegularFile(cheminClasspathTest())) {
-            sorties.add(cheminClasspathTest());
+        Map<String, String> properties = new TreeMap<>();
+        properties.put("dépôts", String.join("|", repositories));
+        roots.forEach(root -> properties.put(
+                "dép:" + root.coordinate(),
+                root.scope().wireName()));
+        rootsTest.forEach(root -> properties.put(
+                "dépTest:" + root.coordinate(),
+                root.scope().wireName()));
+        List<Path> outputs = new ArrayList<>(List.of(pathClasspath()));
+        if (!rootsTest.isEmpty() || Files.isRegularFile(pathClasspathTest())) {
+            outputs.add(pathClasspathTest());
         }
-        return new TaskIO(List.of(), List.of(), propriétés, sorties, TASK_VERSION);
+        return new TaskIO(List.of(), List.of(), properties, outputs, TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
-        if (racines.isEmpty()) {
-            ClasspathFile.écrire(cheminClasspath(), List.of(), List.of());
+        if (roots.isEmpty()) {
+            ClasspathFile.write(pathClasspath(), List.of(), List.of());
             context.logger().info("aucune dépendance Maven à résoudre");
-            résoudreTests(context,
-                    cachePartagé != null ? cachePartagé.resolve("maven")
+            resolveTests(context,
+                    cacheShared != null ? cacheShared.resolve("maven")
                             : layout.root().resolve(".forge").resolve("deps"),
-                    cachePartagé != null ? cachePartagé.resolve("résolutions")
+                    cacheShared != null ? cacheShared.resolve("résolutions")
                             : layout.root().resolve(".forge").resolve("résolutions"));
             return;
         }
-        AtomicLong téléchargées = new AtomicLong();
-        ProgressionTéléchargement progression = progressionVersÉvénements(context,
-                téléchargées);
+        AtomicLong downloaded = new AtomicLong();
+        DownloadProgress progress = progressToEvents(context,
+                downloaded);
         // D-18 : réplique et résultats sous le cache partagé du moteur quand il
         // existe (survit à une réimportation du projet), sinon dans le projet
         // (comportement d'avant — développement et tests).
-        Path racineDéps = cachePartagé != null
-                ? cachePartagé.resolve("maven")
+        Path rootDeps = cacheShared != null
+                ? cacheShared.resolve("maven")
                 : layout.root().resolve(".forge").resolve("deps");
-        Path racineRésolutions = cachePartagé != null
-                ? cachePartagé.resolve("résolutions")
+        Path rootResolutions = cacheShared != null
+                ? cacheShared.resolve("résolutions")
                 : layout.root().resolve(".forge").resolve("résolutions");
-        DependencyResolver résolveur = new DependencyResolver(dépôts,
-                new ResolverCache(racineDéps),
-                horsLigne,
-                avertissement -> context.logger().warn(avertissement),
+        DependencyResolver resolver = new DependencyResolver(repositories,
+                new ResolverCache(rootDeps),
+                offline,
+                warning -> context.logger().warn(warning),
                 module.type() == jo.forge.engine.model.ModuleType.APPLICATION
                         || module.type() == jo.forge.engine.model.ModuleType.ANDROID_LIBRARY,
                 module.android().map(jo.forge.engine.model.AndroidFacet::targetSdk)
                         .orElse(-1),
-                new ResolutionResultCache(racineRésolutions),
+                new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progression);
+                progress);
         context.checkCancelled();
-        DependencyResolver.Result résultat = résolveur.resolve(module.name(), racines,
+        DependencyResolver.Result result = resolver.resolve(module.name(), roots,
                 ConflictPolicy.NEWEST);
-        if (résolveur.dernièreDepuisCache()) {
+        if (resolver.lastSinceCache()) {
             // Le graphe n'a pas été re-marché : sortie produite en relisant le cache
             // de résolution — l'état FROM_CACHE dit exactement ça à la coquille.
-            context.marquerDepuisCache();
-            context.logger().info(résultat.compileClasspath().size()
+            context.markSinceCache();
+            context.logger().info(result.compileClasspath().size()
                     + " dépendance(s) relue(s) du cache de résolution — aucune requête"
                     + " réseau");
         }
 
-        List<ClasspathFile.Entrée> compilation = new ArrayList<>();
-        résultat.compileClasspath().forEach(artefact -> compilation.add(
-                new ClasspathFile.Entrée(artefact.coordinate().toString(),
+        List<ClasspathFile.Entered> compilation = new ArrayList<>();
+        result.compileClasspath().forEach(artefact -> compilation.add(
+                new ClasspathFile.Entered(artefact.coordinate().toString(),
                         artefact.jar(), artefact.sha256(),
                         artefact.packaging(), artefact.exploded())));
-        List<ClasspathFile.Entrée> exécution = new ArrayList<>();
-        résultat.runtimeClasspath().forEach(artefact -> exécution.add(
-                new ClasspathFile.Entrée(artefact.coordinate().toString(),
+        List<ClasspathFile.Entered> execution = new ArrayList<>();
+        result.runtimeClasspath().forEach(artefact -> execution.add(
+                new ClasspathFile.Entered(artefact.coordinate().toString(),
                         artefact.jar(), artefact.sha256(),
                         artefact.packaging(), artefact.exploded())));
-        ClasspathFile.écrire(cheminClasspath(), compilation, exécution);
-        long aars = compilation.stream().filter(ClasspathFile.Entrée::estAar).count();
+        ClasspathFile.write(pathClasspath(), compilation, execution);
+        long aars = compilation.stream().filter(ClasspathFile.Entered::isAar).count();
         context.logger().info(compilation.size() + " dépendance(s) au classpath"
-                + " de compilation, " + exécution.size() + " à l'exécution"
+                + " de compilation, " + execution.size() + " à l'exécution"
                 + (aars > 0 ? " (dont " + aars + " AAR)" : "")
-                + (téléchargées.get() > 0
-                        ? ", " + téléchargées.get() + " téléchargée(s)"
+                + (downloaded.get() > 0
+                        ? ", " + downloaded.get() + " téléchargée(s)"
                         : ", cache complet"));
-        résoudreTests(context, racineDéps, racineRésolutions);
+        resolveTests(context, rootDeps, rootResolutions);
     }
 
     /**
@@ -236,44 +236,44 @@ public final class ResolveDependenciesTask implements Task {
      * test porte les entrées de compilation principales ET de test (les tests
      * voient tout, la compilation principale ne voit pas les tests).
      */
-    private void résoudreTests(TaskContext context, Path racineDéps,
-                               Path racineRésolutions) throws IOException {
-        if (racinesTest.isEmpty()) {
-            ClasspathFile.écrire(cheminClasspathTest(), List.of(), List.of());
+    private void resolveTests(TaskContext context, Path rootDeps,
+                               Path rootResolutions) throws IOException {
+        if (rootsTest.isEmpty()) {
+            ClasspathFile.write(pathClasspathTest(), List.of(), List.of());
             return;
         }
-        DependencyResolver résolveurTest = new DependencyResolver(dépôts,
-                new ResolverCache(racineDéps),
-                horsLigne,
-                avertissement -> context.logger().warn(avertissement),
+        DependencyResolver resolverTest = new DependencyResolver(repositories,
+                new ResolverCache(rootDeps),
+                offline,
+                warning -> context.logger().warn(warning),
                 module.type() == jo.forge.engine.model.ModuleType.APPLICATION
                         || module.type() == jo.forge.engine.model.ModuleType.ANDROID_LIBRARY,
                 module.android().map(jo.forge.engine.model.AndroidFacet::targetSdk)
                         .orElse(-1),
-                new ResolutionResultCache(racineRésolutions),
+                new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                new ProgressionTéléchargement() {
+                new DownloadProgress() {
                     // Résolution de test : silencieuse sur le canal — les
                     // téléchargements des dépendances principales l'ont déjà dit.
                 });
         try {
-            DependencyResolver.Result résultat = résolveurTest.resolve(
-                    module.name() + "-test", racinesTest, ConflictPolicy.NEWEST);
-            List<ClasspathFile.Entrée> entrées = new ArrayList<>();
-            if (Files.isRegularFile(cheminClasspath())) {
-                entrées.addAll(ClasspathFile.lireEntréesCompilation(cheminClasspath()));
+            DependencyResolver.Result result = resolverTest.resolve(
+                    module.name() + "-test", rootsTest, ConflictPolicy.NEWEST);
+            List<ClasspathFile.Entered> entries = new ArrayList<>();
+            if (Files.isRegularFile(pathClasspath())) {
+                entries.addAll(ClasspathFile.readEntriesCompilation(pathClasspath()));
             }
-            for (var artefact : résultat.compileClasspath()) {
-                entrées.add(new ClasspathFile.Entrée(artefact.coordinate().toString(),
+            for (var artefact : result.compileClasspath()) {
+                entries.add(new ClasspathFile.Entered(artefact.coordinate().toString(),
                         artefact.jar(), artefact.sha256(), artefact.packaging(),
                         artefact.exploded()));
             }
-            ClasspathFile.écrire(cheminClasspathTest(), entrées, entrées);
-            context.logger().info(résultat.compileClasspath().size()
+            ClasspathFile.write(pathClasspathTest(), entries, entries);
+            context.logger().info(result.compileClasspath().size()
                     + " dépendance(s) de test au classpath de test");
-        } catch (Exception échec) {
+        } catch (Exception failure) {
             throw new IllegalStateException("échec de résolution des dépendances"
-                    + " de test de " + module.name() + " : " + échec.getMessage(), échec);
+                    + " de test de " + module.name() + " : " + failure.getMessage(), failure);
         }
     }
 
@@ -281,28 +281,28 @@ public final class ResolveDependenciesTask implements Task {
      * Adapte la progression des téléchargements en événements structurés vers la
      * coquille — chaque fichier vu passer, jamais de silence réseau long.
      */
-    private static ProgressionTéléchargement progressionVersÉvénements(
-            TaskContext context, AtomicLong téléchargées) {
+    private static DownloadProgress progressToEvents(
+            TaskContext context, AtomicLong downloaded) {
         String buildId = context.buildId();
-        Consumer<BuildEvent.DownloadEvent> puits = context.téléchargements();
-        return new ProgressionTéléchargement() {
+        Consumer<BuildEvent.DownloadEvent> sink = context.downloads();
+        return new DownloadProgress() {
             @Override
-            public void début(String ressource, long totalAttendu) {
-                puits.accept(new BuildEvent.DownloadEvent(buildId,
-                        System.currentTimeMillis(), ressource, 0, totalAttendu, false));
+            public void start(String resource, long totalExpected) {
+                sink.accept(new BuildEvent.DownloadEvent(buildId,
+                        System.currentTimeMillis(), resource, 0, totalExpected, false));
             }
 
             @Override
-            public void avance(long lus, long total) {
-                puits.accept(new BuildEvent.DownloadEvent(buildId,
-                        System.currentTimeMillis(), "", lus, total, false));
+            public void ahead(long read, long total) {
+                sink.accept(new BuildEvent.DownloadEvent(buildId,
+                        System.currentTimeMillis(), "", read, total, false));
             }
 
             @Override
-            public void fin(String ressource, long octets) {
-                téléchargées.incrementAndGet();
-                puits.accept(new BuildEvent.DownloadEvent(buildId,
-                        System.currentTimeMillis(), ressource, octets, octets, true));
+            public void end(String resource, long bytes) {
+                downloaded.incrementAndGet();
+                sink.accept(new BuildEvent.DownloadEvent(buildId,
+                        System.currentTimeMillis(), resource, bytes, bytes, true));
             }
         };
     }
@@ -312,7 +312,7 @@ public final class ResolveDependenciesTask implements Task {
      *
      * @return {@code build/<module>/resolved/classpath.json}.
      */
-    public Path cheminClasspath() {
+    public Path pathClasspath() {
         return layout.root().resolve("build").resolve(module.name())
                 .resolve("resolved").resolve("classpath.json");
     }
@@ -322,7 +322,7 @@ public final class ResolveDependenciesTask implements Task {
      *
      * @return {@code build/<module>/resolved/classpath-test.json}.
      */
-    public Path cheminClasspathTest() {
+    public Path pathClasspathTest() {
         return layout.root().resolve("build").resolve(module.name())
                 .resolve("resolved").resolve("classpath-test.json");
     }
@@ -336,18 +336,18 @@ public final class ResolveDependenciesTask implements Task {
      * @param module    le module à câbler.
      * @return les racines (sans doublon, ordre stable).
      */
-    public static List<DependencyResolver.RootDependency> racinesDe(
+    public static List<DependencyResolver.RootDependency> rootsOf(
             Map<String, ForgeModule> modules, ForgeModule module) {
-        List<DependencyResolver.RootDependency> racines = new ArrayList<>();
-        for (ModuleDependency dépendance : module.dependencies()) {
-            if (dépendance instanceof ModuleDependency.MavenDependency maven) {
-                racines.add(new DependencyResolver.RootDependency(
+        List<DependencyResolver.RootDependency> roots = new ArrayList<>();
+        for (ModuleDependency dependency : module.dependencies()) {
+            if (dependency instanceof ModuleDependency.MavenDependency maven) {
+                roots.add(new DependencyResolver.RootDependency(
                         new Coordinate(maven.group(), maven.artifact(),
                                 maven.version()), maven.scope()));
             }
         }
-        exportedParFrères(modules, module, new java.util.HashSet<>(), racines);
-        return racines;
+        exportedPerBrothers(modules, module, new java.util.HashSet<>(), roots);
+        return roots;
     }
 
     /**
@@ -357,45 +357,45 @@ public final class ResolveDependenciesTask implements Task {
      * @param module le module à câbler.
      * @return les racines de test (sans doublon, ordre stable).
      */
-    public static List<DependencyResolver.RootDependency> racinesTestDe(
+    public static List<DependencyResolver.RootDependency> rootsTestOf(
             ForgeModule module) {
-        List<DependencyResolver.RootDependency> racines = new ArrayList<>();
-        for (ModuleDependency dépendance : module.testDependencies()) {
-            if (dépendance instanceof ModuleDependency.MavenDependency maven) {
-                racines.add(new DependencyResolver.RootDependency(
+        List<DependencyResolver.RootDependency> roots = new ArrayList<>();
+        for (ModuleDependency dependency : module.testDependencies()) {
+            if (dependency instanceof ModuleDependency.MavenDependency maven) {
+                roots.add(new DependencyResolver.RootDependency(
                         new Coordinate(maven.group(), maven.artifact(),
                                 maven.version()), maven.scope()));
             }
         }
-        return racines;
+        return roots;
     }
 
     /**
      * Ajoute les dépendances Maven exportées ({@code api}) par les modules frères dont
      * le module dépend, directement ou par export transitif.
      */
-    private static void exportedParFrères(Map<String, ForgeModule> modules,
-            ForgeModule module, java.util.Set<String> vus,
-            List<DependencyResolver.RootDependency> racines) {
-        if (!vus.add(module.name())) {
+    private static void exportedPerBrothers(Map<String, ForgeModule> modules,
+            ForgeModule module, java.util.Set<String> seen,
+            List<DependencyResolver.RootDependency> roots) {
+        if (!seen.add(module.name())) {
             return;
         }
-        for (ModuleDependency dépendance : module.dependencies()) {
-            if (dépendance instanceof ModuleDependency.ProjectDependency projet
-                    && projet.scope().exported()) {
-                ForgeModule frère = modules.get(projet.module());
-                if (frère == null) {
+        for (ModuleDependency dependency : module.dependencies()) {
+            if (dependency instanceof ModuleDependency.ProjectDependency project
+                    && project.scope().exported()) {
+                ForgeModule brother = modules.get(project.module());
+                if (brother == null) {
                     continue;
                 }
-                for (ModuleDependency depFrère : frère.dependencies()) {
-                    if (depFrère instanceof ModuleDependency.MavenDependency maven
-                            && depFrère.scope().exported()) {
-                        racines.add(new DependencyResolver.RootDependency(
+                for (ModuleDependency depBrother : brother.dependencies()) {
+                    if (depBrother instanceof ModuleDependency.MavenDependency maven
+                            && depBrother.scope().exported()) {
+                        roots.add(new DependencyResolver.RootDependency(
                                 new Coordinate(maven.group(), maven.artifact(),
                                         maven.version()), DependencyScope.API));
                     }
                 }
-                exportedParFrères(modules, frère, vus, racines);
+                exportedPerBrothers(modules, brother, seen, roots);
             }
         }
     }

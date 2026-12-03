@@ -100,35 +100,35 @@ public final class KotlinCompiler {
     public static final String TOOL = "kotlin-compiler";
 
     /** Classe du compilateur JVM (kotlin-compiler-embeddable). */
-    private static final String CLASSE_COMPILATEUR =
+    private static final String CLAZZ_COMPILER =
             "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler";
 
     /** Interface du collecteur de messages du compilateur. */
-    private static final String CLASSE_COLLECTEUR =
+    private static final String CLAZZ_COLLECTOR =
             "org.jetbrains.kotlin.cli.common.messages.MessageCollector";
 
     /** Conteneur de services (l'instance vide suffit à une compilation par lots). */
-    private static final String CLASSE_SERVICES = "org.jetbrains.kotlin.config.Services";
+    private static final String CLAZZ_SERVICES = "org.jetbrains.kotlin.config.Services";
 
     /**
      * Classe du registrar du plugin compilateur Compose (sonde de localisation
      * du jar sur le classpath du moteur, JVM de développement).
      */
-    private static final String CLASSE_REGISTRAR_COMPOSE =
+    private static final String CLAZZ_REGISTRAR_COMPOSED =
             "androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar";
 
     /** Classe marquant une dépendance Compose au classpath (l'activation du plugin). */
-    private static final String ENTRÉE_COMPOSABLE =
+    private static final String ENTERED_COMPOSABLE =
             "androidx/compose/runtime/Composable.class";
 
     /** Suffixe des sources Kotlin. */
-    private static final String SUFFIXE_KOTLIN = ".kt";
+    private static final String SUFFIXED_KOTLIN = ".kt";
 
     /** Suffixe des sources Java (compilation jointe : parsées, non émises). */
-    private static final String SUFFIXE_JAVA = ".java";
+    private static final String SUFFIXED_JAVA = ".java";
 
     /** Propriété publique du compilateur : garder l'environnement entre builds. */
-    private static final String PROPRIÉTÉ_KEEPALIVE = "kotlin.environment.keepalive";
+    private static final String PROPERTY_KEEPALIVE = "kotlin.environment.keepalive";
 
     private KotlinCompiler() {
     }
@@ -139,8 +139,8 @@ public final class KotlinCompiler {
      *
      * @return {@code true} si une compilation Kotlin est possible.
      */
-    public static boolean disponible() {
-        return classeCompilateur() != null;
+    public static boolean available() {
+        return clazzCompiler() != null;
     }
 
     /**
@@ -151,8 +151,8 @@ public final class KotlinCompiler {
      */
     public static String compilerVersion() {
         try {
-            Class<?> compilateur = Class.forName(CLASSE_COMPILATEUR);
-            String version = compilateur.getPackage().getImplementationVersion();
+            Class<?> compiler = Class.forName(CLAZZ_COMPILER);
+            String version = compiler.getPackage().getImplementationVersion();
             return version == null || version.isBlank() ? "inconnue" : version;
         } catch (ClassNotFoundException absent) {
             return "absent";
@@ -175,7 +175,7 @@ public final class KotlinCompiler {
      * @param engineHome racine du moteur installé (peut être null).
      * @return le chemin du jar dexé, ou null.
      */
-    public static Path jarComposant(Path engineHome) {
+    public static Path jarComponent(Path engineHome) {
         if (engineHome == null) {
             return null;
         }
@@ -195,14 +195,14 @@ public final class KotlinCompiler {
      * @param engineHome racine du moteur installé (peut être null).
      * @return le chemin du jar, ou null si le plugin est absent.
      */
-    public static Path jarComposePlugin(Path engineHome) {
+    public static Path jarComposedPlugin(Path engineHome) {
         if (engineHome != null) {
             Path jar = engineHome.resolve("lib").resolve("compose-compiler.jar");
             if (Files.isRegularFile(jar)) {
                 return jar;
             }
         }
-        return jarDeLaClasse(CLASSE_REGISTRAR_COMPOSE);
+        return jarOfClazz(CLAZZ_REGISTRAR_COMPOSED);
     }
 
     /**
@@ -216,22 +216,22 @@ public final class KotlinCompiler {
      * @param classpath entrées du classpath de compilation (jars, répertoires).
      * @return {@code true} si le runtime Compose y est.
      */
-    public static boolean moduleCompose(List<Path> classpath) {
-        for (Path entrée : classpath) {
-            if (entrée == null || !Files.exists(entrée)) {
+    public static boolean moduleComposed(List<Path> classpath) {
+        for (Path entered : classpath) {
+            if (entered == null || !Files.exists(entered)) {
                 continue;
             }
-            if (Files.isDirectory(entrée)) {
-                if (Files.exists(entrée.resolve(ENTRÉE_COMPOSABLE))) {
+            if (Files.isDirectory(entered)) {
+                if (Files.exists(entered.resolve(ENTERED_COMPOSABLE))) {
                     return true;
                 }
-            } else if (entrée.toString().endsWith(".jar")) {
+            } else if (entered.toString().endsWith(".jar")) {
                 try (java.util.zip.ZipFile zip =
-                        new java.util.zip.ZipFile(entrée.toFile())) {
-                    if (zip.getEntry(ENTRÉE_COMPOSABLE) != null) {
+                        new java.util.zip.ZipFile(entered.toFile())) {
+                    if (zip.getEntry(ENTERED_COMPOSABLE) != null) {
                         return true;
                     }
-                } catch (IOException illisible) {
+                } catch (IOException unreadable) {
                     // Jar illisible : la compilation le dira nommément.
                 }
             }
@@ -263,18 +263,18 @@ public final class KotlinCompiler {
      *                     le compilateur est absent (message actionnable).
      */
     public static CompileResult compiler(List<Path> sources, List<Path> sourcesJava,
-                                         List<Path> classpath, List<Path> plateforme,
-                                         Path jarCompilateur, List<Path> plugins,
+                                         List<Path> classpath, List<Path> platform,
+                                         Path jarCompiler, List<Path> plugins,
                                          Path outputDir,
-                                         int jvmCible, DiagnosticSink sink)
+                                         int jvmTarget, DiagnosticSink sink)
             throws IOException {
         Files.createDirectories(outputDir);
         if (sources.isEmpty()) {
             return new CompileResult(true, List.of("aucune source Kotlin à compiler"), 0);
         }
-        environnementPersistant();
-        Class<?> compilateur = classeCompilateur();
-        if (compilateur == null) {
+        environmentPersistant();
+        Class<?> compiler = clazzCompiler();
+        if (compiler == null) {
             String message = "compilateur Kotlin absent du moteur — installez le "
                     + "composant kotlin-compiler (assistant du moteur) ; sur la JVM "
                     + "de développement, il vient du classpath de test";
@@ -284,34 +284,34 @@ public final class KotlinCompiler {
 
         List<String> argumentsCli = new ArrayList<>(List.of(
                 "-nowarn", "-no-reflect", "-no-stdlib",
-                "-jvm-target", Integer.toString(jvmCible),
+                "-jvm-target", Integer.toString(jvmTarget),
                 "-d", outputDir.toString()));
-        List<Path> cheminComplet = new ArrayList<>(classpath);
-        cheminComplet.addAll(plateforme);
+        List<Path> pathComplete = new ArrayList<>(classpath);
+        pathComplete.addAll(platform);
         // Bibliothèque standard : elle vient TOUJOURS du classpath, jamais d'un
         // « Kotlin home » à deviner (c'est la recherche automatique qui tue le
         // compilateur sur ART). Le jar qui la porte (classpath de test, JVM) est
         // posé explicitement ; sur l'appareil, le module porte sa stdlib en
         // dépendance Maven — le chargeur d'ART ne sert pas les entrées .class
         // d'un jar dexé.
-        Path stdlib = jarDeLaClasse("kotlin.jvm.internal.Intrinsics");
+        Path stdlib = jarOfClazz("kotlin.jvm.internal.Intrinsics");
         if (stdlib != null) {
-            cheminComplet.add(stdlib);
+            pathComplete.add(stdlib);
         }
-        String stdlibAbsente = problèmeStdlib(stdlib, cheminComplet);
-        if (stdlibAbsente != null) {
+        String stdlibAbsent = problemStdlib(stdlib, pathComplete);
+        if (stdlibAbsent != null) {
             // AVERTISSEMENT, pas un échec : du Kotlin qui n'utilise que les
             // builtins (Int, String, Any…) compile sans stdlib — mais TOUTE
             // classe Kotlin référencera kotlin.jvm.internal.Intrinsics à
             // l'EXÉCUTION : le module doit porter sa stdlib pour tourner.
             sink.report(new Diagnostic(
                     jo.forge.api.BuildEvent.Severity.WARNING, "", 0, 0, null,
-                    stdlibAbsente, TOOL));
+                    stdlibAbsent, TOOL));
         }
         // Plate-forme : fournie (android.jar, ART compris) → le compilateur ne
         // cherchera pas de JDK hôte qui n'existe pas (motif du moteur de
         // référence : -no-jdk sur ART, la plate-forme est déjà au classpath).
-        if (EcjCompiler.surArt() || !plateforme.isEmpty()) {
+        if (EcjCompiler.onArt() || !platform.isEmpty()) {
             argumentsCli.add("-no-jdk");
         }
         // Maison Kotlin et racine de configuration IntelliJ (correctifs v0.2.11
@@ -323,16 +323,16 @@ public final class KotlinCompiler {
         // lui-même — un répertoire existant, ce que le bytecode exige.
         // L'option AVANCÉE prend la forme « = » (rapport appareil v0.2.12 :
         // « Advanced option value is passed in an obsolete form »).
-        Path maisonKotlin = null;
-        if (jarCompilateur != null && jarCompilateur.getParent() != null
-                && jarCompilateur.getParent().getParent() != null
-                && Files.isDirectory(jarCompilateur.getParent().getParent())) {
-            maisonKotlin = jarCompilateur.getParent().getParent();
+        Path homeKotlin = null;
+        if (jarCompiler != null && jarCompiler.getParent() != null
+                && jarCompiler.getParent().getParent() != null
+                && Files.isDirectory(jarCompiler.getParent().getParent())) {
+            homeKotlin = jarCompiler.getParent().getParent();
             argumentsCli.add("-kotlin-home");
-            argumentsCli.add(maisonKotlin.toString());
-            argumentsCli.add("-Xintellij-plugin-root=" + jarCompilateur);
+            argumentsCli.add(homeKotlin.toString());
+            argumentsCli.add("-Xintellij-plugin-root=" + jarCompiler);
         }
-        if (EcjCompiler.surArt() && maisonKotlin == null) {
+        if (EcjCompiler.onArt() && homeKotlin == null) {
             // Franchise du diagnostic (politique du projet) : sans maison
             // explicite sur ART, le compilateur mourra par l'auto-localisation
             // (jar dexé sans entrées .class) — autant le dire AVANT, avec la
@@ -345,7 +345,7 @@ public final class KotlinCompiler {
             sink.report(Diagnostic.error(TOOL, message));
             return new CompileResult(false, List.of("erreur : " + message), 1);
         }
-        if (EcjCompiler.surArt() && !ombreUnsafeActive()) {
+        if (EcjCompiler.onArt() && !shadowUnsafeActive()) {
             // Garde franche v0.2.13 : le jar du compilateur porte un conteneur
             // Unsafe dont l'initialiseur avide meurt sur ART (API cachée
             // copyMemory, rapport v0.2.12) — l'ombre tolérante vit dans
@@ -361,66 +361,66 @@ public final class KotlinCompiler {
             sink.report(Diagnostic.error(TOOL, message));
             return new CompileResult(false, List.of("erreur : " + message), 1);
         }
-        if (!cheminComplet.isEmpty()) {
+        if (!pathComplete.isEmpty()) {
             argumentsCli.add("-classpath");
             argumentsCli.add(String.join(java.io.File.pathSeparator,
-                    cheminComplet.stream().map(Path::toString).toList()));
+                    pathComplete.stream().map(Path::toString).toList()));
         }
         // Plugins compilateur (-Xplugin=jar) : le jar doit exister sur disque,
         // c'est de lui que kotlinc lit le descripteur de services. La forme « = »
         // est exigée (la forme à deux arguments crie « obsolete form »).
-        List<Path> pluginsPrésents = new ArrayList<>();
+        List<Path> pluginsPresent = new ArrayList<>();
         for (Path plugin : plugins) {
             if (plugin != null && Files.isRegularFile(plugin)) {
-                pluginsPrésents.add(plugin);
+                pluginsPresent.add(plugin);
             }
         }
-        for (Path plugin : pluginsPrésents) {
+        for (Path plugin : pluginsPresent) {
             argumentsCli.add("-Xplugin=" + plugin);
         }
         sources.forEach(source -> argumentsCli.add(source.toString()));
         sourcesJava.forEach(source -> argumentsCli.add(source.toString()));
 
-        Collecteur collecteur = new Collecteur(sink);
+        Collector collector = new Collector(sink);
         try {
-            Class<?> collecteurClasse = Class.forName(CLASSE_COLLECTEUR);
-            Class<?> services = Class.forName(CLASSE_SERVICES);
-            Object instance = compilateur.getDeclaredConstructor().newInstance();
-            Object servicesVides = services.getField("EMPTY").get(null);
-            Object collecteurProxy = Proxy.newProxyInstance(
-                    compilateur.getClassLoader(),
-                    new Class<?>[] {collecteurClasse},
-                    collecteur);
+            Class<?> collectorClazz = Class.forName(CLAZZ_COLLECTOR);
+            Class<?> services = Class.forName(CLAZZ_SERVICES);
+            Object instance = compiler.getDeclaredConstructor().newInstance();
+            Object servicesEmpty = services.getField("EMPTY").get(null);
+            Object collectorProxy = Proxy.newProxyInstance(
+                    compiler.getClassLoader(),
+                    new Class<?>[] {collectorClazz},
+                    collector);
 
             // Chaîne publique de CLITool (stable depuis 1.x) : createArguments(),
             // parseArguments(String[], arguments), exec(collecteur, services,
             // arguments) — tout est public, aucune API interne. Les paramètres
             // génériques sont EFFACÉS (CommonToolArguments) : les méthodes se
             // cherchent par forme, jamais par type exact de la sous-classe.
-            Object argumentsCompilateur = compilateur.getMethod("createArguments")
+            Object argumentsCompiler = compiler.getMethod("createArguments")
                     .invoke(instance);
-            Method analyse = méthodeParForme(compilateur, "parseArguments", 2,
-                    paramètres -> paramètres[0] == String[].class);
-            analyse.invoke(instance, argumentsCli.toArray(new String[0]),
-                    argumentsCompilateur);
-            Method exec = méthodeParForme(compilateur, "exec", 3, paramètres ->
-                    paramètres[0] == collecteurClasse && paramètres[1] == services);
-            Object code = exec.invoke(instance, collecteurProxy, servicesVides,
-                    argumentsCompilateur);
-            boolean succes = code != null && "OK".equals(((Enum<?>) code).name());
+            Method analysis = methodPerShape(compiler, "parseArguments", 2,
+                    parameters -> parameters[0] == String[].class);
+            analysis.invoke(instance, argumentsCli.toArray(new String[0]),
+                    argumentsCompiler);
+            Method exec = methodPerShape(compiler, "exec", 3, parameters ->
+                    parameters[0] == collectorClazz && parameters[1] == services);
+            Object code = exec.invoke(instance, collectorProxy, servicesEmpty,
+                    argumentsCompiler);
+            boolean success = code != null && "OK".equals(((Enum<?>) code).name());
             List<String> console = new ArrayList<>();
-            if (maisonKotlin != null) {
-                console.add("maison Kotlin : " + maisonKotlin
-                        + " ; configuration IntelliJ : " + jarCompilateur.getFileName());
+            if (homeKotlin != null) {
+                console.add("maison Kotlin : " + homeKotlin
+                        + " ; configuration IntelliJ : " + jarCompiler.getFileName());
             }
-            for (Path plugin : pluginsPrésents) {
+            for (Path plugin : pluginsPresent) {
                 console.add("plugin compilateur : " + plugin.getFileName());
             }
             console.add("kotlinc " + argumentsCli.size() + " argument(s), sortie : "
                     + ((Enum<?>) code).name());
-            return new CompileResult(succes, console, collecteur.erreurs);
-        } catch (Exception echec) {
-            Throwable cause = echec.getCause() != null ? echec.getCause() : echec;
+            return new CompileResult(success, console, collector.errors);
+        } catch (Exception failure) {
+            Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
             String message = "le compilateur Kotlin a échoué : " + cause.getMessage();
             sink.report(Diagnostic.error(TOOL, message));
             return new CompileResult(false, List.of("erreur : " + message), 1);
@@ -432,20 +432,20 @@ public final class KotlinCompiler {
      * prédicat) — les signatures génériques de CLITool sont effacées, un getMethod
      * par type exact échouerait selon la version du compilateur.
      */
-    private static Method méthodeParForme(Class<?> classe, String nom, int paramètres,
-                                          java.util.function.Predicate<Class<?>[]> forme)
+    private static Method methodPerShape(Class<?> clazz, String name, int parameters,
+                                          java.util.function.Predicate<Class<?>[]> shape)
             throws NoSuchMethodException {
-        for (Method méthode : classe.getMethods()) {
-            if (!nom.equals(méthode.getName())
-                    || méthode.getParameterCount() != paramètres) {
+        for (Method method : clazz.getMethods()) {
+            if (!name.equals(method.getName())
+                    || method.getParameterCount() != parameters) {
                 continue;
             }
-            if (forme.test(méthode.getParameterTypes())) {
-                return méthode;
+            if (shape.test(method.getParameterTypes())) {
+                return method;
             }
         }
-        throw new NoSuchMethodException(nom + "(" + paramètres
-                + " paramètres, forme attendue) introuvable sur " + classe.getName()
+        throw new NoSuchMethodException(name + "(" + parameters
+                + " paramètres, forme attendue) introuvable sur " + clazz.getName()
                 + " — version de kotlin-compiler inattendue");
     }
 
@@ -455,8 +455,8 @@ public final class KotlinCompiler {
      * @param chemin fichier à tester.
      * @return {@code true} pour un {@code .kt}.
      */
-    public static boolean estSourceKotlin(Path chemin) {
-        return chemin.getFileName().toString().endsWith(SUFFIXE_KOTLIN);
+    public static boolean isSourceKotlin(Path path) {
+        return path.getFileName().toString().endsWith(SUFFIXED_KOTLIN);
     }
 
     /**
@@ -465,8 +465,8 @@ public final class KotlinCompiler {
      * @param chemin fichier à tester.
      * @return {@code true} pour un {@code .java}.
      */
-    public static boolean estSourceJava(Path chemin) {
-        return chemin.getFileName().toString().endsWith(SUFFIXE_JAVA);
+    public static boolean isSourceJava(Path path) {
+        return path.getFileName().toString().endsWith(SUFFIXED_JAVA);
     }
 
     /**
@@ -480,13 +480,13 @@ public final class KotlinCompiler {
      * @param classpath    classpath de compilation complet (plate-forme comprise).
      * @return le message d'erreur, ou null si la stdlib est présente.
      */
-    static String problèmeStdlib(Path stdlibMoteur, List<Path> classpath) {
-        if (stdlibMoteur != null) {
+    static String problemStdlib(Path stdlibEngine, List<Path> classpath) {
+        if (stdlibEngine != null) {
             return null;
         }
-        for (Path entrée : classpath) {
-            String nom = entrée.getFileName().toString();
-            if (nom.endsWith(".jar") && nom.startsWith("kotlin-stdlib")) {
+        for (Path entered : classpath) {
+            String name = entered.getFileName().toString();
+            if (name.endsWith(".jar") && name.startsWith("kotlin-stdlib")) {
                 return null;
             }
         }
@@ -504,9 +504,9 @@ public final class KotlinCompiler {
      * moteur de référence, KotlinEnvironmentKeepAlive). Idempotente, ne remplace
      * jamais un choix explicite de l'hôte.
      */
-    private static void environnementPersistant() {
-        if (System.getProperty(PROPRIÉTÉ_KEEPALIVE) == null) {
-            System.setProperty(PROPRIÉTÉ_KEEPALIVE, "true");
+    private static void environmentPersistant() {
+        if (System.getProperty(PROPERTY_KEEPALIVE) == null) {
+            System.setProperty(PROPERTY_KEEPALIVE, "true");
         }
     }
 
@@ -518,30 +518,30 @@ public final class KotlinCompiler {
      * @param nomCanonique classe à chercher (ex. {@code kotlin.jvm.internal.Intrinsics}).
      * @return le chemin du jar, ou {@code null} si le chargeur ne l'expose pas.
      */
-    static Path jarDeLaClasse(String nomCanonique) {
+    static Path jarOfClazz(String nameCanonical) {
         try {
-            java.net.URL ressource = KotlinCompiler.class.getClassLoader().getResource(
-                    nomCanonique.replace('.', '/') + ".class");
-            if (ressource == null || !"jar".equals(ressource.getProtocol())) {
+            java.net.URL resource = KotlinCompiler.class.getClassLoader().getResource(
+                    nameCanonical.replace('.', '/') + ".class");
+            if (resource == null || !"jar".equals(resource.getProtocol())) {
                 return null;
             }
-            String chemin = ressource.getPath();
-            int séparateur = chemin.indexOf("!/");
-            if (séparateur <= 0) {
+            String path = resource.getPath();
+            int separator = path.indexOf("!/");
+            if (separator <= 0) {
                 return null;
             }
-            String brut = chemin.substring(0, séparateur);
+            String raw = path.substring(0, separator);
             // Le chemin d'une URL jar EMBARQUE le schéma interne (« file:/… ») :
             // le retirer, sinon Path.of fabrique un chemin inexistant. Le bug —
             // concret, trouvé par la sonde du worker de test v0.2.11 — faisait
             // renvoyer null PARTOUT, même sur la JVM : la stdlib n'était jamais
             // posée au classpath de compilation, seuls les builtins (chargés du
             // chargeur, pas d'un « home ») permettaient de compiler.
-            if (brut.startsWith("file:")) {
-                brut = brut.substring("file:".length());
+            if (raw.startsWith("file:")) {
+                raw = raw.substring("file:".length());
             }
             Path jar = Path.of(java.net.URLDecoder.decode(
-                    brut, java.nio.charset.StandardCharsets.UTF_8));
+                    raw, java.nio.charset.StandardCharsets.UTF_8));
             return java.nio.file.Files.isRegularFile(jar) ? jar : null;
         } catch (Exception introuvable) {
             return null;
@@ -549,9 +549,9 @@ public final class KotlinCompiler {
     }
 
     /** Classe du compilateur, ou {@code null} si absente. */
-    private static Class<?> classeCompilateur() {
+    private static Class<?> clazzCompiler() {
         try {
-            return Class.forName(CLASSE_COMPILATEUR);
+            return Class.forName(CLAZZ_COMPILER);
         } catch (ClassNotFoundException absent) {
             return null;
         }
@@ -565,13 +565,13 @@ public final class KotlinCompiler {
      * JVM, l'originale fonctionne et l'ombre n'a rien à sauver… mais elle est
      * quand même première, et les tests la traversent).
      */
-    private static boolean ombreUnsafeActive() {
+    private static boolean shadowUnsafeActive() {
         try {
-            Class<?> ombre = Class.forName(
+            Class<?> shadow = Class.forName(
                     "org.jetbrains.kotlin.com.intellij.util.containers.Unsafe");
-            ombre.getField("OMBRE_FORGE");
+            shadow.getField("OMBRE_FORGE");
             return true;
-        } catch (Throwable pasLOmbre) {
+        } catch (Throwable stepShadow) {
             return false;
         }
     }
@@ -581,59 +581,59 @@ public final class KotlinCompiler {
      * (sévérité, fichier, ligne, colonne — lus par réflexion sur l'emplacement
      * réel du compilateur), la console texte reste en secours.
      */
-    private static final class Collecteur implements InvocationHandler {
+    private static final class Collector implements InvocationHandler {
 
         private final DiagnosticSink sink;
-        private int erreurs;
+        private int errors;
 
-        Collecteur(DiagnosticSink sink) {
+        Collector(DiagnosticSink sink) {
             this.sink = sink;
         }
 
         @Override
-        public Object invoke(Object proxy, Method méthode, Object[] arguments) {
-            if (!"report".equals(méthode.getName()) || arguments == null
+        public Object invoke(Object proxy, Method method, Object[] arguments) {
+            if (!"report".equals(method.getName()) || arguments == null
                     || arguments.length < 2) {
-                if ("hasErrors".equals(méthode.getName())) {
-                    return erreurs > 0;
+                if ("hasErrors".equals(method.getName())) {
+                    return errors > 0;
                 }
                 return null; // clearErrors et défauts : rien à faire.
             }
-            String sévérité = String.valueOf(arguments[0]);
-            String texte = String.valueOf(arguments[1]);
+            String severity = String.valueOf(arguments[0]);
+            String text = String.valueOf(arguments[1]);
             Position position = position(
                     arguments.length > 2 ? arguments[2] : null);
-            if (sévérité.startsWith("ERROR")) {
-                erreurs++;
+            if (severity.startsWith("ERROR")) {
+                errors++;
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.ERROR,
-                        position.fichier(), position.ligne(), position.colonne(),
-                        "kotlinc", texte, TOOL));
-            } else if (sévérité.startsWith("WARNING")
-                    || sévérité.startsWith("STRONG_WARNING")) {
+                        position.file(), position.line(), position.column(),
+                        "kotlinc", text, TOOL));
+            } else if (severity.startsWith("WARNING")
+                    || severity.startsWith("STRONG_WARNING")) {
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.WARNING,
-                        position.fichier(), position.ligne(), position.colonne(),
-                        "kotlinc", texte, TOOL));
-            } else if (sévérité.startsWith("EXCEPTION")) {
+                        position.file(), position.line(), position.column(),
+                        "kotlinc", text, TOOL));
+            } else if (severity.startsWith("EXCEPTION")) {
                 // R6 (constat L-8) : une EXCEPTION du compilateur est une
                 // erreur INTERNE — jamais rétrogradée en info invisible au
                 // niveau par défaut.
-                erreurs++;
+                errors++;
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.ERROR,
-                        position.fichier(), position.ligne(), position.colonne(),
-                        "kotlinc", "exception du compilateur : " + texte, TOOL));
-            } else if (!"INFO".equals(sévérité) && !"LOGGING".equals(sévérité)) {
+                        position.file(), position.line(), position.column(),
+                        "kotlinc", "exception du compilateur : " + text, TOOL));
+            } else if (!"INFO".equals(severity) && !"LOGGING".equals(severity)) {
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.INFO,
-                        position.fichier(), position.ligne(), position.colonne(),
-                        "kotlinc", texte, TOOL));
+                        position.file(), position.line(), position.column(),
+                        "kotlinc", text, TOOL));
             }
             return null;
         }
 
         /** Position d'un diagnostic (fichier vide et zéros si non localisé). */
-        private record Position(String fichier, int ligne, int colonne) {
+        private record Position(String file, int line, int column) {
 
             Position {
-                fichier = fichier == null ? "" : fichier;
+                file = file == null ? "" : file;
             }
         }
 
@@ -641,19 +641,19 @@ public final class KotlinCompiler {
          * Position (fichier, ligne, colonne) d'un emplacement de compilateur, lue
          * par réflexion — {@code CompilerMessageLocation.getPath()/getLine()/getColumn()}.
          */
-        private static Position position(Object emplacement) {
-            if (emplacement == null) {
+        private static Position position(Object location) {
+            if (location == null) {
                 return new Position("", 0, 0);
             }
             try {
-                String fichier = (String) emplacement.getClass()
-                        .getMethod("getPath").invoke(emplacement);
-                int ligne = (int) emplacement.getClass()
-                        .getMethod("getLine").invoke(emplacement);
-                int colonne = (int) emplacement.getClass()
-                        .getMethod("getColumn").invoke(emplacement);
-                return new Position(fichier, Math.max(0, ligne), Math.max(0, colonne));
-            } catch (Exception illisible) {
+                String file = (String) location.getClass()
+                        .getMethod("getPath").invoke(location);
+                int line = (int) location.getClass()
+                        .getMethod("getLine").invoke(location);
+                int column = (int) location.getClass()
+                        .getMethod("getColumn").invoke(location);
+                return new Position(file, Math.max(0, line), Math.max(0, column));
+            } catch (Exception unreadable) {
                 return new Position("", 0, 0); // Emplacement non localisé.
             }
         }

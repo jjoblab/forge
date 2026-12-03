@@ -39,8 +39,8 @@ public final class CompileJavaTask implements Task {
     private final ProjectLayout layout;
     private final List<String> compileDependencies;
     private final List<Path> classpathDirs;
-    private final List<Path> sourcesSupplémentaires;
-    private final List<Path> plateforme;
+    private final List<Path> sourcesAdditional;
+    private final List<Path> platform;
     private final Path classpathFile;
 
     /**
@@ -62,14 +62,14 @@ public final class CompileJavaTask implements Task {
      */
     public CompileJavaTask(ForgeModule module, ProjectLayout layout,
                            List<String> compileDependencies, List<Path> classpathDirs,
-                           List<Path> sourcesSupplémentaires,
-                           List<Path> plateforme, Path classpathFile) {
+                           List<Path> sourcesAdditional,
+                           List<Path> platform, Path classpathFile) {
         this.module = module;
         this.layout = layout;
         this.compileDependencies = List.copyOf(compileDependencies);
         this.classpathDirs = List.copyOf(classpathDirs);
-        this.sourcesSupplémentaires = List.copyOf(sourcesSupplémentaires);
-        this.plateforme = List.copyOf(plateforme);
+        this.sourcesAdditional = List.copyOf(sourcesAdditional);
+        this.platform = List.copyOf(platform);
         this.classpathFile = classpathFile;
     }
 
@@ -80,27 +80,27 @@ public final class CompileJavaTask implements Task {
 
     @Override
     public List<String> dependencies() {
-        List<String> dépendances = new ArrayList<>(compileDependencies);
-        dépendances.add(module.name() + ":resolveDependencies");
-        return dépendances;
+        List<String> dependencies = new ArrayList<>(compileDependencies);
+        dependencies.add(module.name() + ":resolveDependencies");
+        return dependencies;
     }
 
     @Override
     public TaskIO io() {
-        List<Path> entrees = new ArrayList<>(layout.existingSourceDirs(module));
-        entrees.addAll(classpathDirs);
+        List<Path> entries = new ArrayList<>(layout.existingSourceDirs(module));
+        entries.addAll(classpathDirs);
         // Les sources GÉNÉRÉES (R, BuildConfig, liaisons) participent à
         // l'empreinte PAR LEUR CONTENU : un BuildConfig modifié, un layout
         // renommé ou une ressource ajoutée recompile le module, même sans
         // toucher une seule source écrite à la main (v0.2.18 — l'oracle ne
         // voit que les entrées déclarées, re-exécuter la tâche génératrice
         // ne suffit pas).
-        entrees.addAll(sourcesSupplémentaires);
+        entries.addAll(sourcesAdditional);
         // La plate-forme participe à l'empreinte PAR SON CONTENU : un composant
         // platform mis à jour recompile les modules qui l'utilisent.
-        List<Path> fichiers = new ArrayList<>(List.of(classpathFile));
-        fichiers.addAll(plateforme);
-        return new TaskIO(fichiers, entrees,
+        List<Path> files = new ArrayList<>(List.of(classpathFile));
+        files.addAll(platform);
+        return new TaskIO(files, entries,
                 Map.of("release", Integer.toString(module.javaRelease()),
                         "compilateur", "ecj:" + EcjCompiler.compilerVersion()),
                 List.of(layout.classesDir(module.name())), TASK_VERSION);
@@ -109,40 +109,40 @@ public final class CompileJavaTask implements Task {
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
-        List<Path> sources = collecteSources();
+        List<Path> sources = collectionSources();
         // Sources générées (R d'un module Android) : collectées comme les sources
         // propres, si elles existent déjà (premier build : la tâche génératrice
         // précède celle-ci dans le graphe).
-        for (Path générée : sourcesSupplémentaires) {
-            if (Files.isDirectory(générée)) {
-                try (Stream<Path> parcours = Files.walk(générée)) {
-                    parcours.filter(Files::isRegularFile)
+        for (Path generated : sourcesAdditional) {
+            if (Files.isDirectory(generated)) {
+                try (Stream<Path> walk = Files.walk(generated)) {
+                    walk.filter(Files::isRegularFile)
                             .filter(p -> p.getFileName().toString().endsWith(".java"))
                             .forEach(sources::add);
                 }
                 sources.sort(Path::compareTo);
             }
         }
-        Path sortie = layout.classesDir(module.name());
+        Path exited = layout.classesDir(module.name());
         if (sources.isEmpty()) {
-            Files.createDirectories(sortie);
+            Files.createDirectories(exited);
             context.logger().info("aucune source Java — rien à compiler");
             return;
         }
         context.logger().debug(sources.size() + " fichiers à compiler");
         List<Path> classpath = new ArrayList<>(classpathDirs);
         if (Files.isRegularFile(classpathFile)) {
-            classpath.addAll(ClasspathFile.lireJarsCompilation(classpathFile));
+            classpath.addAll(ClasspathFile.readJarsCompilation(classpathFile));
         }
-        EcjCompiler.CompileResult resultat = EcjCompiler.compile(sources, classpath,
-                plateforme, sortie, module.javaRelease(), context.diagnostics());
-        for (String ligne : resultat.consoleLines()) {
-            context.logger().debug(ligne);
+        EcjCompiler.CompileResult result = EcjCompiler.compile(sources, classpath,
+                platform, exited, module.javaRelease(), context.diagnostics());
+        for (String line : result.consoleLines()) {
+            context.logger().debug(line);
         }
         context.checkCancelled();
-        if (!resultat.success()) {
+        if (!result.success()) {
             throw new IllegalStateException("échec de compilation de " + module.name()
-                    + " : " + nombreErreurs(resultat) + " — voir les diagnostics");
+                    + " : " + countErrors(result) + " — voir les diagnostics");
         }
     }
 
@@ -150,8 +150,8 @@ public final class CompileJavaTask implements Task {
      * Compte des erreurs pour le message d'échec (les diagnostics détaillés sont
      * déjà partis dans le puits).
      */
-    private String nombreErreurs(EcjCompiler.CompileResult resultat) {
-        return resultat.errorCount() > 0 ? resultat.errorCount() + " erreur(s)"
+    private String countErrors(EcjCompiler.CompileResult result) {
+        return result.errorCount() > 0 ? result.errorCount() + " erreur(s)"
                 : "erreurs";
     }
 
@@ -159,17 +159,17 @@ public final class CompileJavaTask implements Task {
      * Collecte les fichiers {@code .java} des répertoires sources, triés (déterminisme
      * des diagnostics et de l'ordre de compilation).
      */
-    private List<Path> collecteSources() throws IOException {
-        List<Path> fichiers = new ArrayList<>();
+    private List<Path> collectionSources() throws IOException {
+        List<Path> files = new ArrayList<>();
         for (Path dir : layout.existingSourceDirs(module)) {
-            try (Stream<Path> parcours = Files.walk(dir)) {
-                parcours.filter(Files::isRegularFile)
+            try (Stream<Path> walk = Files.walk(dir)) {
+                walk.filter(Files::isRegularFile)
                         .filter(p -> p.getFileName().toString().endsWith(".java"))
-                        .forEach(fichiers::add);
+                        .forEach(files::add);
             }
         }
-        fichiers.sort(Path::compareTo);
-        return fichiers;
+        files.sort(Path::compareTo);
+        return files;
     }
 
     /**

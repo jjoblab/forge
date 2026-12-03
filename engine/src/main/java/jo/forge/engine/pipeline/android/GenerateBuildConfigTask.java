@@ -61,92 +61,92 @@ public final class GenerateBuildConfigTask implements Task {
 
     @Override
     public TaskIO io() {
-        AndroidFacet facette = module.android().orElseThrow();
+        AndroidFacet facet = module.android().orElseThrow();
         // La source générée EST l'empreinte : rien d'autre ne peut l'invalider.
         return new TaskIO(List.of(), List.of(),
                 Map.of("source", source()),
-                List.of(sortie()), TASK_VERSION);
+                List.of(exited()), TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
-        Path sortie = sortie();
-        régénérerProprement(sortie);
-        AndroidFacet facette = module.android().orElseThrow();
-        Path paquet = sortie.resolve(facette.namespace().replace('.', '/'));
-        Files.createDirectories(paquet);
-        Files.writeString(paquet.resolve("BuildConfig.java"), source());
+        Path exited = exited();
+        regenerateCleanly(exited);
+        AndroidFacet facet = module.android().orElseThrow();
+        Path pkg = exited.resolve(facet.namespace().replace('.', '/'));
+        Files.createDirectories(pkg);
+        Files.writeString(pkg.resolve("BuildConfig.java"), source());
         context.logger().info("BuildConfig généré -> "
-                + facette.namespace() + ".BuildConfig ("
-                + (champComptage()) + " champ(s))");
+                + facet.namespace() + ".BuildConfig ("
+                + (fieldComptage()) + " champ(s))");
     }
 
     /** Le nombre de champs de la classe (journal). */
-    private int champComptage() {
-        AndroidFacet facette = module.android().orElseThrow();
+    private int fieldComptage() {
+        AndroidFacet facet = module.android().orElseThrow();
         return 3 + (application ? 2 : 0)
-                + facette.buildConfigFields().size();
+                + facet.buildConfigFields().size();
     }
 
     /** Répertoire de sortie (racine de sources Java). */
-    Path sortie() {
+    Path exited() {
         return layout.buildDir(module.name()).resolve("generated")
                 .resolve("buildConfig");
     }
 
     /** La source Java de la classe BuildConfig. */
     private String source() {
-        AndroidFacet facette = module.android().orElseThrow();
-        StringBuilder texte = new StringBuilder();
-        texte.append("/**\n * Fichier généré automatiquement. NE PAS MODIFIER.\n */\n");
-        texte.append("package ").append(facette.namespace()).append(";\n\n");
-        texte.append("public final class BuildConfig {\n");
+        AndroidFacet facet = module.android().orElseThrow();
+        StringBuilder text = new StringBuilder();
+        text.append("/**\n * Fichier généré automatiquement. NE PAS MODIFIER.\n */\n");
+        text.append("package ").append(facet.namespace()).append(";\n\n");
+        text.append("public final class BuildConfig {\n");
         // DEBUG n'est pas une constante repliée : le moteur ne produit que des
         // builds signés debug (signature de production consignée), la valeur
         // dit la vérité de CE build.
-        texte.append("  public static final boolean DEBUG = "
+        text.append("  public static final boolean DEBUG = "
                 + "Boolean.parseBoolean(\"true\");\n");
         if (application) {
-            texte.append("  public static final String APPLICATION_ID = ")
-                    .append(quoter(facette.applicationIdEffectif())).append(";\n");
+            text.append("  public static final String APPLICATION_ID = ")
+                    .append(quoter(facet.applicationIdEffective())).append(";\n");
         } else {
-            texte.append("  public static final String LIBRARY_PACKAGE_NAME = ")
-                    .append(quoter(facette.namespace())).append(";\n");
+            text.append("  public static final String LIBRARY_PACKAGE_NAME = ")
+                    .append(quoter(facet.namespace())).append(";\n");
         }
-        texte.append("  public static final String BUILD_TYPE = \"debug\";\n");
+        text.append("  public static final String BUILD_TYPE = \"debug\";\n");
         if (application) {
-            texte.append("  public static final int VERSION_CODE = ")
-                    .append(facette.versionCode()).append(";\n");
-            texte.append("  public static final String VERSION_NAME = ")
-                    .append(quoter(facette.versionName())).append(";\n");
+            text.append("  public static final int VERSION_CODE = ")
+                    .append(facet.versionCode()).append(";\n");
+            text.append("  public static final String VERSION_NAME = ")
+                    .append(quoter(facet.versionName())).append(";\n");
         }
-        for (AndroidFacet.BuildConfigField champ : facette.buildConfigFields()) {
-            texte.append("  public static final ").append(champ.type())
-                    .append(' ').append(champ.name()).append(" = ")
-                    .append(champ.value()).append(";\n");
+        for (AndroidFacet.BuildConfigField field : facet.buildConfigFields()) {
+            text.append("  public static final ").append(field.type())
+                    .append(' ').append(field.name()).append(" = ")
+                    .append(field.value()).append(";\n");
         }
-        texte.append("}\n");
-        return texte.toString();
+        text.append("}\n");
+        return text.toString();
     }
 
     /** Un littéral de chaîne Java, échappé. */
-    private static String quoter(String valeur) {
-        return "\"" + valeur.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    private static String quoter(String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
     /** Vide le répertoire de sortie : un champ retiré ne doit pas survivre. */
-    private static void régénérerProprement(Path sortie) throws IOException {
-        if (!Files.isDirectory(sortie)) {
+    private static void regenerateCleanly(Path exited) throws IOException {
+        if (!Files.isDirectory(exited)) {
             return;
         }
-        try (Stream<Path> parcours = Files.walk(sortie)) {
-            parcours.sorted(java.util.Comparator.reverseOrder())
+        try (Stream<Path> walk = Files.walk(exited)) {
+            walk.sorted(java.util.Comparator.reverseOrder())
                     .forEach(p -> {
                         try {
                             Files.deleteIfExists(p);
-                        } catch (IOException échec) {
-                            throw new java.io.UncheckedIOException(échec);
+                        } catch (IOException failure) {
+                            throw new java.io.UncheckedIOException(failure);
                         }
                     });
         }

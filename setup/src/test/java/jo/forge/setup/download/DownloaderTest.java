@@ -37,92 +37,92 @@ class DownloaderTest {
     @TempDir
     Path tempDir;
 
-    private HttpServer serveur;
+    private HttpServer server;
     private Path downloadsDir;
     private byte[] contenuArchive;
 
     @BeforeEach
-    void demarrerServeur() throws IOException {
+    void startServer() throws IOException {
         downloadsDir = tempDir.resolve("downloads");
-        contenuArchive = new byte[300_000];
+        contenuArchive = new byte[300000];
         for (int i = 0; i < contenuArchive.length; i++) {
             contenuArchive[i] = (byte) (i * 31);
         }
 
-        serveur = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        serveur.start();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.start();
     }
 
     @AfterEach
-    void arreterServeur() {
-        serveur.stop(0);
+    void stopServer() {
+        server.stop(0);
     }
 
     /**
      * Téléchargeur câblé pour le serveur HTTP local des tests (schéma http accepté par
      * le constructeur de test ; la production reste en HTTPS strict).
      */
-    private Downloader telechargeurLocal() {
+    private Downloader downloaderLocal() {
         return new Downloader(downloadsDir, java.util.Set.of("http", "https"));
     }
 
     /**
      * Enregistre un contexte qui coupe la connexion à mi-parcours (simule une coupure).
      */
-    private AtomicInteger enregistrerContenu(byte[] contenu, int couperApresOctets,
-                                             int nombreDeCoupages) {
-        AtomicInteger coupures = new AtomicInteger();
-        serveur.createContext("/archive", exchange -> {
+    private AtomicInteger saveContenu(byte[] contenu, int cutAfterBytes,
+                                             int countOfCoupages) {
+        AtomicInteger cuts = new AtomicInteger();
+        server.createContext("/archive", exchange -> {
             String range = exchange.getRequestHeaders().getFirst("Range");
-            long debut = 0;
+            long start = 0;
             if (range != null && range.startsWith("bytes=")) {
-                debut = Long.parseLong(range.substring("bytes=".length())
+                start = Long.parseLong(range.substring("bytes=".length())
                         .replace("-", ""));
             }
-            if (debut == 0 && coupures.getAndIncrement() < nombreDeCoupages) {
+            if (start == 0 && cuts.getAndIncrement() < countOfCoupages) {
                 // Première tentative : envoi partiel puis coupure brutale.
-                ecrireReponse(exchange, contenu, 0, couperApresOctets, 206,
+                writeResponse(exchange, contenu, 0, cutAfterBytes, 206,
                         contenu.length);
                 return;
             }
             if (range != null) {
-                ecrireReponse(exchange, contenu, debut, contenu.length, 206,
+                writeResponse(exchange, contenu, start, contenu.length, 206,
                         contenu.length);
             } else {
-                ecrireReponse(exchange, contenu, 0, contenu.length, 200, contenu.length);
+                writeResponse(exchange, contenu, 0, contenu.length, 200, contenu.length);
             }
         });
-        return coupures;
+        return cuts;
     }
 
-    private void ecrireReponse(HttpExchange exchange, byte[] contenu, long debut,
-                               long fin, int code, long total) throws IOException {
+    private void writeResponse(HttpExchange exchange, byte[] contenu, long start,
+                               long end, int code, long total) throws IOException {
         exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
         if (code == 206) {
             exchange.getResponseHeaders().set("Content-Range",
-                    "bytes " + debut + "-" + (fin - 1) + "/" + total);
+                    "bytes " + start + "-" + (end - 1) + "/" + total);
         }
-        long longueur = fin - debut;
-        exchange.sendResponseHeaders(code, longueur);
-        try (OutputStream sortie = exchange.getResponseBody()) {
-            sortie.write(contenu, (int) debut, (int) longueur);
+        long length = end - start;
+        exchange.sendResponseHeaders(code, length);
+        try (OutputStream exited = exchange.getResponseBody()) {
+            exited.write(contenu, (int) start, (int) length);
         }
     }
 
-    private ComponentManifest composant(String sha256, int taille) {
-        return new ComponentManifest("moteur", "0.1.0", taille, sha256,
-                List.of("http://127.0.0.1:" + serveur.getAddress().getPort()
+    private ComponentManifest component(String sha256, int size) {
+        return new ComponentManifest("moteur", "0.1.0", size, sha256,
+                List.of("http://127.0.0.1:" + server.getAddress().getPort()
                         + "/archive"), List.of("all"), 1, List.of());
     }
 
     @Test
-    void telechargementComplet() throws IOException {
-        enregistrerContenu(contenuArchive, Integer.MAX_VALUE, 0);
-        String somme = jo.forge.setup.util.Files2.sha256(
-                ecrireTemporaire(contenuArchive));
-        ComponentManifest composant = composant(somme, contenuArchive.length);
+    void downloadComplete() throws IOException {
+        saveContenu(contenuArchive, Integer.MAX_VALUE, 0);
+        String sum = jo.forge.setup.util.Files2.sha256(
+                writeTemporary(contenuArchive));
+        ComponentManifest component = component(sum, contenuArchive.length);
 
-        Path archive = telechargeurLocal().download(composant, null,
+        Path archive = downloaderLocal().download(component, null,
                 new CancellationToken());
 
         assertEquals(contenuArchive.length, Files.size(archive));
@@ -130,115 +130,115 @@ class DownloaderTest {
     }
 
     @Test
-    void repriseApresCoupure() throws IOException {
+    void resumeAfterCut() throws IOException {
         // Requête 1 : Content-Length complet, connexion coupée à 100 000 octets —
         // l'appel échoue et le partiel est conservé ; un second appel reprend par Range.
-        AtomicInteger etat = new AtomicInteger(0);
-        serveur.createContext("/archive", exchange -> {
+        AtomicInteger state = new AtomicInteger(0);
+        server.createContext("/archive", exchange -> {
             String range = exchange.getRequestHeaders().getFirst("Range");
-            int appel = etat.getAndIncrement();
-            if (range == null && appel == 0) {
-                ecrirePuisCouper(exchange, contenuArchive, 100_000);
+            int call = state.getAndIncrement();
+            if (range == null && call == 0) {
+                writeThenCut(exchange, contenuArchive, 100000);
                 return;
             }
-            long debut = range == null ? 0
+            long start = range == null ? 0
                     : Long.parseLong(range.substring("bytes=".length()).replace("-", ""));
-            ecrireReponse(exchange, contenuArchive, debut, contenuArchive.length, 206,
+            writeResponse(exchange, contenuArchive, start, contenuArchive.length, 206,
                     contenuArchive.length);
         });
-        String somme = jo.forge.setup.util.Files2.sha256(
-                ecrireTemporaire(contenuArchive));
-        ComponentManifest composant = composant(somme, contenuArchive.length);
-        Downloader telechargeur = telechargeurLocal();
+        String sum = jo.forge.setup.util.Files2.sha256(
+                writeTemporary(contenuArchive));
+        ComponentManifest component = component(sum, contenuArchive.length);
+        Downloader downloader = downloaderLocal();
 
         // Premier appel : coupure puis panne du miroir → échec, partiel conservé.
         assertThrows(InstallException.class, () ->
-                telechargeur.download(composant, null, new CancellationToken()));
+                downloader.download(component, null, new CancellationToken()));
         assertTrue(Files.exists(downloadsDir.resolve("moteur-0.1.0.zip.part")),
                 "le partiel doit être conservé pour reprise");
-        assertEquals(100_000, Files.size(downloadsDir.resolve("moteur-0.1.0.zip.part")),
+        assertEquals(100000, Files.size(downloadsDir.resolve("moteur-0.1.0.zip.part")),
                 "le partiel contient exactement les octets reçus");
 
         // Second appel : reprise là où la coupure a eu lieu, sans re-télécharger le début.
-        Path archive = telechargeur.download(composant, null, new CancellationToken());
+        Path archive = downloader.download(component, null, new CancellationToken());
         assertEquals(contenuArchive.length, Files.size(archive));
-        assertEquals(somme, jo.forge.setup.util.Files2.sha256(archive));
+        assertEquals(sum, jo.forge.setup.util.Files2.sha256(archive));
         // Deux requêtes au total : 1 coupée, 1 reprise partielle (pas de re-téléchargement
         // du début).
-        assertEquals(2, etat.get(), "la reprise ne doit pas repartir de zéro");
+        assertEquals(2, state.get(), "la reprise ne doit pas repartir de zéro");
     }
 
     /**
      * Annonce la taille complète puis coupe la connexion à mi-corps : le client voit
      * une erreur de lecture (vrai arrêt réseau), pas une fin propre.
      */
-    private void ecrirePuisCouper(HttpExchange exchange, byte[] contenu, int octets)
+    private void writeThenCut(HttpExchange exchange, byte[] contenu, int bytes)
             throws IOException {
         exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
         exchange.sendResponseHeaders(200, contenu.length);
-        try (OutputStream sortie = exchange.getResponseBody()) {
-            sortie.write(contenu, 0, octets);
-            sortie.flush();
+        try (OutputStream exited = exchange.getResponseBody()) {
+            exited.write(contenu, 0, bytes);
+            exited.flush();
         }
         // Fermer brutalement : le client attend encore la fin du corps annoncé.
         exchange.close();
     }
 
     @Test
-    void archiveDejaCompleteReutilisee() throws IOException {
-        enregistrerContenu(contenuArchive, Integer.MAX_VALUE, 0);
-        String somme = jo.forge.setup.util.Files2.sha256(
-                ecrireTemporaire(contenuArchive));
-        ComponentManifest composant = composant(somme, contenuArchive.length);
+    void archiveAlreadyCompleteReused() throws IOException {
+        saveContenu(contenuArchive, Integer.MAX_VALUE, 0);
+        String sum = jo.forge.setup.util.Files2.sha256(
+                writeTemporary(contenuArchive));
+        ComponentManifest component = component(sum, contenuArchive.length);
 
-        Path archive = telechargeurLocal().download(composant, null,
+        Path archive = downloaderLocal().download(component, null,
                 new CancellationToken());
 
         // Supprimons le contexte réseau : le second appel ne doit pas re-télécharger.
-        serveur.removeContext("/archive");
-        Path memeArchive = telechargeurLocal().download(composant, null,
+        server.removeContext("/archive");
+        Path sameArchive = downloaderLocal().download(component, null,
                 new CancellationToken());
-        assertEquals(archive, memeArchive);
+        assertEquals(archive, sameArchive);
     }
 
     @Test
-    void sommeInvalideRejetee() throws IOException {
-        enregistrerContenu(contenuArchive, Integer.MAX_VALUE, 0);
-        ComponentManifest composant = composant("0".repeat(64), contenuArchive.length);
+    void sumInvalidRejected() throws IOException {
+        saveContenu(contenuArchive, Integer.MAX_VALUE, 0);
+        ComponentManifest component = component("0".repeat(64), contenuArchive.length);
 
-        assertThrows(InstallException.class, () -> telechargeurLocal()
-                .download(composant, null, new CancellationToken()));
+        assertThrows(InstallException.class, () -> downloaderLocal()
+                .download(component, null, new CancellationToken()));
     }
 
     @Test
-    void annulationPropre() throws IOException {
-        enregistrerContenu(contenuArchive, Integer.MAX_VALUE, 0);
-        String somme = jo.forge.setup.util.Files2.sha256(
-                ecrireTemporaire(contenuArchive));
-        ComponentManifest composant = composant(somme, contenuArchive.length);
-        CancellationToken jeton = new CancellationToken();
-        jeton.cancel();
+    void cancellationClean() throws IOException {
+        saveContenu(contenuArchive, Integer.MAX_VALUE, 0);
+        String sum = jo.forge.setup.util.Files2.sha256(
+                writeTemporary(contenuArchive));
+        ComponentManifest component = component(sum, contenuArchive.length);
+        CancellationToken token = new CancellationToken();
+        token.cancel();
 
-        assertThrows(InstallCancelledException.class, () -> telechargeurLocal()
-                .download(composant, null, jeton));
+        assertThrows(InstallCancelledException.class, () -> downloaderLocal()
+                .download(component, null, token));
     }
 
     @Test
-    void miroirSuivantApresErreur() throws IOException {
-        serveur.createContext("/mort", exchange -> {
+    void mirrorFollowingAfterError() throws IOException {
+        server.createContext("/mort", exchange -> {
             exchange.sendResponseHeaders(500, -1);
             exchange.close();
         });
-        String somme = jo.forge.setup.util.Files2.sha256(
-                ecrireTemporaire(contenuArchive));
-        ComponentManifest composant = new ComponentManifest("moteur", "0.1.0",
-                contenuArchive.length, somme,
-                List.of("http://127.0.0.1:" + serveur.getAddress().getPort() + "/mort",
-                        "http://127.0.0.1:" + serveur.getAddress().getPort() + "/archive"),
+        String sum = jo.forge.setup.util.Files2.sha256(
+                writeTemporary(contenuArchive));
+        ComponentManifest component = new ComponentManifest("moteur", "0.1.0",
+                contenuArchive.length, sum,
+                List.of("http://127.0.0.1:" + server.getAddress().getPort() + "/mort",
+                        "http://127.0.0.1:" + server.getAddress().getPort() + "/archive"),
                 List.of("all"), 1, List.of());
-        enregistrerContenu(contenuArchive, Integer.MAX_VALUE, 0);
+        saveContenu(contenuArchive, Integer.MAX_VALUE, 0);
 
-        Path archive = telechargeurLocal().download(composant, null,
+        Path archive = downloaderLocal().download(component, null,
                 new CancellationToken());
         assertEquals(contenuArchive.length, Files.size(archive));
     }
@@ -246,9 +246,9 @@ class DownloaderTest {
     /**
      * Écrit un contenu temporaire pour en calculer la somme.
      */
-    private Path ecrireTemporaire(byte[] contenu) throws IOException {
-        Path temporaire = tempDir.resolve("reference.bin");
-        Files.write(temporaire, contenu);
-        return temporaire;
+    private Path writeTemporary(byte[] contenu) throws IOException {
+        Path temporary = tempDir.resolve("reference.bin");
+        Files.write(temporary, contenu);
+        return temporary;
     }
 }

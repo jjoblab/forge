@@ -26,17 +26,17 @@ import java.util.List;
 public final class ResolverCache {
 
     /** Durée de vie d'un marqueur « introuvable » avant nouvel essai. */
-    static final Duration TTL_NÉGATIF = Duration.ofDays(7);
+    static final Duration TTL_NEGATIVE = Duration.ofDays(7);
 
-    private final Path racine;
+    private final Path root;
 
     /**
      * Crée le cache.
      *
      * @param racine répertoire racine du cache (créé s'il manque).
      */
-    public ResolverCache(Path racine) {
-        this.racine = racine;
+    public ResolverCache(Path root) {
+        this.root = root;
     }
 
     /**
@@ -45,9 +45,9 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return le chemin dans le cache.
      */
-    public Path cheminPom(Coordinate coordonnée) {
-        return répertoire(coordonnée).resolve(
-                coordonnée.artifact() + "-" + coordonnée.version() + ".pom");
+    public Path pathPom(Coordinate coordinate) {
+        return directory(coordinate).resolve(
+                coordinate.artifact() + "-" + coordinate.version() + ".pom");
     }
 
     /**
@@ -56,8 +56,8 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return le chemin dans le cache.
      */
-    public Path cheminArtefact(Coordinate coordonnée) {
-        return cheminArtefact(coordonnée, ".jar");
+    public Path pathArtefact(Coordinate coordinate) {
+        return pathArtefact(coordinate, ".jar");
     }
 
     /**
@@ -70,9 +70,9 @@ public final class ResolverCache {
      * @param extension  {@code ".jar"} ou {@code ".aar"}.
      * @return le chemin dans le cache.
      */
-    public Path cheminArtefact(Coordinate coordonnée, String extension) {
-        return répertoire(coordonnée).resolve(
-                coordonnée.artifact() + "-" + coordonnée.version() + extension);
+    public Path pathArtefact(Coordinate coordinate, String extension) {
+        return directory(coordinate).resolve(
+                coordinate.artifact() + "-" + coordinate.version() + extension);
     }
 
     /**
@@ -81,8 +81,8 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return {@code true} si présent.
      */
-    public boolean aArtefact(Coordinate coordonnée) {
-        return aArtefact(coordonnée, ".jar");
+    public boolean aArtefact(Coordinate coordinate) {
+        return aArtefact(coordinate, ".jar");
     }
 
     /**
@@ -92,8 +92,8 @@ public final class ResolverCache {
      * @param extension  {@code ".jar"} ou {@code ".aar"}.
      * @return {@code true} si présent.
      */
-    public boolean aArtefact(Coordinate coordonnée, String extension) {
-        return Files.isRegularFile(cheminArtefact(coordonnée, extension));
+    public boolean aArtefact(Coordinate coordinate, String extension) {
+        return Files.isRegularFile(pathArtefact(coordinate, extension));
     }
 
     /**
@@ -103,8 +103,8 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return le répertoire (créé s'il manque).
      */
-    public Path répertoireDe(Coordinate coordonnée) {
-        return répertoire(coordonnée);
+    public Path directoryOf(Coordinate coordinate) {
+        return directory(coordinate);
     }
 
     /**
@@ -113,9 +113,9 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return le chemin dans le cache.
      */
-    public Path cheminModule(Coordinate coordonnée) {
-        return répertoire(coordonnée).resolve(
-                coordonnée.artifact() + "-" + coordonnée.version() + ".module");
+    public Path pathModule(Coordinate coordinate) {
+        return directory(coordinate).resolve(
+                coordinate.artifact() + "-" + coordinate.version() + ".module");
     }
 
     /**
@@ -124,8 +124,8 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return {@code true} si présentes.
      */
-    public boolean aModule(Coordinate coordonnée) {
-        return Files.isRegularFile(cheminModule(coordonnée));
+    public boolean aModule(Coordinate coordinate) {
+        return Files.isRegularFile(pathModule(coordinate));
     }
 
     /**
@@ -136,8 +136,8 @@ public final class ResolverCache {
      * @return le chemin écrit.
      * @throws IOException si l'écriture échoue.
      */
-    public Path écrireModule(Coordinate coordonnée, InputStream contenu) throws IOException {
-        return écritureAtomique(cheminModule(coordonnée), contenu);
+    public Path writeModule(Coordinate coordinate, InputStream contenu) throws IOException {
+        return writingAtomic(pathModule(coordinate), contenu);
     }
 
     /**
@@ -146,9 +146,9 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return le chemin du répertoire {@code <artefact>-<version>-exploded}.
      */
-    public Path répertoireExplosion(Coordinate coordonnée) {
-        return répertoire(coordonnée).resolve(
-                coordonnée.artifact() + "-" + coordonnée.version() + "-exploded");
+    public Path directoryExplosion(Coordinate coordinate) {
+        return directory(coordinate).resolve(
+                coordinate.artifact() + "-" + coordinate.version() + "-exploded");
     }
 
     /**
@@ -157,8 +157,8 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return {@code true} si présent.
      */
-    public boolean aPom(Coordinate coordonnée) {
-        return Files.isRegularFile(cheminPom(coordonnée));
+    public boolean aPom(Coordinate coordinate) {
+        return Files.isRegularFile(pathPom(coordinate));
     }
 
     /**
@@ -169,8 +169,8 @@ public final class ResolverCache {
      * @return le chemin écrit.
      * @throws IOException si l'écriture échoue.
      */
-    public Path écrirePom(Coordinate coordonnée, InputStream contenu) throws IOException {
-        return écritureAtomique(cheminPom(coordonnée), contenu);
+    public Path writePom(Coordinate coordinate, InputStream contenu) throws IOException {
+        return writingAtomic(pathPom(coordinate), contenu);
     }
 
     /**
@@ -181,9 +181,9 @@ public final class ResolverCache {
      * @return le chemin écrit.
      * @throws IOException si l'écriture échoue.
      */
-    public Path écrireArtefact(Coordinate coordonnée, InputStream contenu)
+    public Path writeArtefact(Coordinate coordinate, InputStream contenu)
             throws IOException {
-        return écritureAtomique(cheminArtefact(coordonnée), contenu);
+        return writingAtomic(pathArtefact(coordinate), contenu);
     }
 
     /**
@@ -193,10 +193,10 @@ public final class ResolverCache {
      * @param sorte      {@code "pom"}, {@code "module"} ou {@code "jar"}
      *                   (marqueurs distincts).
      */
-    public void marquerIntrouvable(Coordinate coordonnée, String sorte) {
+    public void markIntrouvable(Coordinate coordinate, String kind) {
         try {
-            Files.createDirectories(répertoire(coordonnée));
-            Files.writeString(répertoire(coordonnée).resolve("introuvable-" + sorte),
+            Files.createDirectories(directory(coordinate));
+            Files.writeString(directory(coordinate).resolve("introuvable-" + kind),
                     Long.toString(Instant.now().toEpochMilli()));
         } catch (IOException ignored) {
             // Le marqueur est une optimisation, pas une obligation.
@@ -210,16 +210,16 @@ public final class ResolverCache {
      * @param sorte      {@code "pom"}, {@code "module"} ou {@code "jar"}.
      * @return {@code true} si un marqueur récent existe.
      */
-    public boolean marquéIntrouvableRécemment(Coordinate coordonnée, String sorte) {
-        Path marqueur = répertoire(coordonnée).resolve("introuvable-" + sorte);
-        if (!Files.isRegularFile(marqueur)) {
+    public boolean markedIntrouvableRecently(Coordinate coordinate, String kind) {
+        Path marker = directory(coordinate).resolve("introuvable-" + kind);
+        if (!Files.isRegularFile(marker)) {
             return false;
         }
         try {
-            Instant horodatage = Instant.ofEpochMilli(
-                    Long.parseLong(Files.readString(marqueur).trim()));
-            return Instant.now().isBefore(horodatage.plus(TTL_NÉGATIF));
-        } catch (Exception illisible) {
+            Instant timestamp = Instant.ofEpochMilli(
+                    Long.parseLong(Files.readString(marker).trim()));
+            return Instant.now().isBefore(timestamp.plus(TTL_NEGATIVE));
+        } catch (Exception unreadable) {
             return false; // Marqueur illisible : on retente.
         }
     }
@@ -227,43 +227,43 @@ public final class ResolverCache {
     /**
      * Répertoire de version d'une coordonnée (créé s'il manque).
      */
-    private Path répertoire(Coordinate coordonnée) {
-        Path répertoire = racine
-                .resolve(coordonnée.group().replace('.', '/'))
-                .resolve(coordonnée.artifact())
-                .resolve(coordonnée.version());
+    private Path directory(Coordinate coordinate) {
+        Path directory = root
+                .resolve(coordinate.group().replace('.', '/'))
+                .resolve(coordinate.artifact())
+                .resolve(coordinate.version());
         try {
-            Files.createDirectories(répertoire);
+            Files.createDirectories(directory);
         } catch (IOException e) {
-            throw new ResolverException("Cache de dépendances non créable : " + répertoire
+            throw new ResolverException("Cache de dépendances non créable : " + directory
                     + " (" + e.getMessage() + ")", e);
         }
-        return répertoire;
+        return directory;
     }
 
     /**
      * Écriture atomique : temporaire caché puis renommage ; le temporaire est détruit
      * à l'échec.
      */
-    private static Path écritureAtomique(Path cible, InputStream contenu)
+    private static Path writingAtomic(Path target, InputStream contenu)
             throws IOException {
-        Files.createDirectories(cible.getParent());
-        Path temporaire = cible.resolveSibling(cible.getFileName() + ".part");
+        Files.createDirectories(target.getParent());
+        Path temporary = target.resolveSibling(target.getFileName() + ".part");
         try {
-            try (var sortie = Files.newOutputStream(temporaire)) {
-                contenu.transferTo(sortie);
+            try (var exited = Files.newOutputStream(temporary)) {
+                contenu.transferTo(exited);
             }
             try {
-                Files.move(temporaire, cible, StandardCopyOption.ATOMIC_MOVE,
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException pasAtomique) {
+            } catch (IOException stepAtomic) {
                 // Système de fichiers sans renommage atomique : repli sur move simple.
-                Files.move(temporaire, cible, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
             }
-            return cible;
-        } catch (IOException echec) {
-            Files.deleteIfExists(temporaire);
-            throw echec;
+            return target;
+        } catch (IOException failure) {
+            Files.deleteIfExists(temporary);
+            throw failure;
         }
     }
 
@@ -273,7 +273,7 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @return les chemins (ici, un seul artefact principal).
      */
-    public List<Path> jarsDe(Coordinate coordonnée) {
-        return aArtefact(coordonnée) ? List.of(cheminArtefact(coordonnée)) : List.of();
+    public List<Path> jarsOf(Coordinate coordinate) {
+        return aArtefact(coordinate) ? List.of(pathArtefact(coordinate)) : List.of();
     }
 }

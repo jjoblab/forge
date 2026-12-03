@@ -55,7 +55,7 @@ public final class EcjCompiler {
     private static final List<String> OPTIONS_FIXES = List.of("-proc:none", "-nowarn", "-g");
 
     /** Niveau à partir duquel le frontal par lots refuse un -bootclasspath. */
-    private static final int NIVEAU_FRONTAL_CLASSIQUE_MAX = 8;
+    private static final int LEVEL_FRONTEND_CLASSIQUE_MAX = 8;
 
     private EcjCompiler() {
     }
@@ -67,16 +67,16 @@ public final class EcjCompiler {
      *
      * @return {@code true} sur l'ART d'un appareil.
      */
-    public static boolean surArt() {
-        return surArt(System.getProperty("java.vm.name"), System.getProperty("java.vendor"));
+    public static boolean onArt() {
+        return onArt(System.getProperty("java.vm.name"), System.getProperty("java.vendor"));
     }
 
     /**
      * Forme testable de la détection ART (chaînes injectées).
      */
-    static boolean surArt(String nomVm, String éditeur) {
-        return (nomVm != null && nomVm.contains("Dalvik"))
-                || (éditeur != null && éditeur.contains("Android"));
+    static boolean onArt(String nameVm, String editor) {
+        return (nameVm != null && nameVm.contains("Dalvik"))
+                || (editor != null && editor.contains("Android"));
     }
 
     /**
@@ -130,27 +130,27 @@ public final class EcjCompiler {
      * @throws IOException si la préparation du répertoire de sortie échoue.
      */
     public static CompileResult compile(List<Path> sources, List<Path> classpath,
-                                        List<Path> plateforme, Path outputDir,
+                                        List<Path> platform, Path outputDir,
                                         int release, DiagnosticSink sink)
             throws IOException {
-        return compile(sources, classpath, plateforme, outputDir, release, sink, surArt());
+        return compile(sources, classpath, platform, outputDir, release, sink, onArt());
     }
 
     /**
      * Forme testable de la compilation (détection ART injectée).
      */
     static CompileResult compile(List<Path> sources, List<Path> classpath,
-                                 List<Path> plateforme, Path outputDir, int release,
-                                 DiagnosticSink sink, boolean surArt)
+                                 List<Path> platform, Path outputDir, int release,
+                                 DiagnosticSink sink, boolean onArt)
             throws IOException {
         Files.createDirectories(outputDir);
         if (sources.isEmpty()) {
             return new CompileResult(true, List.of("aucune source à compiler"), 0);
         }
 
-        if (plateforme.isEmpty()) {
-            if (!surArt) {
-                return compilerParFrontal(sources, classpath, List.of(),
+        if (platform.isEmpty()) {
+            if (!onArt) {
+                return compilerPerFrontend(sources, classpath, List.of(),
                         outputDir, release, sink);
             }
             // Sur ART sans plate-forme, ne laissons pas trente diagnostics
@@ -162,15 +162,15 @@ public final class EcjCompiler {
             return new CompileResult(false, List.of("erreur : " + message), 1);
         }
 
-        if (release > NIVEAU_FRONTAL_CLASSIQUE_MAX) {
+        if (release > LEVEL_FRONTEND_CLASSIQUE_MAX) {
             // Le frontal par lots ne sait pas employer android.jar au-delà de
             // Java 8 : compilateur interne, environnement classique.
-            List<Path> bibliothèques = new ArrayList<>(plateforme);
-            bibliothèques.addAll(classpath);
-            return CompilateurSansImage.compiler(sources, bibliothèques,
+            List<Path> libraries = new ArrayList<>(platform);
+            libraries.addAll(classpath);
+            return HeadlessCompiler.compiler(sources, libraries,
                     outputDir, release, sink);
         }
-        return compilerParFrontal(sources, classpath, plateforme,
+        return compilerPerFrontend(sources, classpath, platform,
                 outputDir, release, sink);
     }
 
@@ -179,13 +179,13 @@ public final class EcjCompiler {
      * quand la machine fournit {@code ct.sym}, sinon {@code -source/-target} ;
      * {@code -bootclasspath} seulement pour une plate-forme au niveau 8.
      */
-    private static CompileResult compilerParFrontal(List<Path> sources,
+    private static CompileResult compilerPerFrontend(List<Path> sources,
                                                     List<Path> classpath,
-                                                    List<Path> plateforme,
+                                                    List<Path> platform,
                                                     Path outputDir, int release,
                                                     DiagnosticSink sink) throws IOException {
         List<String> args = new ArrayList<>();
-        if (plateforme.isEmpty() && releaseAvailable()) {
+        if (platform.isEmpty() && releaseAvailable()) {
             args.add("--release");
             args.add(Integer.toString(release));
         } else {
@@ -197,10 +197,10 @@ public final class EcjCompiler {
         args.addAll(OPTIONS_FIXES);
         args.add("-d");
         args.add(outputDir.toString());
-        if (!plateforme.isEmpty()) {
+        if (!platform.isEmpty()) {
             args.add("-bootclasspath");
             args.add(String.join(File.pathSeparator,
-                    plateforme.stream().map(Path::toString).toList()));
+                    platform.stream().map(Path::toString).toList()));
         }
         if (!classpath.isEmpty()) {
             args.add("-classpath");
@@ -209,32 +209,32 @@ public final class EcjCompiler {
         }
         sources.forEach(source -> args.add(source.toString()));
 
-        StringWriter sortie = new StringWriter();
-        StringWriter erreurs = new StringWriter();
-        CapturingMain main = new CapturingMain(new PrintWriter(sortie, true),
-                new PrintWriter(erreurs, true), sink);
-        boolean succes;
+        StringWriter exited = new StringWriter();
+        StringWriter errors = new StringWriter();
+        CapturingMain main = new CapturingMain(new PrintWriter(exited, true),
+                new PrintWriter(errors, true), sink);
+        boolean success;
         try {
-            succes = main.compile(args.toArray(new String[0]));
+            success = main.compile(args.toArray(new String[0]));
         } catch (RuntimeException e) {
             // Le frontal peut échouer avant toute unité compilée (argument invalide) :
             // le texte d'erreur devient un diagnostic non localisé.
             sink.report(Diagnostic.error(TOOL,
                     "le compilateur a échoué avant de démarrer : " + e.getMessage()));
-            succes = false;
+            success = false;
         }
         List<String> console = new ArrayList<>();
-        for (String ligne : erreurs.toString().lines().toList()) {
-            if (!ligne.isBlank()) {
-                console.add(ligne);
+        for (String line : errors.toString().lines().toList()) {
+            if (!line.isBlank()) {
+                console.add(line);
             }
         }
-        for (String ligne : sortie.toString().lines().toList()) {
-            if (!ligne.isBlank()) {
-                console.add(ligne);
+        for (String line : exited.toString().lines().toList()) {
+            if (!line.isBlank()) {
+                console.add(line);
             }
         }
-        return new CompileResult(succes, console, main.erreursComptées());
+        return new CompileResult(success, console, main.errorsCounted());
     }
 
     /**
@@ -263,43 +263,43 @@ public final class EcjCompiler {
      * @param résultat  le résultat de compilation porteur (positions de lignes).
      * @return le diagnostic structuré.
      */
-    static Diagnostic versDiagnostic(CategorizedProblem problème,
-                                     CompilationResult résultat) {
-        jo.forge.api.BuildEvent.Severity sévérité = problème.isError()
+    static Diagnostic toDiagnostic(CategorizedProblem problem,
+                                     CompilationResult result) {
+        jo.forge.api.BuildEvent.Severity severity = problem.isError()
                 ? jo.forge.api.BuildEvent.Severity.ERROR
-                : problème.isWarning()
+                : problem.isWarning()
                 ? jo.forge.api.BuildEvent.Severity.WARNING
                 : jo.forge.api.BuildEvent.Severity.INFO;
-        String fichier = new String(problème.getOriginatingFileName());
-        int ligne = Math.max(0, problème.getSourceLineNumber());
-        int colonne = colonneDe(problème, résultat);
-        String code = "ecj:" + problème.getID();
-        return new Diagnostic(sévérité, fichier, ligne, colonne, code,
-                problème.getMessage(), TOOL);
+        String file = new String(problem.getOriginatingFileName());
+        int line = Math.max(0, problem.getSourceLineNumber());
+        int column = columnOf(problem, result);
+        String code = "ecj:" + problem.getID();
+        return new Diagnostic(severity, file, line, column, code,
+                problem.getMessage(), TOOL);
     }
 
     /**
      * Colonne 1-based du début du problème, recalculée : l'API ne donne que l'offset
      * absolu du caractère fautif et les positions de fin de chaque ligne.
      */
-    private static int colonneDe(CategorizedProblem problème, CompilationResult résultat) {
-        int[] finsDeLigne = résultat.getLineSeparatorPositions();
-        int ligne = problème.getSourceLineNumber();
-        int debut = problème.getSourceStart();
-        if (ligne <= 0 || debut < 0) {
+    private static int columnOf(CategorizedProblem problem, CompilationResult result) {
+        int[] endsOfLine = result.getLineSeparatorPositions();
+        int line = problem.getSourceLineNumber();
+        int start = problem.getSourceStart();
+        if (line <= 0 || start < 0) {
             return 0;
         }
-        int debutDeLigne;
-        if (finsDeLigne == null || finsDeLigne.length == 0) {
-            debutDeLigne = 0; // Document sans séparateur : une seule ligne.
-        } else if (ligne == 1) {
-            debutDeLigne = 0;
-        } else if (ligne - 2 < finsDeLigne.length) {
-            debutDeLigne = finsDeLigne[ligne - 2] + 1;
+        int startOfLine;
+        if (endsOfLine == null || endsOfLine.length == 0) {
+            startOfLine = 0; // Document sans séparateur : une seule ligne.
+        } else if (line == 1) {
+            startOfLine = 0;
+        } else if (line - 2 < endsOfLine.length) {
+            startOfLine = endsOfLine[line - 2] + 1;
         } else {
             return 0;
         }
-        return Math.max(1, debut - debutDeLigne + 1);
+        return Math.max(1, start - startOfLine + 1);
     }
 
     /**
@@ -310,7 +310,7 @@ public final class EcjCompiler {
     private static final class CapturingMain extends Main {
 
         private final DiagnosticSink sink;
-        private int erreurs;
+        private int errors;
 
         CapturingMain(PrintWriter out, PrintWriter err, DiagnosticSink sink) {
             super(out, err, false);
@@ -318,8 +318,8 @@ public final class EcjCompiler {
         }
 
         /** Nombre d'erreurs relevées pendant le passage. */
-        int erreursComptées() {
-            return erreurs;
+        int errorsCounted() {
+            return errors;
         }
 
         @Override
@@ -328,14 +328,14 @@ public final class EcjCompiler {
             return result -> {
                 if (result != null) {
                     // getAllProblems() rend null quand tout est propre.
-                    CategorizedProblem[] problemes = result.getAllProblems();
-                    if (problemes != null) {
-                        for (CategorizedProblem probleme : problemes) {
-                            if (probleme != null) {
-                                if (probleme.isError()) {
-                                    erreurs++;
+                    CategorizedProblem[] problems = result.getAllProblems();
+                    if (problems != null) {
+                        for (CategorizedProblem problem : problems) {
+                            if (problem != null) {
+                                if (problem.isError()) {
+                                    errors++;
                                 }
-                                sink.report(versDiagnostic(probleme, result));
+                                sink.report(toDiagnostic(problem, result));
                             }
                         }
                     }

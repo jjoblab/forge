@@ -45,8 +45,8 @@ public final class ImportGradle {
      * @throws jo.forge.engine.model.ModelException si le projet est illisible
      *         ou incohérent.
      */
-    public static ForgeModel importer(Path racineGradle) {
-        return importerAverti(racineGradle).modèle();
+    public static ForgeModel importer(Path rootGradle) {
+        return importWarned(rootGradle).model();
     }
 
     /**
@@ -56,13 +56,13 @@ public final class ImportGradle {
      * @param racineGradle racine du projet Gradle.
      * @return le modèle et les avertissements.
      */
-    public static RésultatImport importerAverti(Path racineGradle) {
-        GradleModelBuilder builder = GradleModelBuilder.on(racineGradle);
+    public static ResultImport importWarned(Path rootGradle) {
+        GradleModelBuilder builder = GradleModelBuilder.on(rootGradle);
         ForgeModel model = builder.build();
-        return new RésultatImport(model, builder.report().warnings());
+        return new ResultImport(model, builder.report().warnings());
     }
 
     /** Résultat d'un import avec avertissements localisés. */
-    public record RésultatImport(ForgeModel modèle, List<String> avertissements) {
+    public record ResultImport(ForgeModel model, List<String> warnings) {
     }
 }

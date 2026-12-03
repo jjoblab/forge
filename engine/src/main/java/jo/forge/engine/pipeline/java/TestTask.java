@@ -73,21 +73,21 @@ public final class TestTask implements Task {
 
     @Override
     public TaskIO io() {
-        List<Path> entrées = new ArrayList<>(List.of(répertoireClassesTest(),
+        List<Path> entries = new ArrayList<>(List.of(directoryClassesTest(),
                 layout.classesDir(module.name())));
-        List<Path> fichiers = new ArrayList<>(List.of(classpathFileTest));
-        return new TaskIO(fichiers, entrées,
+        List<Path> files = new ArrayList<>(List.of(classpathFileTest));
+        return new TaskIO(files, entries,
                 Map.of("runner", "forge-test:" + TASK_VERSION),
-                List.of(fichierRésultats()), TASK_VERSION);
+                List.of(fileResults()), TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws Exception {
         context.checkCancelled();
-        Path classesTest = répertoireClassesTest();
-        if (!Files.isDirectory(classesTest) || vide(classesTest)) {
+        Path classesTest = directoryClassesTest();
+        if (!Files.isDirectory(classesTest) || empty(classesTest)) {
             context.logger().info("aucun test — rien à exécuter");
-            écrireRésultats(0, 0, 0, "aucun test");
+            writeResults(0, 0, 0, "aucun test");
             return;
         }
         List<Path> jars = jarsTest();
@@ -97,65 +97,65 @@ public final class TestTask implements Task {
         for (Path jar : jars) {
             urls.add(jar.toUri().toURL());
         }
-        try (URLClassLoader chargeur = new URLClassLoader(urls.toArray(URL[]::new),
+        try (URLClassLoader loader = new URLClassLoader(urls.toArray(URL[]::new),
                 TestTask.class.getClassLoader())) {
-            List<String> candidates = classesCandidate(classesTest, chargeur);
+            List<String> candidates = classesCandidate(classesTest, loader);
             if (candidates.isEmpty()) {
                 context.logger().info("aucune classe de test (ni @Test JUnit 4 ni"
                         + " Jupiter) — rien à exécuter");
-                écrireRésultats(0, 0, 0, "aucune classe de test");
+                writeResults(0, 0, 0, "aucune classe de test");
                 return;
             }
-            RésultatEssai résultat = exécuter(candidates, chargeur, context);
-            écrireRésultats(résultat.exécutés, résultat.échecs, résultat.ignorés,
-                    résultat.exécutés + " test(s)");
-            context.logger().info(résultat.exécutés + " test(s) exécuté(s), "
-                    + résultat.échecs + " échec(s)");
-            if (résultat.échecs > 0) {
-                throw new IllegalStateException(résultat.échecs
+            ResultTrial result = execute(candidates, loader, context);
+            writeResults(result.executed, result.failures, result.ignored,
+                    result.executed + " test(s)");
+            context.logger().info(result.executed + " test(s) exécuté(s), "
+                    + result.failures + " échec(s)");
+            if (result.failures > 0) {
+                throw new IllegalStateException(result.failures
                         + " test(s) en échec — voir les diagnostics");
             }
-        } catch (IOException | RuntimeException chargeImpossible) {
-            if (estArt()) {
+        } catch (IOException | RuntimeException loadImpossible) {
+            if (isArt()) {
                 // Documenté : l'exécution sur ART exige le dexage du classpath.
                 context.logger().warn("tests compilés mais NON exécutés sur"
                         + " l'appareil (ART : dexage du classpath de test à venir,"
-                        + " feuille de route) — " + chargeImpossible.getMessage());
-                écrireRésultats(0, 0, 0, "non exécutés sur ART");
+                        + " feuille de route) — " + loadImpossible.getMessage());
+                writeResults(0, 0, 0, "non exécutés sur ART");
                 return;
             }
-            throw chargeImpossible;
+            throw loadImpossible;
         }
     }
 
     /** Le moteur tourne-t-il sur l'ART d'un appareil ? */
-    private static boolean estArt() {
-        return EcjCompiler.surArt();
+    private static boolean isArt() {
+        return EcjCompiler.onArt();
     }
 
     /** Exécute les classes candidates : Jupiter d'abord, JUnit 4 ensuite. */
-    private RésultatEssai exécuter(List<String> classes, URLClassLoader chargeur,
+    private ResultTrial execute(List<String> classes, URLClassLoader loader,
                                     TaskContext context) throws Exception {
         List<String> jupiter = new ArrayList<>();
         List<String> junit4 = new ArrayList<>();
-        for (String nom : classes) {
-            Class<?> classe = charger(nom, chargeur, context);
-            if (classe == null) {
+        for (String name : classes) {
+            Class<?> clazz = load(name, loader, context);
+            if (clazz == null) {
                 continue;
             }
-            if (porteAnnotation(classe, chargeur, "org.junit.jupiter.api.Test")
-                    || porteAnnotation(classe, chargeur,
+            if (doorAnnotation(clazz, loader, "org.junit.jupiter.api.Test")
+                    || doorAnnotation(clazz, loader,
                     "org.junit.jupiter.params.ParameterizedTest")) {
-                jupiter.add(nom);
-            } else if (porteAnnotation(classe, chargeur, "org.junit.Test")) {
-                junit4.add(nom);
+                jupiter.add(name);
+            } else if (doorAnnotation(clazz, loader, "org.junit.Test")) {
+                junit4.add(name);
             }
         }
-        RésultatEssai total = new RésultatEssai(0, 0, 0);
+        ResultTrial total = new ResultTrial(0, 0, 0);
         if (!jupiter.isEmpty()) {
-            if (chargeur.loadClass("org.junit.platform.launcher.LauncherFactory")
-                    .getClassLoader() == chargeur) {
-                total = total.plus(jupiter(jupiter, chargeur, context));
+            if (loader.loadClass("org.junit.platform.launcher.LauncherFactory")
+                    .getClassLoader() == loader) {
+                total = total.plus(jupiter(jupiter, loader, context));
             } else {
                 context.logger().warn(jupiter.size() + " classe(s) Jupiter mais"
                         + " junit-platform-launcher absent du classpath de test"
@@ -163,7 +163,7 @@ public final class TestTask implements Task {
             }
         }
         if (!junit4.isEmpty()) {
-            total = total.plus(junit4(junit4, chargeur, context));
+            total = total.plus(junit4(junit4, loader, context));
         }
         if (jupiter.isEmpty() && junit4.isEmpty()) {
             context.logger().warn("aucun framework de test sur le classpath"
@@ -173,113 +173,113 @@ public final class TestTask implements Task {
     }
 
     /** JUnit 5 : launcher + SummaryGeneratingListener, tout par réflexion. */
-    private RésultatEssai jupiter(List<String> classes, URLClassLoader chargeur,
+    private ResultTrial jupiter(List<String> classes, URLClassLoader loader,
                                    TaskContext context) throws Exception {
-        Class<?> sélecteurs = chargeur.loadClass(
+        Class<?> selectors = loader.loadClass(
                 "org.junit.platform.engine.discovery.DiscoverySelectors");
-        Class<?> typeSélecteur = chargeur.loadClass("org.junit.platform.engine.DiscoverySelector");
-        Object builder = chargeur.loadClass(
+        Class<?> typeSelector = loader.loadClass("org.junit.platform.engine.DiscoverySelector");
+        Object builder = loader.loadClass(
                 "org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder")
                 .getMethod("request").invoke(null);
-        Object tableau = Array.newInstance(typeSélecteur, classes.size());
+        Object table = Array.newInstance(typeSelector, classes.size());
         for (int i = 0; i < classes.size(); i++) {
-            Object sélecteur = sélecteurs.getMethod("selectClass", String.class)
+            Object selector = selectors.getMethod("selectClass", String.class)
                     .invoke(null, classes.get(i));
-            Array.set(tableau, i, sélecteur);
+            Array.set(table, i, selector);
         }
-        builder.getClass().getMethod("selectors", tableau.getClass())
-                .invoke(builder, tableau);
-        Object requête = builder.getClass().getMethod("build").invoke(builder);
-        Object lanceur = chargeur.loadClass(
+        builder.getClass().getMethod("selectors", table.getClass())
+                .invoke(builder, table);
+        Object request = builder.getClass().getMethod("build").invoke(builder);
+        Object launcher = loader.loadClass(
                 "org.junit.platform.launcher.core.LauncherFactory")
                 .getMethod("create").invoke(null);
-        Object écouteur = chargeur.loadClass(
+        Object listener = loader.loadClass(
                 "org.junit.platform.launcher.listeners.SummaryGeneratingListener")
                 .getConstructor().newInstance();
-        lanceur.getClass().getMethod("execute",
-                        chargeur.loadClass("org.junit.platform.launcher.LauncherDiscoveryRequest"),
-                        chargeur.loadClass("org.junit.platform.launcher.TestExecutionListener"))
-                .invoke(lanceur, requête, écouteur);
-        Object résumé = écouteur.getClass().getMethod("getSummary").invoke(écouteur);
-        long réussis = (long) résumé.getClass().getMethod("getTestsSucceededCount")
-                .invoke(résumé);
-        long échecs = (long) résumé.getClass().getMethod("getTestsFailedCount")
-                .invoke(résumé);
-        long ignorés = (long) résumé.getClass().getMethod("getTestsSkippedCount")
-                .invoke(résumé);
+        launcher.getClass().getMethod("execute",
+                        loader.loadClass("org.junit.platform.launcher.LauncherDiscoveryRequest"),
+                        loader.loadClass("org.junit.platform.launcher.TestExecutionListener"))
+                .invoke(launcher, request, listener);
+        Object summary = listener.getClass().getMethod("getSummary").invoke(listener);
+        long succeeded = (long) summary.getClass().getMethod("getTestsSucceededCount")
+                .invoke(summary);
+        long failures = (long) summary.getClass().getMethod("getTestsFailedCount")
+                .invoke(summary);
+        long ignored = (long) summary.getClass().getMethod("getTestsSkippedCount")
+                .invoke(summary);
         // Les échecs : diagnostics structurés (l'éditeur saute au test fautif).
         @SuppressWarnings("unchecked")
-        List<Object> pannes = (List<Object>) résumé.getClass()
-                .getMethod("getFailures").invoke(résumé);
-        for (Object panne : pannes) {
-            String entête = (String) panne.getClass().getMethod("getTestHeader")
-                    .invoke(panne);
-            Throwable cause = (Throwable) panne.getClass().getMethod("getException")
-                    .invoke(panne);
+        List<Object> failureList = (List<Object>) summary.getClass()
+                .getMethod("getFailures").invoke(summary);
+        for (Object failure : failureList) {
+            String header = (String) failure.getClass().getMethod("getTestHeader")
+                    .invoke(failure);
+            Throwable cause = (Throwable) failure.getClass().getMethod("getException")
+                    .invoke(failure);
             context.diagnostics().report(Diagnostic.error("test",
-                    entête + " : " + (cause == null ? "" : cause.getMessage())));
-            context.logger().error(entête + " : " + (cause == null ? "" : cause.getMessage()));
+                    header + " : " + (cause == null ? "" : cause.getMessage())));
+            context.logger().error(header + " : " + (cause == null ? "" : cause.getMessage()));
         }
-        return new RésultatEssai((int) (réussis + échecs), (int) échecs, (int) ignorés);
+        return new ResultTrial((int) (succeeded + failures), (int) failures, (int) ignored);
     }
 
     /** JUnit 4 : JUnitCore.run(Class…), tout par réflexion. */
-    private RésultatEssai junit4(List<String> classes, URLClassLoader chargeur,
+    private ResultTrial junit4(List<String> classes, URLClassLoader loader,
                                   TaskContext context) throws Exception {
-        Object noyau = chargeur.loadClass("org.junit.runner.JUnitCore")
+        Object kernel = loader.loadClass("org.junit.runner.JUnitCore")
                 .getConstructor().newInstance();
-        Object tableau = Array.newInstance(Class.class, classes.size());
+        Object table = Array.newInstance(Class.class, classes.size());
         for (int i = 0; i < classes.size(); i++) {
-            Array.set(tableau, i, chargeur.loadClass(classes.get(i)));
+            Array.set(table, i, loader.loadClass(classes.get(i)));
         }
-        Object résultat = noyau.getClass().getMethod("run", tableau.getClass())
-                .invoke(noyau, tableau);
-        int exécutés = (int) résultat.getClass().getMethod("getRunCount").invoke(résultat);
-        int échecs = (int) résultat.getClass().getMethod("getFailureCount").invoke(résultat);
-        int ignorés = (int) résultat.getClass().getMethod("getIgnoreCount").invoke(résultat);
+        Object result = kernel.getClass().getMethod("run", table.getClass())
+                .invoke(kernel, table);
+        int executed = (int) result.getClass().getMethod("getRunCount").invoke(result);
+        int failures = (int) result.getClass().getMethod("getFailureCount").invoke(result);
+        int ignored = (int) result.getClass().getMethod("getIgnoreCount").invoke(result);
         @SuppressWarnings("unchecked")
-        List<Object> pannes = (List<Object>) résultat.getClass()
-                .getMethod("getFailures").invoke(résultat);
-        for (Object panne : pannes) {
-            String entête = (String) panne.getClass().getMethod("getTestHeader")
-                    .invoke(panne);
-            String message = (String) panne.getClass().getMethod("getMessage")
-                    .invoke(panne);
+        List<Object> failureList = (List<Object>) result.getClass()
+                .getMethod("getFailures").invoke(result);
+        for (Object failure : failureList) {
+            String header = (String) failure.getClass().getMethod("getTestHeader")
+                    .invoke(failure);
+            String message = (String) failure.getClass().getMethod("getMessage")
+                    .invoke(failure);
             context.diagnostics().report(Diagnostic.error("test",
-                    entête + " : " + (message == null ? "" : message)));
-            context.logger().error(entête + " : " + (message == null ? "" : message));
+                    header + " : " + (message == null ? "" : message)));
+            context.logger().error(header + " : " + (message == null ? "" : message));
         }
-        return new RésultatEssai(exécutés, échecs, ignorés);
+        return new ResultTrial(executed, failures, ignored);
     }
 
     /** Charge une classe candidate ; un échec de chargement est signalé, jamais fatal. */
-    private static Class<?> charger(String nom, URLClassLoader chargeur,
+    private static Class<?> load(String name, URLClassLoader loader,
                                     TaskContext context) {
         try {
-            Class<?> classe = Class.forName(nom, false, chargeur);
-            return classe.isInterface() || java.lang.reflect.Modifier.isAbstract(
-                    classe.getModifiers()) ? null : classe;
-        } catch (ClassNotFoundException | NoClassDefFoundError illisible) {
-            context.logger().warn("classe de test non chargeable : " + nom);
+            Class<?> clazz = Class.forName(name, false, loader);
+            return clazz.isInterface() || java.lang.reflect.Modifier.isAbstract(
+                    clazz.getModifiers()) ? null : clazz;
+        } catch (ClassNotFoundException | NoClassDefFoundError unreadable) {
+            context.logger().warn("classe de test non chargeable : " + name);
             return null;
         }
     }
 
     /** La classe porte-t-elle l'annotation (méthodes propres et héritées) ? */
-    private static boolean porteAnnotation(Class<?> classe, ClassLoader chargeur,
+    private static boolean doorAnnotation(Class<?> clazz, ClassLoader loader,
                                            String annotation) {
         Class<?> typeAnnotation;
         try {
-            typeAnnotation = Class.forName(annotation, false, chargeur);
-        } catch (ClassNotFoundException absente) {
+            typeAnnotation = Class.forName(annotation, false, loader);
+        } catch (ClassNotFoundException absent) {
             return false;
         }
-        java.util.Set<Method> méthodes = new java.util.LinkedHashSet<>();
-        méthodes.addAll(List.of(classe.getMethods()));
-        méthodes.addAll(List.of(classe.getDeclaredMethods()));
-        for (Method méthode : méthodes) {
-            for (var annotée : méthode.getAnnotations()) {
-                if (typeAnnotation.isInstance(annotée)) {
+        java.util.Set<Method> methods = new java.util.LinkedHashSet<>();
+        methods.addAll(List.of(clazz.getMethods()));
+        methods.addAll(List.of(clazz.getDeclaredMethods()));
+        for (Method method : methods) {
+            for (var annotated : method.getAnnotations()) {
+                if (typeAnnotation.isInstance(annotated)) {
                     return true;
                 }
             }
@@ -288,71 +288,71 @@ public final class TestTask implements Task {
     }
 
     /** Les classes candidates du répertoire de tests (chemins → noms). */
-    private static List<String> classesCandidate(Path répertoire, URLClassLoader chargeur)
+    private static List<String> classesCandidate(Path directory, URLClassLoader loader)
             throws IOException {
-        List<String> noms = new ArrayList<>();
-        try (Stream<Path> parcours = Files.walk(répertoire)) {
-            parcours.filter(Files::isRegularFile)
+        List<String> names = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(directory)) {
+            walk.filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().endsWith(".class"))
                     .filter(p -> !p.getFileName().toString().contains("$"))
                     .forEach(p -> {
-                        String relatif = répertoire.relativize(p).toString()
+                        String relative = directory.relativize(p).toString()
                                 .replace('\\', '/');
-                        noms.add(relatif.substring(0, relatif.length() - ".class".length())
+                        names.add(relative.substring(0, relative.length() - ".class".length())
                                 .replace('/', '.'));
                     });
         }
-        noms.sort(String::compareTo);
-        return noms;
+        names.sort(String::compareTo);
+        return names;
     }
 
     /** Le classpath de test : jars de compilation + d'exécution du fichier résolu. */
     private List<Path> jarsTest() throws IOException {
         Map<String, Path> jars = new LinkedHashMap<>();
         if (Files.isRegularFile(classpathFileTest)) {
-            for (Path jar : ClasspathFile.lireJarsCompilation(classpathFileTest)) {
+            for (Path jar : ClasspathFile.readJarsCompilation(classpathFileTest)) {
                 jars.put(jar.toString(), jar);
             }
-            for (Path jar : ClasspathFile.lireJarsExécution(classpathFileTest)) {
+            for (Path jar : ClasspathFile.readJarsExecution(classpathFileTest)) {
                 jars.put(jar.toString(), jar);
             }
         }
         return new ArrayList<>(jars.values());
     }
 
-    private static boolean vide(Path répertoire) throws IOException {
-        try (Stream<Path> parcours = Files.walk(répertoire)) {
-            return parcours.noneMatch(Files::isRegularFile);
+    private static boolean empty(Path directory) throws IOException {
+        try (Stream<Path> walk = Files.walk(directory)) {
+            return walk.noneMatch(Files::isRegularFile);
         }
     }
 
     /** Écrit le petit fichier de résultats (entrée d'oracle de l'avenir). */
-    private void écrireRésultats(int exécutés, int échecs, int ignorés, String détail)
+    private void writeResults(int executed, int failures, int ignored, String detail)
             throws IOException {
-        Map<String, Object> racine = new LinkedHashMap<>();
-        racine.put("exécutés", exécutés);
-        racine.put("échecs", échecs);
-        racine.put("ignorés", ignorés);
-        racine.put("détail", détail);
-        Path cible = fichierRésultats();
-        Files.createDirectories(cible.getParent());
-        Files.writeString(cible, jo.forge.json.Json.write(racine));
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("exécutés", executed);
+        root.put("échecs", failures);
+        root.put("ignorés", ignored);
+        root.put("détail", detail);
+        Path target = fileResults();
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, jo.forge.json.Json.write(root));
     }
 
-    private Path répertoireClassesTest() {
+    private Path directoryClassesTest() {
         return layout.buildDir(module.name()).resolve("testClasses");
     }
 
-    private Path fichierRésultats() {
+    private Path fileResults() {
         return layout.buildDir(module.name()).resolve("test-results")
                 .resolve("résultats.json");
     }
 
     /** Le résultat d'un passage de tests. */
-    private record RésultatEssai(int exécutés, int échecs, int ignorés) {
-        RésultatEssai plus(RésultatEssai autre) {
-            return new RésultatEssai(exécutés + autre.exécutés,
-                    échecs + autre.échecs, ignorés + autre.ignorés);
+    private record ResultTrial(int executed, int failures, int ignored) {
+        ResultTrial plus(ResultTrial other) {
+            return new ResultTrial(executed + other.executed,
+                    failures + other.failures, ignored + other.ignored);
         }
     }
 }

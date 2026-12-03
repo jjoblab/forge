@@ -21,7 +21,7 @@ import jo.forge.api.TasksRequest;
 import jo.forge.api.TasksResponse;
 import jo.forge.engine.EngineVersion;
 import jo.forge.engine.diag.Diagnostic;
-import jo.forge.engine.diag.MessagesErreursGraves;
+import jo.forge.engine.diag.SevereErrorMessages;
 import jo.forge.engine.exec.TaskExecutor;
 import jo.forge.engine.graph.GraphException;
 import jo.forge.engine.graph.TaskGraph;
@@ -88,18 +88,18 @@ public final class BuildEngineServer {
     private final FrameWriter writer;
     private final PrintStream diagnostics;
     private final ExecutorService buildExecutor;
-    private final Map<String, BuildEnCours> runningBuilds = new ConcurrentHashMap<>();
-    private final RédacteurCanal canal;
+    private final Map<String, BuildInProgress> runningBuilds = new ConcurrentHashMap<>();
+    private final WriterChannel channel;
 
     /** Version de protocole négociée à la poignée de main (1 avant négociation). */
-    private volatile int protocoleNégocié = ProtocolVersions.PROTOCOL_MIN;
+    private volatile int protocolNegotiated = ProtocolVersions.PROTOCOL_MIN;
 
     /** Répertoire du moteur installé (composants aapt2, plate-forme), ou null.
      * Transmit par la coquille via la variable d'environnement FORGE_ENGINE_DIR. */
     private final java.nio.file.Path engineHome;
 
     /** Un build en cours : son exécution et son jeton d'annulation. */
-    private record BuildEnCours(Future<?> future, CancellationFlag cancellation) {
+    private record BuildInProgress(Future<?> future, CancellationFlag cancellation) {
     }
 
     /**
@@ -113,17 +113,17 @@ public final class BuildEngineServer {
         this.writer = new FrameWriter(out);
         this.diagnostics = diagnostics;
         this.buildExecutor = Executors.newCachedThreadPool();
-        this.canal = new RédacteurCanal();
-        this.engineHome = engineHomeDepuisEnvironnement();
+        this.channel = new WriterChannel();
+        this.engineHome = engineHomeSinceEnvironment();
     }
 
     /**
      * Répertoire du moteur installé depuis l'environnement (coquille → moteur) ;
      * absent en développement : les outils viennent alors de la machine.
      */
-    private static java.nio.file.Path engineHomeDepuisEnvironnement() {
-        String valeur = System.getenv("FORGE_ENGINE_DIR");
-        return valeur == null || valeur.isBlank() ? null : java.nio.file.Path.of(valeur);
+    private static java.nio.file.Path engineHomeSinceEnvironment() {
+        String value = System.getenv("FORGE_ENGINE_DIR");
+        return value == null || value.isBlank() ? null : java.nio.file.Path.of(value);
     }
 
     /**
@@ -135,7 +135,7 @@ public final class BuildEngineServer {
      */
     public void serve(InputStream in) throws IOException {
         FrameReader reader = new FrameReader(in);
-        canal.écrire(FrameType.HELLO, 0, out -> MessageIO.writeHello(out,
+        channel.write(FrameType.HELLO, 0, out -> MessageIO.writeHello(out,
                 new Hello(EngineVersion.CURRENT, ProtocolVersions.PROTOCOL_MIN,
                         ProtocolVersions.PROTOCOL_MAX, CAPABILITIES)));
         try {
@@ -152,7 +152,7 @@ public final class BuildEngineServer {
             // Couper d'abord les producteurs (builds en cours), puis vider la file :
             // l'accusé SHUTDOWN en attente doit atteindre le client avant l'arrêt.
             buildExecutor.shutdownNow();
-            canal.fermer();
+            channel.close();
         }
     }
 
@@ -171,7 +171,7 @@ public final class BuildEngineServer {
                                             + hello.protocolVersion()));
                     return false;
                 }
-                protocoleNégocié = hello.protocolVersion();
+                protocolNegotiated = hello.protocolVersion();
                 reply(frame, FrameType.CLIENT_HELLO, out -> MessageIO.writeClientHello(out,
                         new ClientHello(EngineVersion.CURRENT, hello.protocolVersion())));
             }
@@ -206,14 +206,14 @@ public final class BuildEngineServer {
                 // ne s'exécute. Une coquille qui n'a pas négocié le protocole 5 ne
                 // peut pas envoyer cette trame ; si elle le fait quand même, le canal
                 // est réputé désordonné et coupé (contrat PROTOCOL_ERROR).
-                if (protocoleNégocié < 5) {
+                if (protocolNegotiated < 5) {
                     reply(frame, FrameType.PROTOCOL_ERROR, out ->
                             MessageIO.writeErrorMessage(out,
                                     "TASKS_REQUEST refusée : protocole négocié "
-                                            + protocoleNégocié + " < 5"));
+                                            + protocolNegotiated + " < 5"));
                     return false;
                 }
-                répondreTâches(frame, decode(frame, MessageIO::readTasksRequest));
+                replyTasks(frame, decode(frame, MessageIO::readTasksRequest));
             }
             case CANCEL_BUILD -> {
                 CancelRequest cancel = decode(frame, MessageIO::readCancelRequest);
@@ -241,37 +241,37 @@ public final class BuildEngineServer {
      * lecture de fichiers et des constructions d'objets, sans exécution ni
      * réseau : assez court pour ne pas retarder les builds qui suivraient.</p>
      */
-    private void répondreTâches(Frame frame, TasksRequest demande) {
-        java.nio.file.Path racine = Path.of(demande.projectRoot());
+    private void replyTasks(Frame frame, TasksRequest request) {
+        java.nio.file.Path root = Path.of(request.projectRoot());
         try {
-            ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(racine);
+            ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(root);
             // Avertissements d'import (constructions Gradle non comprises) : le
             // répertoire de tâches n'a pas de journal de build — le journal du
             // moteur les garde (diagnostics, stderr côté client).
-            loaded.warnings().forEach(avertissement ->
-                    diagnostics.println("import du modèle : " + avertissement));
+            loaded.warnings().forEach(warning ->
+                    diagnostics.println("import du modèle : " + warning));
             ForgeModel model = loaded.model();
             // L'ABI ne change PAS les noms de tâches : la valeur dominante sert
             // d'instance pour l'assemblage (les descripteurs sont indifférents).
-            List<jo.forge.engine.tasks.Task> tâches = JavaPipeline.tasksFor(model,
-                    racine, false, "arm64-v8a", engineHome, cachesPartagés());
+            List<jo.forge.engine.tasks.Task> tasks = JavaPipeline.tasksFor(model,
+                    root, false, "arm64-v8a", engineHome, cachesShared());
             // Protocole 6 (D-23) : le répertoire peut se demander PAR SOUS-ENSEMBLE
             // de modules (l'équivalent de gradlew :core:tasks) ; un module
             // inconnu est une erreur de la DEMANDE — refus honnête, moteur vivant.
-            List<TaskDescription> descripteurs = LifecycleTasks.descripteurs(tâches,
-                    demande.modules());
+            List<TaskDescription> descriptors = LifecycleTasks.descriptors(tasks,
+                    request.modules());
             reply(frame, FrameType.TASKS, out -> MessageIO.writeTasksResponse(out,
-                    new TasksResponse(demande.projectRoot(), descripteurs)));
-        } catch (ModelException modele) {
+                    new TasksResponse(request.projectRoot(), descriptors)));
+        } catch (ModelException model) {
             reply(frame, FrameType.INTERNAL_ERROR, out ->
                     MessageIO.writeErrorMessage(out,
-                            "Projet illisible : " + modele.getMessage()));
-        } catch (GraphException graphe) {
+                            "Projet illisible : " + model.getMessage()));
+        } catch (GraphException graph) {
             reply(frame, FrameType.INTERNAL_ERROR, out ->
-                    MessageIO.writeErrorMessage(out, graphe.getMessage()));
+                    MessageIO.writeErrorMessage(out, graph.getMessage()));
         } catch (Exception inattendu) {
             diagnostics.println("Échec du répertoire de tâches pour "
-                    + demande.projectRoot() + " : " + inattendu);
+                    + request.projectRoot() + " : " + inattendu);
             inattendu.printStackTrace(diagnostics);
             reply(frame, FrameType.INTERNAL_ERROR, out ->
                     MessageIO.writeErrorMessage(out,
@@ -289,7 +289,7 @@ public final class BuildEngineServer {
         runningBuilds.computeIfAbsent(request.buildId(), id -> {
             CancellationFlag cancellation = new CancellationFlag();
             Future<?> future = buildExecutor.submit(() -> runBuild(request, cancellation, sync));
-            return new BuildEnCours(future, cancellation);
+            return new BuildInProgress(future, cancellation);
         });
     }
 
@@ -302,7 +302,7 @@ public final class BuildEngineServer {
      * et du cache partagé du moteur de référence). Nulle en développement (pas de
      * moteur installé) : chaque projet retombe sur son propre {@code .forge/}.
      */
-    private java.nio.file.Path cachesPartagés() {
+    private java.nio.file.Path cachesShared() {
         if (engineHome == null || engineHome.getParent() == null
                 || engineHome.getParent().getParent() == null) {
             return null;
@@ -316,10 +316,10 @@ public final class BuildEngineServer {
      */
     private void runBuild(BuildRequest request, CancellationFlag cancellation, boolean sync) {
         String buildId = request.buildId();
-        long debut = System.currentTimeMillis();
+        long start = System.currentTimeMillis();
         Path root = Path.of(request.projectRoot());
-        EvenementsVersTrames events = new EvenementsVersTrames(buildId, root,
-                protocoleNégocié, request.options().consoleLevel());
+        EventsToFrames events = new EventsToFrames(buildId, root,
+                protocolNegotiated, request.options().consoleLevel());
         try {
             events.log(BuildEvent.LogEvent.LogLevel.INFO,
                     (sync ? "sync de " : "build de ") + request.projectRoot());
@@ -328,17 +328,17 @@ public final class BuildEngineServer {
             // Avertissements d'import (lot L0) : journalisés en WARN — une
             // construction Gradle non comprise n'est JAMAIS une disparition
             // silencieuse ; le rédacteur de secrets (R1) passe avant le canal.
-            for (String avertissement : loaded.warnings()) {
+            for (String warning : loaded.warnings()) {
                 events.log(BuildEvent.LogEvent.LogLevel.WARN,
-                        "import du modèle : " + avertissement);
+                        "import du modèle : " + warning);
             }
             ForgeModel model = loaded.model();
             List<jo.forge.engine.tasks.Task> tasks = JavaPipeline.tasksFor(model, root,
                     request.options().offline(), request.options().abi(), engineHome,
-                    cachesPartagés());
+                    cachesShared());
             if (sync) {
                 tasks = tasks.stream()
-                        .filter(tâche -> tâche.name().endsWith(":resolveDependencies"))
+                        .filter(task -> task.name().endsWith(":resolveDependencies"))
                         .toList();
                 if (tasks.isEmpty()) {
                     throw new ModelException("Aucune dépendance Maven à synchroniser"
@@ -350,7 +350,7 @@ public final class BuildEngineServer {
             // Protocole 5 : la cible du build est un argument (les arguments de
             // gradlew) — clôture des dépendances et injection des tâches de cycle
             // de vie CÔTÉ MOTEUR ; demande vide : tout le graphe, la forme d'alors.
-            tasks = new ArrayList<>(LifecycleTasks.cible(root, tasks,
+            tasks = new ArrayList<>(LifecycleTasks.target(root, tasks,
                     request.options().tasks()));
             if (!request.options().tasks().isEmpty()) {
                 events.log(BuildEvent.LogEvent.LogLevel.INFO,
@@ -360,25 +360,25 @@ public final class BuildEngineServer {
             TaskGraph graph = TaskGraph.of(tasks);
             ProjectLayout layout = new ProjectLayout(root);
             FingerprintStore store = new FingerprintStore(layout.stateDir(), root,
-                    avertissement -> events.log(BuildEvent.LogEvent.LogLevel.WARN,
-                            "magasin d'empreintes : " + avertissement));
+                    warning -> events.log(BuildEvent.LogEvent.LogLevel.WARN,
+                            "magasin d'empreintes : " + warning));
             TaskExecutor executor = new TaskExecutor(graph, events, cancellation, store,
                     request.options().parallelism(), root);
             // Remarque de contrat : le BuildFinished émis par l'exécuteur est TOUJOURS
             // le dernier événement du build — rien ne doit être journalisé après.
             executor.execute();
-        } catch (ModelException modele) {
-            echecPropre(events, buildId, debut, modele.getMessage());
-        } catch (GraphException graphe) {
-            echecPropre(events, buildId, debut, graphe.getMessage());
+        } catch (ModelException model) {
+            failureClean(events, buildId, start, model.getMessage());
+        } catch (GraphException graph) {
+            failureClean(events, buildId, start, graph.getMessage());
         } catch (Exception inattendu) {
             diagnostics.println("Écroulement du build " + buildId + " : " + inattendu);
             inattendu.printStackTrace(diagnostics);
-            echecPropre(events, buildId, debut,
+            failureClean(events, buildId, start,
                     "erreur interne du moteur : " + inattendu.getClass().getSimpleName()
                             + (inattendu.getMessage() == null ? "" : " — "
                             + inattendu.getMessage()));
-        } catch (Error erreurGrave) {
+        } catch (Error errorSevere) {
             // Filet de sécurité, miroir de celui de l'exécuteur : un Error avant les
             // tâches doit terminer le build par un échec PROPRE — pas un fil qui
             // meurt en silence et un client qui attend une fin qui ne viendra
@@ -387,14 +387,14 @@ public final class BuildEngineServer {
             // qu'UNE cause possible, et le diagnostic structuré part aussi sur le
             // canal (la trace n'est plus muette sur l'origine).
             diagnostics.println("Erreur grave dans le build " + buildId + " : "
-                    + erreurGrave);
-            erreurGrave.printStackTrace(diagnostics);
+                    + errorSevere);
+            errorSevere.printStackTrace(diagnostics);
             try {
-                String message = MessagesErreursGraves.pour(erreurGrave,
+                String message = SevereErrorMessages.pour(errorSevere,
                         "le build " + buildId);
                 events.diagnostic(Diagnostic.error("moteur", message));
-                echecPropre(events, buildId, debut, message);
-            } catch (Throwable plusRien) {
+                failureClean(events, buildId, start, message);
+            } catch (Throwable plusNothing) {
                 // Le canal lui-même est épuisé : la trace stderr reste au client.
             }
         } finally {
@@ -406,12 +406,12 @@ public final class BuildEngineServer {
      * Termine un build en échec avant toute tâche (modèle invalide, cycle…) : un
      * {@code BuildFinished} propre avec le message, jamais d'exception sur le canal.
      */
-    private void echecPropre(EvenementsVersTrames events, String buildId, long debut,
+    private void failureClean(EventsToFrames events, String buildId, long start,
                              String message) {
         events.log(BuildEvent.LogEvent.LogLevel.ERROR, message);
         events.buildFinished(new BuildEvent.BuildFinished(buildId,
                 System.currentTimeMillis(), false, null,
-                System.currentTimeMillis() - debut, message));
+                System.currentTimeMillis() - start, message));
     }
 
     /**
@@ -420,7 +420,7 @@ public final class BuildEngineServer {
      * file, la trame de fin du build annulé (émise avant la fin du futur).
      */
     private void cancelBuild(Frame requestFrame, String buildId) {
-        BuildEnCours build = runningBuilds.remove(buildId);
+        BuildInProgress build = runningBuilds.remove(buildId);
         boolean wasRunning = build != null;
         if (wasRunning) {
             build.cancellation().cancel();
@@ -442,27 +442,27 @@ public final class BuildEngineServer {
      * format) et application du tri demandé ({@code consoleLevel}, l'argument
      * l'équivalent des {@code -q/-i/-d} de Gradle).
      */
-    private final class EvenementsVersTrames implements TaskExecutor.BuildEvents {
+    private final class EventsToFrames implements TaskExecutor.BuildEvents {
 
         private final String buildId;
-        private final Path racineProjet;
-        private final int protocole;
-        private final ConsoleDeBuild console;
-        private final AtomicReference<String> premierEchec = new AtomicReference<>();
-        private final JournalBorné journal = new JournalBorné(JournalBorné.CAPACITÉ_PAR_DÉFAUT);
-        private final Map<String, BuildEvent.TaskStateEvent> étatsTâches =
+        private final Path rootProject;
+        private final int protocol;
+        private final BuildConsole console;
+        private final AtomicReference<String> firstFailure = new AtomicReference<>();
+        private final BoundedJournal log = new BoundedJournal(BoundedJournal.DEFAULT_CAPACITY);
+        private final Map<String, BuildEvent.TaskStateEvent> statesTasks =
                 new java.util.concurrent.ConcurrentHashMap<>();
-        private final Map<String, List<String>> pilesParTâche =
+        private final Map<String, List<String>> stacksPerTask =
                 new java.util.concurrent.ConcurrentHashMap<>();
-        private final Map<String, Long> diagnosticsParSévérité =
+        private final Map<String, Long> diagnosticsPerSeverity =
                 new java.util.concurrent.ConcurrentHashMap<>();
 
-        EvenementsVersTrames(String buildId, Path racineProjet, int protocole,
+        EventsToFrames(String buildId, Path rootProject, int protocol,
                              BuildEvent.LogEvent.LogLevel consoleLevel) {
             this.buildId = buildId;
-            this.racineProjet = racineProjet;
-            this.protocole = protocole;
-            this.console = new ConsoleDeBuild(consoleLevel);
+            this.rootProject = rootProject;
+            this.protocol = protocol;
+            this.console = new BuildConsole(consoleLevel);
         }
 
         @Override
@@ -474,14 +474,14 @@ public final class BuildEngineServer {
         public void taskState(BuildEvent.TaskStateEvent event) {
             // Dégradation protocole 1 : FROM_CACHE n'existe pas pour une coquille
             // ancienne — SUCCEEDED dit la même chose à son vocabulaire.
-            BuildEvent.TaskStateEvent émis = event.state() == BuildEvent.TaskState.FROM_CACHE
-                    && protocole < 2
+            BuildEvent.TaskStateEvent emitted = event.state() == BuildEvent.TaskState.FROM_CACHE
+                    && protocol < 2
                     ? new BuildEvent.TaskStateEvent(event.buildId(), event.timestamp(),
                             event.taskName(), BuildEvent.TaskState.SUCCEEDED,
                             event.durationMs())
                     : event;
-            étatsTâches.put(event.taskName(), émis);
-            event(BuildEvent.TaskStateEvent.class, émis);
+            statesTasks.put(event.taskName(), emitted);
+            event(BuildEvent.TaskStateEvent.class, emitted);
             // Console du moteur (protocole 4, D-21) : la ligne d'issue part du MOTEUR,
             // composée une seule fois — une coquille plus ancienne la compose encore
             // elle-même depuis l'événement structuré (rien ne double).
@@ -491,38 +491,38 @@ public final class BuildEngineServer {
             // journal de trace sait CE QUI TOURNAIT au moment d'un échec ou d'un
             // blocage (une tâche longue restait invisible : sa ligne ne venait
             // qu'à l'issue, jamais atteinte).
-            if (émis.state() == BuildEvent.TaskState.STARTED) {
-                if (protocole >= 4) {
-                    consoleLigne(BuildEvent.LogEvent.LogLevel.INFO,
-                            console.ligneDémarrageTâche(émis));
+            if (emitted.state() == BuildEvent.TaskState.STARTED) {
+                if (protocol >= 4) {
+                    consoleLine(BuildEvent.LogEvent.LogLevel.INFO,
+                            console.lineStartupTask(emitted));
                 }
                 return;
             }
-            String ligne = console.ligneTâche(émis);
-            if (ligne != null && protocole >= 4) {
-                consoleLigne(BuildEvent.LogEvent.LogLevel.LIFECYCLE, ligne);
+            String line = console.lineTask(emitted);
+            if (line != null && protocol >= 4) {
+                consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
             }
         }
 
         @Override
         public void log(BuildEvent.LogEvent.LogLevel level, String message) {
-            String nettoyé = jo.forge.engine.diag.SecretRedactor.rédiger(message);
-            journal.ajouter(level + " " + nettoyé);
+            String cleaned = jo.forge.engine.diag.SecretRedactor.write(message);
+            log.add(level + " " + cleaned);
             // L'argument de tri (consoleLevel) s'applique au canal — jamais au journal
             // de trace, qui reste complet pour le post-mortem (scan Gradle). Avant le
             // protocole 4, la coquille filtrait elle-même : son comportement d'alors
             // reste le sien (le moteur n'a jamais filtré pour elle).
-            BuildEvent.LogEvent.LogLevel émis = level;
-            if (level == BuildEvent.LogEvent.LogLevel.LIFECYCLE && protocole < 4) {
+            BuildEvent.LogEvent.LogLevel emitted = level;
+            if (level == BuildEvent.LogEvent.LogLevel.LIFECYCLE && protocol < 4) {
                 // Filet : LIFECYCLE n'existe pas dans le vocabulaire d'une coquille
                 // ancienne — INFO est sa plus proche parente.
-                émis = BuildEvent.LogEvent.LogLevel.INFO;
+                emitted = BuildEvent.LogEvent.LogLevel.INFO;
             }
-            if (protocole >= 4 && !console.visible(émis)) {
+            if (protocol >= 4 && !console.visible(emitted)) {
                 return;
             }
             event(BuildEvent.LogEvent.class, new BuildEvent.LogEvent(buildId,
-                    System.currentTimeMillis(), émis, nettoyé));
+                    System.currentTimeMillis(), emitted, cleaned));
         }
 
         @Override
@@ -532,30 +532,30 @@ public final class BuildEngineServer {
         }
 
         @Override
-        public void téléchargement(BuildEvent.DownloadEvent événement) {
-            if (protocole >= 2) {
-                event(BuildEvent.DownloadEvent.class, événement);
+        public void download(BuildEvent.DownloadEvent event) {
+            if (protocol >= 2) {
+                event(BuildEvent.DownloadEvent.class, event);
                 // Console du moteur (protocole 4) : la ligne « ↓ fichier (taille) »
                 // est composée par le moteur, la coquille affiche.
-                if (protocole >= 4 && événement.done()) {
-                    consoleLigne(BuildEvent.LogEvent.LogLevel.INFO,
-                            console.ligneTéléchargement(événement));
+                if (protocol >= 4 && event.done()) {
+                    consoleLine(BuildEvent.LogEvent.LogLevel.INFO,
+                            console.lineDownload(event));
                 }
                 return;
             }
             // Dégradation protocole 1 : pas d'événement structuré de téléchargement —
             // le journal porte le début et la fin de chaque fichier (le moteur de
             // référence affiche « Downloading … » en INFO, jamais plus finement).
-            if (événement.done()) {
-                journalEtTrame(BuildEvent.LogEvent.LogLevel.INFO,
-                        "téléchargé : " + événement.resource() + " ("
-                                + événement.bytesDownloaded() / 1024 + " Kio)");
+            if (event.done()) {
+                logAndFrame(BuildEvent.LogEvent.LogLevel.INFO,
+                        "téléchargé : " + event.resource() + " ("
+                                + event.bytesDownloaded() / 1024 + " Kio)");
             }
         }
 
         @Override
-        public void pulsation(String taskName, String message, long elapsedMs) {
-            if (protocole >= 3) {
+        public void heartbeat(String taskName, String message, long elapsedMs) {
+            if (protocol >= 3) {
                 event(BuildEvent.HeartbeatEvent.class, new BuildEvent.HeartbeatEvent(
                         buildId, System.currentTimeMillis(), taskName, message,
                         elapsedMs));
@@ -567,27 +567,27 @@ public final class BuildEngineServer {
         }
 
         /** Journalise ET émet une entrée de journal (réduction des secrets appliquée). */
-        private void journalEtTrame(BuildEvent.LogEvent.LogLevel niveau, String message) {
-            String nettoyé = jo.forge.engine.diag.SecretRedactor.rédiger(message);
-            journal.ajouter(niveau + " " + nettoyé);
+        private void logAndFrame(BuildEvent.LogEvent.LogLevel level, String message) {
+            String cleaned = jo.forge.engine.diag.SecretRedactor.write(message);
+            log.add(level + " " + cleaned);
             event(BuildEvent.LogEvent.class, new BuildEvent.LogEvent(buildId,
-                    System.currentTimeMillis(), niveau, nettoyé));
+                    System.currentTimeMillis(), level, cleaned));
         }
 
         @Override
         public void diagnostic(Diagnostic diagnostic) {
-            diagnosticsParSévérité.merge(diagnostic.severity().name(), 1L, Long::sum);
-            BuildEvent.DiagnosticEvent émis = new BuildEvent.DiagnosticEvent(buildId,
+            diagnosticsPerSeverity.merge(diagnostic.severity().name(), 1L, Long::sum);
+            BuildEvent.DiagnosticEvent emitted = new BuildEvent.DiagnosticEvent(buildId,
                     System.currentTimeMillis(), diagnostic.severity(), diagnostic.file(),
                     diagnostic.line(), diagnostic.column(), diagnostic.code(),
-                    jo.forge.engine.diag.SecretRedactor.rédiger(diagnostic.message()),
+                    jo.forge.engine.diag.SecretRedactor.write(diagnostic.message()),
                     diagnostic.tool());
-            event(BuildEvent.DiagnosticEvent.class, émis);
+            event(BuildEvent.DiagnosticEvent.class, emitted);
             // Console du moteur (protocole 4) : la ligne humaine part du moteur ;
             // l'événement structuré reste le canal de l'éditeur (saut à l'erreur).
-            if (protocole >= 4) {
-                consoleLigne(ConsoleDeBuild.niveauDiagnostic(diagnostic.severity()),
-                        console.ligneDiagnostic(émis));
+            if (protocol >= 4) {
+                consoleLine(BuildConsole.levelDiagnostic(diagnostic.severity()),
+                        console.lineDiagnostic(emitted));
             }
         }
 
@@ -597,31 +597,31 @@ public final class BuildEngineServer {
             // — le journal exporté contient la transcription console complète du
             // build (bloc et verdict inclus), et l'ordre du canal reste : lignes de
             // console, puis la trame de fin = DERNIER événement émis.
-            if (protocole >= 4) {
+            if (protocol >= 4) {
                 if (!finished.success() && !finished.cancelled()) {
-                    for (String ligne : console.blocÉchec(finished,
-                            diagnosticsParSévérité)) {
-                        consoleLigne(BuildEvent.LogEvent.LogLevel.LIFECYCLE, ligne);
+                    for (String line : console.blockFailure(finished,
+                            diagnosticsPerSeverity)) {
+                        consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
                     }
                 }
-                consoleLigne(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
+                consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
                         console.verdict(finished));
             }
             // La trace est écrite AVANT l'émission de la fin : le client qui voit la
             // trame BuildFinished peut affirmer immédiatement que la trace existe
             // (l'ordre du canal reste : fin = dernier événement émis).
             try {
-                List<BuildTrace.Tâche> tâches = new ArrayList<>();
-                étatsTâches.values().stream()
+                List<BuildTrace.Task> tasks = new ArrayList<>();
+                statesTasks.values().stream()
                         .sorted(java.util.Comparator.comparing(
                                 BuildEvent.TaskStateEvent::taskName))
-                        .forEach(état -> tâches.add(new BuildTrace.Tâche(
-                                état.taskName(), état.state().name(), état.durationMs(),
-                                pilesParTâche.getOrDefault(état.taskName(), List.of()))));
-                new BuildTrace(buildId, racineProjet.toString(), EngineVersion.CURRENT,
-                        tâches, new java.util.LinkedHashMap<>(diagnosticsParSévérité),
-                        journal.copie())
-                        .écrire(racineProjet.resolve(".forge").resolve("traces"),
+                        .forEach(state -> tasks.add(new BuildTrace.Task(
+                                state.taskName(), state.state().name(), state.durationMs(),
+                                stacksPerTask.getOrDefault(state.taskName(), List.of()))));
+                new BuildTrace(buildId, rootProject.toString(), EngineVersion.CURRENT,
+                        tasks, new java.util.LinkedHashMap<>(diagnosticsPerSeverity),
+                        log.copy())
+                        .write(rootProject.resolve(".forge").resolve("traces"),
                                 finished.durationMs(), finished.success());
             } catch (IOException e) {
                 diagnostics.println("Trace de build non écrite (" + buildId + ") : "
@@ -640,23 +640,23 @@ public final class BuildEngineServer {
          * canal reçoit la ligne SEULEMENT si elle passe le tri demandé — le point
          * unique où l'argument de console s'applique aux lignes composées.
          */
-        private void consoleLigne(BuildEvent.LogEvent.LogLevel niveau, String ligne) {
-            journal.ajouter(niveau + " " + ligne);
-            if (!console.visible(niveau)) {
+        private void consoleLine(BuildEvent.LogEvent.LogLevel level, String line) {
+            log.add(level + " " + line);
+            if (!console.visible(level)) {
                 return; // Tri par argument (consoleLevel) : la ligne ne part pas.
             }
             event(BuildEvent.LogEvent.class, new BuildEvent.LogEvent(buildId,
-                    System.currentTimeMillis(), niveau, ligne));
+                    System.currentTimeMillis(), level, line));
         }
 
         @Override
-        public String dernierEchec() {
-            return premierEchec.get();
+        public String lastFailure() {
+            return firstFailure.get();
         }
 
         @Override
-        public void tacheEchouee(String taskName) {
-            premierEchec.compareAndSet(null, taskName);
+        public void taskFailed(String taskName) {
+            firstFailure.compareAndSet(null, taskName);
         }
 
         /**
@@ -667,16 +667,16 @@ public final class BuildEngineServer {
          */
         @Override
         public void failureStack(String taskName, List<String> stack) {
-            pilesParTâche.put(taskName, List.copyOf(stack));
-            for (String ligne : stack) {
-                consoleLigne(BuildEvent.LogEvent.LogLevel.DEBUG, ligne);
+            stacksPerTask.put(taskName, List.copyOf(stack));
+            for (String line : stack) {
+                consoleLine(BuildEvent.LogEvent.LogLevel.DEBUG, line);
             }
         }
 
         /** Émet un événement sur le canal (toujours dans l'ordre d'appel). */
-        private void event(Class<?> type, BuildEvent evenement) {
-            canal.écrire(FrameType.BUILD_EVENT, 0,
-                    out -> MessageIO.writeBuildEvent(out, evenement));
+        private void event(Class<?> type, BuildEvent event) {
+            channel.write(FrameType.BUILD_EVENT, 0,
+                    out -> MessageIO.writeBuildEvent(out, event));
         }
     }
 
@@ -699,16 +699,16 @@ public final class BuildEngineServer {
      * n'est mis en file qu'après l'attente du build, dont la trame de fin est déjà
      * en file) et « BUILD_STARTED avant tout événement du build ».</p>
      */
-    private final class RédacteurCanal {
+    private final class WriterChannel {
 
-        private final BlockingQueue<Écriture> file = new LinkedBlockingQueue<>();
-        private final Thread fil;
-        private volatile boolean fermé;
+        private final BlockingQueue<Writing> file = new LinkedBlockingQueue<>();
+        private final Thread thread;
+        private volatile boolean closed;
 
-        RédacteurCanal() {
-            fil = new Thread(this::boucle, "forge-rédacteur");
-            fil.setDaemon(true);
-            fil.start();
+        WriterChannel() {
+            thread = new Thread(this::loop, "forge-rédacteur");
+            thread.setDaemon(true);
+            thread.start();
         }
 
         /**
@@ -718,35 +718,35 @@ public final class BuildEngineServer {
          * @param corrélation   identifiant de corrélation.
          * @param charge        encodeur de la charge utile.
          */
-        void écrire(FrameType type, long corrélation,
-                    FrameWriter.PayloadWriter charge) {
-            if (fermé) {
+        void write(FrameType type, long correlation,
+                    FrameWriter.PayloadWriter load) {
+            if (closed) {
                 return; // Serveur arrêté : les dernières trames sont abandonnées.
             }
-            file.add(new Écriture(type, corrélation, charge));
+            file.add(new Writing(type, correlation, load));
         }
 
         /** Vide la file puis arrête le rédacteur (fin de serve). */
-        void fermer() {
-            fermé = true;
-            file.add(new Écriture(null, 0, null)); // Pastille d'arrêt.
+        void close() {
+            closed = true;
+            file.add(new Writing(null, 0, null)); // Pastille d'arrêt.
             try {
-                fil.join(TimeUnit.SECONDS.toMillis(5));
+                thread.join(TimeUnit.SECONDS.toMillis(5));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
 
-        private void boucle() {
+        private void loop() {
             try {
                 while (true) {
-                    Écriture écriture = file.take();
-                    if (écriture.charge() == null) {
+                    Writing writing = file.take();
+                    if (writing.load() == null) {
                         return; // Pastille : tout ce qui précède est déjà écrit.
                     }
                     try {
-                        writer.write(écriture.type(), écriture.corrélation(),
-                                écriture.charge());
+                        writer.write(writing.type(), writing.correlation(),
+                                writing.load());
                     } catch (RuntimeException encodage) {
                         // Une charge invalide ne doit pas tuer le rédacteur : la
                         // trame est perdue, le canal continue.
@@ -754,19 +754,19 @@ public final class BuildEngineServer {
                                 + encodage.getMessage());
                     }
                 }
-            } catch (InterruptedException fin) {
+            } catch (InterruptedException end) {
                 Thread.currentThread().interrupt();
-            } catch (IOException canalPerdu) {
+            } catch (IOException channelLost) {
                 // Le pair a fermé le canal : plus rien ne passera.
                 diagnostics.println("Canal de sortie fermé par le pair : "
-                        + canalPerdu.getMessage());
-                fermé = true;
+                        + channelLost.getMessage());
+                closed = true;
             }
         }
 
         /** Une trame en attente (charge nulle = pastille d'arrêt). */
-        private record Écriture(FrameType type, long corrélation,
-                                FrameWriter.PayloadWriter charge) {
+        private record Writing(FrameType type, long correlation,
+                                FrameWriter.PayloadWriter load) {
         }
     }
 
@@ -776,7 +776,7 @@ public final class BuildEngineServer {
      */
     private void reply(Frame request, FrameType type,
                        FrameWriter.PayloadWriter payload) {
-        canal.écrire(type, request.correlationId(), payload);
+        channel.write(type, request.correlationId(), payload);
     }
 
     /**

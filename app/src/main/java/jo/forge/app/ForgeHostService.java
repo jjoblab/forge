@@ -41,16 +41,16 @@ public class ForgeHostService extends Service {
     /** État observable par l'interface. */
     public enum HostState {
         /** Le service démarre. */
-        DEMARRAGE,
+        STARTUP,
         /** Le moteur tourne et a répondu à la poignée de main. */
-        MOTEUR_PRET,
+        ENGINE_READY,
         /** Le moteur est mort ou injoignable. */
-        MOTEUR_MORT,
+        ENGINE_DIED,
         /** Aucun moteur installé. */
-        AUCUN_MOTEUR
+        NONE_ENGINE
     }
 
-    private static volatile HostState state = HostState.DEMARRAGE;
+    private static volatile HostState state = HostState.STARTUP;
     private static volatile String stateDetail = "";
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -77,7 +77,7 @@ public class ForgeHostService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        creerCanal();
+        createChannel();
         startForeground(NOTIFICATION_ID, notification(
                 getString(jo.forge.app.R.string.host_notification_title),
                 getString(jo.forge.app.R.string.host_notification_starting)));
@@ -85,21 +85,21 @@ public class ForgeHostService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        state = HostState.DEMARRAGE;
+        state = HostState.STARTUP;
         stateDetail = "";
-        executor.submit(this::demarrerMoteur);
+        executor.submit(this::startEngine);
         return START_NOT_STICKY;
     }
 
     @Override
     public void onDestroy() {
         // Arrêt propre du moteur : accusé puis mort naturelle du processus enfant.
-        EngineClient moteur = client;
-        if (moteur != null) {
+        EngineClient engine = client;
+        if (engine != null) {
             try {
-                moteur.shutdown().get(5, TimeUnit.SECONDS);
+                engine.shutdown().get(5, TimeUnit.SECONDS);
             } catch (Exception ignored) {
-                moteur.kill();
+                engine.kill();
             }
         }
         executor.shutdownNow();
@@ -116,37 +116,37 @@ public class ForgeHostService extends Service {
      * précédente est arrêté d'abord : chaque test n'ajoute pas une VM de plus sur
      * l'appareil (mémoire saturée = moteur tué au pire moment).
      */
-    private void demarrerMoteur() {
-        arrêterMoteur();
+    private void startEngine() {
+        stopEngine();
         ForgeHome home = new ForgeHome(getFilesDir().toPath().resolve("forge"));
-        EngineInstaller installateur = new EngineInstaller(home, null, null);
-        InstalledState installe = installateur.currentState();
-        if (installe == null) {
-            state = HostState.AUCUN_MOTEUR;
+        EngineInstaller installer = new EngineInstaller(home, null, null);
+        InstalledState installed = installer.currentState();
+        if (installed == null) {
+            state = HostState.NONE_ENGINE;
             stateDetail = getString(R.string.status_engine_missing);
             stopSelf();
             return;
         }
-        Consumer<BuildEvent> evenements = evenement -> {
+        Consumer<BuildEvent> events = event -> {
             // Les événements de build seront affichés par l'écran de build (Phase 4.11).
         };
         try {
-            EngineClient moteur = EngineSession.launchInstalled(
-                    new DeviceVmLauncher(), home, installe,
-                    getVersionName(), evenements, () -> {
-                        state = HostState.MOTEUR_MORT;
+            EngineClient engine = EngineSession.launchInstalled(
+                    new DeviceVmLauncher(), home, installed,
+                    getVersionName(), events, () -> {
+                        state = HostState.ENGINE_DIED;
                         stateDetail = getString(R.string.host_engine_dead);
                     }, false);
-            client = moteur;
-            Status statut = moteur.status().get(15, TimeUnit.SECONDS);
-            state = HostState.MOTEUR_PRET;
+            client = engine;
+            Status status = engine.status().get(15, TimeUnit.SECONDS);
+            state = HostState.ENGINE_READY;
             stateDetail = getString(R.string.host_engine_ready,
-                    statut.engineVersion());
-            notifier(getString(R.string.host_engine_ready, statut.engineVersion()));
-        } catch (Exception echec) {
-            state = HostState.MOTEUR_MORT;
-            stateDetail = echec.getMessage() == null
-                    ? echec.getClass().getSimpleName() : echec.getMessage();
+                    status.engineVersion());
+            notifier(getString(R.string.host_engine_ready, status.engineVersion()));
+        } catch (Exception failure) {
+            state = HostState.ENGINE_DIED;
+            stateDetail = failure.getMessage() == null
+                    ? failure.getClass().getSimpleName() : failure.getMessage();
             notifier(stateDetail);
         }
     }
@@ -154,16 +154,16 @@ public class ForgeHostService extends Service {
     /**
      * Arrête le moteur supervisé s'il existe (proprement, destruction en secours).
      */
-    private void arrêterMoteur() {
-        EngineClient moteur = client;
+    private void stopEngine() {
+        EngineClient engine = client;
         client = null;
-        if (moteur == null) {
+        if (engine == null) {
             return;
         }
         try {
-            moteur.shutdown().get(5, TimeUnit.SECONDS);
+            engine.shutdown().get(5, TimeUnit.SECONDS);
         } catch (Exception injoignable) {
-            moteur.kill();
+            engine.kill();
         }
     }
 
@@ -178,30 +178,30 @@ public class ForgeHostService extends Service {
         }
     }
 
-    private void notifier(String texte) {
-        NotificationManager gestionnaire = getSystemService(NotificationManager.class);
-        if (gestionnaire != null) {
-            gestionnaire.notify(NOTIFICATION_ID + 1,
-                    notification(getString(R.string.host_notification_title), texte));
+    private void notifier(String text) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            manager.notify(NOTIFICATION_ID + 1,
+                    notification(getString(R.string.host_notification_title), text));
         }
     }
 
-    private Notification notification(String titre, String texte) {
+    private Notification notification(String title, String text) {
         return new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_manage)
-                .setContentTitle(titre)
-                .setContentText(texte)
+                .setContentTitle(title)
+                .setContentText(text)
                 .setOnlyAlertOnce(true)
                 .build();
     }
 
-    private void creerCanal() {
-        NotificationManager gestionnaire = getSystemService(NotificationManager.class);
-        if (gestionnaire != null) {
-            NotificationChannel canal = new NotificationChannel(CHANNEL_ID,
+    private void createChannel() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
                     getString(R.string.host_notification_channel),
                     NotificationManager.IMPORTANCE_LOW);
-            gestionnaire.createNotificationChannel(canal);
+            manager.createNotificationChannel(channel);
         }
     }
 }

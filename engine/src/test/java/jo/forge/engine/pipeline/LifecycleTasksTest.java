@@ -29,32 +29,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LifecycleTasksTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     /** Une tâche factice, purement nominale. */
-    private static Task tâche(String nom, String... dépendances) {
+    private static Task task(String name, String... dependencies) {
         return new Task() {
-            @Override public String name() { return nom; }
-            @Override public List<String> dependencies() { return List.of(dépendances); }
+            @Override public String name() { return name; }
+            @Override public List<String> dependencies() { return List.of(dependencies); }
             @Override public void execute(TaskContext context) { }
         };
     }
 
     /** Le graphe de référence : app dépend de core (le modèle multi-modules). */
-    private static List<Task> grapheDeuxModules() {
+    private static List<Task> graphTwoModules() {
         return List.of(
-                tâche("core:resolveDependencies"),
-                tâche("core:compileJava", "core:resolveDependencies"),
-                tâche("core:jar", "core:compileJava"),
-                tâche("app:resolveDependencies"),
-                tâche("app:compileJava", "app:resolveDependencies", "core:jar"),
-                tâche("app:jar", "app:compileJava"));
+                task("core:resolveDependencies"),
+                task("core:compileJava", "core:resolveDependencies"),
+                task("core:jar", "core:compileJava"),
+                task("app:resolveDependencies"),
+                task("app:compileJava", "app:resolveDependencies", "core:jar"),
+                task("app:jar", "app:compileJava"));
     }
 
     /** Un contexte minimal, muet : les tâches de cycle de vie ne font que progresser. */
-    private static TaskContext contexteMuet(Path racine) {
+    private static TaskContext contextMute(Path root) {
         return new TaskContext() {
-            @Override public Path projectRoot() { return racine; }
+            @Override public Path projectRoot() { return root; }
             @Override public jo.forge.engine.tasks.CancellationFlag cancellation() {
                 return new jo.forge.engine.tasks.CancellationFlag();
             }
@@ -70,152 +70,152 @@ class LifecycleTasksTest {
     }
 
     @Test
-    void terminalesDuGrapheConcret() {
+    void terminalOfGraphConcrete() {
         // app:jar est la SEULE terminale : core:jar est une dépendance d'app,
         // compileJava/resolveDependencies nourrissent leur jar.
-        List<String> terminales = LifecycleTasks.tâchesTerminales(List.of(
-                tâche("core:resolveDependencies"),
-                tâche("core:compileJava", "core:resolveDependencies"),
-                tâche("core:jar", "core:compileJava"),
-                tâche("app:resolveDependencies"),
-                tâche("app:compileJava", "app:resolveDependencies", "core:jar"),
-                tâche("app:jar", "app:compileJava")));
-        assertEquals(List.of("app:jar"), terminales,
+        List<String> terminal = LifecycleTasks.tasksTerminal(List.of(
+                task("core:resolveDependencies"),
+                task("core:compileJava", "core:resolveDependencies"),
+                task("core:jar", "core:compileJava"),
+                task("app:resolveDependencies"),
+                task("app:compileJava", "app:resolveDependencies", "core:jar"),
+                task("app:jar", "app:compileJava")));
+        assertEquals(List.of("app:jar"), terminal,
                 "assemble dépend des sorties finales, pas des étapes intermédiaires");
     }
 
     @Test
-    void assembleDépendDesTerminalesEtNeFaitRien() throws Exception {
-        Task assemble = LifecycleTasks.tâcheAssemble(List.of(
-                tâche("app:resolveDependencies"),
-                tâche("app:compileJava", "app:resolveDependencies"),
-                tâche("app:jar", "app:compileJava")));
+    void assembleDependsOfTerminalAndNeDoneNothing() throws Exception {
+        Task assemble = LifecycleTasks.taskAssemble(List.of(
+                task("app:resolveDependencies"),
+                task("app:compileJava", "app:resolveDependencies"),
+                task("app:jar", "app:compileJava")));
         assertEquals("assemble", assemble.name());
         assertEquals(List.of("app:jar"), assemble.dependencies(),
                 "le travail d'un agrégat EST sa liste de dépendances");
-        assemble.execute(contexteMuet(temporaire)); // ne fait rien, ne lève rien.
+        assemble.execute(contextMute(temporary)); // ne fait rien, ne lève rien.
     }
 
     @Test
-    void cleanSupprimeLeBuildJamaisLesSources() throws Exception {
-        Path build = temporaire.resolve("build").resolve("app").resolve("classes");
+    void cleanRemovedBuildNeverSources() throws Exception {
+        Path build = temporary.resolve("build").resolve("app").resolve("classes");
         Files.createDirectories(build);
         Files.writeString(build.resolve("App.class"), "binaire");
-        Path source = temporaire.resolve("app").resolve("src").resolve("App.java");
+        Path source = temporary.resolve("app").resolve("src").resolve("App.java");
         Files.createDirectories(source.getParent());
         Files.writeString(source, "source");
 
-        LifecycleTasks.tâcheClean(temporaire).execute(contexteMuet(temporaire));
+        LifecycleTasks.taskClean(temporary).execute(contextMute(temporary));
 
-        assertFalse(Files.exists(temporaire.resolve("build")),
+        assertFalse(Files.exists(temporary.resolve("build")),
                 "le répertoire build/ doit disparaître");
         assertTrue(Files.exists(source), "les sources ne sont JAMAIS touchées");
     }
 
     @Test
-    void cleanSansSortiesResteSage() throws Exception {
+    void cleanWithoutOutputsResteSage() throws Exception {
         // Rien à nettoyer : pas d'échec, pas de création — un clean honnête.
-        LifecycleTasks.tâcheClean(temporaire).execute(contexteMuet(temporaire));
-        assertFalse(Files.exists(temporaire.resolve("build")));
+        LifecycleTasks.taskClean(temporary).execute(contextMute(temporary));
+        assertFalse(Files.exists(temporary.resolve("build")));
     }
 
     @Test
-    void cibleVideGardeToutLeGraphe() {
-        List<Task> concrètes = List.of(tâche("app:compileJava"),
-                tâche("app:jar", "app:compileJava"));
-        assertEquals(concrètes, LifecycleTasks.cible(temporaire, concrètes, List.of()),
+    void targetEmptyGuardAllGraph() {
+        List<Task> concrete = List.of(task("app:compileJava"),
+                task("app:jar", "app:compileJava"));
+        assertEquals(concrete, LifecycleTasks.target(temporary, concrete, List.of()),
                 "sans demande, tout le graphe — la forme historique");
-        assertEquals(concrètes, LifecycleTasks.cible(temporaire, concrètes, null),
+        assertEquals(concrete, LifecycleTasks.target(temporary, concrete, null),
                 "null est la liste vide, pas une erreur");
     }
 
     @Test
-    void clôtureSélectionneEtTireLesDépendances() {
-        List<Task> cible = LifecycleTasks.cible(temporaire, grapheDeuxModules(),
+    void closureSelectsAndPullsDependencies() {
+        List<Task> target = LifecycleTasks.target(temporary, graphTwoModules(),
                 List.of("core:compileJava"));
-        List<String> noms = cible.stream().map(Task::name).sorted().toList();
-        assertEquals(List.of("core:compileJava", "core:resolveDependencies"), noms,
+        List<String> names = target.stream().map(Task::name).sorted().toList();
+        assertEquals(List.of("core:compileJava", "core:resolveDependencies"), names,
                 "demander compileJava tire resolveDependencies — jamais le jar, "
                         + "jamais app");
     }
 
     @Test
-    void cibleAssembleInjecteLAgrégatEtRetrouveTout() {
-        List<Task> cible = LifecycleTasks.cible(temporaire, List.of(
-                tâche("app:resolveDependencies"),
-                tâche("app:compileJava", "app:resolveDependencies"),
-                tâche("app:jar", "app:compileJava")),
+    void targetAssembleInjectedAggregateAndFindsAll() {
+        List<Task> target = LifecycleTasks.target(temporary, List.of(
+                task("app:resolveDependencies"),
+                task("app:compileJava", "app:resolveDependencies"),
+                task("app:jar", "app:compileJava")),
                 List.of("assemble"));
-        List<String> noms = cible.stream().map(Task::name).sorted().toList();
+        List<String> names = target.stream().map(Task::name).sorted().toList();
         assertEquals(List.of("app:compileJava", "app:jar", "app:resolveDependencies",
-                "assemble"), noms,
+                "assemble"), names,
                 "assemble = la clôture de toutes les sorties + l'agrégat lui-même");
     }
 
     @Test
-    void cibleCleanNettoieSansConstruire() {
-        List<Task> cible = LifecycleTasks.cible(temporaire, List.of(
-                tâche("app:compileJava"),
-                tâche("app:jar", "app:compileJava")),
+    void targetCleanCleansWithoutBuild() {
+        List<Task> target = LifecycleTasks.target(temporary, List.of(
+                task("app:compileJava"),
+                task("app:jar", "app:compileJava")),
                 List.of("clean"));
         assertEquals(List.of("clean"),
-                cible.stream().map(Task::name).toList(),
+                target.stream().map(Task::name).toList(),
                 "clean demandé seul : le nettoyage, RIEN d'autre");
     }
 
     @Test
-    void cibleBuildConstruitToutCommeAssemble() {
+    void targetBuildBuiltAllAsAssemble() {
         // build, l'alias HONNÊTE (D-23) : sans tâche de vérification, sa cible
         // est EXACTEMENT celle d'assemble — et l'agrégat réussit.
-        List<Task> cible = LifecycleTasks.cible(temporaire, grapheDeuxModules(),
+        List<Task> target = LifecycleTasks.target(temporary, graphTwoModules(),
                 List.of("build"));
-        List<String> noms = cible.stream().map(Task::name).sorted().toList();
+        List<String> names = target.stream().map(Task::name).sorted().toList();
         assertEquals(List.of("app:compileJava", "app:jar", "app:resolveDependencies",
                         "build", "core:compileJava", "core:jar",
-                        "core:resolveDependencies"), noms,
+                        "core:resolveDependencies"), names,
                 "build = assemble tant qu'aucune vérification n'existe — dit tel quel");
-        List<Task> cibleAssemble = LifecycleTasks.cible(temporaire,
-                grapheDeuxModules(), List.of("assemble"));
+        List<Task> targetAssemble = LifecycleTasks.target(temporary,
+                graphTwoModules(), List.of("assemble"));
         assertEquals(
-                cibleAssemble.stream().map(Task::name).filter(n -> !n.equals("assemble"))
+                targetAssemble.stream().map(Task::name).filter(n -> !n.equals("assemble"))
                         .sorted().toList(),
-                cible.stream().map(Task::name).filter(n -> !n.equals("build"))
+                target.stream().map(Task::name).filter(n -> !n.equals("build"))
                         .sorted().toList(),
                 "les clôtures de build et d'assemble sont identiques aujourd'hui");
     }
 
     @Test
-    void nomInconnuÉchoueAvecLesCandidats() {
-        GraphException échec = assertThrows(GraphException.class,
-                () -> LifecycleTasks.cible(temporaire, List.of(
-                        tâche("app:compileJava"), tâche("app:jar", "app:compileJava")),
+    void nameUnknownFailsWithCandidates() {
+        GraphException failure = assertThrows(GraphException.class,
+                () -> LifecycleTasks.target(temporary, List.of(
+                        task("app:compileJava"), task("app:jar", "app:compileJava")),
                         List.of("app:dex")));
-        assertTrue(échec.getMessage().contains("app:dex"),
-                "le nom fautif est cité : " + échec.getMessage());
-        assertTrue(échec.getMessage().contains("app:compileJava"),
+        assertTrue(failure.getMessage().contains("app:dex"),
+                "le nom fautif est cité : " + failure.getMessage());
+        assertTrue(failure.getMessage().contains("app:compileJava"),
                 "les candidats disponibles sont proposés (le refus de Gradle)");
     }
 
     @Test
-    void répertoireConcretPuisCycleDeVie() {
-        List<TaskDescription> répertoire = LifecycleTasks.descripteurs(List.of(
-                tâche("core:resolveDependencies"),
-                tâche("core:compileJava", "core:resolveDependencies"),
-                tâche("app:compileJava"),
-                tâche("app:jar", "app:compileJava")));
-        assertEquals(7, répertoire.size(),
+    void directoryConcreteThenCycleOfLife() {
+        List<TaskDescription> directory = LifecycleTasks.descriptors(List.of(
+                task("core:resolveDependencies"),
+                task("core:compileJava", "core:resolveDependencies"),
+                task("app:compileJava"),
+                task("app:jar", "app:compileJava")));
+        assertEquals(7, directory.size(),
                 "quatre tâches concrètes + assemble + build + clean");
         // Ordre déterministe : concrets triés par GROUPE puis nom, cycle de vie en fin.
-        assertEquals("app:jar", répertoire.get(0).name());
-        assertEquals("app:compileJava", répertoire.get(1).name());
-        assertEquals("core:compileJava", répertoire.get(2).name());
-        assertEquals("core:resolveDependencies", répertoire.get(3).name());
-        assertFalse(répertoire.get(1).lifecycle());
-        assertEquals("assemblage", répertoire.get(0).group());
-        assertEquals("compilation", répertoire.get(1).group());
-        assertEquals("dépendances", répertoire.get(3).group());
+        assertEquals("app:jar", directory.get(0).name());
+        assertEquals("app:compileJava", directory.get(1).name());
+        assertEquals("core:compileJava", directory.get(2).name());
+        assertEquals("core:resolveDependencies", directory.get(3).name());
+        assertFalse(directory.get(1).lifecycle());
+        assertEquals("assemblage", directory.get(0).group());
+        assertEquals("compilation", directory.get(1).group());
+        assertEquals("dépendances", directory.get(3).group());
         // Cycle de vie : marqué, groupé, décrit honnêtement.
-        TaskDescription assemble = répertoire.get(4);
+        TaskDescription assemble = directory.get(4);
         assertEquals("assemble", assemble.name());
         assertTrue(assemble.lifecycle());
         assertEquals("cycle de vie", assemble.group());
@@ -224,7 +224,7 @@ class LifecycleTasksTest {
                         + "(rien n'y dépend)");
         // build (protocole 6) : même dépendances qu'assemble — l'honnêteté de
         // l'alias, la description le DIT.
-        TaskDescription build = répertoire.get(5);
+        TaskDescription build = directory.get(5);
         assertEquals("build", build.name());
         assertTrue(build.lifecycle());
         assertEquals(assemble.dependencies(), build.dependencies(),
@@ -232,7 +232,7 @@ class LifecycleTasksTest {
         assertTrue(build.description().contains("assemble"),
                 "la description de build dit ce qu'il vaut aujourd'hui : "
                         + build.description());
-        TaskDescription clean = répertoire.get(6);
+        TaskDescription clean = directory.get(6);
         assertEquals("clean", clean.name());
         assertTrue(clean.lifecycle());
         assertEquals(List.of(), clean.dependencies());
@@ -241,136 +241,136 @@ class LifecycleTasksTest {
     // ---- Protocole 6 (D-23) : check/lint/test, conditionnels -----------------
 
     @Test
-    void sansVérificationsAucunAliasNEstPromis() {
+    void withoutVerificationsNoneAliasNIsPromis() {
         // Aucune tâche :lint/:test dans le graphe → ni check, ni lint, ni test
         // dans le répertoire, et la cible les REFUSE avec les candidats.
-        List<TaskDescription> répertoire = LifecycleTasks.descripteurs(
-                grapheDeuxModules());
-        for (TaskDescription descripteur : répertoire) {
+        List<TaskDescription> directory = LifecycleTasks.descriptors(
+                graphTwoModules());
+        for (TaskDescription descriptor : directory) {
             assertFalse(List.of("check", "lint", "test")
-                            .contains(descripteur.name()),
-                    "aucun alias de vérification sans tâche : " + descripteur.name());
+                            .contains(descriptor.name()),
+                    "aucun alias de vérification sans tâche : " + descriptor.name());
         }
-        GraphException refus = assertThrows(GraphException.class,
-                () -> LifecycleTasks.cible(temporaire, grapheDeuxModules(),
+        GraphException refusal = assertThrows(GraphException.class,
+                () -> LifecycleTasks.target(temporary, graphTwoModules(),
                         List.of("check")));
-        assertTrue(refus.getMessage().contains("check"),
-                "le refus cite le nom demandé : " + refus.getMessage());
-        assertTrue(refus.getMessage().contains("app:jar"),
+        assertTrue(refusal.getMessage().contains("check"),
+                "le refus cite le nom demandé : " + refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("app:jar"),
                 "le refus cite les candidats réels");
     }
 
     @Test
-    void lesVérificationsFontVivreLesAliasDellesMêmes() {
+    void VerificationsFontVivreAliasOfThemSame() {
         // Le vocabulaire des suffixes est LE point unique : une tâche app:lint
         // et une tâche core:test suffisent — check, lint et test apparaissent.
-        List<Task> avecVérifications = List.of(
-                tâche("core:resolveDependencies"),
-                tâche("core:compileJava", "core:resolveDependencies"),
-                tâche("core:jar", "core:compileJava"),
-                tâche("core:test", "core:compileJava"),
-                tâche("app:resolveDependencies"),
-                tâche("app:compileJava", "app:resolveDependencies", "core:jar"),
-                tâche("app:jar", "app:compileJava"),
-                tâche("app:lint", "app:compileJava"));
-        List<TaskDescription> répertoire = LifecycleTasks.descripteurs(
-                avecVérifications);
-        TaskDescription check = descripteur(répertoire, "check");
+        List<Task> withVerifications = List.of(
+                task("core:resolveDependencies"),
+                task("core:compileJava", "core:resolveDependencies"),
+                task("core:jar", "core:compileJava"),
+                task("core:test", "core:compileJava"),
+                task("app:resolveDependencies"),
+                task("app:compileJava", "app:resolveDependencies", "core:jar"),
+                task("app:jar", "app:compileJava"),
+                task("app:lint", "app:compileJava"));
+        List<TaskDescription> directory = LifecycleTasks.descriptors(
+                withVerifications);
+        TaskDescription check = descriptor(directory, "check");
         assertEquals(List.of("app:lint", "core:test"), check.dependencies(),
                 "check agrège TOUTES les vérifications");
-        assertEquals("vérification", descripteur(répertoire, "app:lint").group(),
+        assertEquals("vérification", descriptor(directory, "app:lint").group(),
                 "le vocabulaire place les vérifications dans leur groupe");
-        assertEquals(List.of("app:lint"), descripteur(répertoire, "lint").dependencies());
-        assertEquals(List.of("core:test"), descripteur(répertoire, "test").dependencies());
+        assertEquals(List.of("app:lint"), descriptor(directory, "lint").dependencies());
+        assertEquals(List.of("core:test"), descriptor(directory, "test").dependencies());
         // build a grandi tout seul : terminales + vérifications.
-        TaskDescription build = descripteur(répertoire, "build");
+        TaskDescription build = descriptor(directory, "build");
         assertEquals(List.of("app:jar", "app:lint", "core:test"), build.dependencies(),
                 "build = assemble + les vérifications EXISTANTES — dérivées, pas affirmées");
         assertTrue(build.description().contains("2"),
                 "la description compte les vérifications réelles : "
                         + build.description());
         // Et la cible les exécute.
-        List<Task> cible = LifecycleTasks.cible(temporaire, avecVérifications,
+        List<Task> target = LifecycleTasks.target(temporary, withVerifications,
                 List.of("check"));
-        List<String> noms = cible.stream().map(Task::name).sorted().toList();
+        List<String> names = target.stream().map(Task::name).sorted().toList();
         assertEquals(List.of("app:compileJava", "app:lint", "app:resolveDependencies",
                 "check", "core:compileJava", "core:jar", "core:resolveDependencies",
-                "core:test"), noms,
+                "core:test"), names,
                 "check tire la clôture des vérifications — jamais les sorties");
     }
 
     // ---- Protocole 6 (D-23) : le répertoire par sous-ensembles --------------
 
     @Test
-    void répertoireDUneModuleNAgrégatsQueDeCeModule() {
+    void directoryOfModuleNAggregatesThatOfModule() {
         // gradlew :core:tasks — la vue de core : ses concrets + core:assemble +
         // core:clean ; JAMAIS l'assemble global redéfini en silence.
-        List<TaskDescription> répertoire = LifecycleTasks.descripteurs(
-                grapheDeuxModules(), List.of("core"));
-        List<String> noms = répertoire.stream().map(TaskDescription::name).toList();
+        List<TaskDescription> directory = LifecycleTasks.descriptors(
+                graphTwoModules(), List.of("core"));
+        List<String> names = directory.stream().map(TaskDescription::name).toList();
         assertEquals(List.of("core:jar", "core:compileJava", "core:resolveDependencies",
-                "core:assemble", "core:clean"), noms,
+                "core:assemble", "core:clean"), names,
                 "la vue sous-ensemble : TOUS les concrets du module + SES agrégats "
                         + "(comme gradlew :core:tasks, qui liste :core:jar)");
-        TaskDescription assembleCore = descripteur(répertoire, "core:assemble");
+        TaskDescription assembleCore = descriptor(directory, "core:assemble");
         assertEquals(List.of("core:jar"), assembleCore.dependencies(),
                 "core:assemble agrège les sorties de core SEULEMENT");
         assertTrue(assembleCore.lifecycle());
-        TaskDescription cleanCore = descripteur(répertoire, "core:clean");
+        TaskDescription cleanCore = descriptor(directory, "core:clean");
         assertTrue(cleanCore.description().contains("build/core"),
                 "le clean de module dit son périmètre : " + cleanCore.description());
     }
 
     @Test
-    void répertoireDunSousEnsembleMultiModules() {
-        List<TaskDescription> répertoire = LifecycleTasks.descripteurs(
-                grapheDeuxModules(), List.of("app", "core"));
-        List<String> noms = répertoire.stream().map(TaskDescription::name).toList();
+    void directoryOfAUnderTogetherMultiModules() {
+        List<TaskDescription> directory = LifecycleTasks.descriptors(
+                graphTwoModules(), List.of("app", "core"));
+        List<String> names = directory.stream().map(TaskDescription::name).toList();
         assertEquals(List.of("app:jar", "core:jar", "app:compileJava",
                 "core:compileJava", "app:resolveDependencies", "core:resolveDependencies",
-                "app:assemble", "app:clean", "core:assemble", "core:clean"), noms,
+                "app:assemble", "app:clean", "core:assemble", "core:clean"), names,
                 "deux modules demandés : concrets des deux + agrégats de chacun");
-        assertEquals(List.of("app:jar"), descripteur(répertoire, "app:assemble")
+        assertEquals(List.of("app:jar"), descriptor(directory, "app:assemble")
                 .dependencies());
     }
 
     @Test
-    void moduleInconnuDansLeRépertoireRefuséAvecCandidats() {
-        GraphException échec = assertThrows(GraphException.class,
-                () -> LifecycleTasks.descripteurs(grapheDeuxModules(),
+    void moduleUnknownInDirectoryRefusedWithCandidates() {
+        GraphException failure = assertThrows(GraphException.class,
+                () -> LifecycleTasks.descriptors(graphTwoModules(),
                         List.of("zork")));
-        assertTrue(échec.getMessage().contains("zork"),
-                "le module fautif est cité : " + échec.getMessage());
-        assertTrue(échec.getMessage().contains("core"),
+        assertTrue(failure.getMessage().contains("zork"),
+                "le module fautif est cité : " + failure.getMessage());
+        assertTrue(failure.getMessage().contains("core"),
                 "les modules disponibles sont proposés (le refus de Gradle)");
     }
 
     @Test
-    void cibleModuleAssembleNeConstruitQueCeModule() {
+    void targetModuleAssembleNeBuiltThatModule() {
         // gradlew :core:assemble — le nom EST le périmètre : la clôture tire
         // core complet mais JAMAIS app.
-        List<Task> cible = LifecycleTasks.cible(temporaire, grapheDeuxModules(),
+        List<Task> target = LifecycleTasks.target(temporary, graphTwoModules(),
                 List.of("core:assemble"));
-        List<String> noms = cible.stream().map(Task::name).sorted().toList();
+        List<String> names = target.stream().map(Task::name).sorted().toList();
         assertEquals(List.of("core:assemble", "core:compileJava", "core:jar",
-                "core:resolveDependencies"), noms,
+                "core:resolveDependencies"), names,
                 "core:assemble construit les sorties de core, rien d'autre");
     }
 
     @Test
-    void cibleModuleCleanNeNettoieQueCeModule() throws Exception {
-        Path buildApp = temporaire.resolve("build").resolve("app");
-        Path buildCore = temporaire.resolve("build").resolve("core");
+    void targetModuleCleanNeCleansThatModule() throws Exception {
+        Path buildApp = temporary.resolve("build").resolve("app");
+        Path buildCore = temporary.resolve("build").resolve("core");
         Files.createDirectories(buildApp);
         Files.createDirectories(buildCore);
 
-        List<Task> cible = LifecycleTasks.cible(temporaire, grapheDeuxModules(),
+        List<Task> target = LifecycleTasks.target(temporary, graphTwoModules(),
                 List.of("app:clean"));
         assertEquals(List.of("app:clean"),
-                cible.stream().map(Task::name).toList(),
+                target.stream().map(Task::name).toList(),
                 "app:clean demandé seul : le nettoyage du module, RIEN d'autre");
-        for (Task tâche : cible) {
-            tâche.execute(contexteMuet(temporaire));
+        for (Task task : target) {
+            task.execute(contextMute(temporary));
         }
         assertFalse(Files.exists(buildApp), "les sorties de app disparaissent");
         assertTrue(Files.exists(buildCore),
@@ -378,33 +378,33 @@ class LifecycleTasksTest {
     }
 
     @Test
-    void cibleModuleInconnuRefuséeAvecCandidats() {
-        GraphException échec = assertThrows(GraphException.class,
-                () -> LifecycleTasks.cible(temporaire, grapheDeuxModules(),
+    void targetModuleUnknownRefusedWithCandidates() {
+        GraphException failure = assertThrows(GraphException.class,
+                () -> LifecycleTasks.target(temporary, graphTwoModules(),
                         List.of("zork:assemble")));
-        assertTrue(échec.getMessage().contains("zork"),
-                "le module fautif est cité : " + échec.getMessage());
-        assertTrue(échec.getMessage().contains("modules disponibles"),
-                "le refus propose les modules réels : " + échec.getMessage());
+        assertTrue(failure.getMessage().contains("zork"),
+                "le module fautif est cité : " + failure.getMessage());
+        assertTrue(failure.getMessage().contains("modules disponibles"),
+                "le refus propose les modules réels : " + failure.getMessage());
     }
 
     /** Le descripteur du répertoire par son nom — échoue s'il manque. */
-    private static TaskDescription descripteur(List<TaskDescription> répertoire,
-                                               String nom) {
-        return répertoire.stream().filter(d -> d.name().equals(nom))
+    private static TaskDescription descriptor(List<TaskDescription> directory,
+                                               String name) {
+        return directory.stream().filter(of -> of.name().equals(name))
                 .findFirst().orElseThrow(() -> new AssertionError(
-                        "descripteur absent : " + nom + " dans " + répertoire));
+                        "descripteur absent : " + name + " dans " + directory));
     }
 
     /** Garde-fou de lisibilité : le nom d'agrégat ne confond jamais les noms. */
     @Test
-    void moduleDAgrégatNeConfondPasLesNoms() {
+    void moduleOfAggregateNeConfondStepNames() {
         // "assemble" est global ; "core:assemble" est de module ; "app:jar"
         // n'est un agrégat d'aucune espèce.
-        assertNull(LifecycleTasks.moduleDAgrégat("assemble", "assemble"));
-        assertEquals("core", LifecycleTasks.moduleDAgrégat("core:assemble", "assemble"));
-        assertNull(LifecycleTasks.moduleDAgrégat("app:jar", "assemble"));
-        assertEquals("core", LifecycleTasks.moduleDAgrégat("core:clean", "clean"));
-        assertNull(LifecycleTasks.moduleDAgrégat("clean", "clean"));
+        assertNull(LifecycleTasks.moduleOfAggregate("assemble", "assemble"));
+        assertEquals("core", LifecycleTasks.moduleOfAggregate("core:assemble", "assemble"));
+        assertNull(LifecycleTasks.moduleOfAggregate("app:jar", "assemble"));
+        assertEquals("core", LifecycleTasks.moduleOfAggregate("core:clean", "clean"));
+        assertNull(LifecycleTasks.moduleOfAggregate("clean", "clean"));
     }
 }

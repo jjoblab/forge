@@ -90,18 +90,18 @@ public interface ComponentSource {
             if (!Files.exists(archive)) {
                 throw new InstallException("Archive locale manquante : " + archive);
             }
-            String somme;
+            String sum;
             try {
                 if (Files.size(archive) != component.size()) {
                     throw new InstallException("Archive locale " + component.id()
                             + " de taille inattendue");
                 }
-                somme = jo.forge.setup.util.Files2.sha256(archive);
+                sum = jo.forge.setup.util.Files2.sha256(archive);
             } catch (IOException ioError) {
                 throw new InstallException("Lecture de l'archive locale impossible : "
                         + ioError.getMessage(), ioError);
             }
-            if (!somme.equals(component.sha256())) {
+            if (!sum.equals(component.sha256())) {
                 throw new InstallException("Archive locale " + component.id()
                         + " ne correspond pas au manifeste (somme invalide)");
             }

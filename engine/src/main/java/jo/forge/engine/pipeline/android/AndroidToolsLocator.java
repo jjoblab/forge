@@ -36,27 +36,27 @@ public final class AndroidToolsLocator {
      * @throws IllegalStateException si introuvable (message actionnable).
      */
     public static Path aapt2(String abi, Path engineHome) {
-        Path parPropriété = cheminPropriété("forge.aapt2");
-        if (parPropriété != null) {
-            return parPropriété;
+        Path perProperty = pathProperty("forge.aapt2");
+        if (perProperty != null) {
+            return perProperty;
         }
         if (engineHome != null) {
-            Path composant = engineHome.resolve("components")
+            Path component = engineHome.resolve("components")
                     .resolve("aapt2-" + abi).resolve("aapt2");
-            if (Files.isRegularFile(composant)) {
-                return composant;
+            if (Files.isRegularFile(component)) {
+                return component;
             }
         }
         Path sdk = sdk();
         if (sdk != null) {
             try (var buildTools = Files.list(sdk.resolve("build-tools"))) {
-                Path trouvé = buildTools.filter(Files::isDirectory)
+                Path found = buildTools.filter(Files::isDirectory)
                         .sorted(java.util.Comparator.reverseOrder())
-                        .map(d -> d.resolve("aapt2"))
+                        .map(of -> of.resolve("aapt2"))
                         .filter(Files::isRegularFile)
                         .findFirst().orElse(null);
-                if (trouvé != null) {
-                    return trouvé;
+                if (found != null) {
+                    return found;
                 }
             } catch (Exception ignored) {
                 // Répertoire build-tools absent ou illisible : continue.
@@ -92,22 +92,22 @@ public final class AndroidToolsLocator {
      * @throws IllegalStateException si introuvable (message actionnable).
      */
     public static Path androidJar(int api, Path engineHome) {
-        Path parPropriété = cheminPropriété("forge.androidJar");
-        if (parPropriété != null) {
-            return parPropriété;
+        Path perProperty = pathProperty("forge.androidJar");
+        if (perProperty != null) {
+            return perProperty;
         }
         if (engineHome != null) {
-            Path composant = engineHome.resolve("components")
+            Path component = engineHome.resolve("components")
                     .resolve("platform-" + api).resolve("android.jar");
-            if (Files.isRegularFile(composant)) {
-                return composant;
+            if (Files.isRegularFile(component)) {
+                return component;
             }
         }
         Path sdk = sdk();
         if (sdk != null) {
             // La plate-forme exacte, sinon la plus proche disponible au-dessus.
-            for (int niveau = api; niveau <= api + 6; niveau++) {
-                Path jar = sdk.resolve("platforms").resolve("android-" + niveau)
+            for (int level = api; level <= api + 6; level++) {
+                Path jar = sdk.resolve("platforms").resolve("android-" + level)
                         .resolve("android.jar");
                 if (Files.isRegularFile(jar)) {
                     return jar;
@@ -129,55 +129,55 @@ public final class AndroidToolsLocator {
      * @param engineHome racine du moteur installé (peut être null).
      * @return le niveau le plus élevé, ou {@code -1} si aucune plate-forme.
      */
-    public static int plateformeLaPlusHaute(Path engineHome) {
+    public static int platformPlusHigh(Path engineHome) {
         if (engineHome == null) {
             return -1;
         }
-        Path composants = engineHome.resolve("components");
-        if (!Files.isDirectory(composants)) {
+        Path components = engineHome.resolve("components");
+        if (!Files.isDirectory(components)) {
             return -1;
         }
-        int laPlusHaute = -1;
-        try (var plateformes = Files.list(composants)) {
-            for (Path répertoire : plateformes.filter(Files::isDirectory).toList()) {
-                if (!Files.isRegularFile(répertoire.resolve("android.jar"))) {
+        int PlusHigh = -1;
+        try (var platforms = Files.list(components)) {
+            for (Path directory : platforms.filter(Files::isDirectory).toList()) {
+                if (!Files.isRegularFile(directory.resolve("android.jar"))) {
                     continue;
                 }
-                String nom = répertoire.getFileName().toString();
-                if (!nom.startsWith("platform-")) {
+                String name = directory.getFileName().toString();
+                if (!name.startsWith("platform-")) {
                     continue;
                 }
                 try {
-                    laPlusHaute = Math.max(laPlusHaute,
-                            Integer.parseInt(nom.substring("platform-".length())));
-                } catch (NumberFormatException ignorée) {
+                    PlusHigh = Math.max(PlusHigh,
+                            Integer.parseInt(name.substring("platform-".length())));
+                } catch (NumberFormatException ignored) {
                     // Répertoire non conforme : ignoré.
                 }
             }
-        } catch (Exception ignorée) {
+        } catch (Exception ignored) {
             // Composants illisibles : aucune plate-forme retenue.
         }
-        return laPlusHaute;
+        return PlusHigh;
     }
 
-    private static Path cheminPropriété(String propriété) {
-        String valeur = System.getProperty(propriété);
-        if (valeur == null || valeur.isBlank()) {
+    private static Path pathProperty(String property) {
+        String value = System.getProperty(property);
+        if (value == null || value.isBlank()) {
             return null;
         }
-        Path chemin = Path.of(valeur);
-        if (!Files.isRegularFile(chemin)) {
-            throw new IllegalStateException("La propriété " + propriété
-                    + " pointe un fichier absent : " + valeur);
+        Path path = Path.of(value);
+        if (!Files.isRegularFile(path)) {
+            throw new IllegalStateException("La propriété " + property
+                    + " pointe un fichier absent : " + value);
         }
-        return chemin;
+        return path;
     }
 
     private static Path sdk() {
         for (String variable : List.of("ANDROID_HOME", "ANDROID_SDK_ROOT")) {
-            String valeur = System.getenv(variable);
-            if (valeur != null && !valeur.isBlank()) {
-                return Path.of(valeur);
+            String value = System.getenv(variable);
+            if (value != null && !value.isBlank()) {
+                return Path.of(value);
             }
         }
         return null;

@@ -37,13 +37,13 @@ public final class MavenVersion implements java.util.Comparator<String> {
      */
     @Override
     public int compare(String a, String b) {
-        Jeton[] ta = découper(a);
-        Jeton[] tb = découper(b);
+        Token[] ta = cut(a);
+        Token[] tb = cut(b);
         int n = Math.max(ta.length, tb.length);
         for (int i = 0; i < n; i++) {
-            Jeton x = i < ta.length ? ta[i] : null;
-            Jeton y = i < tb.length ? tb[i] : null;
-            int c = comparer(x, y);
+            Token x = i < ta.length ? ta[i] : null;
+            Token y = i < tb.length ? tb[i] : null;
+            int c = compare(x, y);
             if (c != 0) {
                 return c;
             }
@@ -55,21 +55,21 @@ public final class MavenVersion implements java.util.Comparator<String> {
      * Compare deux jetons, dont l'un peut être ABSENT (liste épuisée) : l'absent
      * vaut 0 face à un nombre, le qualificatif vide face à un qualificatif.
      */
-    private static int comparer(Jeton a, Jeton b) {
+    private static int compare(Token a, Token b) {
         if (a == null && b == null) {
             return 0;
         }
         if (a == null) {
-            if (b instanceof Nombre nombre) {
-                return Long.compare(0, nombre.valeur());
+            if (b instanceof Count count) {
+                return Long.compare(0, count.value());
             }
-            return Qualificatif.VIDE.compareTo((Qualificatif) b);
+            return Qualifier.EMPTY.compareTo((Qualifier) b);
         }
         if (b == null) {
-            if (a instanceof Nombre nombre) {
-                return Long.compare(nombre.valeur(), 0);
+            if (a instanceof Count count) {
+                return Long.compare(count.value(), 0);
             }
-            return ((Qualificatif) a).compareTo(Qualificatif.VIDE);
+            return ((Qualifier) a).compareTo(Qualifier.EMPTY);
         }
         return a.compareTo(b);
     }
@@ -80,69 +80,69 @@ public final class MavenVersion implements java.util.Comparator<String> {
      * @param versions les versions candidates.
      * @return la plus récente, ou {@code null} si vide.
      */
-    public static String plusRécente(java.util.Collection<String> versions) {
-        String meilleure = null;
+    public static String plusRecent(java.util.Collection<String> versions) {
+        String best = null;
         for (String version : versions) {
-            if (meilleure == null || INSTANCE.compare(version, meilleure) > 0) {
-                meilleure = version;
+            if (best == null || INSTANCE.compare(version, best) > 0) {
+                best = version;
             }
         }
-        return meilleure;
+        return best;
     }
 
     /** Un jeton de version : nombre ou qualificatif. */
-    private sealed interface Jeton permits Nombre, Qualificatif {
+    private sealed interface Token permits Count, Qualifier {
 
-        int compareTo(Jeton autre);
+        int compareTo(Token other);
     }
 
     /** Jeton numérique. */
-    private record Nombre(long valeur) implements Jeton {
+    private record Count(long value) implements Token {
 
         @Override
-        public int compareTo(Jeton autre) {
-            if (autre instanceof Nombre nombre) {
-                return Long.compare(valeur, nombre.valeur);
+        public int compareTo(Token other) {
+            if (other instanceof Count count) {
+                return Long.compare(value, count.value);
             }
             return 1; // un nombre domine un qualificatif : 1.0 > 1.0-rc
         }
     }
 
     /** Jeton qualificatif (alpha, rc, sp, xyz…). */
-    private record Qualificatif(String texte) implements Jeton {
+    private record Qualifier(String text) implements Token {
 
         /** Le qualificatif vide (valeur d'un jeton absent face à un qualificatif). */
-        static final Qualificatif VIDE = new Qualificatif("");
+        static final Qualifier EMPTY = new Qualifier("");
 
         @Override
-        public int compareTo(Jeton autre) {
-            if (autre instanceof Nombre) {
+        public int compareTo(Token other) {
+            if (other instanceof Count) {
                 return -1;
             }
-            Qualificatif autreQual = (Qualificatif) autre;
-            int ra = rang(canonical(texte));
-            int rb = rang(canonical(autreQual.texte));
+            Qualifier otherQual = (Qualifier) other;
+            int ra = rank(canonical(text));
+            int rb = rank(canonical(otherQual.text));
             if (ra != rb) {
                 return Integer.compare(ra, rb);
             }
-            return canonical(texte).compareTo(canonical(autreQual.texte));
+            return canonical(text).compareTo(canonical(otherQual.text));
         }
 
         /** Alias Maven ramenés à leur forme canonique. */
-        private static String canonical(String texte) {
-            return switch (texte.toLowerCase(java.util.Locale.ROOT)) {
+        private static String canonical(String text) {
+            return switch (text.toLowerCase(java.util.Locale.ROOT)) {
                 case "a" -> "alpha";
                 case "b" -> "beta";
                 case "m" -> "milestone";
                 case "cr" -> "rc";
                 case "ga", "final", "release" -> "";
-                default -> texte.toLowerCase(java.util.Locale.ROOT);
+                default -> text.toLowerCase(java.util.Locale.ROOT);
             };
         }
 
         /** Rang Maven d'un qualificatif canonique ; l'inconnu après la publication. */
-        private static int rang(String canonique) {
-            return switch (canonique) {
+        private static int rank(String canonical) {
+            return switch (canonical) {
                 case "alpha" -> 0;
                 case "beta" -> 1;
                 case "milestone" -> 2;
@@ -158,51 +158,51 @@ public final class MavenVersion implements java.util.Comparator<String> {
     /**
      * Découpe une version en jetons (nombres et qualificatifs alternés).
      */
-    private static Jeton[] découper(String version) {
-        java.util.List<Jeton> jetons = new java.util.ArrayList<>();
-        StringBuilder tampon = new StringBuilder();
-        Boolean chiffres = null;
-        int longueur = version.length();
-        for (int i = 0; i < longueur; i++) {
-            char caractère = version.charAt(i);
-            if (caractère == '.' || caractère == '-' || caractère == '_'
-                    || caractère == '+') {
-                vider(tampon, chiffres, jetons);
-                chiffres = null;
-            } else if (Character.isDigit(caractère)) {
-                if (Boolean.FALSE.equals(chiffres)) {
-                    vider(tampon, chiffres, jetons);
+    private static Token[] cut(String version) {
+        java.util.List<Token> tokens = new java.util.ArrayList<>();
+        StringBuilder buffer = new StringBuilder();
+        Boolean digits = null;
+        int length = version.length();
+        for (int i = 0; i < length; i++) {
+            char character = version.charAt(i);
+            if (character == '.' || character == '-' || character == '_'
+                    || character == '+') {
+                clear(buffer, digits, tokens);
+                digits = null;
+            } else if (Character.isDigit(character)) {
+                if (Boolean.FALSE.equals(digits)) {
+                    clear(buffer, digits, tokens);
                 }
-                tampon.append(caractère);
-                chiffres = true;
+                buffer.append(character);
+                digits = true;
             } else {
-                if (Boolean.TRUE.equals(chiffres)) {
-                    vider(tampon, chiffres, jetons);
+                if (Boolean.TRUE.equals(digits)) {
+                    clear(buffer, digits, tokens);
                 }
-                tampon.append(caractère);
-                chiffres = false;
+                buffer.append(character);
+                digits = false;
             }
         }
-        vider(tampon, chiffres, jetons);
-        return jetons.toArray(new Jeton[0]);
+        clear(buffer, digits, tokens);
+        return tokens.toArray(new Token[0]);
     }
 
     /** Vide le tampon dans les jetons selon son type. */
-    private static void vider(StringBuilder tampon, Boolean chiffres,
-                              java.util.List<Jeton> jetons) {
-        if (tampon.isEmpty()) {
+    private static void clear(StringBuilder buffer, Boolean digits,
+                              java.util.List<Token> tokens) {
+        if (buffer.isEmpty()) {
             return;
         }
-        String texte = tampon.toString();
-        if (Boolean.TRUE.equals(chiffres)) {
+        String text = buffer.toString();
+        if (Boolean.TRUE.equals(digits)) {
             try {
-                jetons.add(new Nombre(Long.parseLong(texte)));
-            } catch (NumberFormatException tropGrand) {
-                jetons.add(new Qualificatif(texte));
+                tokens.add(new Count(Long.parseLong(text)));
+            } catch (NumberFormatException tooLarge) {
+                tokens.add(new Qualifier(text));
             }
         } else {
-            jetons.add(new Qualificatif(texte));
+            tokens.add(new Qualifier(text));
         }
-        tampon.setLength(0);
+        buffer.setLength(0);
     }
 }

@@ -13,21 +13,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MavenVersionTest {
 
     @Test
-    void ordreCanoniqueDesQualificatifs() {
-        String[] ordre = {
+    void orderCanonicalOfQualificatifs() {
+        String[] order = {
                 "1.0-alpha", "1.0-beta", "1.0-milestone", "1.0-rc", "1.0-SNAPSHOT",
                 "1.0", "1.0-sp", "1.0-xyz", "1.1"
         };
-        for (int i = 1; i < ordre.length; i++) {
-            assertTrue(MavenVersion.INSTANCE.compare(ordre[i - 1], ordre[i]) < 0,
-                    ordre[i - 1] + " doit précéder " + ordre[i]);
-            assertTrue(MavenVersion.INSTANCE.compare(ordre[i], ordre[i - 1]) > 0,
-                    "antisymétrie : " + ordre[i] + " doit suivre " + ordre[i - 1]);
+        for (int i = 1; i < order.length; i++) {
+            assertTrue(MavenVersion.INSTANCE.compare(order[i - 1], order[i]) < 0,
+                    order[i - 1] + " doit précéder " + order[i]);
+            assertTrue(MavenVersion.INSTANCE.compare(order[i], order[i - 1]) > 0,
+                    "antisymétrie : " + order[i] + " doit suivre " + order[i - 1]);
         }
     }
 
     @Test
-    void aliasEtÉquivalences() {
+    void aliasAndEquivalences() {
         assertEquals(0, MavenVersion.INSTANCE.compare("1.0.0", "1.0"));
         assertEquals(0, MavenVersion.INSTANCE.compare("1.0.ga", "1.0"));
         assertEquals(0, MavenVersion.INSTANCE.compare("1.0.final", "1.0"));
@@ -43,13 +43,13 @@ class MavenVersionTest {
     }
 
     @Test
-    void nombreDomineQualificatif() {
+    void countDominatedQualifier() {
         assertTrue(MavenVersion.INSTANCE.compare("1.0", "1.0-rc") > 0);
         assertTrue(MavenVersion.INSTANCE.compare("1.1", "1.0-anything") > 0);
     }
 
     @Test
-    void séparateursEtInconnus() {
+    void separatorsAndUnknown() {
         assertTrue(MavenVersion.INSTANCE.compare("1.0.0-1", "1.0.0") > 0,
                 "un complément numérique est un numéro : 1.0.0-1 suit 1.0.0");
         assertEquals(0, MavenVersion.INSTANCE.compare("1_0", "1.0"));
@@ -60,11 +60,11 @@ class MavenVersionTest {
     }
 
     @Test
-    void plusRécente() {
+    void plusRecent() {
         assertEquals("2.0",
-                MavenVersion.plusRécente(java.util.List.of("1.0", "2.0", "1.5")));
-        assertEquals("1.0-rc2", MavenVersion.plusRécente(
+                MavenVersion.plusRecent(java.util.List.of("1.0", "2.0", "1.5")));
+        assertEquals("1.0-rc2", MavenVersion.plusRecent(
                 java.util.List.of("1.0-rc1", "1.0-rc2")));
-        assertNull(MavenVersion.plusRécente(java.util.List.of()));
+        assertNull(MavenVersion.plusRecent(java.util.List.of()));
     }
 }

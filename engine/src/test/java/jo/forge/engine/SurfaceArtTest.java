@@ -1,7 +1,7 @@
 package jo.forge.engine;
 
-import jo.forge.engine.testutil.OutilsAndroidDeTest;
-import jo.forge.engine.testutil.RéférencesDeClasse;
+import jo.forge.engine.testutil.AndroidTestTools;
+import jo.forge.engine.testutil.ClassReferences;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -51,36 +51,36 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class SurfaceArtTest {
 
     /** Les quatre modules du composant engine-core, avec leur classe-marqueur. */
-    private static final List<Unité> UNITÉS = List.of(
-            new Unité("engine", EngineVersion.class),
-            new Unité("api", jo.forge.api.Frame.class),
-            new Unité("json", jo.forge.json.Json.class),
-            new Unité("client", jo.forge.client.EngineClient.class));
+    private static final List<Unit> UNITS = List.of(
+            new Unit("engine", EngineVersion.class),
+            new Unit("api", jo.forge.api.Frame.class),
+            new Unit("json", jo.forge.json.Json.class),
+            new Unit("client", jo.forge.client.EngineClient.class));
 
-    private record Unité(String nom, Class<?> marqueur) {
+    private record Unit(String name, Class<?> marker) {
     }
 
     @Test
-    void leCodeDuMoteurNeRéférenceQueLaSurfaceDeART() throws IOException {
-        Path androidJar = OutilsAndroidDeTest.androidJar();
+    void CodeOfEngineNeReferenceThatSurfaceOfART() throws IOException {
+        Path androidJar = AndroidTestTools.androidJar();
         assumeTrue(androidJar != null, "android.jar réel indisponible — test ignoré");
         Set<String> surface = surfaceAndroid(androidJar);
         // Sonde de fraîcheur : java.lang.Record (API 33+) marque une plate-forme
         // moderne ; un android.jar plus ancien fausserait l'audit par faux positifs.
         assumeTrue(surface.contains("java/lang/Record"),
                 "android.jar trop ancien pour l'audit (java.lang.Record absent) — test ignoré");
-        surface.addAll(tranchesLambda());
+        surface.addAll(slicesLambda());
 
-        Map<String, Set<String>> contrevenants = new TreeMap<>();
-        for (Unité unité : UNITÉS) {
-            Path emplacement = emplacement(unité);
-            if (Files.isDirectory(emplacement)) {
-                auditerRépertoire(unité, emplacement, surface, contrevenants);
+        Map<String, Set<String>> offenders = new TreeMap<>();
+        for (Unit unit : UNITS) {
+            Path location = location(unit);
+            if (Files.isDirectory(location)) {
+                auditDirectory(unit, location, surface, offenders);
             } else {
-                auditerJar(unité, emplacement, surface, contrevenants);
+                auditJar(unit, location, surface, offenders);
             }
         }
-        assertTrue(contrevenants.isEmpty(), () -> message(contrevenants));
+        assertTrue(offenders.isEmpty(), () -> message(offenders));
     }
 
     /**
@@ -89,17 +89,17 @@ class SurfaceArtTest {
      * surface que le chargeur d'ART garantit).
      */
     private static Set<String> surfaceAndroid(Path androidJar) throws IOException {
-        Set<String> noms = new TreeSet<>();
+        Set<String> names = new TreeSet<>();
         try (ZipFile zip = new ZipFile(androidJar.toFile())) {
-            for (ZipEntry entrée : zip.stream()
+            for (ZipEntry entered : zip.stream()
                     .filter(e -> !e.isDirectory())
                     .filter(e -> e.getName().endsWith(".class"))
                     .sorted(java.util.Comparator.comparing(ZipEntry::getName))
                     .toList()) {
-                noms.add(interne(entrée.getName()));
+                names.add(internal(entered.getName()));
             }
         }
-        return noms;
+        return names;
     }
 
     /**
@@ -109,103 +109,103 @@ class SurfaceArtTest {
      * Java 9+ les exige pourtant, le moteur les embarque donc et le chargeur
      * d'ART les sert.
      */
-    private static Set<String> tranchesLambda() throws IOException {
-        Set<String> noms = new TreeSet<>();
-        try (InputStream ressource =
+    private static Set<String> slicesLambda() throws IOException {
+        Set<String> names = new TreeSet<>();
+        try (InputStream resource =
                      SurfaceArtTest.class.getResourceAsStream("/lambda-stubs.jar")) {
-            assertNotNull(ressource, "/lambda-stubs.jar doit être au classpath "
+            assertNotNull(resource, "/lambda-stubs.jar doit être au classpath "
                     + "(tâche tranchesLambdaJar du moteur) — l'audit ne peut pas "
                     + "vérifier la surface sans ses classes autorisées");
-            try (ZipInputStream zip = new ZipInputStream(ressource)) {
-                for (ZipEntry entrée; (entrée = zip.getNextEntry()) != null; ) {
-                    if (!entrée.isDirectory() && entrée.getName().endsWith(".class")) {
-                        noms.add(interne(entrée.getName()));
+            try (ZipInputStream zip = new ZipInputStream(resource)) {
+                for (ZipEntry entered; (entered = zip.getNextEntry()) != null; ) {
+                    if (!entered.isDirectory() && entered.getName().endsWith(".class")) {
+                        names.add(internal(entered.getName()));
                     }
                 }
             }
         }
-        return noms;
+        return names;
     }
 
     /** Audit d'une racine de classes compilées (exécution Gradle usuelle). */
-    private static void auditerRépertoire(Unité unité, Path racine,
+    private static void auditDirectory(Unit unit, Path root,
                                           Set<String> surface,
-                                          Map<String, Set<String>> contrevenants)
+                                          Map<String, Set<String>> offenders)
             throws IOException {
-        try (var parcours = Files.walk(racine)) {
-            for (Path classe : parcours
+        try (var walk = Files.walk(root)) {
+            for (Path clazz : walk
                     .filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().endsWith(".class"))
                     .sorted().toList()) {
-                auditerFichier(unité, racine.relativize(classe).toString(),
-                        Files.newInputStream(classe), surface, contrevenants);
+                auditFile(unit, root.relativize(clazz).toString(),
+                        Files.newInputStream(clazz), surface, offenders);
             }
         }
     }
 
     /** Audit d'un jar de classes (exécution depuis un artefact empaqueté). */
-    private static void auditerJar(Unité unité, Path jar, Set<String> surface,
-                                   Map<String, Set<String>> contrevenants)
+    private static void auditJar(Unit unit, Path jar, Set<String> surface,
+                                   Map<String, Set<String>> offenders)
             throws IOException {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
-            for (ZipEntry entrée : zip.stream()
+            for (ZipEntry entered : zip.stream()
                     .filter(e -> !e.isDirectory())
                     .filter(e -> e.getName().endsWith(".class"))
                     .sorted(java.util.Comparator.comparing(ZipEntry::getName))
                     .toList()) {
-                auditerFichier(unité, entrée.getName(), zip.getInputStream(entrée),
-                        surface, contrevenants);
+                auditFile(unit, entered.getName(), zip.getInputStream(entered),
+                        surface, offenders);
             }
         }
     }
 
     /** Audit d'un fichier de classe : chaque référence de plate-forme absente
      * de la surface devient un contrevenant nommé. */
-    private static void auditerFichier(Unité unité, String chemin,
-                                       InputStream flux, Set<String> surface,
-                                       Map<String, Set<String>> contrevenants)
+    private static void auditFile(Unit unit, String path,
+                                       InputStream stream, Set<String> surface,
+                                       Map<String, Set<String>> offenders)
             throws IOException {
-        Set<String> références;
-        try (flux) {
-            références = RéférencesDeClasse.lire(flux);
+        Set<String> references;
+        try (stream) {
+            references = ClassReferences.read(stream);
         }
-        for (String référence : références) {
-            if (estApiPlateforme(référence) && !surface.contains(référence)) {
-                contrevenants.computeIfAbsent(référence, r -> new TreeSet<>())
-                        .add(unité.nom() + " (" + chemin + ")");
+        for (String reference : references) {
+            if (isApiPlatform(reference) && !surface.contains(reference)) {
+                offenders.computeIfAbsent(reference, r -> new TreeSet<>())
+                        .add(unit.name() + " (" + path + ")");
             }
         }
     }
 
     /** Les préfixes de la plate-forme Java : absents d'android.jar, ils sont
      * des API de bureau (ou des internes de JDK) qu'ART ne sert jamais. */
-    private static boolean estApiPlateforme(String nomInterne) {
-        return nomInterne.startsWith("java/") || nomInterne.startsWith("javax/")
-                || nomInterne.startsWith("jdk/") || nomInterne.startsWith("sun/")
-                || nomInterne.startsWith("com/sun/");
+    private static boolean isApiPlatform(String nameInternal) {
+        return nameInternal.startsWith("java/") || nameInternal.startsWith("javax/")
+                || nameInternal.startsWith("jdk/") || nameInternal.startsWith("sun/")
+                || nameInternal.startsWith("com/sun/");
     }
 
     /** L'emplacement des classes compilées d'un module (répertoire ou jar). */
-    private static Path emplacement(Unité unité) throws IOException {
+    private static Path location(Unit unit) throws IOException {
         try {
-            return Path.of(unité.marqueur().getProtectionDomain().getCodeSource()
+            return Path.of(unit.marker().getProtectionDomain().getCodeSource()
                     .getLocation().toURI());
         } catch (Exception introuvable) {
-            throw new IOException("emplacement des classes de " + unité.nom()
-                    + " introuvable (marqueur " + unité.marqueur().getName() + ")",
+            throw new IOException("emplacement des classes de " + unit.name()
+                    + " introuvable (marqueur " + unit.marker().getName() + ")",
                     introuvable);
         }
     }
 
     /** Nom interne d'une entrée de zip ({@code a/b/C.class} → {@code a/b/C}). */
-    private static String interne(String entrée) {
-        return entrée.substring(0, entrée.length() - ".class".length());
+    private static String internal(String entered) {
+        return entered.substring(0, entered.length() - ".class".length());
     }
 
     /** Message d'échec : chaque contrevenant, sa provenance, et le remède. */
-    private static String message(Map<String, Set<String>> contrevenants) {
-        StringBuilder texte = new StringBuilder("Le code du moteur référence ")
-                .append(contrevenants.size())
+    private static String message(Map<String, Set<String>> offenders) {
+        StringBuilder text = new StringBuilder("Le code du moteur référence ")
+                .append(offenders.size())
                 .append(" classe(s) de la plate-forme absentes d'ART (android.jar)")
                 .append(" et des tranches lambda — un build appareil mourrait de")
                 .append(" « Failed resolution of: L…; » au premier chargement")
@@ -213,9 +213,9 @@ class SurfaceArtTest {
                 .append(" au premier AAR explosé, rapport appareil). Remplacez chaque")
                 .append(" contrevenant par une API portée par ART, ou servez-la dans un")
                 .append(" composant dexé — jamais de liste blanche muette :\n");
-        contrevenants.forEach((référence, provenances) -> texte
-                .append("  ").append(référence.replace('/', '.'))
+        offenders.forEach((reference, provenances) -> text
+                .append("  ").append(reference.replace('/', '.'))
                 .append(" ← ").append(String.join(", ", provenances)).append('\n'));
-        return texte.toString();
+        return text.toString();
     }
 }

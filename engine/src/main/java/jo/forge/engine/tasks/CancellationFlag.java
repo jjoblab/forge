@@ -15,16 +15,16 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class CancellationFlag {
 
-    private volatile boolean annule;
-    private final Set<Thread> threadsInscrites = ConcurrentHashMap.newKeySet();
+    private volatile boolean cancelled;
+    private final Set<Thread> threadsRegistered = ConcurrentHashMap.newKeySet();
 
     /**
      * Demande l'annulation de tout le build en cours : drapeau posé et interruption
      * immédiate de toutes les tâches enregistrées.
      */
     public void cancel() {
-        annule = true;
-        for (Thread thread : threadsInscrites) {
+        cancelled = true;
+        for (Thread thread : threadsRegistered) {
             thread.interrupt();
         }
     }
@@ -34,8 +34,8 @@ public final class CancellationFlag {
      * est déjà posée, le thread est interrompu aussitôt.
      */
     public void registerCurrent() {
-        threadsInscrites.add(Thread.currentThread());
-        if (annule) {
+        threadsRegistered.add(Thread.currentThread());
+        if (cancelled) {
             Thread.currentThread().interrupt();
         }
     }
@@ -44,7 +44,7 @@ public final class CancellationFlag {
      * Désenregistre le thread courant (fin de tâche, quels que soient le résultat).
      */
     public void unregisterCurrent() {
-        threadsInscrites.remove(Thread.currentThread());
+        threadsRegistered.remove(Thread.currentThread());
         // Effacer le statut d'interruption résiduel pour ne pas empoisonner le pool.
         Thread.interrupted();
     }
@@ -55,7 +55,7 @@ public final class CancellationFlag {
      * @return {@code true} si annulé.
      */
     public boolean isCancelled() {
-        return annule;
+        return cancelled;
     }
 
     /**
@@ -64,7 +64,7 @@ public final class CancellationFlag {
      * @throws TaskCancelledException si annulé.
      */
     public void check() {
-        if (annule) {
+        if (cancelled) {
             throw new TaskCancelledException("annulation demandée");
         }
     }

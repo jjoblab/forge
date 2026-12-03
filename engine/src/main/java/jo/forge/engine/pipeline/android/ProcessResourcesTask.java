@@ -85,19 +85,19 @@ public final class ProcessResourcesTask implements Task {
 
     @Override
     public TaskIO io() {
-        jo.forge.engine.model.AndroidFacet facette = module.android().orElseThrow();
-        List<Path> entrées = new ArrayList<>();
-        entrées.add(manifeste());
-        entrées.addAll(répertoiresExistants(facette.resourceDirs()));
-        entrées.addAll(répertoiresExistants(facette.assetDirs()));
-        return new TaskIO(List.of(classpathFile), entrées,
-                Map.of("namespace", facette.namespace(),
-                        "minSdk", Integer.toString(facette.minSdk()),
-                        "targetSdk", Integer.toString(facette.targetSdk()),
-                        "versionCode", Integer.toString(facette.versionCode()),
-                        "versionName", facette.versionName(),
-                        "applicationId", facette.applicationIdEffectif(),
-                        "aapt2", aapt2.binaire().toString()),
+        jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
+        List<Path> entries = new ArrayList<>();
+        entries.add(manifest());
+        entries.addAll(directoriesExisting(facet.resourceDirs()));
+        entries.addAll(directoriesExisting(facet.assetDirs()));
+        return new TaskIO(List.of(classpathFile), entries,
+                Map.of("namespace", facet.namespace(),
+                        "minSdk", Integer.toString(facet.minSdk()),
+                        "targetSdk", Integer.toString(facet.targetSdk()),
+                        "versionCode", Integer.toString(facet.versionCode()),
+                        "versionName", facet.versionName(),
+                        "applicationId", facet.applicationIdEffective(),
+                        "aapt2", aapt2.binary().toString()),
                 List.of(apkBase(), sourcesR()), TASK_VERSION);
     }
 
@@ -105,101 +105,101 @@ public final class ProcessResourcesTask implements Task {
     public void execute(TaskContext context)
             throws IOException, InterruptedException {
         context.checkCancelled();
-        jo.forge.engine.model.AndroidFacet facette = module.android().orElseThrow();
-        Path compilés = layout.buildDir(module.name()).resolve("compiled");
-        List<ClasspathFile.Entrée> aars = aars(context);
+        jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
+        Path compiled = layout.buildDir(module.name()).resolve("compiled");
+        List<ClasspathFile.Entered> aars = aars(context);
         List<Path> archives = new ArrayList<>();
         int index = 0;
         // 1. Les ressources des AAR d'abord (priorité basse) : chaque res/
         // compilé séparément, ordre du classpath résolu.
-        for (ClasspathFile.Entrée aar : aars) {
+        for (ClasspathFile.Entered aar : aars) {
             Path res = aar.exploded().resolve("res");
             if (!Files.isDirectory(res)) {
                 continue;
             }
             context.checkCancelled();
-            Path archive = compilés.resolve("res-aar-" + index++ + ".zip");
+            Path archive = compiled.resolve("res-aar-" + index++ + ".zip");
             aapt2.compiler(res, archive, context.diagnostics());
             archives.add(archive);
         }
         // 2. Les ressources du module ensuite (priorité haute — elles
         // recouvrent celles des bibliothèques par --auto-add-overlay).
-        for (Path resDir : répertoiresExistants(facette.resourceDirs())) {
+        for (Path resDir : directoriesExisting(facet.resourceDirs())) {
             context.checkCancelled();
-            Path archive = compilés.resolve("res-" + index++ + ".zip");
+            Path archive = compiled.resolve("res-" + index++ + ".zip");
             aapt2.compiler(resDir, archive, context.diagnostics());
             archives.add(archive);
             context.logger().debug("ressources compilées : " + resDir.getFileName());
         }
         context.checkCancelled();
         // 3. Manifeste fusionné (bibliothèques) et paquets additionnels (R).
-        List<Path> manifestesBibliothèques = new ArrayList<>();
-        Set<String> paquetsSupplémentaires = new LinkedHashSet<>();
-        for (ClasspathFile.Entrée aar : aars) {
-            Path manifeste = aar.exploded().resolve("AndroidManifest.xml");
-            if (Files.isRegularFile(manifeste)) {
-                manifestesBibliothèques.add(manifeste);
-                paquetDe(manifeste).ifPresent(paquetsSupplémentaires::add);
+        List<Path> manifestsLibraries = new ArrayList<>();
+        Set<String> packagesAdditional = new LinkedHashSet<>();
+        for (ClasspathFile.Entered aar : aars) {
+            Path manifest = aar.exploded().resolve("AndroidManifest.xml");
+            if (Files.isRegularFile(manifest)) {
+                manifestsLibraries.add(manifest);
+                pkgOf(manifest).ifPresent(packagesAdditional::add);
             }
         }
-        Path manifesteFusionné = layout.buildDir(module.name())
+        Path manifestMerged = layout.buildDir(module.name())
                 .resolve("merged").resolve("AndroidManifest.xml");
-        int ajouts = FusionManifestes.fusionner(manifeste(), manifestesBibliothèques,
-                facette.marqueursDeManifeste(), manifesteFusionné);
-        if (ajouts > 0) {
-            context.logger().info(ajouts + " entrée(s) de manifeste ajoutée(s) par "
-                    + manifestesBibliothèques.size() + " bibliothèque(s) AAR");
+        int additions = ManifestMerger.merge(manifest(), manifestsLibraries,
+                facet.markersOfManifest(), manifestMerged);
+        if (additions > 0) {
+            context.logger().info(additions + " entrée(s) de manifeste ajoutée(s) par "
+                    + manifestsLibraries.size() + " bibliothèque(s) AAR");
         }
         // 4. Les assets : ceux des AAR, puis ceux du module.
         List<Path> assets = new ArrayList<>();
-        for (ClasspathFile.Entrée aar : aars) {
+        for (ClasspathFile.Entered aar : aars) {
             Path dir = aar.exploded().resolve("assets");
             if (Files.isDirectory(dir)) {
                 assets.add(dir);
             }
         }
-        assets.addAll(répertoiresExistants(facette.assetDirs()));
-        aapt2.lier(archives, manifesteFusionné, androidJar, facette.namespace(),
-                List.copyOf(paquetsSupplémentaires), facette.minSdk(),
-                facette.targetSdk(), facette.versionCode(), facette.versionName(),
+        assets.addAll(directoriesExisting(facet.assetDirs()));
+        aapt2.link(archives, manifestMerged, androidJar, facet.namespace(),
+                List.copyOf(packagesAdditional), facet.minSdk(),
+                facet.targetSdk(), facet.versionCode(), facet.versionName(),
                 apkBase(), sourcesR(), assets,
                 context.diagnostics());
         context.logger().info(archives.size() + " répertoire(s) de ressources liés -> "
-                + apkBase().getFileName() + (paquetsSupplémentaires.isEmpty() ? ""
-                : " (+" + paquetsSupplémentaires.size() + " paquet(s) de bibliothèque)"));
+                + apkBase().getFileName() + (packagesAdditional.isEmpty() ? ""
+                : " (+" + packagesAdditional.size() + " paquet(s) de bibliothèque)"));
     }
 
     /** Les entrées AAR du classpath d'exécution (celles qui sont packagées). */
-    private List<ClasspathFile.Entrée> aars(TaskContext context) throws IOException {
+    private List<ClasspathFile.Entered> aars(TaskContext context) throws IOException {
         if (!Files.isRegularFile(classpathFile)) {
             return List.of();
         }
-        List<ClasspathFile.Entrée> aars = new ArrayList<>();
-        for (ClasspathFile.Entrée entrée : ClasspathFile.lireEntréesExécution(
+        List<ClasspathFile.Entered> aars = new ArrayList<>();
+        for (ClasspathFile.Entered entered : ClasspathFile.readEntriesExecution(
                 classpathFile)) {
-            if (entrée.estAar() && Files.isDirectory(entrée.exploded())) {
-                aars.add(entrée);
+            if (entered.isAar() && Files.isDirectory(entered.exploded())) {
+                aars.add(entered);
             }
         }
         return aars;
     }
 
     /** Le paquet d'un manifeste d'AAR (attribut package). */
-    private static java.util.Optional<String> paquetDe(Path manifeste) {
+    private static java.util.Optional<String> pkgOf(Path manifest) {
         try {
-            String texte = Files.readString(manifeste, java.nio.charset.StandardCharsets.UTF_8);
-            java.util.regex.Matcher chercheur = java.util.regex.Pattern.compile(
-                    "<manifest\\b[^>]*\\bpackage\\s*=\\s*\"([^\"]+)\"").matcher(texte);
-            return chercheur.find()
-                    ? java.util.Optional.of(chercheur.group(1))
+            String text = Files.readString(manifest, java.nio.charset.StandardCharsets.UTF_8);
+            java.util.regex.Matcher finder = java.util.regex.Pattern.compile(
+                    "<manifest\\b[^>]*\\bpackage\\s*=\\s*\"([^\"]+)\"").matcher(text);
+            return finder.find()
+                    ? java.util.Optional.of(finder.group(1))
                     : java.util.Optional.empty();
-        } catch (IOException illisible) {
+        } catch (IOException unreadable) {
             return java.util.Optional.empty();
         }
     }
 
     /** Manifeste du module. */
-    Path manifeste() {
+    Path manifest() {
         return layout.moduleDir(module.name())
                 .resolve(module.android().orElseThrow().manifest());
     }
@@ -214,14 +214,14 @@ public final class ProcessResourcesTask implements Task {
         return layout.buildDir(module.name()).resolve("generated").resolve("r");
     }
 
-    private List<Path> répertoiresExistants(List<String> chemins) {
-        List<Path> résultat = new ArrayList<>();
-        for (String chemin : chemins) {
-            Path dir = layout.moduleDir(module.name()).resolve(chemin);
+    private List<Path> directoriesExisting(List<String> paths) {
+        List<Path> result = new ArrayList<>();
+        for (String path : paths) {
+            Path dir = layout.moduleDir(module.name()).resolve(path);
             if (Files.isDirectory(dir)) {
-                résultat.add(dir);
+                result.add(dir);
             }
         }
-        return résultat;
+        return result;
     }
 }

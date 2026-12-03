@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ImportGradleL2Test {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     /**
      * Le catalogue de versions : {@code implementation libs.okhttp} et
@@ -29,9 +29,9 @@ class ImportGradleL2Test {
      * critère d'acceptation 6.7.2 (quatre dépendances) devient atteignable.
      */
     @Test
-    void catalogueDeVersionsEtAlias() throws IOException {
-        écrire("settings.gradle", "include ':app'\n");
-        écrire("gradle/libs.versions.toml", String.join("\n",
+    void catalogOfVersionsAndAlias() throws IOException {
+        write("settings.gradle", "include ':app'\n");
+        write("gradle/libs.versions.toml", String.join("\n",
                 "[versions]",
                 "okhttp = \"4.12.0\"",
                 "agp = \"8.5.2\"",
@@ -44,7 +44,7 @@ class ImportGradleL2Test {
                 "[plugins]",
                 "android-application = { id = \"com.android.application\", version.ref = \"agp\" }",
                 ""));
-        écrire("app/build.gradle", String.join("\n",
+        write("app/build.gradle", String.join("\n",
                 "plugins {",
                 "    alias(libs.plugins.android.application)",
                 "}",
@@ -58,23 +58,23 @@ class ImportGradleL2Test {
                 "}",
                 ""));
 
-        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
-        assertTrue(résultat.avertissements().isEmpty(),
+        ImportGradle.ResultImport result = ImportGradle.importWarned(temporary);
+        assertTrue(result.warnings().isEmpty(),
                 "trois formes d'alias, aucune non comprise : "
-                        + résultat.avertissements());
-        ForgeModule app = résultat.modèle().module("app").orElseThrow();
+                        + result.warnings());
+        ForgeModule app = result.model().module("app").orElseThrow();
         assertEquals(ModuleType.APPLICATION, app.type(),
                 "alias(libs.plugins.android.application) résout le plugin Android");
         assertEquals("demo.app", app.android().orElseThrow().namespace());
         assertEquals(3, app.dependencies().size(),
                 "les trois dépendances par alias sont importées");
         assertTrue(app.dependencies().stream()
-                        .anyMatch(d -> d instanceof ModuleDependency.MavenDependency m
+                        .anyMatch(of -> of instanceof ModuleDependency.MavenDependency m
                                 && "com.squareup.okhttp3".equals(m.group())
                                 && "4.12.0".equals(m.version())),
                 "version.ref du catalogue est résolue : " + app.dependencies());
         assertTrue(app.dependencies().stream()
-                        .anyMatch(d -> d instanceof ModuleDependency.MavenDependency m
+                        .anyMatch(of -> of instanceof ModuleDependency.MavenDependency m
                                 && "androidx.core".equals(m.group())
                                 && "1.12.0".equals(m.version())),
                 "group/name/version du catalogue : " + app.dependencies());
@@ -85,22 +85,22 @@ class ImportGradleL2Test {
      * jamais silencieux.
      */
     @Test
-    void aliasInconnuSignaléLocalisé() throws IOException {
-        écrire("settings.gradle", "include ':app'\n");
-        écrire("app/build.gradle", String.join("\n",
+    void aliasUnknownReportedLocalized() throws IOException {
+        write("settings.gradle", "include ':app'\n");
+        write("app/build.gradle", String.join("\n",
                 "plugins { id 'java-library' }",
                 "dependencies {",
                 "    implementation libs.inconnu",
                 "}",
                 ""));
-        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
-        assertTrue(résultat.avertissements().stream()
+        ImportGradle.ResultImport result = ImportGradle.importWarned(temporary);
+        assertTrue(result.warnings().stream()
                         .anyMatch(a -> a.startsWith("app/build.gradle:3:5")
                                 && (a.contains("alias de catalogue inconnu")
                                 || a.contains("catalogue non résolue"))),
                 "l'alias inconnu est signalé avec sa position : "
-                        + résultat.avertissements());
-        assertTrue(résultat.modèle().module("app").orElseThrow()
+                        + result.warnings());
+        assertTrue(result.model().module("app").orElseThrow()
                 .dependencies().isEmpty());
     }
 
@@ -109,13 +109,13 @@ class ImportGradleL2Test {
      * val/def — la dépendance arrive PROPRE, sans avertissement.
      */
     @Test
-    void interpolationsRésoluesSansAvertissement() throws IOException {
-        écrire("settings.gradle", "include ':app'\n");
-        écrire("gradle.properties", String.join("\n",
+    void interpolationsResolvedWithoutWarning() throws IOException {
+        write("settings.gradle", "include ':app'\n");
+        write("gradle.properties", String.join("\n",
                 "# Propriétés du projet.",
                 "okhttpVersion=4.12.0",
                 ""));
-        écrire("app/build.gradle", String.join("\n",
+        write("app/build.gradle", String.join("\n",
                 "plugins { id 'java-library' }",
                 "ext {",
                 "    coreVersion = '1.12.0'",
@@ -128,22 +128,22 @@ class ImportGradleL2Test {
                 "}",
                 ""));
 
-        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
-        assertTrue(résultat.avertissements().isEmpty(),
+        ImportGradle.ResultImport result = ImportGradle.importWarned(temporary);
+        assertTrue(result.warnings().isEmpty(),
                 "les trois sources de valeurs résolvent sans bruit : "
-                        + résultat.avertissements());
-        ForgeModule app = résultat.modèle().module("app").orElseThrow();
+                        + result.warnings());
+        ForgeModule app = result.model().module("app").orElseThrow();
         assertEquals(3, app.dependencies().size());
         assertTrue(app.dependencies().stream()
-                        .anyMatch(d -> d instanceof ModuleDependency.MavenDependency m
+                        .anyMatch(of -> of instanceof ModuleDependency.MavenDependency m
                                 && "4.12.0".equals(m.version())),
                 "${okhttpVersion} résolu depuis gradle.properties");
         assertTrue(app.dependencies().stream()
-                        .anyMatch(d -> d instanceof ModuleDependency.MavenDependency m
+                        .anyMatch(of -> of instanceof ModuleDependency.MavenDependency m
                                 && "1.12.0".equals(m.version())),
                 "$coreVersion résolu depuis ext { }");
         assertTrue(app.dependencies().stream()
-                        .anyMatch(d -> d instanceof ModuleDependency.MavenDependency m
+                        .anyMatch(of -> of instanceof ModuleDependency.MavenDependency m
                                 && "2.1.0".equals(m.version())),
                 "${outillage} résolu depuis val");
     }
@@ -153,21 +153,21 @@ class ImportGradleL2Test {
      * un avertissement LOCALISÉ — jamais une perte silencieuse (critère 6.7.4).
      */
     @Test
-    void valeurManquanteGardéeEtSignalée() throws IOException {
-        écrire("settings.gradle", "include ':app'\n");
-        écrire("app/build.gradle", String.join("\n",
+    void valueMissingKeptAndReported() throws IOException {
+        write("settings.gradle", "include ':app'\n");
+        write("app/build.gradle", String.join("\n",
                 "plugins { id 'java-library' }",
                 "dependencies {",
                 "    implementation \"com.exemple:outils:${inconnue}\"",
                 "}",
                 ""));
-        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
-        assertTrue(résultat.avertissements().stream()
+        ImportGradle.ResultImport result = ImportGradle.importWarned(temporary);
+        assertTrue(result.warnings().stream()
                         .anyMatch(a -> a.startsWith("app/build.gradle:3:5")
                                 && a.contains("version interpolée non résolue")),
                 "la valeur manquante est signalée localisée : "
-                        + résultat.avertissements());
-        ForgeModule app = résultat.modèle().module("app").orElseThrow();
+                        + result.warnings());
+        ForgeModule app = result.model().module("app").orElseThrow();
         assertEquals(1, app.dependencies().size(),
                 "la dépendance reste, coordonnée brute comprise");
         assertEquals("${inconnue}",
@@ -179,13 +179,13 @@ class ImportGradleL2Test {
      * {@code versionCode forgeVersionCode as Integer}).
      */
     @Test
-    void versionCodeEtNomParPropriété() throws IOException {
-        écrire("settings.gradle", "include ':app'\n");
-        écrire("gradle.properties", String.join("\n",
+    void versionCodeAndNamePerProperty() throws IOException {
+        write("settings.gradle", "include ':app'\n");
+        write("gradle.properties", String.join("\n",
                 "forgeVersion=0.3.0",
                 "forgeVersionCode=42",
                 ""));
-        écrire("app/build.gradle", String.join("\n",
+        write("app/build.gradle", String.join("\n",
                 "plugins { id 'com.android.application' }",
                 "android {",
                 "    namespace 'demo.app'",
@@ -195,22 +195,22 @@ class ImportGradleL2Test {
                 "    }",
                 "}",
                 ""));
-        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(temporaire);
-        assertTrue(résultat.avertissements().isEmpty(),
-                "aucun bruit : " + résultat.avertissements());
-        var facette = résultat.modèle().module("app").orElseThrow()
+        ImportGradle.ResultImport result = ImportGradle.importWarned(temporary);
+        assertTrue(result.warnings().isEmpty(),
+                "aucun bruit : " + result.warnings());
+        var facet = result.model().module("app").orElseThrow()
                 .android().orElseThrow();
-        assertEquals(42, facette.versionCode(),
+        assertEquals(42, facet.versionCode(),
                 "versionCode résolu depuis gradle.properties");
-        assertEquals("0.3.0", facette.versionName(),
+        assertEquals("0.3.0", facet.versionName(),
                 "versionName résolu depuis gradle.properties");
     }
 
-    private void écrire(String chemin, String contenu) throws IOException {
-        Path fichier = temporaire.resolve(chemin);
-        if (fichier.getParent() != null) {
-            Files.createDirectories(fichier.getParent());
+    private void write(String path, String contenu) throws IOException {
+        Path file = temporary.resolve(path);
+        if (file.getParent() != null) {
+            Files.createDirectories(file.getParent());
         }
-        Files.writeString(fichier, contenu);
+        Files.writeString(file, contenu);
     }
 }

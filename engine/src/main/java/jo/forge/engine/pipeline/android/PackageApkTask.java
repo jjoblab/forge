@@ -39,11 +39,11 @@ public final class PackageApkTask implements Task {
     static final String TASK_VERSION = "2";
 
     /** Horodatage fixe de toutes les entrées (1980-01-01, époque DOS). */
-    private static final long HORODATAGE_FIXE = 315532800000L;
+    private static final long TIMESTAMP_FIXED = 315532800000L;
 
     private final ForgeModule module;
     private final ProjectLayout layout;
-    private final ProcessResourcesTask ressources;
+    private final ProcessResourcesTask resources;
     private final DexTask dex;
 
     /**
@@ -55,10 +55,10 @@ public final class PackageApkTask implements Task {
      * @param dex       tâche de dex (pour classes.dex).
      */
     public PackageApkTask(ForgeModule module, ProjectLayout layout,
-                          ProcessResourcesTask ressources, DexTask dex) {
+                          ProcessResourcesTask resources, DexTask dex) {
         this.module = module;
         this.layout = layout;
-        this.ressources = ressources;
+        this.resources = resources;
         this.dex = dex;
     }
 
@@ -69,7 +69,7 @@ public final class PackageApkTask implements Task {
 
     @Override
     public List<String> dependencies() {
-        return List.of(ressources.name(), dex.name());
+        return List.of(resources.name(), dex.name());
     }
 
     @Override
@@ -78,56 +78,56 @@ public final class PackageApkTask implements Task {
         // contenu par contenu) : déclaré comme fichier, l'oracle refusait le
         // répertoire (« Entrée non régulière », rapport appareil v0.2.22) et la tâche
         // ne pouvait jamais passer À JOUR.
-        return new TaskIO(List.of(ressources.apkBase()),
-                List.of(dex.répertoireDex()),
+        return new TaskIO(List.of(resources.apkBase()),
+                List.of(dex.directoryDex()),
                 Map.of("module", module.name()),
-                List.of(apkNonSigné()), TASK_VERSION);
+                List.of(apkNoSigned()), TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
-        Path sortie = apkNonSigné();
-        Files.createDirectories(sortie.getParent());
-        Path temporaire = sortie.resolveSibling(sortie.getFileName() + ".part");
+        Path exited = apkNoSigned();
+        Files.createDirectories(exited.getParent());
+        Path temporary = exited.resolveSibling(exited.getFileName() + ".part");
         // Tous les classes*.dex du répertoire de dex (multidex natif dès minSdk 21 :
         // fusion par lots D-16 ou assemblage par copie D-19), triés par INDICE
         // numérique — classes.dex avant classes2.dex… et classes10 après classes9.
-        List<Path> fichiersDex = new ArrayList<>();
-        try (DirectoryStream<Path> parcours = Files.newDirectoryStream(
-                dex.répertoireDex(), "classes*.dex")) {
-            parcours.forEach(fichiersDex::add);
+        List<Path> filesDex = new ArrayList<>();
+        try (DirectoryStream<Path> walk = Files.newDirectoryStream(
+                dex.directoryDex(), "classes*.dex")) {
+            walk.forEach(filesDex::add);
         }
-        fichiersDex.sort(Comparator.comparingInt(PackageApkTask::indiceDex));
-        if (fichiersDex.isEmpty()) {
-            throw new IOException("aucun classes.dex dans " + dex.répertoireDex()
+        filesDex.sort(Comparator.comparingInt(PackageApkTask::indexDex));
+        if (filesDex.isEmpty()) {
+            throw new IOException("aucun classes.dex dans " + dex.directoryDex()
                     + " — la tâche de dex a-t-elle réussi ?");
         }
         try (ZipOutputStream zip = new ZipOutputStream(
-                Files.newOutputStream(temporaire))) {
+                Files.newOutputStream(temporary))) {
             // Toutes les entrées de l'APK de base, triées (déterminisme), noms sûrs.
-            for (Map.Entry<String, byte[]> entrée : entréesBase().entrySet()) {
-                écrire(zip, entrée.getKey(), entrée.getValue(), déflate(entrée.getKey()));
+            for (Map.Entry<String, byte[]> entered : entriesBase().entrySet()) {
+                write(zip, entered.getKey(), entered.getValue(), deflate(entered.getKey()));
             }
             // Les dex, compressés (alignement géré par la signature v2).
-            for (Path fichierDex : fichiersDex) {
-                try (InputStream entréeDex = Files.newInputStream(fichierDex)) {
-                    écrire(zip, fichierDex.getFileName().toString(),
-                            entréeDex.readAllBytes(), true);
+            for (Path fileDex : filesDex) {
+                try (InputStream enteredDex = Files.newInputStream(fileDex)) {
+                    write(zip, fileDex.getFileName().toString(),
+                            enteredDex.readAllBytes(), true);
                 }
             }
         }
         try {
-            Files.move(temporaire, sortie, StandardCopyOption.ATOMIC_MOVE,
+            Files.move(temporary, exited, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException pasAtomique) {
-            Files.move(temporaire, sortie, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException stepAtomic) {
+            Files.move(temporary, exited, StandardCopyOption.REPLACE_EXISTING);
         }
-        context.logger().info("APK non signé assemblé : " + sortie.getFileName());
+        context.logger().info("APK non signé assemblé : " + exited.getFileName());
     }
 
     /** APK non signé. */
-    Path apkNonSigné() {
+    Path apkNoSigned() {
         return layout.buildDir(module.name()).resolve("packaged")
                 .resolve("unsigned.apk");
     }
@@ -139,15 +139,15 @@ public final class PackageApkTask implements Task {
      * une fermeture Compose), l'ordre des entrées de l'APK redevient celui de la
      * séquence multidex.
      */
-    private static int indiceDex(Path fichier) {
-        String nom = fichier.getFileName().toString();
-        if (nom.equals("classes.dex")) {
+    private static int indexDex(Path file) {
+        String name = file.getFileName().toString();
+        if (name.equals("classes.dex")) {
             return 0;
         }
         try {
-            return Integer.parseInt(nom.substring("classes".length(),
-                    nom.length() - ".dex".length()));
-        } catch (NumberFormatException pasIndice) {
+            return Integer.parseInt(name.substring("classes".length(),
+                    name.length() - ".dex".length()));
+        } catch (NumberFormatException stepIndex) {
             return Integer.MAX_VALUE; // Nom invu : en fin de liste, jamais perdu.
         }
     }
@@ -157,29 +157,29 @@ public final class PackageApkTask implements Task {
      * taille de l'APK de ressources — acceptable pour v1 ; le flux direct viendra avec
      * le cache d'entrées de l'étape 12).
      */
-    private TreeMap<String, byte[]> entréesBase() throws IOException {
-        TreeMap<String, byte[]> entrées = new TreeMap<>();
+    private TreeMap<String, byte[]> entriesBase() throws IOException {
+        TreeMap<String, byte[]> entries = new TreeMap<>();
         try (ZipInputStream zip = new ZipInputStream(
-                Files.newInputStream(ressources.apkBase()))) {
-            ZipEntry entrée;
-            while ((entrée = zip.getNextEntry()) != null) {
-                if (entrée.isDirectory()) {
+                Files.newInputStream(resources.apkBase()))) {
+            ZipEntry entered;
+            while ((entered = zip.getNextEntry()) != null) {
+                if (entered.isDirectory()) {
                     continue;
                 }
-                vérifierNom(entrée.getName());
-                entrées.put(entrée.getName(), zip.readAllBytes());
+                verifyName(entered.getName());
+                entries.put(entered.getName(), zip.readAllBytes());
             }
         }
-        return entrées;
+        return entries;
     }
 
     /**
      * Refuse les noms d'entrées traversants (zip-slip en lecture).
      */
-    private static void vérifierNom(String nom) throws IOException {
-        if (nom.startsWith("/") || nom.contains("..") || nom.contains("\\")
-                || nom.chars().anyMatch(c -> c == '\0')) {
-            throw new IOException("nom d'entrée interdit dans l'APK de base : " + nom);
+    private static void verifyName(String name) throws IOException {
+        if (name.startsWith("/") || name.contains("..") || name.contains("\\")
+                || name.chars().anyMatch(c -> c == '\0')) {
+            throw new IOException("nom d'entrée interdit dans l'APK de base : " + name);
         }
     }
 
@@ -187,24 +187,24 @@ public final class PackageApkTask implements Task {
      * Compression : l'arsc et les ressources natives restent non compressées comme
      * aapt2 les a produites — v1 : tout le reste déflaté, l'arsc STORED pour l'alignement.
      */
-    private static boolean déflate(String nom) {
-        return !nom.endsWith(".arsc") && !nom.endsWith(".dex");
+    private static boolean deflate(String name) {
+        return !name.endsWith(".arsc") && !name.endsWith(".dex");
     }
 
-    private static void écrire(ZipOutputStream zip, String nom, byte[] contenu,
-                               boolean compressé) throws IOException {
-        ZipEntry entrée = new ZipEntry(nom);
-        entrée.setTime(HORODATAGE_FIXE);
-        if (!compressé) {
-            entrée.setMethod(ZipEntry.STORED);
-            entrée.setSize(contenu.length);
-            entrée.setCrc(new java.util.zip.CRC32() {
+    private static void write(ZipOutputStream zip, String name, byte[] contenu,
+                               boolean compressed) throws IOException {
+        ZipEntry entered = new ZipEntry(name);
+        entered.setTime(TIMESTAMP_FIXED);
+        if (!compressed) {
+            entered.setMethod(ZipEntry.STORED);
+            entered.setSize(contenu.length);
+            entered.setCrc(new java.util.zip.CRC32() {
                 {
                     update(contenu);
                 }
             }.getValue());
         }
-        zip.putNextEntry(entrée);
+        zip.putNextEntry(entered);
         zip.write(contenu);
         zip.closeEntry();
     }

@@ -42,11 +42,11 @@ public sealed interface BuildEvent permits
         ERROR(4, 5);
 
         private final int wireCode;
-        private final int sévérité;
+        private final int severity;
 
-        LogLevel(int wireCode, int sévérité) {
+        LogLevel(int wireCode, int severity) {
             this.wireCode = wireCode;
-            this.sévérité = sévérité;
+            this.severity = severity;
         }
 
         /** Code filaire stable du niveau. */
@@ -62,8 +62,8 @@ public sealed interface BuildEvent permits
          *
          * @return la sévérité (1 à 5).
          */
-        public int sévérité() {
-            return sévérité;
+        public int severity() {
+            return severity;
         }
 
         /**

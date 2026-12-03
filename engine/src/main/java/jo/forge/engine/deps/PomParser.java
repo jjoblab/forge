@@ -4,7 +4,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
-import jo.forge.engine.util.DomSûr;
+import jo.forge.engine.util.SafeDom;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -49,14 +49,14 @@ public final class PomParser {
      * @return le POM brut.
      * @throws ResolverException si le fichier est illisible ou structurellement invalide.
      */
-    public static RawPom parse(Path fichier, Coordinate coordonnée) {
+    public static RawPom parse(Path file, Coordinate coordinate) {
         try {
-            return parse(Files.readAllBytes(fichier), coordonnée);
+            return parse(Files.readAllBytes(file), coordinate);
         } catch (ResolverException e) {
             throw e;
         } catch (IOException e) {
-            throw new ResolverException("POM illisible pour " + coordonnée + " ("
-                    + fichier + ") : " + e.getMessage(), e);
+            throw new ResolverException("POM illisible pour " + coordinate + " ("
+                    + file + ") : " + e.getMessage(), e);
         }
     }
 
@@ -69,11 +69,11 @@ public final class PomParser {
      * @return le POM brut.
      * @throws ResolverException en cas d'erreur.
      */
-    public static RawPom parse(InputStream entrée, Coordinate coordonnée) {
+    public static RawPom parse(InputStream entered, Coordinate coordinate) {
         try {
-            return parse(entrée.readAllBytes(), coordonnée);
+            return parse(entered.readAllBytes(), coordinate);
         } catch (IOException e) {
-            throw new ResolverException("POM illisible pour " + coordonnée + " : "
+            throw new ResolverException("POM illisible pour " + coordinate + " : "
                     + e.getMessage(), e);
         }
     }
@@ -89,49 +89,49 @@ public final class PomParser {
      * @throws ResolverException si le contenu est structurellement invalide ou
      *                           porte un DOCTYPE.
      */
-    public static RawPom parse(byte[] octets, Coordinate coordonnée) {
-        refuserDoctype(octets, coordonnée);
+    public static RawPom parse(byte[] bytes, Coordinate coordinate) {
+        refuseDoctype(bytes, coordinate);
         try {
-            Document document = DomSûr.nouveauParseur(false)
-                    .parse(new ByteArrayInputStream(octets));
-            Element projet = document.getDocumentElement();
-            if (!"project".equals(nomLocal(projet))) {
-                throw new ResolverException("POM " + coordonnée
+            Document document = SafeDom.newParseur(false)
+                    .parse(new ByteArrayInputStream(bytes));
+            Element project = document.getDocumentElement();
+            if (!"project".equals(nameLocal(project))) {
+                throw new ResolverException("POM " + coordinate
                         + " : racine <project> attendue, trouvé <"
-                        + nomLocal(projet) + ">");
+                        + nameLocal(project) + ">");
             }
-            Element parent = enfant(projet, "parent");
+            Element parent = child(project, "parent");
             Coordinate parentCoord = parent == null ? null : new Coordinate(
-                    texte(parent, "groupId"), texte(parent, "artifactId"),
-                    texte(parent, "version"));
-            String group = texteOuNul(projet, "groupId");
-            String artifact = texteOuNul(projet, "artifactId");
-            String version = texteOuNul(projet, "version");
+                    text(parent, "groupId"), text(parent, "artifactId"),
+                    text(parent, "version"));
+            String group = textOrNone(project, "groupId");
+            String artifact = textOrNone(project, "artifactId");
+            String version = textOrNone(project, "version");
             if (group == null && parentCoord != null) {
                 group = parentCoord.group();
             }
             if (version == null && parentCoord != null) {
                 version = parentCoord.version();
             }
-            String packaging = texteOuNul(projet, "packaging");
-            Map<String, String> propriétés = new LinkedHashMap<>();
-            Element blocPropriétés = enfant(projet, "properties");
-            if (blocPropriétés != null) {
-                for (Element propriété : enfants(blocPropriétés)) {
-                    propriétés.put(nomLocal(propriété), propriété.getTextContent().trim());
+            String packaging = textOrNone(project, "packaging");
+            Map<String, String> properties = new LinkedHashMap<>();
+            Element blockProperties = child(project, "properties");
+            if (blockProperties != null) {
+                for (Element property : children(blockProperties)) {
+                    properties.put(nameLocal(property), property.getTextContent().trim());
                 }
             }
             List<RawPom.ManagedDep> managed = new ArrayList<>();
-            Element gestion = enfant(projet, "dependencyManagement");
-            if (gestion != null) {
-                Element deps = enfant(gestion, "dependencies");
+            Element management = child(project, "dependencyManagement");
+            if (management != null) {
+                Element deps = child(management, "dependencies");
                 if (deps != null) {
-                    for (Element dep : enfantsNommés(deps, "dependency")) {
-                        String g = texte(dep, "groupId");
-                        String a = texte(dep, "artifactId");
-                        String v = texteOuNul(dep, "version");
-                        String portée = texteOuNul(dep, "scope");
-                        if ("import".equals(portée)) {
+                    for (Element dep : childrenNamed(deps, "dependency")) {
+                        String g = text(dep, "groupId");
+                        String a = text(dep, "artifactId");
+                        String v = textOrNone(dep, "version");
+                        String carried = textOrNone(dep, "scope");
+                        if ("import".equals(carried)) {
                             // Import de nomenclature (BOM) : traité par le résolveur,
                             // conservé comme entrée avec la marque « import ».
                             managed.add(new RawPom.ManagedDep(new Gav(g, a),
@@ -143,31 +143,31 @@ public final class PomParser {
                 }
             }
             List<RawPom.PomDep> dependencies = new ArrayList<>();
-            Element blocDeps = enfant(projet, "dependencies");
-            if (blocDeps != null) {
-                for (Element dep : enfantsNommés(blocDeps, "dependency")) {
-                    dependencies.add(lireDépendance(dep));
+            Element blockDeps = child(project, "dependencies");
+            if (blockDeps != null) {
+                for (Element dep : childrenNamed(blockDeps, "dependency")) {
+                    dependencies.add(readDependency(dep));
                 }
             }
             Coordinate relocation = null;
-            Element distribution = enfant(projet, "distributionManagement");
+            Element distribution = child(project, "distributionManagement");
             if (distribution != null) {
-                Element relogement = enfant(distribution, "relocation");
-                if (relogement != null) {
-                    String g = texte(relogement, "groupId");
-                    String a = texte(relogement, "artifactId");
-                    String v = texteOuNul(relogement, "version");
+                Element relocationElement = child(distribution, "relocation");
+                if (relocationElement != null) {
+                    String g = text(relocationElement, "groupId");
+                    String a = text(relocationElement, "artifactId");
+                    String v = textOrNone(relocationElement, "version");
                     relocation = new Coordinate(g, a,
-                            v == null ? coordonnée.version() : v);
+                            v == null ? coordinate.version() : v);
                 }
             }
             return new RawPom(group, artifact, version, parentCoord,
-                    packaging == null ? "jar" : packaging, propriétés, managed,
+                    packaging == null ? "jar" : packaging, properties, managed,
                     dependencies, relocation);
         } catch (ResolverException e) {
             throw e;
         } catch (Exception e) {
-            throw new ResolverException("POM invalide pour " + coordonnée + " : "
+            throw new ResolverException("POM invalide pour " + coordinate + " : "
                     + e.getMessage(), e);
         }
     }
@@ -175,22 +175,22 @@ public final class PomParser {
     /**
      * Lit une dépendance déclarée.
      */
-    private static RawPom.PomDep lireDépendance(Element dep) {
+    private static RawPom.PomDep readDependency(Element dep) {
         Set<Gav> exclusions = new LinkedHashSet<>();
-        Element blocExclusions = enfant(dep, "exclusions");
-        if (blocExclusions != null) {
-            for (Element exclusion : enfantsNommés(blocExclusions, "exclusion")) {
-                exclusions.add(new Gav(texte(exclusion, "groupId"),
-                        texte(exclusion, "artifactId")));
+        Element blockExclusions = child(dep, "exclusions");
+        if (blockExclusions != null) {
+            for (Element exclusion : childrenNamed(blockExclusions, "exclusion")) {
+                exclusions.add(new Gav(text(exclusion, "groupId"),
+                        text(exclusion, "artifactId")));
             }
         }
-        String optionnel = texteOuNul(dep, "optional");
+        String optional = textOrNone(dep, "optional");
         return new RawPom.PomDep(
-                texte(dep, "groupId"),
-                texte(dep, "artifactId"),
-                texteOuNul(dep, "version"),
-                texteOuNul(dep, "scope"),
-                "true".equalsIgnoreCase(optionnel),
+                text(dep, "groupId"),
+                text(dep, "artifactId"),
+                textOrNone(dep, "version"),
+                textOrNone(dep, "scope"),
+                "true".equalsIgnoreCase(optional),
                 exclusions);
     }
 
@@ -214,72 +214,72 @@ public final class PomParser {
      * @param coordonnée  coordonnée attendue (message).
      * @throws ResolverException si le prologue porte une déclaration DOCTYPE.
      */
-    static void refuserDoctype(byte[] octets, Coordinate coordonnée) {
+    static void refuseDoctype(byte[] bytes, Coordinate coordinate) {
         try {
-            DomSûr.refuserDoctype(octets);
-        } catch (IOException échec) {
-            throw new ResolverException("POM invalide pour " + coordonnée
-                    + " : " + échec.getMessage(), échec);
+            SafeDom.refuseDoctype(bytes);
+        } catch (IOException failure) {
+            throw new ResolverException("POM invalide pour " + coordinate
+                    + " : " + failure.getMessage(), failure);
         }
     }
 
     /** Premier enfant direct portant ce nom (espaces de noms ignorés). */
-    private static Element enfant(Element parent, String nom) {
-        for (Element enfant : enfants(parent)) {
-            if (nomLocal(enfant).equals(nom)) {
-                return enfant;
+    private static Element child(Element parent, String name) {
+        for (Element child : children(parent)) {
+            if (nameLocal(child).equals(name)) {
+                return child;
             }
         }
         return null;
     }
 
     /** Enfants directs éléments. */
-    private static List<Element> enfants(Element parent) {
-        List<Element> résultat = new ArrayList<>();
+    private static List<Element> children(Element parent) {
+        List<Element> result = new ArrayList<>();
         NodeList nœuds = parent.getChildNodes();
         for (int i = 0; i < nœuds.getLength(); i++) {
-            if (nœuds.item(i) instanceof Element élément) {
-                résultat.add(élément);
+            if (nœuds.item(i) instanceof Element element) {
+                result.add(element);
             }
         }
-        return résultat;
+        return result;
     }
 
     /** Enfants directs éléments portant ce nom. */
-    private static List<Element> enfantsNommés(Element parent, String nom) {
-        List<Element> résultat = new ArrayList<>();
-        for (Element enfant : enfants(parent)) {
-            if (nomLocal(enfant).equals(nom)) {
-                résultat.add(enfant);
+    private static List<Element> childrenNamed(Element parent, String name) {
+        List<Element> result = new ArrayList<>();
+        for (Element child : children(parent)) {
+            if (nameLocal(child).equals(name)) {
+                result.add(child);
             }
         }
-        return résultat;
+        return result;
     }
 
     /** Texte obligatoire d'un enfant (rejet avec contexte si absent). */
-    private static String texte(Element parent, String nom) {
-        String valeur = texteOuNul(parent, nom);
-        if (valeur == null || valeur.isBlank()) {
-            throw new ResolverException("POM : <" + nom + "> manquant sous <"
-                    + nomLocal(parent) + ">");
+    private static String text(Element parent, String name) {
+        String value = textOrNone(parent, name);
+        if (value == null || value.isBlank()) {
+            throw new ResolverException("POM : <" + name + "> manquant sous <"
+                    + nameLocal(parent) + ">");
         }
-        return valeur.trim();
+        return value.trim();
     }
 
     /** Texte facultatif d'un enfant (null si absent ou vide). */
-    private static String texteOuNul(Element parent, String nom) {
-        Element enfant = enfant(parent, nom);
-        if (enfant == null) {
+    private static String textOrNone(Element parent, String name) {
+        Element child = child(parent, name);
+        if (child == null) {
             return null;
         }
-        String texte = enfant.getTextContent().trim();
-        return texte.isEmpty() ? null : texte;
+        String text = child.getTextContent().trim();
+        return text.isEmpty() ? null : text;
     }
 
     /** Nom local d'un élément (sans préfixe d'espace de noms). */
-    private static String nomLocal(Element élément) {
-        String nom = élément.getNodeName();
-        int deuxPoints = nom.indexOf(':');
-        return deuxPoints >= 0 ? nom.substring(deuxPoints + 1) : nom;
+    private static String nameLocal(Element element) {
+        String name = element.getNodeName();
+        int twoPoints = name.indexOf(':');
+        return twoPoints >= 0 ? name.substring(twoPoints + 1) : name;
     }
 }

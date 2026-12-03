@@ -47,20 +47,20 @@ public final class ClasspathFile {
      * @param runtime  entrées du classpath d'exécution.
      * @throws IOException si l'écriture échoue.
      */
-    public static void écrire(Path cible, List<Entrée> compile, List<Entrée> runtime)
+    public static void write(Path target, List<Entered> compile, List<Entered> runtime)
             throws IOException {
-        Map<String, Object> racine = new LinkedHashMap<>();
-        racine.put("version", VERSION_FORMAT);
-        racine.put("compile", entréesVersJson(compile));
-        racine.put("runtime", entréesVersJson(runtime));
-        Files.createDirectories(cible.getParent());
-        Path temporaire = cible.resolveSibling(cible.getFileName() + ".part");
-        Files.writeString(temporaire, Json.write(racine));
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("version", VERSION_FORMAT);
+        root.put("compile", entriesToJson(compile));
+        root.put("runtime", entriesToJson(runtime));
+        Files.createDirectories(target.getParent());
+        Path temporary = target.resolveSibling(target.getFileName() + ".part");
+        Files.writeString(temporary, Json.write(root));
         try {
-            Files.move(temporaire, cible, StandardCopyOption.ATOMIC_MOVE,
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException pasAtomique) {
-            Files.move(temporaire, cible, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException stepAtomic) {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -71,8 +71,8 @@ public final class ClasspathFile {
      * @return les entrées complètes, ordonnées.
      * @throws IOException si la lecture échoue.
      */
-    public static List<Entrée> lireEntréesCompilation(Path fichier) throws IOException {
-        return lireEntrées(fichier, "compile");
+    public static List<Entered> readEntriesCompilation(Path file) throws IOException {
+        return readEntries(file, "compile");
     }
 
     /**
@@ -82,8 +82,8 @@ public final class ClasspathFile {
      * @return les entrées complètes, ordonnées.
      * @throws IOException si la lecture échoue.
      */
-    public static List<Entrée> lireEntréesExécution(Path fichier) throws IOException {
-        return lireEntrées(fichier, "runtime");
+    public static List<Entered> readEntriesExecution(Path file) throws IOException {
+        return readEntries(file, "runtime");
     }
 
     /**
@@ -94,8 +94,8 @@ public final class ClasspathFile {
      *         {@code classes.jar} et ses {@code libs/*.jar}).
      * @throws IOException si la lecture échoue.
      */
-    public static List<Path> lireJarsCompilation(Path fichier) throws IOException {
-        return lireJars(fichier, "compile");
+    public static List<Path> readJarsCompilation(Path file) throws IOException {
+        return readJars(file, "compile");
     }
 
     /**
@@ -106,27 +106,27 @@ public final class ClasspathFile {
      *         {@code classes.jar} et ses {@code libs/*.jar}).
      * @throws IOException si la lecture échoue.
      */
-    public static List<Path> lireJarsExécution(Path fichier) throws IOException {
-        return lireJars(fichier, "runtime");
+    public static List<Path> readJarsExecution(Path file) throws IOException {
+        return readJars(file, "runtime");
     }
 
     /**
      * Les jars d'une entrée : elle-même, plus les {@code libs/*.jar} d'un AAR
      * explosé (triés — déterminisme des classpaths et du dexage).
      */
-    private static List<Path> jarsDe(Entrée entrée) {
+    private static List<Path> jarsOf(Entered entered) {
         List<Path> jars = new ArrayList<>();
-        jars.add(entrée.jar());
-        if (entrée.exploded() != null) {
-          Path libs = entrée.exploded().resolve("libs");
+        jars.add(entered.jar());
+        if (entered.exploded() != null) {
+          Path libs = entered.exploded().resolve("libs");
             if (Files.isDirectory(libs)) {
-                try (DirectoryStream<Path> parcours =
+                try (DirectoryStream<Path> walk =
                         Files.newDirectoryStream(libs, "*.jar")) {
-                    List<Path> imbriqués = new ArrayList<>();
-                    parcours.forEach(imbriqués::add);
-                    imbriqués.sort(Path::compareTo);
-                    jars.addAll(imbriqués);
-                } catch (IOException illisible) {
+                    List<Path> nested = new ArrayList<>();
+                    walk.forEach(nested::add);
+                    nested.sort(Path::compareTo);
+                    jars.addAll(nested);
+                } catch (IOException unreadable) {
                     // Les jars imbriqués sont absents des AAR modernes.
                 }
             }
@@ -135,62 +135,62 @@ public final class ClasspathFile {
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Entrée> lireEntrées(Path fichier, String champ)
+    private static List<Entered> readEntries(Path file, String field)
             throws IOException {
-        Map<String, Object> racine;
+        Map<String, Object> root;
         try {
-            racine = (Map<String, Object>) Json.parse(Files.readString(fichier));
+            root = (Map<String, Object>) Json.parse(Files.readString(file));
         } catch (JsonException e) {
-            throw new IOException("fichier de classpath illisible : " + fichier
+            throw new IOException("fichier de classpath illisible : " + file
                     + " (" + e.getMessage() + ")", e);
         }
-        List<Entrée> entrées = new ArrayList<>();
-        Object liste = racine.get(champ);
-        if (liste instanceof List<?> éléments) {
-            for (Object élément : éléments) {
-                if (élément instanceof Map<?, ?> carte
+        List<Entered> entries = new ArrayList<>();
+        Object list = root.get(field);
+        if (list instanceof List<?> elements) {
+            for (Object element : elements) {
+                if (element instanceof Map<?, ?> carte
                         && carte.get("jar") instanceof String jar) {
-                    String coordonnée = carte.get("coordinate") instanceof String c
+                    String coordinate = carte.get("coordinate") instanceof String c
                             ? c : "";
                     String sha256 = carte.get("sha256") instanceof String s ? s : null;
                     String packaging = carte.get("packaging") instanceof String p
                             ? p : "jar";
                     Path exploded = carte.get("exploded") instanceof String e
                             ? Path.of(e) : null;
-                    entrées.add(new Entrée(coordonnée, Path.of(jar), sha256,
+                    entries.add(new Entered(coordinate, Path.of(jar), sha256,
                             packaging, exploded));
                 }
             }
         }
-        return entrées;
+        return entries;
     }
 
-    private static List<Path> lireJars(Path fichier, String champ) throws IOException {
+    private static List<Path> readJars(Path file, String field) throws IOException {
         List<Path> jars = new ArrayList<>();
-        for (Entrée entrée : lireEntrées(fichier, champ)) {
-            jars.addAll(jarsDe(entrée));
+        for (Entered entered : readEntries(file, field)) {
+            jars.addAll(jarsOf(entered));
         }
         return jars;
     }
 
-    private static List<Object> entréesVersJson(List<Entrée> entrées) {
-        List<Object> liste = new ArrayList<>();
-        for (Entrée entrée : entrées) {
+    private static List<Object> entriesToJson(List<Entered> entries) {
+        List<Object> list = new ArrayList<>();
+        for (Entered entered : entries) {
             Map<String, Object> carte = new LinkedHashMap<>();
-            carte.put("coordinate", entrée.coordonnée());
-            carte.put("jar", entrée.jar().toString());
-            if (entrée.sha256() != null) {
-                carte.put("sha256", entrée.sha256());
+            carte.put("coordinate", entered.coordinate());
+            carte.put("jar", entered.jar().toString());
+            if (entered.sha256() != null) {
+                carte.put("sha256", entered.sha256());
             }
-            if (!"jar".equals(entrée.packaging())) {
-                carte.put("packaging", entrée.packaging());
+            if (!"jar".equals(entered.packaging())) {
+                carte.put("packaging", entered.packaging());
             }
-            if (entrée.exploded() != null) {
-                carte.put("exploded", entrée.exploded().toString());
+            if (entered.exploded() != null) {
+                carte.put("exploded", entered.exploded().toString());
             }
-            liste.add(carte);
+            list.add(carte);
         }
-        return liste;
+        return list;
     }
 
     /**
@@ -202,16 +202,16 @@ public final class ClasspathFile {
      * @param packaging  {@code jar} (défaut) ou {@code aar}.
      * @param exploded   répertoire d'explosion de l'AAR (null pour un jar).
      */
-    public record Entrée(String coordonnée, Path jar, String sha256,
+    public record Entered(String coordinate, Path jar, String sha256,
                          String packaging, Path exploded) {
 
         /** Forme jar simple (compatibilité historique). */
-        public Entrée(String coordonnée, Path jar, String sha256) {
-            this(coordonnée, jar, sha256, "jar", null);
+        public Entered(String coordinate, Path jar, String sha256) {
+            this(coordinate, jar, sha256, "jar", null);
         }
 
         /** Un AAR ? (parties res/assets/manifeste dans {@link #exploded}). */
-        public boolean estAar() {
+        public boolean isAar() {
             return "aar".equals(packaging) && exploded != null;
         }
     }

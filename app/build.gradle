@@ -28,13 +28,13 @@ android {
         // Sans ces variables (développement local), la clé de débogage par défaut
         // s'applique — mais chaque APK de CI doit pouvoir s'installer sur le précédent.
         test {
-            def chemin = System.getenv('FORGE_APK_KEYSTORE')
-            def motDePasse = System.getenv('FORGE_APK_KEYSTORE_MDP')
-            if (chemin) {
-                storeFile file(chemin)
-                storePassword motDePasse
+            def keystorePath = System.getenv('FORGE_APK_KEYSTORE')
+            def keystorePassword = System.getenv('FORGE_APK_KEYSTORE_MDP')
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword keystorePassword
                 keyAlias 'forge-test'
-                keyPassword motDePasse
+                keyPassword keystorePassword
             }
         }
     }
@@ -85,26 +85,26 @@ android {
 // aucune permission : les projets atterrissent dans le stockage privé de l'app.
 // ---------------------------------------------------------------------------
 
-def exemplesAssets = layout.buildDirectory.dir('generated/exemplesAssets').get().asFile
+def examplesAssets = layout.buildDirectory.dir('generated/examplesAssets').get().asFile
 
 android {
     sourceSets {
         main {
-            assets.srcDirs += exemplesAssets
+            assets.srcDirs += examplesAssets
         }
     }
 }
 
-def tachesExemples = ['multi-modules-java', 'application-android', 'kotlin-simple', 'application-kotlin', 'application-compose'].collect { exemple ->
-    tasks.register("zipExemple-${exemple}", Zip) {
+def zipExamplesTasks = ['multi-modules-java', 'application-android', 'kotlin-simple', 'application-kotlin', 'application-compose'].collect { example ->
+    tasks.register("zipExample-${example}", Zip) {
         group = 'construction'
-        description = "Embarque examples/${exemple} en asset de la coquille."
-        archiveFileName = "${exemple}.zip"
-        destinationDirectory = new File(exemplesAssets, 'exemples')
-        from(rootProject.file("examples/${exemple}"))
+        description = "Embarque examples/${example} en asset de la coquille."
+        archiveFileName = "${example}.zip"
+        destinationDirectory = new File(examplesAssets, 'examples')
+        from(rootProject.file("examples/${example}"))
     }
 }
 
 tasks.named('preBuild') {
-    dependsOn tachesExemples
+    dependsOn zipExamplesTasks
 }

@@ -63,178 +63,178 @@ public final class GenerateViewBindingTask implements Task {
 
     @Override
     public TaskIO io() {
-        AndroidFacet facette = module.android().orElseThrow();
-        Map<String, String> propriétés = new java.util.TreeMap<>(
-                Map.of("namespace", facette.namespace()));
-        return new TaskIO(fichiersLayout(), List.of(), propriétés,
-                List.of(sortie()), TASK_VERSION);
+        AndroidFacet facet = module.android().orElseThrow();
+        Map<String, String> properties = new java.util.TreeMap<>(
+                Map.of("namespace", facet.namespace()));
+        return new TaskIO(filesLayout(), List.of(), properties,
+                List.of(exited()), TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
-        AndroidFacet facette = module.android().orElseThrow();
-        List<Path> répertoires = répertoiresRes();
-        List<LiaisonsVues.Liaison> liaisons = LiaisonsVues.liaisons(répertoires,
-                facette.namespace());
-        régénérerProprement(sortie());
-        if (liaisons.isEmpty()) {
-            Files.createDirectories(sortie());
+        AndroidFacet facet = module.android().orElseThrow();
+        List<Path> directories = directoriesRes();
+        List<ViewBindings.Binding> bindings = ViewBindings.bindings(directories,
+                facet.namespace());
+        regenerateCleanly(exited());
+        if (bindings.isEmpty()) {
+            Files.createDirectories(exited());
             context.logger().info("aucun layout à lier — ViewBinding inactif");
             return;
         }
-        Path paquet = sortie().resolve(LiaisonsVues.paquet(facette.namespace())
+        Path pkg = exited().resolve(ViewBindings.pkg(facet.namespace())
                 .replace('.', '/'));
-        Files.createDirectories(paquet);
-        for (LiaisonsVues.Liaison liaison : liaisons) {
-            Files.writeString(paquet.resolve(liaison.nomClasse() + ".java"),
-                    source(liaison, facette.namespace()));
+        Files.createDirectories(pkg);
+        for (ViewBindings.Binding binding : bindings) {
+            Files.writeString(pkg.resolve(binding.nameClazz() + ".java"),
+                    source(binding, facet.namespace()));
         }
-        context.logger().info(liaisons.size() + " classe(s) de liaison générée(s)"
-                + " -> " + LiaisonsVues.paquet(facette.namespace()));
+        context.logger().info(bindings.size() + " classe(s) de liaison générée(s)"
+                + " -> " + ViewBindings.pkg(facet.namespace()));
     }
 
     /** Répertoire de sortie (racine de sources Java). */
-    Path sortie() {
+    Path exited() {
         return layout.buildDir(module.name()).resolve("generated")
                 .resolve("viewbinding");
     }
 
     /** Les répertoires res PROPRES du module (chemins absolus existants). */
-    private List<Path> répertoiresRes() {
-        AndroidFacet facette = module.android().orElseThrow();
-        List<Path> répertoires = new ArrayList<>();
-        for (String chemin : facette.resourceDirs()) {
-            Path dir = layout.moduleDir(module.name()).resolve(chemin);
+    private List<Path> directoriesRes() {
+        AndroidFacet facet = module.android().orElseThrow();
+        List<Path> directories = new ArrayList<>();
+        for (String path : facet.resourceDirs()) {
+            Path dir = layout.moduleDir(module.name()).resolve(path);
             if (Files.isDirectory(dir)) {
-                répertoires.add(dir);
+                directories.add(dir);
             }
         }
-        return répertoires;
+        return directories;
     }
 
     /** Les fichiers de layout du module (seuls eux comptent à l'empreinte). */
-    private List<Path> fichiersLayout() {
-        List<Path> fichiers = new ArrayList<>();
-        for (Path res : répertoiresRes()) {
+    private List<Path> filesLayout() {
+        List<Path> files = new ArrayList<>();
+        for (Path res : directoriesRes()) {
             try (var dir = Files.list(res)) {
                 dir.filter(Files::isDirectory)
-                        .filter(d -> d.getFileName().toString()
+                        .filter(of -> of.getFileName().toString()
                                 .split("-", 2)[0].equals("layout"))
-                        .forEach(d -> {
-                            try (var entries = Files.list(d)) {
+                        .forEach(of -> {
+                            try (var entries = Files.list(of)) {
                                 entries.filter(f -> f.toString().endsWith(".xml"))
-                                        .forEach(fichiers::add);
-                            } catch (IOException échec) {
-                                throw new java.io.UncheckedIOException(échec);
+                                        .forEach(files::add);
+                            } catch (IOException failure) {
+                                throw new java.io.UncheckedIOException(failure);
                             }
                         });
-            } catch (IOException | java.io.UncheckedIOException échec) {
+            } catch (IOException | java.io.UncheckedIOException failure) {
                 // Répertoire absent ou illisible au moment de l'empreinte :
                 // l'exécution relira et dira.
             }
         }
-        fichiers.sort(Path::compareTo);
-        return fichiers;
+        files.sort(Path::compareTo);
+        return files;
     }
 
     /** La source Java d'une classe de liaison. */
-    private static String source(LiaisonsVues.Liaison liaison, String namespace) {
-        String r = LiaisonsVues.paquet(namespace).equals("databinding")
+    private static String source(ViewBindings.Binding binding, String namespace) {
+        String r = ViewBindings.pkg(namespace).equals("databinding")
                 ? "R" : namespace + ".R";
-        StringBuilder texte = new StringBuilder();
-        texte.append("// Généré par Forge — ne pas modifier.\n");
-        texte.append("package ").append(liaison.paquet()).append(";\n\n");
-        texte.append("public final class ").append(liaison.nomClasse())
+        StringBuilder text = new StringBuilder();
+        text.append("// Généré par Forge — ne pas modifier.\n");
+        text.append("package ").append(binding.pkg()).append(";\n\n");
+        text.append("public final class ").append(binding.nameClazz())
                 .append(" implements androidx.viewbinding.ViewBinding {\n\n");
-        texte.append("    private final ").append(liaison.typeVueRacine())
-                .append(" vueRacine;\n");
-        for (LiaisonsVues.Champ champ : liaison.champs()) {
-            texte.append("    public final ").append(champ.typeVue())
-                    .append(' ').append(champ.nom()).append(";\n");
+        text.append("    private final ").append(binding.typeViewRoot())
+                .append(" rootView;\n");
+        for (ViewBindings.Field field : binding.fields()) {
+            text.append("    public final ").append(field.typeView())
+                    .append(' ').append(field.name()).append(";\n");
         }
-        texte.append('\n');
+        text.append('\n');
         // Constructeur privé : la racine puis chaque champ, en ordre de déclaration.
-        texte.append("    private ").append(liaison.nomClasse()).append('(');
-        texte.append(liaison.typeVueRacine()).append(" vueRacine");
-        for (LiaisonsVues.Champ champ : liaison.champs()) {
-            texte.append(", ").append(champ.typeVue()).append(' ')
-                    .append(champ.nom());
+        text.append("    private ").append(binding.nameClazz()).append('(');
+        text.append(binding.typeViewRoot()).append(" rootView");
+        for (ViewBindings.Field field : binding.fields()) {
+            text.append(", ").append(field.typeView()).append(' ')
+                    .append(field.name());
         }
-        texte.append(") {\n");
-        texte.append("        this.vueRacine = vueRacine;\n");
-        for (LiaisonsVues.Champ champ : liaison.champs()) {
-            texte.append("        this.").append(champ.nom()).append(" = ")
-                    .append(champ.nom()).append(";\n");
+        text.append(") {\n");
+        text.append("        this.rootView = rootView;\n");
+        for (ViewBindings.Field field : binding.fields()) {
+            text.append("        this.").append(field.name()).append(" = ")
+                    .append(field.name()).append(";\n");
         }
-        texte.append("    }\n\n");
-        texte.append("    @Override\n");
-        texte.append("    public ").append(liaison.typeVueRacine())
-                .append(" getRoot() { return vueRacine; }\n\n");
-        texte.append("    public static ").append(liaison.nomClasse())
+        text.append("    }\n\n");
+        text.append("    @Override\n");
+        text.append("    public ").append(binding.typeViewRoot())
+                .append(" getRoot() { return rootView; }\n\n");
+        text.append("    public static ").append(binding.nameClazz())
                 .append(" inflate(android.view.LayoutInflater inflater) {\n");
-        texte.append("        return inflate(inflater, null, false);\n");
-        texte.append("    }\n\n");
-        texte.append("    public static ").append(liaison.nomClasse())
+        text.append("        return inflate(inflater, null, false);\n");
+        text.append("    }\n\n");
+        text.append("    public static ").append(binding.nameClazz())
                 .append(" inflate(android.view.LayoutInflater inflater, ")
-                .append("android.view.ViewGroup parent, boolean attacherAuParent) {\n");
-        texte.append("        android.view.View racine = inflater.inflate(")
-                .append(r).append(".layout.").append(liaison.nomLayout())
+                .append("android.view.ViewGroup parent, boolean attachToParent) {\n");
+        text.append("        android.view.View rootView = inflater.inflate(")
+                .append(r).append(".layout.").append(binding.nameLayout())
                 .append(", parent, false);\n");
-        texte.append("        if (attacherAuParent) {\n");
-        texte.append("            parent.addView(racine);\n");
-        texte.append("        }\n");
-        texte.append("        return bind(racine);\n");
-        texte.append("    }\n\n");
-        texte.append("    public static ").append(liaison.nomClasse())
-                .append(" bind(android.view.View vueRacine) {\n");
-        for (LiaisonsVues.Champ champ : liaison.champs()) {
-            if (champ.liaisonIncluse()) {
-                String vue = champ.nom() + "Vue";
-                texte.append("        android.view.View ").append(vue)
-                        .append(" = vueRacine.findViewById(").append(r)
-                        .append(".id.").append(champ.idRessource()).append(");\n");
-                texte.append("        if (").append(vue)
+        text.append("        if (attachToParent) {\n");
+        text.append("            parent.addView(rootView);\n");
+        text.append("        }\n");
+        text.append("        return bind(rootView);\n");
+        text.append("    }\n\n");
+        text.append("    public static ").append(binding.nameClazz())
+                .append(" bind(android.view.View rootView) {\n");
+        for (ViewBindings.Field field : binding.fields()) {
+            if (field.bindingIncluded()) {
+                String view = field.name() + "View";
+                text.append("        android.view.View ").append(view)
+                        .append(" = rootView.findViewById(").append(r)
+                        .append(".id.").append(field.idResource()).append(");\n");
+                text.append("        if (").append(view)
                         .append(" == null) { throw new NullPointerException(")
                         .append("\"Vue requise manquante : ")
-                        .append(champ.idRessource()).append("\"); }\n");
-                texte.append("        ").append(champ.typeVue()).append(' ')
-                        .append(champ.nom()).append(" = ").append(champ.typeVue())
-                        .append(".bind(").append(vue).append(");\n");
+                        .append(field.idResource()).append("\"); }\n");
+                text.append("        ").append(field.typeView()).append(' ')
+                        .append(field.name()).append(" = ").append(field.typeView())
+                        .append(".bind(").append(view).append(");\n");
             } else {
-                texte.append("        ").append(champ.typeVue()).append(' ')
-                        .append(champ.nom()).append(" = vueRacine.findViewById(")
-                        .append(r).append(".id.").append(champ.idRessource())
+                text.append("        ").append(field.typeView()).append(' ')
+                        .append(field.name()).append(" = rootView.findViewById(")
+                        .append(r).append(".id.").append(field.idResource())
                         .append(");\n");
-                texte.append("        if (").append(champ.nom())
+                text.append("        if (").append(field.name())
                         .append(" == null) { throw new NullPointerException(")
                         .append("\"Vue requise manquante : ")
-                        .append(champ.idRessource()).append("\"); }\n");
+                        .append(field.idResource()).append("\"); }\n");
             }
         }
-        texte.append("        return new ").append(liaison.nomClasse()).append("((")
-                .append(liaison.typeVueRacine()).append(") vueRacine");
-        for (LiaisonsVues.Champ champ : liaison.champs()) {
-            texte.append(", ").append(champ.nom());
+        text.append("        return new ").append(binding.nameClazz()).append("((")
+                .append(binding.typeViewRoot()).append(") rootView");
+        for (ViewBindings.Field field : binding.fields()) {
+            text.append(", ").append(field.name());
         }
-        texte.append(");\n");
-        texte.append("    }\n");
-        texte.append("}\n");
-        return texte.toString();
+        text.append(");\n");
+        text.append("    }\n");
+        text.append("}\n");
+        return text.toString();
     }
 
     /** Vide le répertoire de sortie : le binding d'un layout supprimé meurt. */
-    private static void régénérerProprement(Path sortie) throws IOException {
-        if (!Files.isDirectory(sortie)) {
+    private static void regenerateCleanly(Path exited) throws IOException {
+        if (!Files.isDirectory(exited)) {
             return;
         }
-        try (Stream<Path> parcours = Files.walk(sortie)) {
-            parcours.sorted(java.util.Comparator.reverseOrder())
+        try (Stream<Path> walk = Files.walk(exited)) {
+            walk.sorted(java.util.Comparator.reverseOrder())
                     .forEach(p -> {
                         try {
                             Files.deleteIfExists(p);
-                        } catch (IOException échec) {
-                            throw new java.io.UncheckedIOException(échec);
+                        } catch (IOException failure) {
+                            throw new java.io.UncheckedIOException(failure);
                         }
                     });
         }
