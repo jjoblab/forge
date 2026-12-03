@@ -26,8 +26,55 @@ public final class EngineArguments {
      */
     public static final int DEFAULT_PARALLELISM = 2;
 
+    /**
+     * La langue des sorties du moteur par défaut (protocole 8) : le français,
+     * la langue historique du moteur — une coquille installée ne voit JAMAIS
+     * ses sorties changer sans demander l'anglais.
+     */
+    public static final String DEFAULT_LANGUAGE = "fr";
+
+    /**
+     * Le code filaire de la langue ANGLAISE (protocole 8) : la seconde langue
+     * du moteur, la console du moteur de référence.
+     */
+    public static final String LANGUAGE_ENGLISH = "en";
+
     private EngineArguments() {
         // Fabriques statiques uniquement.
+    }
+
+    /**
+     * Le code filaire de la langue SUIVANTE du cycle français → anglais →
+     * français — le bouton de la coquille tourne en rond, jamais de surprise :
+     * un appui change la langue des sorties du moteur, le suivant la rend.
+     *
+     * @param current le code courant (« fr » ou « en »).
+     * @return le code suivant du cycle.
+     */
+    public static String nextLanguage(String current) {
+        return LANGUAGE_ENGLISH.equals(current) ? DEFAULT_LANGUAGE : LANGUAGE_ENGLISH;
+    }
+
+    /**
+     * Lit la langue demandée : « fr »/« français »/« french » et
+     * « en »/« anglais »/« english » (insensibles à la casse) ; tout le reste —
+     * absent, vide, inconnu — rend le DÉFAUT, exactement comme une option de
+     * ligne de build ignorée : le moteur n'a pas à connaître les fautes de
+     * frappe.
+     *
+     * @param rawText la saisie brute (null acceptée).
+     * @return « fr » ou « en », jamais nul.
+     */
+    public static String parseLanguage(String rawText) {
+        if (rawText == null) {
+            return DEFAULT_LANGUAGE;
+        }
+        String trimmed = rawText.trim().toLowerCase(java.util.Locale.ROOT);
+        return switch (trimmed) {
+            case "fr", "français", "francais", "french" -> DEFAULT_LANGUAGE;
+            case "en", "english", "anglais" -> LANGUAGE_ENGLISH;
+            default -> DEFAULT_LANGUAGE;
+        };
     }
 
     /**

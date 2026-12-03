@@ -66,4 +66,40 @@ class EngineArgumentsTest {
         assertEquals(1, EngineArguments.parseParallelism("abc", -3));
         assertEquals(5, EngineArguments.parseParallelism("abc", 5));
     }
+
+    /**
+     * Protocole 8 : la langue des sorties du moteur se lit par ses noms
+     * usuels, insensibles à la casse — et l'inconnu rend le DÉFAUT (le
+     * français, la langue historique : aucune sortie installée ne change
+     * sans demander l'anglais).
+     */
+    @Test
+    void languageReadsKnownNames() {
+        assertEquals("fr", EngineArguments.parseLanguage(null));
+        assertEquals("fr", EngineArguments.parseLanguage(""));
+        assertEquals("fr", EngineArguments.parseLanguage("  "));
+        assertEquals("fr", EngineArguments.parseLanguage("fr"));
+        assertEquals("fr", EngineArguments.parseLanguage("FR"));
+        assertEquals("fr", EngineArguments.parseLanguage(" français "));
+        assertEquals("fr", EngineArguments.parseLanguage("francais"));
+        assertEquals("fr", EngineArguments.parseLanguage("French"));
+        assertEquals("en", EngineArguments.parseLanguage("en"));
+        assertEquals("en", EngineArguments.parseLanguage("EN"));
+        assertEquals("en", EngineArguments.parseLanguage("English"));
+        assertEquals("en", EngineArguments.parseLanguage(" anglais "));
+        // L'inconnu rend le défaut, exactement comme le parallélisme : le
+        // moteur n'a pas à connaître les fautes de frappe.
+        assertEquals("fr", EngineArguments.parseLanguage("de"));
+        assertEquals("fr", EngineArguments.parseLanguage("espagnol"));
+    }
+
+    /** Le bouton de la coquille tourne en rond : français → anglais → français. */
+    @Test
+    void languageCyclesBetweenFrenchAndEnglish() {
+        assertEquals("en", EngineArguments.nextLanguage("fr"));
+        assertEquals("fr", EngineArguments.nextLanguage("en"));
+        // Un code inconnu part de l'anglais — le cycle repart proprement.
+        assertEquals("en", EngineArguments.nextLanguage(null));
+        assertEquals("en", EngineArguments.nextLanguage("de"));
+    }
 }

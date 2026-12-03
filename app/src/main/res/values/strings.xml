@@ -74,6 +74,9 @@
     <string name="verbosity_essential">essentiel</string>
     <string name="verbosity_detailed">détaillé</string>
     <string name="verbosity_everything">tout</string>
+    <string name="action_log_language">Sorties : %1$s</string>
+    <string name="language_french">français</string>
+    <string name="language_english">English</string>
 
     <!-- Paramètres du moteur (D-25) : des arguments passés avec la requête,
          l'équivalent des options d'une ligne de build — jamais des retouches
