@@ -11,6 +11,7 @@ import android.text.method.ScrollingMovementMethod;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ProgressBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -79,6 +80,10 @@ public class MainActivity extends Activity {
     private Button cancelButton;
     private Button installerButton;
     private Button buttonVerbosity;
+    private EditText inputTargetTasks;
+    private EditText inputParallelism;
+    private Switch switchOffline;
+    private Switch switchLowMemory;
     private Button buttonCopyLogs;
     private Button buttonShareLogs;
     private ProgressBar progress;
@@ -133,6 +138,15 @@ public class MainActivity extends Activity {
     private static final String PREFERENCES = "forge-coquille";
     private static final String KEY_VERBOSITY = "verbosité";
 
+    /** Clés de persistance des paramètres du moteur (D-25) : la cible, le hors
+     * ligne, le parallélisme et la basse mémoire survivent au redémarrage de la
+     * coquille, comme la verbosité (même constat : un réglage perdu à l'ouverture
+     * se lit comme un bug du moteur). */
+    private static final String KEY_TARGET_TASKS = "cibleTaches";
+    private static final String KEY_OFFLINE = "horsLigne";
+    private static final String KEY_PARALLELISM = "parallelisme";
+    private static final String KEY_LOW_MEMORY = "basseMemoire";
+
     /** Fichier en cours de téléchargement (ligne vivante du résumé). */
     private String downloadCurrent = "";
 
@@ -177,6 +191,11 @@ public class MainActivity extends Activity {
     /** Le build en cours est-il un sync (reprise automatique D-20). */
     private volatile boolean buildSync = false;
 
+    /** Paramètres du build en cours, capturés au lancement sur le fil d'interface
+     * (D-25) : la reprise automatique D-20 rejoue EXACTEMENT ceux-là — l'écran
+     * peut être touché pendant le build, le build repris ne change pas de cours. */
+    private volatile BuildParameters parametersBuild;
+
     /** Tentative courante du build (1 = initiale ; +1 à chaque reprise D-20). */
     private final AtomicInteger attemptsBuild = new AtomicInteger(1);
 
@@ -218,6 +237,10 @@ public class MainActivity extends Activity {
         cancelButton = findViewById(R.id.action_cancel_build);
         installerButton = findViewById(R.id.action_install_apk);
         buttonVerbosity = findViewById(R.id.action_log_verbosity);
+        inputTargetTasks = findViewById(R.id.build_target_tasks);
+        inputParallelism = findViewById(R.id.option_parallelism);
+        switchOffline = findViewById(R.id.option_offline);
+        switchLowMemory = findViewById(R.id.option_low_memory);
         progress = findViewById(R.id.build_progress);
         logBuild = findViewById(R.id.build_log);
         summaryBuild = findViewById(R.id.build_summary);
@@ -226,6 +249,7 @@ public class MainActivity extends Activity {
         logBuild.setMovementMethod(new ScrollingMovementMethod());
         loadVerbosity();
         setUpToDateButtonVerbosity();
+        loadBuildOptions();
 
         channelUrl.setText(getString(R.string.install_channel_default));
 
@@ -269,6 +293,22 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * Paramètres d'exécution capturés sur le fil d'interface au lancement d'un
+     * build (D-25) : ils partent avec la requête dans {@code BuildOptions} — c'est
+     * l'équivalent des options d'une ligne de build (niveau de journal, tâches
+     * demandées, hors ligne, parallélisme, basse mémoire). La coquille de
+     * référence les expose TOUS : c'est elle qui sert d'exemple d'intégration.
+     *
+     * <p>La basse mémoire combine l'AUTOMATIQUE (RAM de l'appareil, historique
+     * v0.2.15) et le FORÇAGE demandé : une seule valeur pilote le tas de la VM
+     * ET les budgets du moteur.</p>
+     */
+    private record BuildParameters(List<String> tasks, int parallelism, boolean offline,
+                                   boolean lowMemory,
+                                   BuildEvent.LogEvent.LogLevel consoleLevel) {
+    }
+
     /** Charge la verbosité mémorisée (défaut : essentiel). */
     private void loadVerbosity() {
         String cached = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
@@ -293,11 +333,61 @@ public class MainActivity extends Activity {
     }
 
     /**
+     * Charge les paramètres du moteur mémorisés (D-25) : la cible, le hors ligne,
+     * le parallélisme et la basse mémoire retombent sur leurs défauts — le graphe
+     * complet, en ligne, deux travailleuses, l'automatique de la RAM.
+     */
+    private void loadBuildOptions() {
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(PREFERENCES, MODE_PRIVATE);
+        inputTargetTasks.setText(preferences.getString(KEY_TARGET_TASKS, ""));
+        inputParallelism.setText(preferences.getString(KEY_PARALLELISM,
+                String.valueOf(EngineArguments.DEFAULT_PARALLELISM)));
+        switchOffline.setChecked(preferences.getBoolean(KEY_OFFLINE, false));
+        switchLowMemory.setChecked(preferences.getBoolean(KEY_LOW_MEMORY, false));
+    }
+
+    /**
+     * Mémorise les paramètres du moteur au lancement d'un build (D-25) : les
+     * réglages d'un build sont ceux du suivant, comme la verbosité — l'oubli
+     * d'un réglage à chaque écran se lit comme un bug du moteur.
+     */
+    private void saveBuildOptions() {
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                .putString(KEY_TARGET_TASKS, inputTargetTasks.getText().toString().trim())
+                .putString(KEY_PARALLELISM, inputParallelism.getText().toString().trim())
+                .putBoolean(KEY_OFFLINE, switchOffline.isChecked())
+                .putBoolean(KEY_LOW_MEMORY, switchLowMemory.isChecked())
+                .apply();
+    }
+
+    /**
+     * Lit les paramètres du moteur sur l'écran — au lancement d'un build, sur le
+     * FIL D'INTERFACE uniquement (un champ d'écran ne se lit pas depuis un fil
+     * d'arrière-plan). La traduction des saisies est dans {@link EngineArguments}
+     * ; la basse mémoire combine l'automatique (RAM de l'appareil, v0.2.15) et
+     * le forçage demandé : une seule valeur pilote le tas de la VM et les
+     * budgets du moteur.
+     *
+     * @return les paramètres à passer avec la requête de build.
+     */
+    private BuildParameters readBuildParameters() {
+        return new BuildParameters(
+                EngineArguments.parseTasks(inputTargetTasks.getText().toString()),
+                EngineArguments.parseParallelism(
+                        inputParallelism.getText().toString(),
+                        EngineArguments.DEFAULT_PARALLELISM),
+                switchOffline.isChecked(),
+                memoryTotalMo() < 2500 || switchLowMemory.isChecked(),
+                levelConsoleOf(verbosity));
+    }
+
+    /**
      * Un niveau de journal est-il affiché à la verbosité courante ? (Mode composition
      * locale uniquement : face à un moteur protocole 4, le tri est déjà fait côté
      * moteur par l'argument {@code consoleLevel}.)
      *
-     * @param niveau le niveau de l'entrée.
+     * @param level le niveau de l'entrée.
      * @return {@code true} si l'entrée doit figurer au journal.
      */
     private boolean levelDisplayed(BuildEvent.LogEvent.LogLevel level) {
@@ -732,7 +822,13 @@ public class MainActivity extends Activity {
         progress.setIndeterminate(true);
         displaySummary(getString(R.string.build_starting));
         attemptsBuild.set(1); // Tentative initiale (les reprises D-20 suivent).
-        executor.submit(() -> launchEngineAndBuild(path, sync));
+        // D-25 : les paramètres du moteur se lisent sur le FIL D'INTERFACE au
+        // lancement, puis se CAPTURENT une fois pour tout le build — la reprise
+        // D-20 rejouera exactement ceux-là : l'écran peut être touché pendant le
+        // build, le build repris ne change pas de cours.
+        parametersBuild = readBuildParameters();
+        saveBuildOptions();
+        executor.submit(() -> launchEngineAndBuild(path, sync, parametersBuild));
     }
 
     /**
@@ -744,10 +840,15 @@ public class MainActivity extends Activity {
      * empreintes de tâches — décisions D-16/D-18) font que chaque tentative part de
      * plus près du but et le build converge.
      *
-     * @param chemin chemin du projet à construire.
-     * @param sync   true pour un sync (résolution seule), false pour un build.
+     * @param path       chemin du projet à construire.
+     * @param sync       true pour un sync (résolution seule), false pour un build.
+     * @param parameters paramètres capturés au lancement (reprises : rejoués tels
+     *                   quels — jamais relus d'un écran touché depuis, D-25).
      */
-    private void launchEngineAndBuild(String path, boolean sync) {
+    private void launchEngineAndBuild(String path, boolean sync,
+                                       BuildParameters parameters) {
+        java.util.Objects.requireNonNull(parameters,
+                "les paramètres d'un build sont capturés avant son lancement");
         Consumer<BuildEvent> events = event ->
                 runOnUiThread(() -> displayEvent(event));
         try {
@@ -776,18 +877,24 @@ public class MainActivity extends Activity {
                     // 1024) sur les appareils modestes — le tas par défaut a monté
                     // pour le dexage d'une fermeture Compose (~60 Mo de classes en
                     // processus par d8), il ne faut pas l'imposer à 2 Go de RAM.
-                    memoryTotalMo() < 2500, log::add);
+                    // Le forçage demandé (D-25) s'y AJOUTE : une seule valeur pilote
+                    // le tas de la VM et les budgets du moteur.
+                    parameters.lowMemory(), log::add);
             engineCurrent.set(engine);
             lastClient.set(engine);
             consoleOfEngine = engine.protocolVersion() >= 4;
             String buildId = (sync ? "sync-" : "app-") + System.currentTimeMillis();
             lastBuildId = buildId;
-            // Le tri des sorties est un ARGUMENT du moteur (D-21, l'équivalent des
-            // -q/-i/-d de Gradle) : la verbosité choisie part avec la requête, le
-            // moteur n'émet que ce niveau et plus.
+            // D-21/D-25 : TOUT est un argument de la requête — le niveau de console
+            // (l'équivalent des -q/-i/-d de Gradle), les tâches demandées (les
+            // arguments de gradlew), le hors ligne, le parallélisme, la basse
+            // mémoire. Le moteur applique, trie et compose : la coquille, elle,
+            // affiche ce qu'elle reçoit — jamais elle ne retouche les sorties.
             BuildRequest request = new BuildRequest(buildId, path,
-                    new BuildOptions(2, false, false, false, memoryTotalMo(),
-                            abiMain(), levelConsoleOf(verbosity)));
+                    new BuildOptions(parameters.parallelism(), parameters.lowMemory(),
+                            parameters.offline(), false, memoryTotalMo(),
+                            abiMain(), parameters.consoleLevel(),
+                            parameters.tasks()));
             BuildStarted started = sync
                     ? engine.sync(request).get()
                     : engine.startBuild(request).get();
@@ -833,7 +940,7 @@ public class MainActivity extends Activity {
      * saturée, signal du noyau, exception non attrapée). Silencieux si la mort est
      * attendue (moteur remplacé ou arrêté après la fin du build).
      *
-     * @param génération génération du moteur mort (comparée à la courante).
+     * @param generation génération du moteur mort (comparée à la courante).
      */
     private void publishDiedEngine(long generation) {
         if (generationEngine.get() != generation) {
@@ -892,7 +999,11 @@ public class MainActivity extends Activity {
                 addLine(resumeLine);
                 displaySummary(resumeLine);
                 progress.setIndeterminate(true);
-                executor.submit(() -> launchEngineAndBuild(pathResume, syncResume));
+                // Les paramètres capturés au lancement sont rejoués TELS QUELS : le
+                // build repris est LE MÊME build (D-20), l'écran ne s'y immisce
+                // pas (D-25).
+                executor.submit(() -> launchEngineAndBuild(pathResume, syncResume,
+                        parametersBuild));
             } else {
                 resetButtons();
             }
@@ -1047,7 +1158,7 @@ public class MainActivity extends Activity {
      * → + informations et téléchargements, tout → + débogage. C'est l'équivalent des
      * choix -q/-i/-d de Gradle : le MOTEUR trie à l'émission, la coquille demande.
      *
-     * @param verbosité la verbosité mémorisée.
+     * @param verbosity la verbosité mémorisée.
      * @return le niveau de console à passer à la requête de build.
      */
     private static BuildEvent.LogEvent.LogLevel levelConsoleOf(Verbosity verbosity) {
@@ -1266,7 +1377,7 @@ public class MainActivity extends Activity {
     /**
      * Ajoute une ligne au journal écran — en ATTENTE : les lignes se
      * regroupent, un seul rendu au plus toutes les
-     * {@link #JOURNAL_DÉLAI_MS} millisecondes (R7, constat L-9 : la remise
+     * {@link #LOG_TIMEOUT_MS} millisecondes (R7, constat L-9 : la remise
      * en page ligne à ligne d'un gros build à un niveau bavard coûtait
      * toujours plus cher, sans plafond).
      */
@@ -1282,7 +1393,7 @@ public class MainActivity extends Activity {
 
     /**
      * Le rafraîchissement groupé : toutes les lignes en attente d'un coup,
-     * le tampon borné aux {@link #JOURNAL_MAX_LIGNES} plus récentes, un
+     * le tampon borné aux {@link #LOG_MAX_LINES} plus récentes, un
      * seul rendu du texte.
      */
     private void refreshLog() {
