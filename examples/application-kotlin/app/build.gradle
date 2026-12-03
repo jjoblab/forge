@@ -1,0 +1,12 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+android {
+    namespace 'demo.app'
+    compileSdk 34
+}
+dependencies {
+    api project(':core')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}

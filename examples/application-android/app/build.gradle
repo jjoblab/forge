@@ -1,0 +1,19 @@
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'demo.app'
+    compileSdk 34
+    defaultConfig {
+        versionCode 4
+        versionName '1.3-forge'
+        buildConfigField 'String', 'EXEMPLE_URL', '"https://exemple.forge.dev"'
+    }
+    buildFeatures {
+        buildConfig true
+        viewBinding true
+    }
+}
+dependencies {
+    api project(':core')
+}

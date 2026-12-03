@@ -1,0 +1,4 @@
+// Réglages de l'exemple Kotlin : la source du modèle pour le moteur Forge
+// (décision D-24) — le forge.json voisin sert de test de parité.
+rootProject.name = 'kotlin-simple'
+include ':kalc'

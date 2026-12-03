@@ -18,6 +18,7 @@
       "android": {
         "manifest": "src/main/AndroidManifest.xml",
         "res": ["src/main/res"],
+        "assets": ["src/main/assets"],
         "minSdk": 28,
         "targetSdk": 34,
         "namespace": "demo.app",

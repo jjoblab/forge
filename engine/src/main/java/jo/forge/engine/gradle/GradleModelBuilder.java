@@ -242,8 +242,13 @@ public final class GradleModelBuilder {
         List<ModuleDependency> testDependencies = new ArrayList<>();
         // Sources par convention, remplaçables par un bloc sourceSets explicite (L3).
         // Le langage est pré-scanné (les plugins précèdent toujours sourceSets
-        // dans les scripts réels) : les conventions sont justes dès la boucle.
-        List<String> mainSources = new ArrayList<>(List.of("src/main/java"));
+        // dans les scripts réels) : les conventions sont justes dès la boucle —
+        // un module Kotlin vit en src/main/kotlin PUIS src/main/java (convention
+        // du codec, v0.2.9), un module Java en src/main/java.
+        List<String> mainSources = new ArrayList<>(
+                ForgeModule.LANGUAGE_KOTLIN.equals(langagePrésumé(nodes))
+                        ? List.of("src/main/kotlin", "src/main/java")
+                        : List.of("src/main/java"));
         List<String> sourcesDeTest = new ArrayList<>(testSourcesOf(langagePrésumé(nodes)));
         // Plusieurs blocs android { } dans un même script (réels : le dépôt
         // Forge en a trois) : Gradle les FUSIONNE — l'import fait pareil.
