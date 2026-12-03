@@ -60,11 +60,11 @@ public final class BuildTrace {
      * Crée la trace d'un build terminé.
      *
      * @param buildId        identifiant du build.
-     * @param projet         racine du projet construit.
-     * @param versionMoteur  version du moteur.
-     * @param tâches         états finaux des tâches.
-     * @param diagnosticsParSévérité nombre de diagnostics par sévérité.
-     * @param journal        journal borné du build (déjà rédigé des secrets).
+     * @param project        racine du projet construit.
+     * @param versionEngine  version du moteur.
+     * @param tasks          états finaux des tâches.
+     * @param diagnosticsPerSeverity nombre de diagnostics par sévérité.
+     * @param log            journal borné du build (déjà rédigé des secrets).
      */
     public BuildTrace(String buildId, String project, String versionEngine,
                       List<Task> tasks, Map<String, Long> diagnosticsPerSeverity,
@@ -87,9 +87,9 @@ public final class BuildTrace {
     /**
      * Écrit la trace de façon atomique.
      *
-     * @param répertoireTraces répertoire {@code .forge/traces} du projet.
-     * @param duréeMs          durée totale du build.
-     * @param succès           résultat global.
+     * @param directoryTraces répertoire {@code .forge/traces} du projet.
+     * @param durationMs      durée totale du build.
+     * @param success         résultat global.
      * @return le chemin du fichier écrit.
      * @throws IOException si l'écriture échoue.
      */
@@ -132,7 +132,7 @@ public final class BuildTrace {
     }
 
     /**
-     * Rétention (R5, constat L-6) : ne garde que les {@link #RÉTENTION} traces
+     * Rétention (R5, constat L-6) : ne garde que les {@link #RETENTION} traces
      * les plus récentes — les plus anciennes sortent, SILENCIEUSEMENT pour le
      * build (un échec de purge ne doit jamais faire échouer un build réussi).
      */

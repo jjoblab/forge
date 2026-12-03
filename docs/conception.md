@@ -758,6 +758,42 @@ branché nulle part). La question posée : « peut-on faire des scripts Gradle
 - La D-11 reste l'histoire du format déclaratif (`forge.json`) — qui survit comme repli
   déprécié et comme FORME DU CACHE DÉRIVÉ.
 
+### D-25 — La coquille de référence : des arguments, jamais des retouches (v0.4.1)
+
+Constat de terrain (rapports d'appareil du 3 décembre 2026) : la coquille servira
+d'EXEMPLE — c'est elle que les futurs hébergeurs de Forge liront pour apprendre à
+intégrer le moteur. Deux exigences en découlent, toutes deux calquées sur Gradle :
+une application hôte affiche ce que le moteur émet, sans jamais le reformer ; et tout
+réglage passe par des ARGUMENTS de la requête, jamais par une retouche locale des
+sorties reçues.
+
+- **La coquille affiche, point final** : face à un moteur protocole 4+, le journal
+  n'affiche QUE les `LogEvent` reçus, à la lettre (`addLine(log.message())` —
+  le message est affiché TEL QUEL). Le moteur compose et trie (D-21). La garde
+  `EngineConsolePassThroughTest` verrouille le principe : la branche moderne n'a
+  plus le droit de référencer une seule chaîne de composition locale, et la
+  composition locale survit uniquement dans la branche héritée (moteur d'avant
+  le protocole 4 — dégradation D-21, sans jamais doubler l'affichage).
+- **Tous les paramètres d'exécution sont exposés** : la carte « Paramètres du
+  moteur » couvre l'équivalent des options d'une ligne de build — niveau de
+  journal (`WARN` le `-w`, `LIFECYCLE` le défaut, `INFO` le `-i`, `DEBUG` le
+  `-d`), tâches demandées (`assemble`, `core:assemble`… vide : tout le graphe,
+  protocole 5 / D-22), hors ligne (`--offline`), parallélisme
+  (`--max-workers`), basse mémoire forcée (défaut : automatique selon la RAM,
+  v0.2.15). `EngineArguments` traduit les saisies libres ; une saisie invalide
+  rend le défaut, la sémantique reste AU MOTEUR (bornage, clôture, tri).
+- **Les paramètres voyagent avec la reprise** : capturés sur le fil d'interface
+  au lancement (les champs d'écran ne se lisent jamais depuis un fil
+  d'arrière-plan), ils sont rejoués TELS QUELS par la reprise automatique
+  (D-20) — un écran touché pendant le build ne change pas le build en cours.
+  Ils survivent au redémarrage de la coquille (préférences), comme la verbosité.
+- **La langue des sorties appartient au moteur** : le français des lignes
+  (`> Tâche core:jar — À JOUR`, `BUILD ÉCHOUÉ…`) est ÉMIS par le moteur
+  (`BuildConsole`, D-21) — la coquille n'affiche rien d'elle-même dans le
+  journal, donc ne traduit rien non plus. Une autre langue serait une évolution
+  du MOTEUR (un argument de la requête), jamais une traduction côté affichage :
+  deux coquilles traduiraient divergemment.
+
 ## 4. Installateur (détail)
 
 Séquence du premier lancement (chaque exigence du cahier des charges y est visible) :

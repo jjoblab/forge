@@ -44,7 +44,7 @@ class WiringViewsTest {
 
     /** Types de vues dont les champs doivent passer par findViewById. */
     private static final Pattern DECLARATION_VIEW = Pattern.compile(
-            "private\\s+(?:final\\s+)?(?:TextView|Button|EditText|ProgressBar|View)\\s+"
+            "private\\s+(?:final\\s+)?(?:TextView|Button|EditText|ProgressBar|View|Switch)\\s+"
                     + "([\\w]+)\\s*(?:=[^;]*)?;",
             Pattern.UNICODE_CHARACTER_CLASS);
 
