@@ -1,0 +1,395 @@
+package jo.forge.engine.pipeline;
+
+import jo.forge.api.BuildEvent;
+import jo.forge.engine.diag.Diagnostic;
+import jo.forge.engine.exec.TaskExecutor;
+import jo.forge.engine.graph.TaskGraph;
+import jo.forge.engine.model.ForgeModel;
+import jo.forge.engine.model.ProjectModelLoader;
+import jo.forge.engine.pipeline.java.JavaPipeline;
+import jo.forge.engine.state.FingerprintStore;
+import jo.forge.engine.tasks.CancellationFlag;
+import jo.forge.engine.tasks.Task;
+import jo.forge.engine.testutil.AndroidTestTools;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Construction de CHAQUE exemple du dépôt, de bout en bout, sur la JVM — la
+ * validation de bureau de ce que l'appareil va construire (v0.4.2).
+ *
+ * <p>Constat fondateur : les exemples {@code application-kotlin} et
+ * {@code kotlin-simple} du dépôt étaient cassés par le renommage v0.4.0
+ * (identifiants mi-français mi-anglais, références non résolues) et RIEN ne le
+ * voyait — le test de parité ne lit que le MODÈLE, jamais les SOURCES. Le
+ * rapport d'appareil du 2026-12-03 l'a montré : trois erreurs
+ * « Unresolved reference » sur {@code MainActivity.kt}. Ce test COMPILE donc
+ * les sources réelles de chaque exemple, avec les VRAIS dépôts Maven (comme
+ * {@code TestTaskTest} — la CI a le réseau) ; les outils Android (aapt2 du
+ * jar Maven de test, android.jar réel) viennent de
+ * {@link AndroidTestTools} : absents, le test exemple concerné est ignoré
+ * (la CI les a, la machine de développement les télécharge une fois).</p>
+ *
+ * <p>Ce que chaque exemple prouve, au-delà de « ça compile » :</p>
+ * <ul>
+ *   <li>{@code multi-modules-java} : modules Java purs, ressources, portée
+ *       {@code api} ;</li>
+ *   <li>{@code kotlin-simple} : Kotlin+Java mélangés DANS un module (le Java
+ *       compile contre les classes Kotlin) ;</li>
+ *   <li>{@code kotlin-dsl} : scripts {@code .kts}, catalogue de versions, et
+ *       un VRAI test JUnit 5 exécuté par {@code <module>:test} ;</li>
+ *   <li>{@code application-kotlin} : le scénario du rapport d'appareil —
+ *       application Android Kotlin, compilation JOINTE (R.java + Java du
+ *       module), référence croisée vers un module Java, jusqu'à l'APK signé ;</li>
+ *   <li>{@code application-bibliotheque} : bibliothèque
+ *       {@code android-library} Kotlin consommée par une application Java, et
+ *       la fermeture RUNTIME des frères (la stdlib de la bibliothèque doit
+ *       rejoindre le DEX de l'application — parité Gradle, v0.4.2).</li>
+ * </ul>
+ */
+class ExamplesBuildTest {
+
+    /** Racine du dépôt (le test tourne depuis le module engine). */
+    private static final Path ROOT_REPOSITORY = Path.of("..");
+
+    @TempDir
+    Path temporary;
+
+    private static Path aapt2;
+    private static Path androidJar;
+
+    @BeforeAll
+    static void tools() throws IOException {
+        // aapt2 et android.jar ne servent que les exemples Android ; les
+        // exemples JVM ci-dessous n'en ont pas besoin.
+        aapt2 = AndroidTestTools.extractAapt2();
+        androidJar = AndroidTestTools.androidJar();
+    }
+
+    /**
+     * multi-modules-java : deux bibliothèques Java, ressources, portée api —
+     * aucun outil Android requis, aucune dépendance Maven (aucun réseau).
+     */
+    @Test
+    @Timeout(120)
+    void multiModulesJavaBuildsUpToTheJars() throws Exception {
+        TaskExecutor.BuildResult result = build("multi-modules-java");
+
+        assertTrue(result.success(), "l'exemple multi-modules-java construit : "
+                + result.failedTask());
+        assertTrue(Files.isRegularFile(root("multi-modules-java")
+                        .resolve("build/core/libs/core.jar")),
+                "le jar du module core existe");
+        assertTrue(Files.isRegularFile(root("multi-modules-java")
+                        .resolve("build/app/classes/demo/app/App.class")),
+                "les classes de l'exemple sont compilées");
+    }
+
+    /**
+     * kotlin-simple : module Kotlin et Java mélangés — compileKotlin puis
+     * compileJava CONTRE les classes Kotlin (stdub résolue par Maven).
+     */
+    @Test
+    @Timeout(180)
+    void kotlinSimpleBuildsMixedKotlinJava() throws Exception {
+        TaskExecutor.BuildResult result = build("kotlin-simple");
+
+        assertTrue(result.success(), "l'exemple kotlin-simple construit : "
+                + result.failedTask());
+        Path classes = root("kotlin-simple").resolve("build/kalc/classes");
+        assertTrue(Files.isRegularFile(classes.resolve("demo/Computations.class")),
+                "l'objet Kotlin est compilé : " + classes);
+        assertTrue(Files.isRegularFile(classes.resolve("demo/Main.class")),
+                "le Java du module compile contre les classes Kotlin");
+    }
+
+    /**
+     * kotlin-dsl : scripts Kotlin DSL, catalogue de versions, et le VRAI test
+     * Jupiter du source set de test exécuté par la tâche <module>:test.
+     */
+    @Test
+    @Timeout(180)
+    void kotlinDslBuildsAndRunsTheTests() throws Exception {
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = build("kotlin-dsl", events);
+
+        assertTrue(result.success(), "l'exemple kotlin-dsl construit : "
+                + result.failedTask() + " journal=" + events.allLines
+                + " PILE=" + events.stacks);
+        assertTrue(events.succeeded("core:test"),
+                "la tâche core:test a exécuté les tests : " + events.states
+                        + " PILE=" + events.stacks);
+        assertTrue(events.allLines.stream()
+                        .anyMatch(line -> line.contains("2 test(s) exécuté(s)")),
+                "les deux tests Jupiter ont tourné : " + events.allLines);
+    }
+
+    /**
+     * application-android : application Java avec génération de code (BuildConfig
+     * + ViewBinding, runtime ViewBinding auto-ajouté par le moteur depuis Google
+     * Maven) — jusqu'à l'APK signé. L'exemple avait été cassé par le renommage
+     * v0.4.0 (EXEMPLE_URL mi-français) et RIEN ne le voyait : le test réseau
+     * opt-in affirmait « success » d'un harnais dont lastFailure() rendait
+     * toujours null. Depuis v0.4.2, l'exemple se construit en CI (réseau réel,
+     * comme TestTaskTest) et l'harnais est honnête.
+     */
+    @Test
+    @Timeout(300)
+    void applicationAndroidBuildsUpToTheApk() throws Exception {
+        assumeAndroidTools();
+        TaskExecutor.BuildResult result = build("application-android");
+
+        assertTrue(result.success(), "l'exemple application-android construit "
+                + "jusqu'à l'APK : " + result.failedTask());
+        Path classes = root("application-android").resolve("build/app/classes");
+        assertTrue(Files.isRegularFile(classes.resolve(
+                        "demo/app/databinding/MainBinding.class")),
+                "la liaison de l'exemple est générée ET compilée");
+        assertTrue(Files.isRegularFile(classes.resolve("demo/app/BuildConfig.class")),
+                "le BuildConfig de l'exemple est généré ET compilé");
+        assertTrue(Files.isRegularFile(root("application-android")
+                        .resolve("build/app/outputs/app-debug.apk")),
+                "l'APK signé de l'exemple existe");
+    }
+
+    /**
+     * application-kotlin : LE scénario du rapport d'appareil du 2026-12-03 —
+     * application Android Kotlin avec compilation jointe (R.java + Java du
+     * module parsés par kotlinc), référence croisée vers le module Java
+     * « core », jusqu'à l'APK signé.
+     */
+    @Test
+    @Timeout(300)
+    void applicationKotlinBuildsUpToTheApk() throws Exception {
+        assumeAndroidTools();
+        TaskExecutor.BuildResult result = build("application-kotlin");
+
+        assertTrue(result.success(), "l'exemple application-kotlin construit "
+                + "jusqu'à l'APK (le scénario du rapport d'appareil) : "
+                + result.failedTask());
+        Path classes = root("application-kotlin").resolve("build/app/classes");
+        assertTrue(Files.isRegularFile(classes.resolve("demo/app/MainActivity.class")),
+                "l'activité Kotlin est compilée (compilation jointe)");
+        assertTrue(Files.isRegularFile(classes.resolve("demo/app/Verifier.class")),
+                "le Java du module Kotlin est compilé");
+        assertTrue(Files.isRegularFile(root("application-kotlin")
+                        .resolve("build/app/outputs/app-debug.apk")),
+                "l'APK signé de l'exemple existe");
+    }
+
+    /**
+     * application-bibliotheque : bibliothèque android-library KOTLIN consommée
+     * par une application JAVA — et la fermeture RUNTIME des frères : la
+     * stdlib Kotlin de la bibliothèque (déclarée implementation, donc non
+     * exportée à la compilation) doit rejoindre le DEX de l'application, comme
+     * Gradle (v0.4.2). Sans elle, l'APK s'installait et s'écroulait à la
+     * première classe Kotlin chargée.
+     */
+    @Test
+    @Timeout(300)
+    void applicationBibliothequeBuildsLibraryAndApkWithRuntimeClosure() throws Exception {
+        assumeAndroidTools();
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = build("application-bibliotheque", events);
+
+        assertTrue(result.success(), "l'exemple application-bibliotheque "
+                + "construit : " + result.failedTask() + " journal=" + events.allLines
+                + " pile=" + events.stacks);
+        Path classesUi = root("application-bibliotheque")
+                .resolve("build/ui/classes");
+        assertTrue(Files.isRegularFile(classesUi.resolve("demo/ui/UiTools.class")),
+                "l'objet Kotlin de la bibliothèque est compilé");
+        assertTrue(Files.isRegularFile(classesUi.resolve("demo/ui/BuildConfig.class")),
+                "le BuildConfig de la bibliothèque (LIBRARY_PACKAGE_NAME + champ"
+                        + " personnalisé) est généré ET compilé");
+        Path apk = root("application-bibliotheque")
+                .resolve("build/app/outputs/app-debug.apk");
+        assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
+        assertTrue(dexContains(apk, "kotlin/jvm/internal/Intrinsics"),
+                "la fermeture RUNTIME des frères rejoint le DEX : la stdlib "
+                        + "Kotlin de la bibliothèque (implementation) est dexée "
+                        + "dans l'APK de l'application — parité Gradle");
+    }
+
+    // ---- Harnais ---------------------------------------------------------
+
+    /** Les exemples Android exigent aapt2 + android.jar (ignorés sinon). */
+    private static void assumeAndroidTools() {
+        Assumptions.assumeTrue(aapt2 != null && androidJar != null,
+                "aapt2 ou android.jar indisponible — exemple Android ignoré");
+        System.setProperty("forge.aapt2", aapt2.toString());
+        System.setProperty("forge.androidJar", androidJar.toString());
+    }
+
+    /**
+     * Construit un exemple du dépôt : copie vers le temporaire (le build n'y
+     * écrit jamais dans le dépôt), lecture du modèle par le chargeur RÉEL
+     * (les scripts Gradle sont la source, décision D-24), pipeline, graphe,
+     * exécuteur avec empreintes — exactement le chemin du serveur de build.
+     */
+    private TaskExecutor.BuildResult build(String example) throws Exception {
+        return build(example, new Recorder());
+    }
+
+    /**
+     * Construit un exemple avec le puits d'événements donné (assertions sur
+     * les tâches et le journal).
+     */
+    private TaskExecutor.BuildResult build(String example, Recorder events)
+            throws Exception {
+        Path root = root(example);
+        ForgeModel model = ProjectModelLoader.load(root).model();
+        List<Task> tasks = JavaPipeline.tasksFor(model, root, false, "x86_64");
+        TaskGraph graph = TaskGraph.of(tasks);
+        FingerprintStore store = new FingerprintStore(
+                new ProjectLayout(root).stateDir(), root, warning -> { });
+        return new TaskExecutor(graph, events, new CancellationFlag(), store, 2,
+                root).execute();
+    }
+
+    /** Copie un exemple du dépôt vers le temporaire, retourne sa racine. */
+    private Path root(String example) throws IOException {
+        Path source = ROOT_REPOSITORY.resolve("examples").resolve(example)
+                .toAbsolutePath().normalize();
+        Assumptions.assumeTrue(Files.isDirectory(source),
+                "exemple introuvable : " + source);
+        Path root = temporary.resolve(example);
+        try (var walk = Files.walk(source)) {
+            walk.filter(Files::isRegularFile).forEach(file -> {
+                try {
+                    Path target = root.resolve(source.relativize(file).toString());
+                    Files.createDirectories(target.getParent());
+                    // REPLACE_EXISTING : le parcours peut visiter DEUX FOIS un même
+                    // fichier (readdir dupliqué d'un système de fichiers superposé,
+                    // constaté sur le bac à sable) — recopier le même contenu est
+                    // idempotent, échouer ne l'est pas.
+                    Files.copy(file, target,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException failure) {
+                    throw new java.io.UncheckedIOException(failure);
+                }
+            });
+        }
+        return root;
+    }
+
+    /**
+     * Un dex de l'APK contient-il la chaîne donnée ? (Les chaînes du dex sont
+     * en MUTF-8, un sur-ensemble d'ASCII : une chaîne de noms de classes
+     * Java, pure ASCII, s'y cherche octet à octet.)
+     */
+    private static boolean dexContains(Path apk, String needle) throws IOException {
+        byte[] wanted = needle.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        try (ZipFile zip = new ZipFile(apk.toFile())) {
+            java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (!entry.getName().endsWith(".dex")) {
+                    continue;
+                }
+                byte[] dex = zip.getInputStream(entry).readAllBytes();
+                if (indexOf(dex, wanted) >= 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Recherche naïve d'un tableau d'octets dans un autre. */
+    private static int indexOf(byte[] haystack, byte[] needle) {
+        next:
+        for (int i = 0; i + needle.length <= haystack.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) {
+                    continue next;
+                }
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    /** Puits d'événements qui enregistre tout (assertions des tests). */
+    static final class Recorder implements TaskExecutor.BuildEvents {
+
+        final List<BuildEvent.TaskStateEvent> states = new CopyOnWriteArrayList<>();
+        final List<String> allLines = new CopyOnWriteArrayList<>();
+        final List<Diagnostic> diagnostics = new CopyOnWriteArrayList<>();
+        final List<String> stacks = new CopyOnWriteArrayList<>();
+        volatile BuildEvent.BuildFinished end;
+        volatile String firstFailure;
+
+        @Override
+        public String buildId() {
+            return "b-exemples";
+        }
+
+        @Override
+        public void taskState(BuildEvent.TaskStateEvent event) {
+            states.add(event);
+        }
+
+        @Override
+        public void log(BuildEvent.LogEvent.LogLevel level, String message) {
+            allLines.add(level + " " + message);
+        }
+
+        @Override
+        public void progress(int total, int done) {
+        }
+
+        @Override
+        public void buildFinished(BuildEvent.BuildFinished finished) {
+            this.end = finished;
+        }
+
+        @Override
+        public String lastFailure() {
+            return firstFailure;
+        }
+
+        @Override
+        public void taskFailed(String taskName) {
+            if (firstFailure == null) {
+                firstFailure = taskName;
+            }
+        }
+
+        @Override
+        public void diagnostic(Diagnostic diagnostic) {
+            diagnostics.add(diagnostic);
+        }
+
+        @Override
+        public void failureStack(String taskName, List<String> stack) {
+            stacks.addAll(stack);
+        }
+
+        boolean succeeded(String taskName) {
+            return states.stream().anyMatch(event ->
+                    event.taskName().equals(taskName)
+                            && event.state() == BuildEvent.TaskState.SUCCEEDED);
+        }
+
+        /** La fin du build enregistrée (jamais nulle après un build). */
+        BuildEvent.BuildFinished end() {
+            assertNotNull(end, "le build a fini");
+            return end;
+        }
+    }
+}

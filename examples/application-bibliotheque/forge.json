@@ -1,0 +1,46 @@
+{
+  "modelVersion": 1,
+  "repositories": [
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "modules": [
+    {
+      "name": "ui",
+      "type": "android-library",
+      "language": "kotlin",
+      "dependencies": [
+        { "maven": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21" }
+      ],
+      "android": {
+        "manifest": "src/main/AndroidManifest.xml",
+        "res": ["src/main/res"],
+        "assets": ["src/main/assets"],
+        "minSdk": 28,
+        "targetSdk": 34,
+        "namespace": "demo.ui",
+        "buildFeatures": {
+          "buildConfig": true,
+          "viewBinding": false
+        },
+        "buildConfigFields": [
+          { "type": "String", "name": "LIBRARY_NAME", "value": "\"ui-forge\"" }
+        ]
+      }
+    },
+    {
+      "name": "app",
+      "type": "application",
+      "dependencies": [
+        { "project": "ui", "scope": "api" }
+      ],
+      "android": {
+        "manifest": "src/main/AndroidManifest.xml",
+        "res": ["src/main/res"],
+        "assets": ["src/main/assets"],
+        "minSdk": 28,
+        "targetSdk": 34,
+        "namespace": "demo.app"
+      }
+    }
+  ]
+}

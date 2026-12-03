@@ -435,8 +435,16 @@ public final class GradleModelBuilder {
                 // (le constat F-6 est fermé). Les avertissements de l'intérieur
                 // citent le nom ORIGINEL (testImplementation), pas le nom amputé.
                 if (TEST_SCOPES.contains(call.name())) {
+                    // Correctif v0.4.2 : l'amputation du préfixe « test » doit
+                    // recaser l'initiale (testRuntimeOnly → runtimeOnly, pas
+                    // RuntimeOnly) — la portée tombait sinon au défaut
+                    // implementation (testRuntimeOnly lu comme implementation,
+                    // constaté par l'exemple kotlin-dsl).
+                    String nameStripped = call.name().substring("test".length());
+                    nameStripped = Character.toLowerCase(nameStripped.charAt(0))
+                            + nameStripped.substring(1);
                     GradleScriptParser.Call callTest = new GradleScriptParser.Call(
-                            call.name().substring("test".length()), call.args(),
+                            nameStripped, call.args(),
                             call.line(), call.column());
                     ModuleDependency dependency = readDependency(callTest, fileName,
                             render(child));

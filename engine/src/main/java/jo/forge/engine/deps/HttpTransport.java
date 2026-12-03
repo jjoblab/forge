@@ -139,8 +139,16 @@ public final class HttpTransport {
         }
         long total = connection.getContentLengthLong();
         Files.createDirectories(destination.getParent());
-        Path temporary = destination.resolveSibling(
-                destination.getFileName() + ".part");
+        // Correctif v0.4.2 (téléchargements parallèles d'une même coordonnée) : le
+        // temporaire est UNIQUE par téléchargement — deux tâches peuvent vouloir la
+        // MÊME coordonnée en parallèle (ex. la stdlib d'une bibliothèque et la
+        // fermeture runtime de sa consommatrice) ; un temporaire partagé
+        // (« <cible>.part ») faisait s'entrelacer les deux flux : somme invalide,
+        // échec d'un téléchargement pourtant publié. Chaque écriture vit seule ;
+        // le renommage atomique reste le seul moment exposé, et le perdant de la
+        // course écrase avec le même contenu.
+        Path temporary = Files.createTempFile(destination.getParent(),
+                destination.getFileName().toString(), ".part");
         long read = 0;
         long lastAvancement = 0;
         progress.start(resource, total);

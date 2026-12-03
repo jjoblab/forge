@@ -11,7 +11,7 @@ public final class Greetings {
     /**
      * Salue quelqu'un poliment.
      *
-     * @param nom le nom à saluer.
+     * @param name le nom à saluer.
      * @return la salutation.
      */
     public static String greet(String name) {
