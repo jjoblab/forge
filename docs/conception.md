@@ -792,7 +792,42 @@ sorties reçues.
   (`BuildConsole`, D-21) — la coquille n'affiche rien d'elle-même dans le
   journal, donc ne traduit rien non plus. Une autre langue serait une évolution
   du MOTEUR (un argument de la requête), jamais une traduction côté affichage :
-  deux coquilles traduiraient divergemment.
+  deux coquilles traduiraient divergemment. **C'est arrivé en v0.4.2 : voir
+  D-26.**
+
+### D-26 — La langue des sorties du moteur est un argument (v0.4.2, protocole 8)
+
+Suite de D-25 : l'utilisateur choisit français ou anglais pour les sorties du
+MOTEUR — le catalogue des messages vit côté moteur (une seule console, D-21),
+la coquille CHOISIT, le moteur COMPOSE, la coquille affiche sans rien
+retoucher.
+
+- **Un argument, pas une traduction locale** : `BuildOptions.language`
+  (`"fr"`/`"en"`, protocole 8, additif en fin de charge) part avec la requête
+  de build. Le moteur compose TOUT dans la langue demandée — lignes de tâches,
+  badges, verdicts, blocs d'échec, décomptes, piles, diagnostics, annonces,
+  répertoire des tâches — via le catalogue `Texts` (une méthode par message,
+  deux textes par méthode). L'anglais suit la console du moteur de référence :
+  `> Task :app:compileJava — UP-TO-DATE`, `BUILD SUCCESSFUL in 12s`,
+  `FAILURE: Build failed with a task.`, `* What went wrong:`.
+- **Défaut : le français, strictement** : la langue historique du moteur. Les
+  textes français par défaut sont inchangés octet à octet (fichiers d'or de la
+  console régénérés identiques) : aucune coquille installée ne voit ses
+  sorties changer sans demander `"en"`.
+- **Le défaut du processus** : `--lang=fr|en` sur la ligne du moteur, puis la
+  variable d'environnement `FORGE_LANG`, français sinon. Il sert les messages
+  HORS build (répertoire des tâches, stderr d'écroulement) et les coquilles
+  anciennes qui n'envoient pas la langue (la charge d'avant le protocole 8
+  porte la langue ABSENTE — null — le moteur suit alors SON défaut, jamais un
+  « fr » figé qui volerait le choix d'un moteur lancé `--lang=en`).
+- **La trace JSON** : les CLÉS du fichier restent le format filaire stable
+  (les coquilles installées les lisent) ; les VALEURS du journal suivent la
+  langue du build.
+- **Périmètre documenté** : les avertissements d'import du modèle (les
+  constructions Gradle non comprises, `ProjectModelLoader`/`ImportGradle`) et
+  les exceptions de validation du modèle restent en français cette version —
+  leur traduction suivra au prochain lot (ils ne passent pas par la console de
+  tâches du moteur).
 
 ## 4. Installateur (détail)
 
