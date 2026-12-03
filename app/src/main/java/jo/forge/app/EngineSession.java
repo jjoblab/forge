@@ -130,7 +130,7 @@ public final class EngineSession {
      * @param eventConsumer consommateur des événements de build.
      * @param onDead        rappel de mort du moteur.
      * @param lowMemory     mode basse mémoire (tas réduit).
-     * @param journalMoteur consommateur des lignes de stderr du moteur (null : aucun) ;
+     * @param logEngine     consommateur des lignes de stderr du moteur (null : aucun) ;
      *                      appelé depuis le fil de drainage — rapide, jamais bloquant.
      * @return le client connecté, protocole négocié.
      */

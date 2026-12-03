@@ -51,8 +51,8 @@ public final class BuildConsole {
     /**
      * Crée la console au niveau demandé.
      *
-     * @param niveauConsole sévérité minimale des entrées émises sur le canal
-     *                      ({@code null} → {@link #NIVEAU_PAR_DÉFAUT}).
+     * @param levelConsole sévérité minimale des entrées émises sur le canal
+     *                      ({@code null} → {@link #DEFAULT_LEVEL}).
      */
     public BuildConsole(BuildEvent.LogEvent.LogLevel levelConsole) {
         this.levelConsole = levelConsole == null ? DEFAULT_LEVEL : levelConsole;
@@ -71,7 +71,7 @@ public final class BuildConsole {
      * Une entrée de ce niveau part-elle sur le canal ? (Le journal de trace, lui,
      * reçoit tout : le tri ne prive que la console, jamais le post-mortem.)
      *
-     * @param niveau niveau de l'entrée candidate.
+     * @param level niveau de l'entrée candidate.
      * @return {@code true} si la sévérité atteint celle demandée.
      */
     public boolean visible(BuildEvent.LogEvent.LogLevel level) {
@@ -82,7 +82,7 @@ public final class BuildConsole {
      * Compose la ligne d'une tâche à son issue (rien au démarrage : comme les
      * consoles classiques, l'absence de badge signifie « travail fait »).
      *
-     * @param tâche l'événement d'état de la tâche.
+     * @param task l'événement d'état de la tâche.
      * @return la ligne, ou {@code null} si l'état n'a pas de ligne (démarrage).
      */
     public String lineTask(BuildEvent.TaskStateEvent task) {
@@ -106,7 +106,7 @@ public final class BuildConsole {
      * tâche longue ou plantée restait invisible du journal : sa ligne ne
      * venait qu'à l'issue, jamais atteinte).</p>
      *
-     * @param tâche l'événement d'état de la tâche (démarrage).
+     * @param task l'événement d'état de la tâche (démarrage).
      * @return la ligne de démarrage.
      */
     public String lineStartupTask(BuildEvent.TaskStateEvent task) {
@@ -119,8 +119,8 @@ public final class BuildConsole {
      * de référence, composé par le moteur comme le reste de la console. Le
      * verdict clôt le bloc.
      *
-     * @param fin l'événement de fin (échec, jamais une réussite ni une annulation).
-     * @param diagnosticsParSévérité nombre de diagnostics par sévérité du build.
+     * @param end l'événement de fin (échec, jamais une réussite ni une annulation).
+     * @param diagnosticsPerSeverity nombre de diagnostics par sévérité du build.
      * @return les lignes du bloc, dans l'ordre d'affichage.
      */
     public java.util.List<String> blockFailure(BuildEvent.BuildFinished end,
@@ -153,7 +153,7 @@ public final class BuildConsole {
      * message — et le message ne répète plus le verdict qu'il accompagne.
      * Le bloc d'échec (R4) le précède ; ce verdict reste la DERNIÈRE ligne.
      *
-     * @param fin l'événement de fin (toujours le dernier du build).
+     * @param end l'événement de fin (toujours le dernier du build).
      * @return la ligne de verdict.
      */
     public String verdict(BuildEvent.BuildFinished end) {
@@ -205,7 +205,7 @@ public final class BuildConsole {
      * Niveau de journal d'un diagnostic : la sévérité structurée devient un niveau
      * de console (INFO reste INFO, WARNING devient WARN, ERROR reste ERROR).
      *
-     * @param sévérité la sévérité du diagnostic.
+     * @param severity la sévérité du diagnostic.
      * @return le niveau de journal correspondant.
      */
     public static BuildEvent.LogEvent.LogLevel levelDiagnostic(BuildEvent.Severity severity) {
@@ -220,7 +220,7 @@ public final class BuildConsole {
      * Compose la ligne d'un téléchargement terminé (INFO, comme le moteur de
      * référence qui annonce chaque fichier, jamais plus finement en console).
      *
-     * @param téléchargement l'événement de fin de téléchargement.
+     * @param download l'événement de fin de téléchargement.
      * @return la ligne de console.
      */
     public String lineDownload(BuildEvent.DownloadEvent download) {
@@ -248,7 +248,7 @@ public final class BuildConsole {
      * minute, sinon minutes et secondes — plus de plancher à 1 s (un build de
      * 300 ms affichait « 1 s »).
      *
-     * @param duréeMs durée en millisecondes.
+     * @param durationMs durée en millisecondes.
      * @return la forme lisible (ex. {@code 740 ms}, {@code 12 s},
      *         {@code 1 min 05 s}).
      */
@@ -267,7 +267,7 @@ public final class BuildConsole {
     /**
      * Taille lisible : octets, kio, Mio (une décimale à partir du Mio).
      *
-     * @param octets la taille en octets.
+     * @param bytes la taille en octets.
      * @return la forme lisible (ex. {@code 512 o}, {@code 64 Kio}, {@code 4,2 Mio}).
      */
     private static String sizeReadable(long bytes) {

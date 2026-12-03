@@ -50,12 +50,12 @@ public final class DiagnosticReport {
     /**
      * Assemble le rapport complet.
      *
-     * @param contexte      versions, appareil, projet, résumé.
-     * @param journalBuild  lignes du journal de build affiché (éventuellement vide).
-     * @param journalMoteur lignes de stderr du moteur (éventuellement vide).
-     * @param journalCrash  lignes du journal d'écroulements de la coquille
-     *                      (éventuellement vide).
-     * @param trace         dernière trace JSON du projet (null si aucune).
+     * @param context     versions, appareil, projet, résumé.
+     * @param logBuild    lignes du journal de build affiché (éventuellement vide).
+     * @param logEngine   lignes de stderr du moteur (éventuellement vide).
+     * @param logCrash    lignes du journal d'écroulements de la coquille
+     *                    (éventuellement vide).
+     * @param trace       dernière trace JSON du projet (null si aucune).
      * @return le rapport en texte brut.
      */
     public static String composer(Context context, List<String> logBuild,

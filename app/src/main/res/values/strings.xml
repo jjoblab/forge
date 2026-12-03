@@ -61,7 +61,8 @@
 
     <!-- Écran de build (étape 11). -->
     <string name="section_build">Construire un projet</string>
-    <string name="build_project_path_hint">Chemin du projet (contient forge.json)</string>
+    <string name="build_project_path_hint">Chemin du projet (racine du build
+        Gradle ou forge.json)</string>
     <string name="action_build">Construire</string>
     <string name="action_sync">Synchroniser</string>
     <string name="sync_started">Sync %1$s lancé (résolution des dépendances, sans compilation)</string>
@@ -73,6 +74,23 @@
     <string name="verbosity_essential">essentiel</string>
     <string name="verbosity_detailed">détaillé</string>
     <string name="verbosity_everything">tout</string>
+
+    <!-- Paramètres du moteur (D-25) : des arguments passés avec la requête,
+         l'équivalent des options d'une ligne de build — jamais des retouches
+         des sorties reçues. -->
+    <string name="section_options">Paramètres du moteur</string>
+    <string name="build_target_label">Tâches demandées</string>
+    <string name="build_target_hint">assemble, core:assemble, app:compileJava —
+        vide : tout le graphe</string>
+    <string name="option_parallelism_label">Tâches simultanées</string>
+    <string name="option_parallelism_hint">2</string>
+    <string name="option_offline_label">Hors ligne (aucune résolution réseau)</string>
+    <string name="option_low_memory_label">Basse mémoire forcée (défaut :
+        automatique selon la RAM)</string>
+    <string name="options_hint">Ces réglages partent avec la requête de build,
+        comme les options d\'une ligne de build. La console, elle, affiche les
+        sorties du moteur telles qu\'elles sont reçues — la coquille ne les
+        reforme jamais.</string>
     <string name="build_starting">Démarrage du moteur…</string>
     <string name="build_started">Build %1$s lancé</string>
     <string name="build_finished_ok">BUILD RÉUSSI en %1$d s</string>
