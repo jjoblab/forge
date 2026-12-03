@@ -1,0 +1,4 @@
+// Réglages de l'exemple Android : la source du modèle pour le moteur Forge
+// (décision D-24) — le forge.json voisin sert de test de parité.
+rootProject.name = 'application-android'
+include ':core', ':app'

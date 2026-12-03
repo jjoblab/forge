@@ -1,0 +1,5 @@
+// Réglages de l'exemple multi-modules : la source du modèle pour le moteur
+// Forge (depuis la décision D-24) — le forge.json voisin sert de test de
+// parité : le modèle importé doit être égal au modèle lu.
+rootProject.name = 'multi-modules-java'
+include ':core', ':app'
