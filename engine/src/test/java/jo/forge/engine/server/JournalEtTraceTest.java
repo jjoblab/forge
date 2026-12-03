@@ -76,6 +76,39 @@ class JournalEtTraceTest {
     }
 
     /**
+     * R5 (constat L-6) : la rétention garde les 20 plus récentes — un répertoire
+     * traces/ ne croît plus sans borne ; et la liste blanche refuse un
+     * identifiant qui sortirait du répertoire (../).
+     */
+    @Test
+    void rétentionDesTracesEtListeBlancheDIdentifiant() throws Exception {
+        Path traces = temporaire.resolve("traces");
+        for (int i = 1; i <= 25; i++) {
+            new BuildTrace("b-" + i, "/projets/demo", "0.3.2",
+                    List.of(), Map.of(), List.of("INFO build " + i))
+                    .écrire(traces, 100, true);
+        }
+        try (var fichiers = Files.list(traces)) {
+            long gardées = fichiers.filter(f -> f.getFileName().toString().endsWith(".json"))
+                    .count();
+            assertEquals(BuildTrace.RÉTENTION, gardées,
+                    "les 20 plus récentes restent, les 5 plus anciennes sortent");
+        }
+        assertTrue(Files.isRegularFile(traces.resolve("b-25.json")),
+                "la plus récente reste");
+        org.junit.jupiter.api.Assertions.assertFalse(
+                Files.isRegularFile(traces.resolve("b-1.json")),
+                "la plus ancienne est purgée");
+
+        IllegalArgumentException refus = org.junit.jupiter.api.Assertions
+                .assertThrows(IllegalArgumentException.class,
+                        () -> new BuildTrace("../évasion", "/p", "0", List.of(),
+                                Map.of(), List.of()));
+        assertTrue(refus.getMessage().contains("[A-Za-z0-9._-]"),
+                "le message cite la liste blanche : " + refus.getMessage());
+    }
+
+    /**
      * R2 (constat L-2) : une tâche échouée porte sa pile d'exception dans la
      * trace JSON — le post-mortem dit POURQUOI, pas seulement QUE la tâche a
      * échoué.

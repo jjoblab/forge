@@ -64,6 +64,7 @@
     <string name="action_cancel_build">Annuler</string>
     <string name="action_install_apk">Installer l\'APK</string>
     <string name="action_log_verbosity">Journal : %1$s</string>
+    <string name="verbosity_silent">silencieux</string>
     <string name="verbosity_essential">essentiel</string>
     <string name="verbosity_detailed">détaillé</string>
     <string name="verbosity_everything">tout</string>
