@@ -350,6 +350,10 @@ DAG de tâches (étape 5 de la Phase 4) — même principe que la transformation
 référentiel (analyse §2), en plus simple parce que le format est nôtre et statique. L'import
 de scripts Gradle (Phase 4.13, optionnel) sera un lecteur statique vers ce modèle.
 
+> **Depuis la D-24 (v0.3.x)** : la SOURCE du modèle est l'import statique des scripts Gradle
+> ; `forge.json` survit comme repli déprécié (retrait à v0.5.0) et comme forme du cache
+> dérivé. Le format déclaratif reste le contrat interne du moteur.
+
 ### D-12 — Empreintes et magasin d'état
 
 - **Empreinte d'une tâche** = SHA-256 sur : version du format, version du code de la tâche,
@@ -699,6 +703,60 @@ seul. Forge n'avait ni l'un ni l'autre : pas d'alias, un répertoire monolithiqu
   `assemble`, `build`, le sous-ensemble et le refus des modules inconnus se
   comportent exactement comme chez le vrai moteur — les tests de bout en bout
   valident le contrat réel.
+
+### D-24 — Les scripts Gradle sont la source du modèle (v0.3.x, lots L0-L4)
+
+Constat d'architecture : la D-11 donnait `forge.json` comme source du modèle, et l'« import
+Gradle » (Phase 4.13) restait une bibliothèque sans aucun appelant — un projet Gradle réel ne
+pouvait pas être construit tel quel (constats F-1 à F-6 du rapport d'analyse du 3 décembre
+2026 : le KTS transformait un module Android en `java-library`, une interpolation tronquait
+le bloc `dependencies`, les dépôts du `settings.gradle` n'étaient pas lus, l'import n'était
+branché nulle part). La question posée : « peut-on faire des scripts Gradle
+(`settings.gradle[.kts]`, `build.gradle[.kts]`, `gradle.properties`,
+`gradle/libs.versions.toml`) la source de vérité du modèle ? »
+
+- **Seule la SOURCE change** : `ForgeModel` reste la représentation interne, les pipelines
+  (`JavaPipeline`, `AndroidPipeline`), le graphe, le protocole et la coquille ne bougent
+  pas — c'est ce qui rend le changement peu risqué. `ProjectModelLoader` est LA porte
+  d'entrée du moteur : `settings.gradle` présent → import des scripts ; sinon `forge.json`
+  (repli déprécié depuis v0.3.0, retiré à la v0.5.0 ; les deux présents : les scripts
+  gagnent et l'avertissement le dit).
+- **Lecteur statique TOLÉRANT, jamais un évaluateur** (option B du rapport §6.1) : aucun
+  code Groovy/Kotlin n'est évalué — les conditions, boucles et plugins maison sont signalés
+  localisés (rapport §6.4), jamais exécutés. Le paquet `jo.forge.engine.gradle` :
+  `GradleLexer` (jetons localisés ligne:colonne, commentaires retirés, chaînes avec
+  interpolations gardées brutes), `GradleScriptParser` (arbre tolérant
+  `Block`/`Call`/`Assign`/`Unknown` — les DEUX DSL : `nom arg` ≡ `nom(arg)`,
+  `clef = valeur` ≡ `clef valeur` ; chaînages de méthodes, closures en position de valeur
+  et appels imbriqués consommés équilibrés), `GradleProperties`
+  (`gradle.properties`, `ext { }`, `val/def` — résolution de `${v}` et `$v`),
+  `VersionCatalog` (`libs.versions.toml` : `[versions]`, `[libraries]`, `[plugins]`,
+  `version.ref`, accès `libs.x` et `alias(libs.plugins.x)`),
+  `GradleModelBuilder` (le modèle depuis l'arbre) et `ImportReport` (entrées
+  `{gravité, fichier, ligne, colonne, message}` — plus jamais une perte silencieuse, plus
+  jamais un avertissement sans position).
+- **Politique d'erreur** (rapport §6.4) : toute construction non comprise est signalée en
+  WARN localisé (jamais silencieuse) ; le mode strict (`forge.strict=true` dans le
+  `gradle.properties` du projet) en fait une ERREUR de build citée — recommandé en CI.
+  Les constructions comprises mais hors périmètre (`publishing`, `tasks.*`,
+  `buildTypes`, `signingConfigs`…) sont documentées silencieuses : le bruit masquerait
+  les avertissements utiles. Périmètre des dépendances de test (lot L3) : `testImplementation`
+  et sœurs deviennent des dépendances du source set `test` — la tâche `<module>:test`
+  exécute les tests, les agrégats `test` et `build` existent (F-6 fermé).
+- **Cache dérivé, jetable** (rapport §6.5) : le modèle importé est écrit en
+  `.forge/model/<sha256>.json` (`ModelCodec.write`) avec ses avertissements en
+  `<sha256>.warnings.txt` — diffable pour le diagnostic, relu pour éviter de ré-analyser ;
+  la clé hache le contenu de TOUTES les entrées et la version du moteur. Un cache corrompu
+  se ré-importe : les scripts restent la seule source de vérité.
+- **Modules imbriqués** : le nom Gradle (`libs:core`) reste la clé du modèle et des tâches
+  (`libs:core:jar`), `ProjectLayout` traduit (`:` → `/` pour le répertoire, `libs-core.jar`
+  pour l'artefact).
+- **Exemples = tests de parité** (rapport §6.7.5) : les cinq exemples portent des scripts
+  Gradle équivalents à leur `forge.json` — le modèle importé doit être ÉGAL au modèle lu
+  (test paramétré, zéro avertissement) ; la parité Groovy/KTS est testée pareil
+  (critère 6.7.3), et le dépôt Forge lui-même s'importe proprement (critère 6.7.1).
+- La D-11 reste l'histoire du format déclaratif (`forge.json`) — qui survit comme repli
+  déprécié et comme FORME DU CACHE DÉRIVÉ.
 
 ## 4. Installateur (détail)
 
