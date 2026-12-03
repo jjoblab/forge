@@ -86,6 +86,35 @@ public class MainActivity extends Activity {
     private TextView résuméBuild;
 
     /**
+     * Nombre maximal de lignes du journal ÉCRAN (R7, constat L-9) : au-delà,
+     * les plus anciennes sortent — la taille du texte et le coût de remise
+     * en page restent bornés, quel que soit le niveau de console. Le
+     * post-mortem complet vit dans la trace et le journal du moteur, pas
+     * dans un TextView.
+     */
+    private static final int JOURNAL_MAX_LIGNES = 500;
+
+    /**
+     * Regroupement des rafraîchissements du journal (R7) : un rendu au plus
+     * toutes les 100 ms — à un DEBUG sur un gros build, la remise en page
+     * LIGNE À LIGNE coûtait toujours plus cher.
+     */
+    private static final long JOURNAL_DÉLAI_MS = 100;
+
+    /** Lignes affichées (bornées, les plus récentes). */
+    private final java.util.ArrayDeque<String> lignesJournal = new java.util.ArrayDeque<>();
+
+    /** Lignes en attente du prochain rafraîchissement groupé. */
+    private final java.util.List<String> lignesEnAttente = new java.util.ArrayList<>();
+
+    /** Gestionnaire du fil d'interface pour les rafraîchissements groupés. */
+    private final android.os.Handler gestionnaireJournal =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** Un rafraîchissement est-il déjà prévu ? */
+    private boolean rafraîchissementPrévu;
+
+    /**
      * Verbosité du journal de build — le modèle des consoles de build classiques :
      * silencieux (avertissements et erreurs seulement — l'équivalent du
      * {@code -w} de Gradle, R5), essentiel (lignes de tâches, avertissements,
@@ -694,6 +723,11 @@ public class MainActivity extends Activity {
         annulerButton.setEnabled(true);
         installerButton.setEnabled(false);
         journalBuild.setText("");
+        // R7 : le tampon écran et l'attente suivent l'éffacement affiché.
+        lignesJournal.clear();
+        synchronized (lignesEnAttente) {
+            lignesEnAttente.clear();
+        }
         téléchargementCourant = "";
         progression.setIndeterminate(true);
         afficherRésumé(getString(R.string.build_starting));
@@ -1229,9 +1263,46 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Ajoute une ligne au journal écran — en ATTENTE : les lignes se
+     * regroupent, un seul rendu au plus toutes les
+     * {@link #JOURNAL_DÉLAI_MS} millisecondes (R7, constat L-9 : la remise
+     * en page ligne à ligne d'un gros build à un niveau bavard coûtait
+     * toujours plus cher, sans plafond).
+     */
     private void ajouterLigne(String ligne) {
-        journalBuild.append(ligne);
-        journalBuild.append("\n");
+        synchronized (lignesEnAttente) {
+            lignesEnAttente.add(ligne);
+        }
+        if (!rafraîchissementPrévu) {
+            rafraîchissementPrévu = true;
+            gestionnaireJournal.postDelayed(this::rafraîchirJournal, JOURNAL_DÉLAI_MS);
+        }
+    }
+
+    /**
+     * Le rafraîchissement groupé : toutes les lignes en attente d'un coup,
+     * le tampon borné aux {@link #JOURNAL_MAX_LIGNES} plus récentes, un
+     * seul rendu du texte.
+     */
+    private void rafraîchirJournal() {
+        rafraîchissementPrévu = false;
+        java.util.List<String> àAjouter;
+        synchronized (lignesEnAttente) {
+            àAjouter = new java.util.ArrayList<>(lignesEnAttente);
+            lignesEnAttente.clear();
+        }
+        for (String ligne : àAjouter) {
+            lignesJournal.addLast(ligne);
+            if (lignesJournal.size() > JOURNAL_MAX_LIGNES) {
+                lignesJournal.pollFirst();
+            }
+        }
+        StringBuilder texte = new StringBuilder();
+        for (String ligne : lignesJournal) {
+            texte.append(ligne).append('\n');
+        }
+        journalBuild.setText(texte);
     }
 
     private void afficherRésumé(String texte) {
