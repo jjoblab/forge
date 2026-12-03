@@ -45,6 +45,27 @@ class Aapt2ToolTest {
         assertNull(Aapt2Tool.parserLigne("Note: some input files use unchecked"));
     }
 
+    /**
+     * R6 (constat L-7, mesuré) : plus de faux positif sur les décomptes et
+     * négations sains — « BUILD SUCCESSFUL, 0 errors » et « Note: no error
+     * found in tests » ne sont PAS des erreurs.
+     */
+    @Test
+    void décomptesEtNégationsSainsNeSontPasDesErreurs() {
+        assertNull(Aapt2Tool.parserLigne("BUILD SUCCESSFUL, 0 errors"),
+                "un décompte à zéro n'est pas une erreur");
+        assertNull(Aapt2Tool.parserLigne("12 errors, 3 warnings"),
+                "un décompte n'est pas une erreur");
+        assertNull(Aapt2Tool.parserLigne("Note: no error found in tests"),
+                "une négation n'est pas une erreur");
+        assertNull(Aapt2Tool.parserLigne("terminé sans erreur"),
+                "une négation française n'est pas une erreur");
+    }
+
+    /**
+     * R6 (constat L-7, mesuré) : « Error: … » avec MAJUSCULE — la casse ne
+     * filtre plus l'erreur ; et la ligne localisée aussi.
+     */
     @Test
     void erreurNonLocaliséeDevientDiagnosticGlobal() {
         Diagnostic diagnostic = Aapt2Tool.parserLigne(
@@ -52,6 +73,21 @@ class Aapt2ToolTest {
         assertEquals(jo.forge.api.BuildEvent.Severity.ERROR, diagnostic.severity());
         assertEquals("", diagnostic.file());
         assertTrue(diagnostic.message().contains("manifest"));
+
+        Diagnostic majuscule = Aapt2Tool.parserLigne(
+                "Error: unresolved reference: foo");
+        assertEquals(jo.forge.api.BuildEvent.Severity.ERROR,
+                majuscule.severity(),
+                "« Error: » en majuscule est une erreur (avant : ignoré, la casse)");
+
+        Diagnostic localisée = Aapt2Tool.parserLigne(
+                "src/Main.kt:12:5: Error: unresolved reference: foo");
+        assertEquals(jo.forge.api.BuildEvent.Severity.ERROR,
+                localisée.severity(),
+                "la ligne localisée à majuscule est reconnue aussi");
+        assertEquals("src/Main.kt", localisée.file());
+        assertEquals(12, localisée.line());
+        assertEquals(5, localisée.column());
     }
 
     @Test

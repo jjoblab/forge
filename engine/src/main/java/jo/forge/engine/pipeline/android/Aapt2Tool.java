@@ -44,9 +44,26 @@ public final class Aapt2Tool {
     /** Délai maximal d'une commande aapt2. */
     static final Duration DÉLAI = Duration.ofMinutes(5);
 
-    /** Ligne aapt2 : chemin:ligne[:colonne][-ligne[:colonne]]: (error|warning): message. */
+    /**
+     * Mot d'erreur en ligne non localisée (R6, constat L-7) : « error » ou
+     * « erreur », insensible à la casse, comme mot isolé.
+     */
+    private static final Pattern MOT_ERREUR = Pattern.compile(
+            "(?i)(?<![a-z])(error|erreur)(?![a-z])");
+
+    /**
+     * Décomptes et négations sains (R6, constat L-7) : « 0 errors »,
+     * « 12 errors », « no error found », « sans erreur » ne sont PAS des
+     * erreurs — avant, « BUILD SUCCESSFUL, 0 errors » devenait un
+     * diagnostic ERROR.
+     */
+    private static final Pattern ERREURS_NIÉES = Pattern.compile(
+            "(?i)(?<![a-z0-9])((\\d+)|(no|zero|without|sans))\\s+(errors?|erreurs?)"
+                    + "(?![a-z])");
+
+    /** Ligne aapt2 : chemin:ligne[:colonne][-ligne[:colonne]]: (error|warning): message — casse indifférente (« Error: » aussi). */
     private static final Pattern LIGNE_LOCALISÉE = Pattern.compile(
-            "^(.+?):(\\d+)(?::(\\d+))?(?:-\\d+(?::\\d+)?)?:\\s*(error|warning):\\s*(.*)$");
+            "(?i)^(.+?):(\\d+)(?::(\\d+))?(?:-\\d+(?::\\d+)?)?:\\s*(error|warning):\\s*(.*)$");
 
     private final Path binaire;
 
@@ -254,7 +271,7 @@ public final class Aapt2Tool {
         Matcher forme = LIGNE_LOCALISÉE.matcher(ligne.trim());
         if (forme.matches()) {
             return new Diagnostic(
-                    "error".equals(forme.group(4))
+                    forme.group(4).equalsIgnoreCase("error")
                             ? jo.forge.api.BuildEvent.Severity.ERROR
                             : jo.forge.api.BuildEvent.Severity.WARNING,
                     forme.group(1),
@@ -264,8 +281,11 @@ public final class Aapt2Tool {
                     forme.group(5),
                     TOOL);
         }
-        // Ligne non localisée : bruit de progression ignoré, le reste en erreur.
-        if (ligne.contains("error")) {
+        // Ligne non localisée (R6, constat L-7) : le mot d'erreur compte SANS
+        // la casse (« Error: … » aussi — avant : ignoré), mais jamais dans un
+        // contexte manifestement sain (décompte ou négation).
+        if (MOT_ERREUR.matcher(ligne).find()
+                && !ERREURS_NIÉES.matcher(ligne).find()) {
             return Diagnostic.error(TOOL, ligne.trim());
         }
         return null;

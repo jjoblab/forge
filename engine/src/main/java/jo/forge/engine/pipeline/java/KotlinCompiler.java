@@ -608,10 +608,19 @@ public final class KotlinCompiler {
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.ERROR,
                         position.fichier(), position.ligne(), position.colonne(),
                         "kotlinc", texte, TOOL));
-            } else if (sévérité.startsWith("WARNING")) {
+            } else if (sévérité.startsWith("WARNING")
+                    || sévérité.startsWith("STRONG_WARNING")) {
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.WARNING,
                         position.fichier(), position.ligne(), position.colonne(),
                         "kotlinc", texte, TOOL));
+            } else if (sévérité.startsWith("EXCEPTION")) {
+                // R6 (constat L-8) : une EXCEPTION du compilateur est une
+                // erreur INTERNE — jamais rétrogradée en info invisible au
+                // niveau par défaut.
+                erreurs++;
+                sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.ERROR,
+                        position.fichier(), position.ligne(), position.colonne(),
+                        "kotlinc", "exception du compilateur : " + texte, TOOL));
             } else if (!"INFO".equals(sévérité) && !"LOGGING".equals(sévérité)) {
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.INFO,
                         position.fichier(), position.ligne(), position.colonne(),
