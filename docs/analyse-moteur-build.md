@@ -90,6 +90,14 @@ imbriquées qui n'existe pas dans le code.
 
 ### 2.3 Transformation du modèle déclaratif en DAG de tâches
 
+> **Clarification (v0.3.x)** : ce paragraphe décrit le MOTEUR DE RÉFÉRENCE analysé
+> (`module.toml` par module, REF-107) — PAS Forge. Le format de projet de Forge est
+> `forge.json` (décision D-11) et, depuis la D-24 (lots L0-L4), la SOURCE du modèle de
+> Forge est l'import statique des scripts Gradle (`settings.gradle[.kts]`,
+> `build.gradle[.kts]`, `gradle.properties`, `gradle/libs.versions.toml`) ; le modèle
+> déclaratif interne survit comme repli déprécié et comme forme du cache dérivé. La
+> description qui suit reste celle de la référence.
+
 Le modèle est déclaratif (manifeste TOML par module, sans interpréteur de script sur le chemin de
 synchronisation — REF-107). La transformation en DAG se fait à chaque demande de build : le
 système de build sélectionné construit le graphe de tâches de la **fermeture transitive** des
