@@ -38,7 +38,7 @@ public final class JarTask implements Task {
     static final String TASK_VERSION = "1";
 
     /** Horodatage fixe de toutes les entrées du zip (1980-01-01T00:00:00Z). */
-    private static final long HORODATAGE_FIXE = 315532800000L;
+    private static final long TIMESTAMP_FIXED = 315532800000L;
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -66,10 +66,10 @@ public final class JarTask implements Task {
 
     @Override
     public TaskIO io() {
-        List<Path> entrees = new ArrayList<>();
-        entrees.add(layout.classesDir(module.name()));
-        entrees.addAll(layout.existingResourceDirs(module));
-        return new TaskIO(List.of(), entrees,
+        List<Path> entries = new ArrayList<>();
+        entries.add(layout.classesDir(module.name()));
+        entries.addAll(layout.existingResourceDirs(module));
+        return new TaskIO(List.of(), entries,
                 Map.of("module", module.name()),
                 List.of(layout.jarFile(module.name())), TASK_VERSION);
     }
@@ -80,13 +80,13 @@ public final class JarTask implements Task {
         Path jar = layout.jarFile(module.name());
         Files.createDirectories(jar.getParent());
         Path staging = jar.resolveSibling(jar.getFileName() + ".part");
-        List<Contenu> contenu = collecteContenu(context);
-        try (OutputStream fichier = Files.newOutputStream(staging);
-             ZipOutputStream zip = new ZipOutputStream(fichier)) {
-            ecrireManifeste(zip);
-            for (Contenu entree : contenu) {
-                zip.putNextEntry(entreeZip(entree.nom()));
-                Files.copy(entree.fichier(), zip);
+        List<Contenu> contenu = collectionContenu(context);
+        try (OutputStream file = Files.newOutputStream(staging);
+             ZipOutputStream zip = new ZipOutputStream(file)) {
+            writeManifest(zip);
+            for (Contenu entry : contenu) {
+                zip.putNextEntry(entryZip(entry.name()));
+                Files.copy(entry.file(), zip);
                 zip.closeEntry();
             }
         }
@@ -100,18 +100,18 @@ public final class JarTask implements Task {
     /**
      * Entrée zip standard avec horodatage fixe.
      */
-    private ZipEntry entreeZip(String nom) {
-        ZipEntry entree = new ZipEntry(nom);
-        entree.setTime(HORODATAGE_FIXE);
-        return entree;
+    private ZipEntry entryZip(String name) {
+        ZipEntry entry = new ZipEntry(name);
+        entry.setTime(TIMESTAMP_FIXED);
+        return entry;
     }
 
     /**
      * Manifeste minimal et stable (aucune donnée variable : la trace reste
      * reproductible).
      */
-    private void ecrireManifeste(ZipOutputStream zip) throws IOException {
-        zip.putNextEntry(entreeZip("META-INF/MANIFEST.MF"));
+    private void writeManifest(ZipOutputStream zip) throws IOException {
+        zip.putNextEntry(entryZip("META-INF/MANIFEST.MF"));
         zip.write(("Manifest-Version: 1.0\nCreated-By: Forge " + EngineVersion.CURRENT
                 + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         zip.closeEntry();
@@ -120,20 +120,20 @@ public final class JarTask implements Task {
     /**
      * Collecte classes + ressources, triées par nom d'entrée, collisions refusées.
      */
-    private List<Contenu> collecteContenu(TaskContext context) throws IOException {
+    private List<Contenu> collectionContenu(TaskContext context) throws IOException {
         List<Contenu> contenu = new ArrayList<>();
         Path classes = layout.classesDir(module.name());
         if (Files.isDirectory(classes)) {
-            ajouterArbre(classes, classes, contenu);
+            addTree(classes, classes, contenu);
         }
-        for (Path ressources : layout.existingResourceDirs(module)) {
-            ajouterArbre(ressources, ressources, contenu);
+        for (Path resources : layout.existingResourceDirs(module)) {
+            addTree(resources, resources, contenu);
         }
-        contenu.sort(Comparator.comparing(Contenu::nom));
+        contenu.sort(Comparator.comparing(Contenu::name));
         for (int i = 1; i < contenu.size(); i++) {
-            if (contenu.get(i - 1).nom().equals(contenu.get(i).nom())) {
+            if (contenu.get(i - 1).name().equals(contenu.get(i).name())) {
                 throw new IOException("conflit d'entrées dans le jar de "
-                        + module.name() + " : " + contenu.get(i).nom());
+                        + module.name() + " : " + contenu.get(i).name());
             }
         }
         return contenu;
@@ -142,18 +142,18 @@ public final class JarTask implements Task {
     /**
      * Ajoute tous les fichiers d'un arbre, relativement à sa racine.
      */
-    private void ajouterArbre(Path racine, Path dir, List<Contenu> contenu)
+    private void addTree(Path root, Path dir, List<Contenu> contenu)
             throws IOException {
-        try (Stream<Path> parcours = Files.walk(dir)) {
-            parcours.filter(Files::isRegularFile).forEach(fichier -> {
-                String nom = racine.relativize(fichier).toString()
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.filter(Files::isRegularFile).forEach(file -> {
+                String name = root.relativize(file).toString()
                         .replace('\\', '/');
-                contenu.add(new Contenu(nom, fichier));
+                contenu.add(new Contenu(name, file));
             });
         }
     }
 
     /** Une entrée du jar : nom relatif et fichier source. */
-    private record Contenu(String nom, Path fichier) {
+    private record Contenu(String name, Path file) {
     }
 }

@@ -45,7 +45,7 @@ public enum SourceVersion {
     RELEASE_20, RELEASE_21;
 
     /** La plus haute version de source connue de cette API. */
-    private static final SourceVersion DERNIÈRE_CONNUE = RELEASE_21;
+    private static final SourceVersion LAST_KNOWN = RELEASE_21;
 
     /**
      * La plus haute version de source que ce compilateur peut gérer.
@@ -53,7 +53,7 @@ public enum SourceVersion {
      * @return {@code RELEASE_21}.
      */
     public static SourceVersion latest() {
-        return DERNIÈRE_CONNUE;
+        return LAST_KNOWN;
     }
 
     /**
@@ -90,19 +90,19 @@ public enum SourceVersion {
      * @return {@code true} si c'est un nom valide.
      */
     public static boolean isName(CharSequence cs, SourceVersion version) {
-        String identifiant = cs.toString();
-        if (identifiant.isEmpty()) {
+        String identifier = cs.toString();
+        if (identifier.isEmpty()) {
             return false;
         }
-        if (!Character.isJavaIdentifierStart(identifiant.charAt(0))) {
+        if (!Character.isJavaIdentifierStart(identifier.charAt(0))) {
             return false;
         }
-        for (int position = 1; position < identifiant.length(); position++) {
-            if (!Character.isJavaIdentifierPart(identifiant.charAt(position))) {
+        for (int position = 1; position < identifier.length(); position++) {
+            if (!Character.isJavaIdentifierPart(identifier.charAt(position))) {
                 return false;
             }
         }
-        return !isKeyword(identifiant, version);
+        return !isKeyword(identifier, version);
     }
 
     /**
@@ -128,20 +128,20 @@ public enum SourceVersion {
      * @return {@code true} si c'est un mot clé ou un littéral.
      */
     public static boolean isKeyword(CharSequence s, SourceVersion version) {
-        String mot = s.toString();
-        if ("strictfp".equals(mot)) {
+        String word = s.toString();
+        if ("strictfp".equals(word)) {
             return version.compareTo(RELEASE_2) >= 0;
         }
-        if ("assert".equals(mot)) {
+        if ("assert".equals(word)) {
             return version.compareTo(RELEASE_4) >= 0;
         }
-        if ("enum".equals(mot)) {
+        if ("enum".equals(word)) {
             return version.compareTo(RELEASE_5) >= 0;
         }
-        if ("_".equals(mot)) {
+        if ("_".equals(word)) {
             return version.compareTo(RELEASE_9) >= 0;
         }
-        return MOTS_CLÉS.contains(mot);
+        return WORDS_KEYS.contains(word);
     }
 
     /**
@@ -149,11 +149,11 @@ public enum SourceVersion {
      * la version sont traités à part dans
      * {@link #isKeyword(CharSequence, SourceVersion)}).
      */
-    private static final Set<String> MOTS_CLÉS;
+    private static final Set<String> WORDS_KEYS;
 
     static {
-        Set<String> mots = new HashSet<>();
-        Collections.addAll(mots,
+        Set<String> words = new HashSet<>();
+        Collections.addAll(words,
                 "abstract", "continue", "for", "new", "switch",
                 "default", "if", "package", "synchronized",
                 "boolean", "do", "private", "this",
@@ -166,6 +166,6 @@ public enum SourceVersion {
                 "const", "float", "native", "super", "while",
                 // Littéraux : pas des noms valides.
                 "null", "true", "false");
-        MOTS_CLÉS = Collections.unmodifiableSet(mots);
+        WORDS_KEYS = Collections.unmodifiableSet(words);
     }
 }

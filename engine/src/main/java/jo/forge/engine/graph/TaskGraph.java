@@ -43,25 +43,25 @@ public final class TaskGraph {
      *                        cycle (le message cite le cycle).
      */
     public static TaskGraph of(Iterable<Task> tasks) {
-        Map<String, Task> parNom = new LinkedHashMap<>();
+        Map<String, Task> perName = new LinkedHashMap<>();
         for (Task task : tasks) {
-            String nom = task.name();
-            if (nom == null || nom.isBlank()) {
+            String name = task.name();
+            if (name == null || name.isBlank()) {
                 throw new GraphException("Tâche sans nom");
             }
-            if (parNom.put(nom, task) != null) {
-                throw new GraphException("Nom de tâche dupliqué : " + nom);
+            if (perName.put(name, task) != null) {
+                throw new GraphException("Nom de tâche dupliqué : " + name);
             }
         }
-        for (Task task : parNom.values()) {
-            for (String dependance : task.dependencies()) {
-                if (!parNom.containsKey(dependance)) {
+        for (Task task : perName.values()) {
+            for (String dependency : task.dependencies()) {
+                if (!perName.containsKey(dependency)) {
                     throw new GraphException("La tâche " + task.name()
-                            + " dépend de l'inconnue " + dependance);
+                            + " dépend de l'inconnue " + dependency);
                 }
             }
         }
-        return new TaskGraph(parNom, calculerNiveaux(parNom));
+        return new TaskGraph(perName, computeLevels(perName));
     }
 
     /**
@@ -71,10 +71,10 @@ public final class TaskGraph {
      * @return la tâche correspondante.
      * @throws GraphException si aucune tâche ne porte ce nom.
      */
-    public Task task(String nom) {
-        Task task = tasksByName.get(nom);
+    public Task task(String name) {
+        Task task = tasksByName.get(name);
         if (task == null) {
-            throw new GraphException("Tâche inconnue : " + nom);
+            throw new GraphException("Tâche inconnue : " + name);
         }
         return task;
     }
@@ -86,9 +86,9 @@ public final class TaskGraph {
      * @return la liste ordonnée des tâches.
      */
     public List<Task> allTasks() {
-        List<Task> toutes = new ArrayList<>();
-        levels.forEach(toutes::addAll);
-        return toutes;
+        List<Task> all = new ArrayList<>();
+        levels.forEach(all::addAll);
+        return all;
     }
 
     /**
@@ -113,55 +113,55 @@ public final class TaskGraph {
      * Calcule les niveaux par l'algorithme de Kahn ; en cas de cycle, extrait un
      * cycle réel pour le message d'erreur.
      */
-    private static List<List<Task>> calculerNiveaux(Map<String, Task> parNom) {
-        Map<String, Integer> dependancesRestantes = new TreeMap<>();
-        Map<String, Set<String>> dependants = new HashMap<>();
-        for (Task task : parNom.values()) {
-            dependancesRestantes.put(task.name(), task.dependencies().size());
-            for (String dependance : task.dependencies()) {
-                dependants.computeIfAbsent(dependance, k -> new LinkedHashSet<>())
+    private static List<List<Task>> computeLevels(Map<String, Task> perName) {
+        Map<String, Integer> dependenciesRemaining = new TreeMap<>();
+        Map<String, Set<String>> dependents = new HashMap<>();
+        for (Task task : perName.values()) {
+            dependenciesRemaining.put(task.name(), task.dependencies().size());
+            for (String dependency : task.dependencies()) {
+                dependents.computeIfAbsent(dependency, k -> new LinkedHashSet<>())
                         .add(task.name());
             }
         }
 
-        List<List<Task>> niveaux = new ArrayList<>();
-        Deque<String> prets = new ArrayDeque<>(dependancesRestantes.entrySet().stream()
+        List<List<Task>> levels = new ArrayList<>();
+        Deque<String> ready = new ArrayDeque<>(dependenciesRemaining.entrySet().stream()
                 .filter(e -> e.getValue() == 0).map(Map.Entry::getKey).toList());
 
-        int placees = 0;
-        while (!prets.isEmpty()) {
+        int placed = 0;
+        while (!ready.isEmpty()) {
             // Tri stable par nom dans le niveau : ordre déterministe.
-            List<String> niveauCourant = new ArrayList<>(prets);
-            niveauCourant.sort(String::compareTo);
-            prets.clear();
-            List<Task> tachesNiveau = new ArrayList<>();
-            for (String nom : niveauCourant) {
-                tachesNiveau.add(parNom.get(nom));
-                placees++;
-                for (String dependant : dependants.getOrDefault(nom, Set.of())) {
-                    int restantes = dependancesRestantes.merge(dependant, -1, Integer::sum);
-                    if (restantes == 0) {
-                        prets.add(dependant);
+            List<String> levelCurrent = new ArrayList<>(ready);
+            levelCurrent.sort(String::compareTo);
+            ready.clear();
+            List<Task> tasksLevel = new ArrayList<>();
+            for (String name : levelCurrent) {
+                tasksLevel.add(perName.get(name));
+                placed++;
+                for (String dependent : dependents.getOrDefault(name, Set.of())) {
+                    int remaining = dependenciesRemaining.merge(dependent, -1, Integer::sum);
+                    if (remaining == 0) {
+                        ready.add(dependent);
                     }
                 }
             }
-            niveaux.add(tachesNiveau);
+            levels.add(tasksLevel);
         }
 
-        if (placees != parNom.size()) {
-            throw new GraphException("Cycle de dépendances : " + trouverCycle(parNom));
+        if (placed != perName.size()) {
+            throw new GraphException("Cycle de dépendances : " + findCycle(perName));
         }
-        return niveaux;
+        return levels;
     }
 
     /**
      * Extrait un cycle réel (DFS coloré) pour un message d'erreur actionnable.
      */
-    private static String trouverCycle(Map<String, Task> parNom) {
-        Map<String, Integer> couleurs = new HashMap<>();
-        Deque<String> chemin = new ArrayDeque<>();
-        for (String depart : parNom.keySet()) {
-            String cycle = dfsCycle(depart, parNom, couleurs, chemin);
+    private static String findCycle(Map<String, Task> perName) {
+        Map<String, Integer> colors = new HashMap<>();
+        Deque<String> path = new ArrayDeque<>();
+        for (String start : perName.keySet()) {
+            String cycle = dfsCycle(start, perName, colors, path);
             if (cycle != null) {
                 return cycle;
             }
@@ -169,35 +169,35 @@ public final class TaskGraph {
         return "cycle non détaillé";
     }
 
-    private static String dfsCycle(String noeud, Map<String, Task> parNom,
-                                   Map<String, Integer> couleurs, Deque<String> chemin) {
-        couleurs.put(noeud, 1);
-        chemin.addLast(noeud);
-        for (String dependance : parNom.get(noeud).dependencies()) {
-            if (couleurs.getOrDefault(dependance, 0) == 1) {
+    private static String dfsCycle(String node, Map<String, Task> perName,
+                                   Map<String, Integer> colors, Deque<String> path) {
+        colors.put(node, 1);
+        path.addLast(node);
+        for (String dependency : perName.get(node).dependencies()) {
+            if (colors.getOrDefault(dependency, 0) == 1) {
                 // Cycle trouvé : du premier passage sur la dépendance jusqu'ici.
                 List<String> cycle = new ArrayList<>();
-                boolean dansCycle = false;
-                for (String etape : chemin) {
-                    if (etape.equals(dependance)) {
-                        dansCycle = true;
+                boolean inCycle = false;
+                for (String step : path) {
+                    if (step.equals(dependency)) {
+                        inCycle = true;
                     }
-                    if (dansCycle) {
-                        cycle.add(etape);
+                    if (inCycle) {
+                        cycle.add(step);
                     }
                 }
-                cycle.add(dependance);
+                cycle.add(dependency);
                 return String.join(" → ", cycle);
             }
-            if (couleurs.getOrDefault(dependance, 0) == 0) {
-                String trouve = dfsCycle(dependance, parNom, couleurs, chemin);
-                if (trouve != null) {
-                    return trouve;
+            if (colors.getOrDefault(dependency, 0) == 0) {
+                String finds = dfsCycle(dependency, perName, colors, path);
+                if (finds != null) {
+                    return finds;
                 }
             }
         }
-        chemin.removeLast();
-        couleurs.put(noeud, 2);
+        path.removeLast();
+        colors.put(node, 2);
         return null;
     }
 }

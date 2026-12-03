@@ -46,10 +46,10 @@ public final class DexTask implements Task {
 
     private final ForgeModule module;
     private final ProjectLayout layout;
-    private final List<Path> programmesSupplémentaires;
+    private final List<Path> programsAdditional;
     private final Path classpathFile;
     private final Path androidJar;
-    private final Path cachePartagé;
+    private final Path cacheShared;
 
     /**
      * Crée la tâche.
@@ -61,9 +61,9 @@ public final class DexTask implements Task {
      * @param androidJar  jar de la plate-forme (bibliothèque de référence d8).
      */
     public DexTask(ForgeModule module, ProjectLayout layout,
-                   List<Path> programmesSupplémentaires, Path classpathFile,
+                   List<Path> programsAdditional, Path classpathFile,
                    Path androidJar) {
-        this(module, layout, programmesSupplémentaires, classpathFile, androidJar,
+        this(module, layout, programsAdditional, classpathFile, androidJar,
                 null);
     }
 
@@ -79,14 +79,14 @@ public final class DexTask implements Task {
      * @param cachePartagé racine du cache de seaux partagé (null : cache projet).
      */
     public DexTask(ForgeModule module, ProjectLayout layout,
-                   List<Path> programmesSupplémentaires, Path classpathFile,
-                   Path androidJar, Path cachePartagé) {
+                   List<Path> programsAdditional, Path classpathFile,
+                   Path androidJar, Path cacheShared) {
         this.module = module;
         this.layout = layout;
-        this.programmesSupplémentaires = List.copyOf(programmesSupplémentaires);
+        this.programsAdditional = List.copyOf(programsAdditional);
         this.classpathFile = classpathFile;
         this.androidJar = androidJar;
-        this.cachePartagé = cachePartagé;
+        this.cacheShared = cacheShared;
     }
 
     @Override
@@ -101,122 +101,122 @@ public final class DexTask implements Task {
 
     @Override
     public TaskIO io() {
-        List<Path> entrées = new ArrayList<>(programmesSupplémentaires);
-        entrées.add(layout.classesDir(module.name()));
+        List<Path> entries = new ArrayList<>(programsAdditional);
+        entries.add(layout.classesDir(module.name()));
         int minSdk = module.android().orElseThrow().minSdk();
-        return new TaskIO(List.of(classpathFile), entrées,
+        return new TaskIO(List.of(classpathFile), entries,
                 Map.of("minApi", Integer.toString(minSdk),
                         "dexeur", minSdk >= 26 ? "d8-final-multidex" : "d8-lots"),
-                List.of(répertoireDex()), TASK_VERSION);
+                List.of(directoryDex()), TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
         int minSdk = module.android().orElseThrow().minSdk();
-        boolean voieFinale = minSdk >= 26; // D-19 : assemblage par copie, sans fusion.
+        boolean wayFinal = minSdk >= 26; // D-19 : assemblage par copie, sans fusion.
 
         // Les programmes : les classes du module (emballées en jar déterministe),
         // celles des dépendances de projet, puis les bibliothèques Maven du
         // classpath d'exécution (un AAR y contribue par son classes.jar et ses
         // libs/*.jar).
-        List<Path> programmesDéps = new ArrayList<>();
-        for (Path source : programmesSupplémentaires) {
+        List<Path> programsDeps = new ArrayList<>();
+        for (Path source : programsAdditional) {
             if (Files.isDirectory(source)) {
-                programmesDéps.add(enJar(source, context));
+                programsDeps.add(inJar(source, context));
             } else {
-                programmesDéps.add(source);
+                programsDeps.add(source);
             }
         }
-        Path jarModule = enJar(layout.classesDir(module.name()), context);
+        Path jarModule = inJar(layout.classesDir(module.name()), context);
         List<Path> jarsMaven = Files.isRegularFile(classpathFile)
-                ? ClasspathFile.lireJarsExécution(classpathFile) : List.of();
+                ? ClasspathFile.readJarsExecution(classpathFile) : List.of();
 
         // Ordre APK (D-19) : le module D'ABORD — ses classes ombragent celles des
         // bibliothèques à l'exécution (classes.dex parcouru le premier) — puis les
         // dépendances de projet, puis les bibliothèques Maven. La voie intermédiaire
         // utilise le même ordre (la fusion re-indexe tout, l'ordre n'y est que
         // déterminisme).
-        List<Path> ordre = new ArrayList<>();
-        ordre.add(jarModule);
-        ordre.addAll(programmesDéps);
-        ordre.addAll(jarsMaven);
+        List<Path> order = new ArrayList<>();
+        order.add(jarModule);
+        order.addAll(programsDeps);
+        order.addAll(jarsMaven);
 
         // Dexage PAR BIBLIOTHÈQUE (D-16) : clé de contenu seul dès minApi 26 (pas de
         // désucrage) ; sous 26, le désucrage dépend de l'ensemble — l'empreinte
         // d'univers entre dans la clé des seaux.
-        Path racineCache = cachePartagé != null
-                ? cachePartagé : layout.root().resolve(".forge").resolve("dex");
-        DexBibliothèques dexeur = new DexBibliothèques(racineCache, minSdk,
-                minSdk < 26 ? DexBibliothèques.empreinteUnivers(ordre) : "");
+        Path rootCache = cacheShared != null
+                ? cacheShared : layout.root().resolve(".forge").resolve("dex");
+        LibraryDexTask dexer = new LibraryDexTask(rootCache, minSdk,
+                minSdk < 26 ? LibraryDexTask.fingerprintUniverse(order) : "");
 
-        List<Path> seaux = new ArrayList<>();
-        int reprises = 0;
-        for (int i = 0; i < ordre.size(); i++) {
+        List<Path> buckets = new ArrayList<>();
+        int resumes = 0;
+        for (int i = 0; i < order.size(); i++) {
             context.checkCancelled();
-            Path programme = ordre.get(i);
-            context.progression("dexage : " + (i + 1) + "/" + ordre.size()
-                    + " — " + programme.getFileName());
-            Path seau = dexeur.seauDe(programme, androidJar, context);
-            if (seaux.contains(seau)) {
+            Path program = order.get(i);
+            context.progress("dexage : " + (i + 1) + "/" + order.size()
+                    + " — " + program.getFileName());
+            Path bucket = dexer.bucketOf(program, androidJar, context);
+            if (buckets.contains(bucket)) {
                 continue; // Deux chemins vers le même artefact : un seul seau.
             }
-            seaux.add(seau);
-            if (Files.isRegularFile(seau.resolve(".seau-complet"))) {
-                reprises++;
+            buckets.add(bucket);
+            if (Files.isRegularFile(bucket.resolve(".seau-complet"))) {
+                resumes++;
             }
         }
-        context.logger().info(seaux.size() + (voieFinale
+        context.logger().info(buckets.size() + (wayFinal
                 ? " bibliothèque(s) à assembler ("
                 : " bibliothèque(s) à fusionner (")
-                + reprises + " reprise(s) du cache de dex)");
-        dexeur.fusionner(seaux, répertoireDex(), androidJar, context);
-        context.logger().info("dex produit : " + répertoireDex());
+                + resumes + " reprise(s) du cache de dex)");
+        dexer.merge(buckets, directoryDex(), androidJar, context);
+        context.logger().info("dex produit : " + directoryDex());
     }
 
     /**
      * Emballe un répertoire de classes en jar déterministe (d8 n'accepte que des
      * fichiers) : entrées triées, horodatage fixe, écriture atomique.
      */
-    private Path enJar(Path répertoire, TaskContext context) throws IOException {
-        String nom = répertoire.getParent() == null
-                ? répertoire.getFileName().toString()
-                : répertoire.getParent().getFileName() + "-"
-                        + répertoire.getFileName();
+    private Path inJar(Path directory, TaskContext context) throws IOException {
+        String name = directory.getParent() == null
+                ? directory.getFileName().toString()
+                : directory.getParent().getFileName() + "-"
+                        + directory.getFileName();
         Path jar = layout.buildDir(module.name()).resolve("dex-input")
-                .resolve(nom + ".jar");
+                .resolve(name + ".jar");
         Files.createDirectories(jar.getParent());
-        Path temporaire = jar.resolveSibling(jar.getFileName() + ".part");
+        Path temporary = jar.resolveSibling(jar.getFileName() + ".part");
         try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
-                Files.newOutputStream(temporaire))) {
-            List<Path> fichiers = new ArrayList<>();
-            if (Files.isDirectory(répertoire)) {
-                try (var parcours = Files.walk(répertoire)) {
-                    parcours.filter(Files::isRegularFile).forEach(fichiers::add);
+                Files.newOutputStream(temporary))) {
+            List<Path> files = new ArrayList<>();
+            if (Files.isDirectory(directory)) {
+                try (var walk = Files.walk(directory)) {
+                    walk.filter(Files::isRegularFile).forEach(files::add);
                 }
             }
-            fichiers.sort(Path::compareTo);
-            for (Path fichier : fichiers) {
-                java.util.zip.ZipEntry entrée = new java.util.zip.ZipEntry(
-                        répertoire.relativize(fichier).toString().replace('\\', '/'));
-                entrée.setTime(315532800000L);
-                zip.putNextEntry(entrée);
-                Files.copy(fichier, zip);
+            files.sort(Path::compareTo);
+            for (Path file : files) {
+                java.util.zip.ZipEntry entered = new java.util.zip.ZipEntry(
+                        directory.relativize(file).toString().replace('\\', '/'));
+                entered.setTime(315532800000L);
+                zip.putNextEntry(entered);
+                Files.copy(file, zip);
                 zip.closeEntry();
             }
         }
         try {
-            Files.move(temporaire, jar, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            Files.move(temporary, jar, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException pasAtomique) {
-            Files.move(temporaire, jar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException stepAtomic) {
+            Files.move(temporary, jar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
         context.logger().debug("classes emballées pour d8 : " + jar.getFileName());
         return jar;
     }
 
     /** Répertoire de sortie du dex. */
-    Path répertoireDex() {
+    Path directoryDex() {
         return layout.buildDir(module.name()).resolve("dex");
     }
 }

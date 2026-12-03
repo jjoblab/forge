@@ -8,7 +8,7 @@ import jo.forge.engine.model.ModelException;
 import jo.forge.engine.pipeline.ProjectLayout;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.Task;
-import jo.forge.engine.testutil.Projets;
+import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -36,31 +36,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class JavaPipelineTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
-    void câbleLeModèleEnTâches() throws IOException {
-        Projets.projetDeuxModules(temporaire);
-        ForgeModel modèle = ModelCodec.read(temporaire);
-        List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire);
+    void cableModelInTasks() throws IOException {
+        Projects.projectTwoModules(temporary);
+        ForgeModel model = ModelCodec.read(temporary);
+        List<Task> tasks = JavaPipeline.tasksFor(model, temporary);
 
-        assertEquals(10, tâches.size(), "2 modules × (resolve, compile, jar,"
+        assertEquals(10, tasks.size(), "2 modules × (resolve, compile, jar,"
                 + " compileTestJava, test — le source set de test, lot L3)");
-        Map<String, Task> parNom = tâches.stream()
+        Map<String, Task> perName = tasks.stream()
                 .collect(Collectors.toMap(Task::name, t -> t));
         assertEquals(List.of("app:resolveDependencies", "core:compileJava"),
-                parNom.get("app:compileJava").dependencies().stream().sorted().toList(),
+                perName.get("app:compileJava").dependencies().stream().sorted().toList(),
                 "app:compileJava dépend de la compilation amont et de sa résolution");
         assertEquals(List.of("app:compileJava"),
-                parNom.get("app:jar").dependencies());
-        assertTrue(parNom.get("core:compileJava").dependencies()
+                perName.get("app:jar").dependencies());
+        assertTrue(perName.get("core:compileJava").dependencies()
                 .contains("core:resolveDependencies"));
         // Source set de test (lot L3) : compilation puis exécution, câblées.
-        assertTrue(tâches.stream().anyMatch(t -> t.name().equals("core:compileTestJava")));
+        assertTrue(tasks.stream().anyMatch(t -> t.name().equals("core:compileTestJava")));
         assertEquals(List.of("core:compileTestJava"),
-                parNom.get("core:test").dependencies(),
+                perName.get("core:test").dependencies(),
                 "core:test exécute ce que compileTestJava a produit");
-        assertTrue(parNom.get("core:compileTestJava").dependencies()
+        assertTrue(perName.get("core:compileTestJava").dependencies()
                 .contains("core:compileJava"));
     }
 
@@ -71,29 +71,29 @@ class JavaPipelineTest {
      * dans l'empreinte PAR SON CONTENU.
      */
     @Test
-    void bibliothèqueJavaReçoitLaPlateformeSurArt() throws IOException {
-        Projets.projetDeuxModules(temporaire);
-        Path maison = temporaire.resolve("engines/0.2.7");
-        Files.createDirectories(maison.resolve("components/platform-34"));
-        Files.write(maison.resolve("components/platform-34/android.jar"),
+    void libraryJavaReceivesPlatformOnArt() throws IOException {
+        Projects.projectTwoModules(temporary);
+        Path home = temporary.resolve("engines/0.2.7");
+        Files.createDirectories(home.resolve("components/platform-34"));
+        Files.write(home.resolve("components/platform-34/android.jar"),
                 new byte[]{0x50, 0x4b, 0x03, 0x04});
 
-        String ancienJar = System.clearProperty("forge.androidJar");
+        String oldJar = System.clearProperty("forge.androidJar");
         try {
-            ForgeModel modèle = ModelCodec.read(temporaire);
-            List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire, false,
-                    "arm64-v8a", maison, true);
-            Task compilation = tâches.stream()
-                    .filter(tache -> tache.name().equals("core:compileJava"))
+            ForgeModel model = ModelCodec.read(temporary);
+            List<Task> tasks = JavaPipeline.tasksFor(model, temporary, false,
+                    "arm64-v8a", home, true);
+            Task compilation = tasks.stream()
+                    .filter(task -> task.name().equals("core:compileJava"))
                     .findFirst().orElseThrow();
             assertTrue(compilation.io().inputFiles().stream()
-                            .anyMatch(entrée -> entrée.toString()
+                            .anyMatch(entered -> entered.toString()
                                     .endsWith("components/platform-34/android.jar")),
                     "android.jar du moteur installé doit être entrée d'empreinte : "
                             + compilation.io().inputFiles());
         } finally {
-            if (ancienJar != null) {
-                System.setProperty("forge.androidJar", ancienJar);
+            if (oldJar != null) {
+                System.setProperty("forge.androidJar", oldJar);
             }
         }
     }
@@ -104,21 +104,21 @@ class JavaPipelineTest {
      * historique inchangé — les tests existants en dépendent).
      */
     @Test
-    void horsArtLaPlateformeResteVide() throws IOException {
-        Projets.projetDeuxModules(temporaire);
-        Path maison = temporaire.resolve("engines/0.2.7");
-        Files.createDirectories(maison.resolve("components/platform-34"));
-        Files.write(maison.resolve("components/platform-34/android.jar"),
+    void outsideArtPlatformResteEmpty() throws IOException {
+        Projects.projectTwoModules(temporary);
+        Path home = temporary.resolve("engines/0.2.7");
+        Files.createDirectories(home.resolve("components/platform-34"));
+        Files.write(home.resolve("components/platform-34/android.jar"),
                 new byte[]{0x50, 0x4b, 0x03, 0x04});
 
-        ForgeModel modèle = ModelCodec.read(temporaire);
-        List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire, false,
-                "arm64-v8a", maison, false);
-        Task compilation = tâches.stream()
-                .filter(tache -> tache.name().equals("core:compileJava"))
+        ForgeModel model = ModelCodec.read(temporary);
+        List<Task> tasks = JavaPipeline.tasksFor(model, temporary, false,
+                "arm64-v8a", home, false);
+        Task compilation = tasks.stream()
+                .filter(task -> task.name().equals("core:compileJava"))
                 .findFirst().orElseThrow();
         assertTrue(compilation.io().inputFiles().stream()
-                        .noneMatch(entrée -> entrée.toString().contains("components/")),
+                        .noneMatch(entered -> entered.toString().contains("components/")),
                 "aucune entrée de plate-forme hors ART : "
                         + compilation.io().inputFiles());
     }
@@ -129,9 +129,9 @@ class JavaPipelineTest {
      * plate-forme plus récente est installée.
      */
     @Test
-    void projetMixteSuitLeTargetSdkDuProjet() throws IOException {
-        Projets.projetDeuxModules(temporaire);
-        Projets.fichier(temporaire, "forge.json", """
+    void projectMixteFollowsTargetSdkOfProject() throws IOException {
+        Projects.projectTwoModules(temporary);
+        Projects.file(temporary, "forge.json", """
                 { "modelVersion": 1,
                   "repositories": [],
                   "modules": [
@@ -143,73 +143,73 @@ class JavaPipelineTest {
                                    "namespace": "demo.app" } }
                   ] }
                 """);
-        Projets.fichier(temporaire, "app/src/main/AndroidManifest.xml", """
+        Projects.file(temporary, "app/src/main/AndroidManifest.xml", """
                 <?xml version="1.0" encoding="utf-8"?>
                 <manifest package="demo.app" />
                 """);
-        Path maison = temporaire.resolve("engines/0.2.7");
+        Path home = temporary.resolve("engines/0.2.7");
         for (int api : new int[]{34, 35}) {
-            Files.createDirectories(maison.resolve("components/platform-" + api));
-            Files.write(maison.resolve("components/platform-" + api + "/android.jar"),
+            Files.createDirectories(home.resolve("components/platform-" + api));
+            Files.write(home.resolve("components/platform-" + api + "/android.jar"),
                     new byte[]{0x50, 0x4b, 0x03, 0x04});
         }
         // aapt2 requis par le module application : composant factice.
-        Files.createDirectories(maison.resolve("components/aapt2-arm64-v8a"));
-        Files.writeString(maison.resolve("components/aapt2-arm64-v8a/aapt2"),
+        Files.createDirectories(home.resolve("components/aapt2-arm64-v8a"));
+        Files.writeString(home.resolve("components/aapt2-arm64-v8a/aapt2"),
                 "binaire factice");
 
-        String ancienJar = System.clearProperty("forge.androidJar");
-        String ancienAapt2 = System.clearProperty("forge.aapt2");
+        String oldJar = System.clearProperty("forge.androidJar");
+        String oldAapt2 = System.clearProperty("forge.aapt2");
         try {
-            ForgeModel modèle = ModelCodec.read(temporaire);
-            List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire, false,
-                    "arm64-v8a", maison, true);
-            Task compilation = tâches.stream()
-                    .filter(tache -> tache.name().equals("core:compileJava"))
+            ForgeModel model = ModelCodec.read(temporary);
+            List<Task> tasks = JavaPipeline.tasksFor(model, temporary, false,
+                    "arm64-v8a", home, true);
+            Task compilation = tasks.stream()
+                    .filter(task -> task.name().equals("core:compileJava"))
                     .findFirst().orElseThrow();
             assertTrue(compilation.io().inputFiles().stream()
-                            .anyMatch(entrée -> entrée.toString()
+                            .anyMatch(entered -> entered.toString()
                                     .endsWith("components/platform-34/android.jar")),
                     "la bibliothèque compile contre la plate-forme du targetSdk du "
                             + "projet (34), pas la plus haute installée (35)");
         } finally {
-            if (ancienJar != null) {
-                System.setProperty("forge.androidJar", ancienJar);
+            if (oldJar != null) {
+                System.setProperty("forge.androidJar", oldJar);
             }
-            if (ancienAapt2 != null) {
-                System.setProperty("forge.aapt2", ancienAapt2);
+            if (oldAapt2 != null) {
+                System.setProperty("forge.aapt2", oldAapt2);
             }
         }
     }
 
     @Test
-    void buildCompletPuisToutÀJour() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        Enregistreur événements = new Enregistreur();
-        TaskExecutor.BuildResult premier = exécuter(événements);
+    void buildCompleteThenAllUpToDate() throws Exception {
+        Projects.projectTwoModules(temporary);
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult first = execute(events);
 
-        assertTrue(premier.success(), "le premier build doit réussir : "
-                + événements.journalErreur);
-        assertTrue(Files.isRegularFile(temporaire.resolve(
+        assertTrue(first.success(), "le premier build doit réussir : "
+                + events.logError);
+        assertTrue(Files.isRegularFile(temporary.resolve(
                 "build/app/libs/app.jar")), "le jar de app doit exister");
-        assertTrue(Files.isRegularFile(temporaire.resolve(
+        assertTrue(Files.isRegularFile(temporary.resolve(
                 "build/core/libs/core.jar")), "le jar de core doit exister");
 
-        événements = new Enregistreur();
-        TaskExecutor.BuildResult second = exécuter(événements);
+        events = new Recorder();
+        TaskExecutor.BuildResult second = execute(events);
         assertTrue(second.success());
-        assertEquals(10, événements.tâchesParÉtat(
+        assertEquals(10, events.tasksPerState(
                 jo.forge.api.BuildEvent.TaskState.UP_TO_DATE).size(),
                 "le second build sans changement doit tout trouver à jour (les tâches"
                         + " de test comprises, lot L3) : "
-                        + événements.tâchesParÉtat(
+                        + events.tasksPerState(
                                 jo.forge.api.BuildEvent.TaskState.STARTED));
     }
 
     @Test
-    void modifierLeHautRelanceLaDescendanceNécessaire() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        assertTrue(exécuter(new Enregistreur()).success(),
+    void modifierHighRelaunchDescendanceNecessary() throws Exception {
+        Projects.projectTwoModules(temporary);
+        assertTrue(execute(new Recorder()).success(),
                 "le premier build doit réussir");
 
         // Modifier UNE source du module bas de la pile : core:compileJava, core:jar et
@@ -217,7 +217,7 @@ class JavaPipelineTest {
         // CONTENU — sémantique v1 ; l'empreinte d'ABI qui éviterait cette cascade est
         // l'amélioration A-10, non livrée). Le jar de app, lui, reste à jour : ses
         // classes n'ont pas changé.
-        Projets.fichier(temporaire, "core/src/main/java/demo/core/Textes.java", """
+        Projects.file(temporary, "core/src/main/java/demo/core/Textes.java", """
                 package demo.core;
 
                 public final class Textes {
@@ -231,27 +231,27 @@ class JavaPipelineTest {
                 }
                 """);
 
-        Enregistreur événements = new Enregistreur();
-        TaskExecutor.BuildResult relance = exécuter(événements);
-        assertTrue(relance.success());
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult relaunch = execute(events);
+        assertTrue(relaunch.success());
         assertEquals(List.of("app:compileJava", "app:compileTestJava", "core:compileJava",
                         "core:compileTestJava", "core:jar", "core:test"),
-                trier(événements.tâchesParÉtat(
+                sort(events.tasksPerState(
                         jo.forge.api.BuildEvent.TaskState.STARTED)),
                 "relancées : la branche basse ET la compilation descendante (classpath"
                         + " changé), avec les tests (lot L3, leur classpath voit les"
-                        + " classes) — à jour : " + événements.tâchesParÉtat(
+                        + " classes) — à jour : " + events.tasksPerState(
                                 jo.forge.api.BuildEvent.TaskState.UP_TO_DATE)
-                        + " journal : " + événements.journalErreur);
+                        + " journal : " + events.logError);
     }
 
     @Test
-    void modifierLeBasNeRelancePasLeHaut() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        assertTrue(exécuter(new Enregistreur()).success(),
+    void modifierLowNeRelaunchStepHigh() throws Exception {
+        Projects.projectTwoModules(temporary);
+        assertTrue(execute(new Recorder()).success(),
                 "le premier build doit réussir");
 
-        Projets.fichier(temporaire, "app/src/main/java/demo/app/App.java", """
+        Projects.file(temporary, "app/src/main/java/demo/app/App.java", """
                 package demo.app;
 
                 import demo.core.Textes;
@@ -265,42 +265,42 @@ class JavaPipelineTest {
                 }
                 """);
 
-        Enregistreur événements = new Enregistreur();
-        assertTrue(exécuter(événements).success());
+        Recorder events = new Recorder();
+        assertTrue(execute(events).success());
         assertEquals(List.of("app:compileJava", "app:compileTestJava", "app:jar",
                         "app:test"),
-                trier(événements.tâchesParÉtat(
+                sort(events.tasksPerState(
                         jo.forge.api.BuildEvent.TaskState.STARTED)),
                 "le module amont doit rester à jour — les tests du module changé"
                         + " se relancent (lot L3), pas ceux de l'amont");
     }
 
     @Test
-    void jarDéterministeEntreDeuxExécutions() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        assertTrue(exécuter(new Enregistreur()).success(),
+    void jarDeterministicBetweenTwoExecutions() throws Exception {
+        Projects.projectTwoModules(temporary);
+        assertTrue(execute(new Recorder()).success(),
                 "le premier build doit réussir");
-        byte[] premier = Files.readAllBytes(
-                temporaire.resolve("build/app/libs/app.jar"));
+        byte[] first = Files.readAllBytes(
+                temporary.resolve("build/app/libs/app.jar"));
 
         // Détruire la sortie (pas l'état) : la tâche jar se relance et doit produire
         // des octets identiques (entrées triées, horodatage fixe, manifeste stable).
-        Files.delete(temporaire.resolve("build/app/libs/app.jar"));
-        Enregistreur événements = new Enregistreur();
-        assertTrue(exécuter(événements).success(), "le second build doit réussir");
-        assertTrue(événements.tâchesParÉtat(
+        Files.delete(temporary.resolve("build/app/libs/app.jar"));
+        Recorder events = new Recorder();
+        assertTrue(execute(events).success(), "le second build doit réussir");
+        assertTrue(events.tasksPerState(
                 jo.forge.api.BuildEvent.TaskState.STARTED).contains("app:jar"));
         byte[] second = Files.readAllBytes(
-                temporaire.resolve("build/app/libs/app.jar"));
-        assertArrayEquals(premier, second,
+                temporary.resolve("build/app/libs/app.jar"));
+        assertArrayEquals(first, second,
                 "le jar doit être reproductible octet par octet");
-        assertTrue(MessageDigest.getInstance("SHA-256").digest(premier).length > 0);
+        assertTrue(MessageDigest.getInstance("SHA-256").digest(first).length > 0);
     }
 
     @Test
-    void erreurDeCompilationÉchecPropreAvecDiagnostic() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        Projets.fichier(temporaire, "app/src/main/java/demo/app/Fautif.java", """
+    void errorOfCompilationFailureCleanWithDiagnostic() throws Exception {
+        Projects.projectTwoModules(temporary);
+        Projects.file(temporary, "app/src/main/java/demo/app/Fautif.java", """
                 package demo.app;
 
                 public class Fautif {
@@ -308,53 +308,53 @@ class JavaPipelineTest {
                 }
                 """);
 
-        Enregistreur événements = new Enregistreur();
-        TaskExecutor.BuildResult échec = exécuter(événements);
-        assertTrue(!échec.success(), "le build doit échouer");
-        assertEquals("app:compileJava", échec.failedTask());
-        assertTrue(événements.diagnostics.stream().anyMatch(d ->
-                        d.severity() == jo.forge.api.BuildEvent.Severity.ERROR
-                                && d.file().endsWith("Fautif.java")),
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult failure = execute(events);
+        assertTrue(!failure.success(), "le build doit échouer");
+        assertEquals("app:compileJava", failure.failedTask());
+        assertTrue(events.diagnostics.stream().anyMatch(of ->
+                        of.severity() == jo.forge.api.BuildEvent.Severity.ERROR
+                                && of.file().endsWith("Fautif.java")),
                 "un diagnostic localisé sur Fautif.java doit être émis");
-        assertTrue(événements.journalErreur.toString().contains("app:compileJava"),
+        assertTrue(events.logError.toString().contains("app:compileJava"),
                 "le journal doit citer la tâche fautive");
     }
 
     /**
      * Exécute un build complet du projet temporaire avec empreintes persistantes.
      */
-    private TaskExecutor.BuildResult exécuter(Enregistreur événements) throws IOException {
-        ForgeModel modèle = ModelCodec.read(temporaire);
-        List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire);
-        TaskGraph graphe = TaskGraph.of(tâches);
-        ProjectLayout disposition = new ProjectLayout(temporaire);
-        FingerprintStore magasin = new FingerprintStore(disposition.stateDir(),
-                temporaire, avertissement -> { });
-        TaskExecutor exécuteur = new TaskExecutor(graphe, événements,
-                new jo.forge.engine.tasks.CancellationFlag(), magasin, 2, temporaire);
-        return exécuteur.execute();
+    private TaskExecutor.BuildResult execute(Recorder events) throws IOException {
+        ForgeModel model = ModelCodec.read(temporary);
+        List<Task> tasks = JavaPipeline.tasksFor(model, temporary);
+        TaskGraph graph = TaskGraph.of(tasks);
+        ProjectLayout layout = new ProjectLayout(temporary);
+        FingerprintStore store = new FingerprintStore(layout.stateDir(),
+                temporary, warning -> { });
+        TaskExecutor executor = new TaskExecutor(graph, events,
+                new jo.forge.engine.tasks.CancellationFlag(), store, 2, temporary);
+        return executor.execute();
     }
 
     /** Trie une liste de chaînes (ordre stable des assertions). */
-    private static List<String> trier(List<String> liste) {
-        return liste.stream().sorted().toList();
+    private static List<String> sort(List<String> list) {
+        return list.stream().sorted().toList();
     }
 
     /** Enregistreur d'événements pour les assertions — collections CONCURRENTES : le
      * puits est appelé depuis les threads du pool (une carte HashMap/ArrayList
      * partagée perd des événements sous charge — flocon constaté en CI). */
-    private static final class Enregistreur implements TaskExecutor.BuildEvents {
+    private static final class Recorder implements TaskExecutor.BuildEvents {
 
-        final Map<jo.forge.api.BuildEvent.TaskState, List<String>> états =
+        final Map<jo.forge.api.BuildEvent.TaskState, List<String>> states =
                 new java.util.concurrent.ConcurrentHashMap<>();
         final List<jo.forge.engine.diag.Diagnostic> diagnostics =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
-        final StringBuffer journalErreur = new StringBuffer();
-        private final java.util.concurrent.atomic.AtomicReference<String> premierÉchec =
+        final StringBuffer logError = new StringBuffer();
+        private final java.util.concurrent.atomic.AtomicReference<String> firstFailure =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
-        List<String> tâchesParÉtat(jo.forge.api.BuildEvent.TaskState état) {
-            return états.getOrDefault(état, List.of());
+        List<String> tasksPerState(jo.forge.api.BuildEvent.TaskState state) {
+            return states.getOrDefault(state, List.of());
         }
 
         @Override
@@ -364,7 +364,7 @@ class JavaPipelineTest {
 
         @Override
         public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
-            états.computeIfAbsent(event.state(),
+            states.computeIfAbsent(event.state(),
                             k -> new java.util.concurrent.CopyOnWriteArrayList<>())
                     .add(event.taskName());
         }
@@ -372,7 +372,7 @@ class JavaPipelineTest {
         @Override
         public void log(jo.forge.api.BuildEvent.LogEvent.LogLevel level, String message) {
             if (level == jo.forge.api.BuildEvent.LogEvent.LogLevel.ERROR) {
-                journalErreur.append(message).append('\n');
+                logError.append(message).append('\n');
             }
         }
 
@@ -390,13 +390,13 @@ class JavaPipelineTest {
         }
 
         @Override
-        public String dernierEchec() {
-            return premierÉchec.get();
+        public String lastFailure() {
+            return firstFailure.get();
         }
 
         @Override
-        public void tacheEchouee(String taskName) {
-            premierÉchec.compareAndSet(null, taskName);
+        public void taskFailed(String taskName) {
+            firstFailure.compareAndSet(null, taskName);
         }
     }
 }

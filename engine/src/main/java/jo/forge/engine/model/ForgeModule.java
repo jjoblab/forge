@@ -150,7 +150,7 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
      *
      * @return {@code true} pour un module Kotlin.
      */
-    public boolean estKotlin() {
+    public boolean isKotlin() {
         return LANGUAGE_KOTLIN.equals(language);
     }
 

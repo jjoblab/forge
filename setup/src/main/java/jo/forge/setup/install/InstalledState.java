@@ -28,7 +28,7 @@ import java.util.Map;
  *                        sera refusé ; 0 = état antérieur au mécanisme.
  */
 public record InstalledState(int formatVersion, String engineVersion, String installedAt,
-                             List<InstalledComponent> components, long dernièreSéquence) {
+                             List<InstalledComponent> components, long lastSequence) {
 
     /** Version courante du format. */
     public static final int FORMAT_VERSION = 1;
@@ -58,8 +58,8 @@ public record InstalledState(int formatVersion, String engineVersion, String ins
         if (engineVersion == null || engineVersion.isBlank()) {
             throw new InstallException("Version du moteur absente de l'état");
         }
-        if (dernièreSéquence < 0) {
-            throw new InstallException("Séquence d'état négative : " + dernièreSéquence);
+        if (lastSequence < 0) {
+            throw new InstallException("Séquence d'état négative : " + lastSequence);
         }
         components = components == null ? List.of() : List.copyOf(components);
     }
@@ -72,7 +72,7 @@ public record InstalledState(int formatVersion, String engineVersion, String ins
      */
     public InstalledComponent component(String id) {
         return components.stream()
-                .filter(composant -> composant.id().equals(id))
+                .filter(component -> component.id().equals(id))
                 .findFirst().orElse(null);
     }
 
@@ -82,26 +82,26 @@ public record InstalledState(int formatVersion, String engineVersion, String ins
      * @return le texte JSON à écrire.
      */
     public String toJson() {
-        List<Object> composants = new ArrayList<>();
-        for (InstalledComponent composant : components) {
-            Map<String, Object> objet = new LinkedHashMap<>();
-            objet.put("id", composant.id());
-            objet.put("version", composant.version());
-            objet.put("files", new LinkedHashMap<>(composant.files()));
-            composants.add(objet);
+        List<Object> componentsJson = new ArrayList<>();
+        for (InstalledComponent component : components) {
+            Map<String, Object> object = new LinkedHashMap<>();
+            object.put("id", component.id());
+            object.put("version", component.version());
+            object.put("files", new LinkedHashMap<>(component.files()));
+            componentsJson.add(object);
         }
-        Map<String, Object> racine = new LinkedHashMap<>();
-        racine.put("formatVersion", formatVersion);
-        racine.put("engineVersion", engineVersion);
-        racine.put("installedAt", installedAt);
-        racine.put("components", composants);
-        if (dernièreSéquence > 0) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("formatVersion", formatVersion);
+        root.put("engineVersion", engineVersion);
+        root.put("installedAt", installedAt);
+        root.put("components", componentsJson);
+        if (lastSequence > 0) {
             // Séquence anti-recul (constat M-2) : écrite seulement quand elle
             // existe — les états sans séquence restent conformes au format lu par
             // les coquilles antérieures (les champs inconnus sont ignorés).
-            racine.put("dernièreSéquence", dernièreSéquence);
+            root.put("dernièreSéquence", lastSequence);
         }
-        return Json.write(racine);
+        return Json.write(root);
     }
 
     /**
@@ -113,54 +113,54 @@ public record InstalledState(int formatVersion, String engineVersion, String ins
      * @throws InstallException si le contenu existe mais est incohérent (on préfère
      *                          échouer bruyamment plutôt que d'accepter un état douteux).
      */
-    public static InstalledState fromFile(Path fichier) {
-        if (!Files.exists(fichier)) {
+    public static InstalledState fromFile(Path file) {
+        if (!Files.exists(file)) {
             return null;
         }
-        String texte;
+        String text;
         try {
-            texte = Files.readString(fichier);
-        } catch (IOException illisible) {
+            text = Files.readString(file);
+        } catch (IOException unreadable) {
             return null; // État corrompu : considéré comme absent (aucun moteur).
         }
-        Object racine;
+        Object root;
         try {
-            racine = Json.parse(texte);
-        } catch (RuntimeException malforme) {
-            throw new InstallException("Fichier d'état illisible : " + malforme.getMessage());
+            root = Json.parse(text);
+        } catch (RuntimeException malformed) {
+            throw new InstallException("Fichier d'état illisible : " + malformed.getMessage());
         }
-        if (!(racine instanceof Map<?, ?> objet)) {
+        if (!(root instanceof Map<?, ?> object)) {
             throw new InstallException("Fichier d'état inattendu");
         }
-        Object composantsBruts = objet.get("components");
-        if (!(composantsBruts instanceof List<?> liste)) {
+        Object componentsRaw = object.get("components");
+        if (!(componentsRaw instanceof List<?> list)) {
             throw new InstallException("Composants absents du fichier d'état");
         }
-        List<InstalledComponent> composants = ((List<?>) liste).stream()
-                .map(element -> lireComponent((Map<?, ?>) element))
+        List<InstalledComponent> components = ((List<?>) list).stream()
+                .map(element -> readComponent((Map<?, ?>) element))
                 .toList();
         // Séquence anti-recul (constat M-2) : optionnelle — absente des états
         // antérieurs au mécanisme.
-        long séquence = objet.get("dernièreSéquence") instanceof Number nombre
-                ? nombre.longValue() : 0L;
+        long sequence = object.get("dernièreSéquence") instanceof Number count
+                ? count.longValue() : 0L;
         return new InstalledState(
-                ((Number) objet.get("formatVersion")).intValue(),
-                (String) objet.get("engineVersion"),
-                String.valueOf(objet.get("installedAt")),
-                composants, séquence);
+                ((Number) object.get("formatVersion")).intValue(),
+                (String) object.get("engineVersion"),
+                String.valueOf(object.get("installedAt")),
+                components, sequence);
     }
 
     @SuppressWarnings("unchecked")
-    private static InstalledComponent lireComponent(Map<?, ?> objet) {
-        Map<String, String> fichiers = new LinkedHashMap<>();
-        Object fichiersBruts = objet.get("files");
-        if (fichiersBruts instanceof Map<?, ?> map) {
+    private static InstalledComponent readComponent(Map<?, ?> object) {
+        Map<String, String> files = new LinkedHashMap<>();
+        Object filesRaw = object.get("files");
+        if (filesRaw instanceof Map<?, ?> map) {
             for (Map.Entry<?, ?> entry : map.entrySet()) {
-                fichiers.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+                files.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
             }
         }
-        return new InstalledComponent((String) objet.get("id"),
-                (String) objet.get("version"), fichiers);
+        return new InstalledComponent((String) object.get("id"),
+                (String) object.get("version"), files);
     }
 
     /**

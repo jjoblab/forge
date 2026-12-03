@@ -142,14 +142,14 @@ public final class ProjectLayout {
         return existingDirs(module, module.resources());
     }
 
-    private List<Path> existingDirs(ForgeModule module, List<String> chemins) {
-        List<Path> resultat = new ArrayList<>();
-        for (String chemin : chemins) {
-            Path dir = moduleDir(module.name()).resolve(chemin);
+    private List<Path> existingDirs(ForgeModule module, List<String> paths) {
+        List<Path> result = new ArrayList<>();
+        for (String path : paths) {
+            Path dir = moduleDir(module.name()).resolve(path);
             if (java.nio.file.Files.isDirectory(dir)) {
-                resultat.add(dir);
+                result.add(dir);
             }
         }
-        return resultat;
+        return result;
     }
 }

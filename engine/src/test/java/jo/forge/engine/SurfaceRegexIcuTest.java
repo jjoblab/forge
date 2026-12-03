@@ -63,26 +63,26 @@ class SurfaceRegexIcuTest {
     private static final int SITES_MINIMAUX = 8;
 
     @Test
-    void lesRegexDuMoteurSontCompatiblesIcu() throws IOException {
-        Path racine = racineDépôt();
-        List<String> manquants = new ArrayList<>();
+    void RegexOfEngineAreCompatiblesIcu() throws IOException {
+        Path root = rootRepository();
+        List<String> missing = new ArrayList<>();
         int sites = 0;
         for (String module : MODULES) {
-            Path sources = racine.resolve(module).resolve("src/main/java");
+            Path sources = root.resolve(module).resolve("src/main/java");
             if (!Files.isDirectory(sources)) {
-                manquants.add(module + " : " + sources + " introuvable");
+                missing.add(module + " : " + sources + " introuvable");
                 continue;
             }
-            try (Stream<Path> parcours = Files.walk(sources)) {
-                for (Path fichier : parcours
+            try (Stream<Path> walk = Files.walk(sources)) {
+                for (Path file : walk
                         .filter(Files::isRegularFile)
                         .filter(p -> p.getFileName().toString().endsWith(".java"))
                         .sorted().toList()) {
-                    sites += auditer(racine, fichier, manquants);
+                    sites += audit(root, file, missing);
                 }
             }
         }
-        assertTrue(manquants.isEmpty(), () -> String.join("\n", manquants));
+        assertTrue(missing.isEmpty(), () -> String.join("\n", missing));
         assertTrue(sites >= SITES_MINIMAUX,
                 "Le scanneur n'a trouvé que " + sites + " site(s) Pattern.compile — "
                         + "la garde est probablement cassée par un remaniement "
@@ -96,33 +96,33 @@ class SurfaceRegexIcuTest {
      *
      * @return le nombre de sites à argument littéral rencontrés.
      */
-    private static int auditer(Path racine, Path fichier, List<String> manquants)
+    private static int audit(Path root, Path file, List<String> missing)
             throws IOException {
-        String texte = Files.readString(fichier);
+        String text = Files.readString(file);
         int sites = 0;
         int position = 0;
         while (true) {
-            int appel = texte.indexOf("Pattern.compile", position);
-            if (appel < 0) {
+            int call = text.indexOf("Pattern.compile", position);
+            if (call < 0) {
                 return sites;
             }
-            position = appel + "Pattern.compile".length();
-            int parenthèse = texte.indexOf('(', position);
-            if (parenthèse < 0) {
+            position = call + "Pattern.compile".length();
+            int parenthesis = text.indexOf('(', position);
+            if (parenthesis < 0) {
                 return sites;
             }
-            int début = premierCaractère(texte, parenthèse + 1);
-            if (texte.charAt(début) != '"') {
+            int start = firstCharacter(text, parenthesis + 1);
+            if (text.charAt(start) != '"') {
                 continue; // Argument dynamique (variable, constante externe) : non auditable.
             }
-            String regex = littérauxConcaténés(texte, début);
+            String regex = literalsConcatenated(text, start);
             if (regex == null) {
                 continue; // Bloc de texte ou autre forme exotique : non auditable.
             }
             sites++;
-            String provenance = racine.relativize(fichier).toString();
-            for (String problème : accoladesICU(regex)) {
-                manquants.add(provenance + " — " + problème);
+            String provenance = root.relativize(file).toString();
+            for (String problem : accoladesICU(regex)) {
+                missing.add(provenance + " — " + problem);
             }
         }
     }
@@ -135,49 +135,49 @@ class SurfaceRegexIcuTest {
      * @return la liste des problèmes (vide = compatible ICU).
      */
     static List<String> accoladesICU(String regex) {
-        List<String> problèmes = new ArrayList<>();
-        boolean échappement = false;
-        boolean classe = false;
+        List<String> problems = new ArrayList<>();
+        boolean escaping = false;
+        boolean clazz = false;
         for (int i = 0; i < regex.length(); i++) {
             char c = regex.charAt(i);
-            if (échappement) {
-                échappement = false;
+            if (escaping) {
+                escaping = false;
                 continue;
             }
             if (c == '\\') {
-                échappement = true;
+                escaping = true;
                 continue;
             }
-            if (classe) {
+            if (clazz) {
                 if (c == ']') {
-                    classe = false;
+                    clazz = false;
                 }
                 continue; // En classe, { et } sont des littéraux pour ICU comme pour OpenJDK.
             }
             if (c == '[') {
-                classe = true;
+                clazz = true;
                 continue;
             }
             if (c == '{') {
-                int fin = finQuantificateur(regex, i);
-                if (fin < 0) {
-                    problèmes.add("accolade OUVRANTE non quantificateur à l'index "
+                int end = endQuantificateur(regex, i);
+                if (end < 0) {
+                    problems.add("accolade OUVRANTE non quantificateur à l'index "
                             + i + " (ICU : U_REGEX_RULE_SYNTAX — échappez-la) : « "
-                            + extrait(regex, i) + " »");
+                            + extract(regex, i) + " »");
                 } else {
-                    i = fin; // Quantificateur {n}/{n,}/{n,m} : valide pour ICU, sa fermeture est consommée.
+                    i = end; // Quantificateur {n}/{n,}/{n,m} : valide pour ICU, sa fermeture est consommée.
                 }
                 continue;
             }
             if (c == '}') {
-                problèmes.add("accolade FERMANTE orpheline à l'index " + i
+                problems.add("accolade FERMANTE orpheline à l'index " + i
                         + " (OpenJDK la tient pour un littéral, ICU la REFUSE — "
                         + "régression v0.2.18 : ExceptionInInitializerError sur "
                         + "appareil ; échappez-la en \\}) : « "
-                        + extrait(regex, i) + " »");
+                        + extract(regex, i) + " »");
             }
         }
-        return problèmes;
+        return problems;
     }
 
     /**
@@ -185,14 +185,14 @@ class SurfaceRegexIcuTest {
      * ({@code {n}}, {@code {n,}}, {@code {n,m}}), ou -1 si l'accolade
      * n'en forme pas un.
      */
-    private static int finQuantificateur(String regex, int début) {
-        int i = début + 1;
-        int chiffresMin = 0;
+    private static int endQuantificateur(String regex, int start) {
+        int i = start + 1;
+        int digitsMin = 0;
         while (i < regex.length() && Character.isDigit(regex.charAt(i))) {
             i++;
-            chiffresMin++;
+            digitsMin++;
         }
-        if (chiffresMin == 0) {
+        if (digitsMin == 0) {
             return -1;
         }
         if (i < regex.length() && regex.charAt(i) == ',') {
@@ -205,17 +205,17 @@ class SurfaceRegexIcuTest {
     }
 
     /** Un extrait court autour d'un index, pour nommer le coupable. */
-    private static String extrait(String regex, int index) {
-        int début = Math.max(0, index - 8);
-        int fin = Math.min(regex.length(), index + 12);
-        return (début > 0 ? "…" : "") + regex.substring(début, fin)
-                + (fin < regex.length() ? "…" : "");
+    private static String extract(String regex, int index) {
+        int start = Math.max(0, index - 8);
+        int end = Math.min(regex.length(), index + 12);
+        return (start > 0 ? "…" : "") + regex.substring(start, end)
+                + (end < regex.length() ? "…" : "");
     }
 
     /** Le premier indice d'un caractère non blanc. */
-    private static int premierCaractère(String texte, int depuis) {
-        int i = depuis;
-        while (i < texte.length() && Character.isWhitespace(texte.charAt(i))) {
+    private static int firstCharacter(String text, int since) {
+        int i = since;
+        while (i < text.length() && Character.isWhitespace(text.charAt(i))) {
             i++;
         }
         return i;
@@ -226,26 +226,26 @@ class SurfaceRegexIcuTest {
      * suivent ({@code "a" + "b"}). Retourne null si la suite n'est pas une
      * simple suite de littéraux (bloc de texte {@code """} ou expression).
      */
-    private static String littérauxConcaténés(String texte, int débutLittéral) {
-        StringBuilder valeur = new StringBuilder();
-        int i = débutLittéral;
+    private static String literalsConcatenated(String text, int startLiteral) {
+        StringBuilder value = new StringBuilder();
+        int i = startLiteral;
         while (true) {
-            if (i + 2 < texte.length() && texte.startsWith("\"\"\"", i)) {
+            if (i + 2 < text.length() && text.startsWith("\"\"\"", i)) {
                 return null; // Bloc de texte : hors périmètre du décodeur.
             }
-            if (i >= texte.length() || texte.charAt(i) != '"') {
+            if (i >= text.length() || text.charAt(i) != '"') {
                 return null;
             }
-            int fin = littéralSimple(texte, i, valeur);
-            if (fin < 0) {
+            int end = literalSimple(text, i, value);
+            if (end < 0) {
                 return null;
             }
-            int suite = premierCaractère(texte, fin);
-            if (suite < texte.length() && texte.charAt(suite) == '+') {
-                i = premierCaractère(texte, suite + 1);
+            int next = firstCharacter(text, end);
+            if (next < text.length() && text.charAt(next) == '+') {
+                i = firstCharacter(text, next + 1);
                 continue;
             }
-            return valeur.toString();
+            return value.toString();
         }
     }
 
@@ -254,36 +254,36 @@ class SurfaceRegexIcuTest {
      * retourne l'indice JUSTE après le guillemet fermant, ou -1 si non
      * décodable.
      */
-    private static int littéralSimple(String texte, int ouverture,
-                                      StringBuilder valeur) {
-        for (int i = ouverture + 1; i < texte.length(); i++) {
-            char c = texte.charAt(i);
-            if (c == '\\' && i + 1 < texte.length()) {
-                char suivant = texte.charAt(i + 1);
-                switch (suivant) {
-                    case 'n' -> valeur.append('\n');
-                    case 'r' -> valeur.append('\r');
-                    case 't' -> valeur.append('\t');
-                    case 'f' -> valeur.append('\f');
-                    case 'b' -> valeur.append('\b');
-                    case '0' -> valeur.append('\0');
-                    case '\\' -> valeur.append('\\');
-                    case '"' -> valeur.append('"');
-                    case '\'' -> valeur.append('\'');
+    private static int literalSimple(String text, int opening,
+                                      StringBuilder value) {
+        for (int i = opening + 1; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length()) {
+                char following = text.charAt(i + 1);
+                switch (following) {
+                    case 'n' -> value.append('\n');
+                    case 'r' -> value.append('\r');
+                    case 't' -> value.append('\t');
+                    case 'f' -> value.append('\f');
+                    case 'b' -> value.append('\b');
+                    case '0' -> value.append('\0');
+                    case '\\' -> value.append('\\');
+                    case '"' -> value.append('"');
+                    case '\'' -> value.append('\'');
                     case 'u' -> {
-                        if (i + 5 >= texte.length()) {
+                        if (i + 5 >= text.length()) {
                             return -1;
                         }
                         try {
-                            valeur.append((char) Integer.parseInt(
-                                    texte.substring(i + 2, i + 6), 16));
-                        } catch (NumberFormatException hexaInvalide) {
+                            value.append((char) Integer.parseInt(
+                                    text.substring(i + 2, i + 6), 16));
+                        } catch (NumberFormatException hexaInvalid) {
                             return -1;
                         }
                         i += 4;
                     }
                     default -> { // \d, \w, \$… : l'échappement passe tel quel à la regex.
-                        valeur.append('\\').append(suivant);
+                        value.append('\\').append(following);
                     }
                 }
                 i++;
@@ -292,7 +292,7 @@ class SurfaceRegexIcuTest {
             if (c == '"') {
                 return i + 1;
             }
-            valeur.append(c);
+            value.append(c);
         }
         return -1;
     }
@@ -302,15 +302,15 @@ class SurfaceRegexIcuTest {
      * engine sous Gradle, la racine sous un IDE) jusqu'au répertoire portant
      * settings.gradle ET les sources du moteur.
      */
-    private static Path racineDépôt() throws IOException {
-        Path ici = Path.of(System.getProperty("user.dir")).toAbsolutePath();
-        for (Path candidate = ici; candidate != null; candidate = candidate.getParent()) {
+    private static Path rootRepository() throws IOException {
+        Path here = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+        for (Path candidate = here; candidate != null; candidate = candidate.getParent()) {
             if (Files.isRegularFile(candidate.resolve("settings.gradle"))
                     && Files.isDirectory(candidate.resolve("engine/src/main/java"))) {
                 return candidate;
             }
         }
-        throw new IOException("racine du dépôt introuvable depuis " + ici
+        throw new IOException("racine du dépôt introuvable depuis " + here
                 + " — le test doit tourner depuis le dépôt (Gradle ou IDE)");
     }
 }

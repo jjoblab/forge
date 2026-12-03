@@ -17,8 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class Aapt2ToolTest {
 
     @Test
-    void analyseLigneLocalisée() {
-        Diagnostic diagnostic = Aapt2Tool.parserLigne(
+    void analysisLineLocalized() {
+        Diagnostic diagnostic = Aapt2Tool.parserLine(
                 "res/layout/main.xml:3:15-3:23: error: attribute android:toto not found.");
         assertEquals(jo.forge.api.BuildEvent.Severity.ERROR, diagnostic.severity());
         assertEquals("res/layout/main.xml", diagnostic.file());
@@ -30,8 +30,8 @@ class Aapt2ToolTest {
     }
 
     @Test
-    void analyseAvertissementSansColonne() {
-        Diagnostic diagnostic = Aapt2Tool.parserLigne(
+    void analysisWarningWithoutColumn() {
+        Diagnostic diagnostic = Aapt2Tool.parserLine(
                 "res/values/strings.xml:7: warning: resource name 'a-b' is invalid.");
         assertEquals(jo.forge.api.BuildEvent.Severity.WARNING, diagnostic.severity());
         assertEquals(7, diagnostic.line());
@@ -39,10 +39,10 @@ class Aapt2ToolTest {
     }
 
     @Test
-    void bruitEtVideIgnorés() {
-        assertNull(Aapt2Tool.parserLigne(""));
-        assertNull(Aapt2Tool.parserLigne("   "));
-        assertNull(Aapt2Tool.parserLigne("Note: some input files use unchecked"));
+    void noiseAndEmptyIgnored() {
+        assertNull(Aapt2Tool.parserLine(""));
+        assertNull(Aapt2Tool.parserLine("   "));
+        assertNull(Aapt2Tool.parserLine("Note: some input files use unchecked"));
     }
 
     /**
@@ -51,14 +51,14 @@ class Aapt2ToolTest {
      * found in tests » ne sont PAS des erreurs.
      */
     @Test
-    void décomptesEtNégationsSainsNeSontPasDesErreurs() {
-        assertNull(Aapt2Tool.parserLigne("BUILD SUCCESSFUL, 0 errors"),
+    void countsAndNegationsHealthyNeAreStepOfErrors() {
+        assertNull(Aapt2Tool.parserLine("BUILD SUCCESSFUL, 0 errors"),
                 "un décompte à zéro n'est pas une erreur");
-        assertNull(Aapt2Tool.parserLigne("12 errors, 3 warnings"),
+        assertNull(Aapt2Tool.parserLine("12 errors, 3 warnings"),
                 "un décompte n'est pas une erreur");
-        assertNull(Aapt2Tool.parserLigne("Note: no error found in tests"),
+        assertNull(Aapt2Tool.parserLine("Note: no error found in tests"),
                 "une négation n'est pas une erreur");
-        assertNull(Aapt2Tool.parserLigne("terminé sans erreur"),
+        assertNull(Aapt2Tool.parserLine("terminé sans erreur"),
                 "une négation française n'est pas une erreur");
     }
 
@@ -67,56 +67,56 @@ class Aapt2ToolTest {
      * filtre plus l'erreur ; et la ligne localisée aussi.
      */
     @Test
-    void erreurNonLocaliséeDevientDiagnosticGlobal() {
-        Diagnostic diagnostic = Aapt2Tool.parserLigne(
+    void errorNoLocalizedBecomesDiagnosticGlobal() {
+        Diagnostic diagnostic = Aapt2Tool.parserLine(
                 "error: failed parsing manifest.");
         assertEquals(jo.forge.api.BuildEvent.Severity.ERROR, diagnostic.severity());
         assertEquals("", diagnostic.file());
         assertTrue(diagnostic.message().contains("manifest"));
 
-        Diagnostic majuscule = Aapt2Tool.parserLigne(
+        Diagnostic majuscule = Aapt2Tool.parserLine(
                 "Error: unresolved reference: foo");
         assertEquals(jo.forge.api.BuildEvent.Severity.ERROR,
                 majuscule.severity(),
                 "« Error: » en majuscule est une erreur (avant : ignoré, la casse)");
 
-        Diagnostic localisée = Aapt2Tool.parserLigne(
+        Diagnostic localized = Aapt2Tool.parserLine(
                 "src/Main.kt:12:5: Error: unresolved reference: foo");
         assertEquals(jo.forge.api.BuildEvent.Severity.ERROR,
-                localisée.severity(),
+                localized.severity(),
                 "la ligne localisée à majuscule est reconnue aussi");
-        assertEquals("src/Main.kt", localisée.file());
-        assertEquals(12, localisée.line());
-        assertEquals(5, localisée.column());
+        assertEquals("src/Main.kt", localized.file());
+        assertEquals(12, localized.line());
+        assertEquals(5, localized.column());
     }
 
     @Test
-    void autotestBinaireAbsent() {
-        Aapt2Tool outil = new Aapt2Tool(java.nio.file.Path.of(
+    void autotestBinaryAbsent() {
+        Aapt2Tool tool = new Aapt2Tool(java.nio.file.Path.of(
                 "/chemin/inexistant/aapt2"));
-        List<String> lignes = outil.autotest();
-        assertEquals(1, lignes.size());
-        List<String> tampon = new ArrayList<>();
-        assertTrue(lignes.get(0).contains("[diagnostic]"));
+        List<String> lines = tool.autotest();
+        assertEquals(1, lines.size());
+        List<String> buffer = new ArrayList<>();
+        assertTrue(lines.get(0).contains("[diagnostic]"));
     }
 
     @Test
-    void binaireSansBitExécutableEstRéparé() throws Exception {
+    void binaryWithoutBitExecutableIsRepaired() throws Exception {
         // Le composant installé reçoit +x de l'installateur, mais un binaire
         // copié à la main ou pointé par forge.aapt2 peut perdre le droit : la
         // première exécution doit le poser plutôt qu'échouer d'un Permission
         // denied nu. Vrai binaire (Maven) : la réparation se prouve en exécutant.
-        java.nio.file.Path binaire = jo.forge.engine.testutil.OutilsAndroidDeTest
-                .extraireAapt2();
-        org.junit.jupiter.api.Assumptions.assumeTrue(binaire != null,
+        java.nio.file.Path binary = jo.forge.engine.testutil.AndroidTestTools
+                .extractAapt2();
+        org.junit.jupiter.api.Assumptions.assumeTrue(binary != null,
                 "binaire aapt2 de test absent du classpath");
-        assertTrue(binaire.toFile().setExecutable(false, false),
+        assertTrue(binary.toFile().setExecutable(false, false),
                 "le test sait retirer le droit d'exécution");
-        Aapt2Tool outil = new Aapt2Tool(binaire);
-        List<String> lignes = outil.autotest();
-        assertTrue(java.nio.file.Files.isExecutable(binaire),
+        Aapt2Tool tool = new Aapt2Tool(binary);
+        List<String> lines = tool.autotest();
+        assertTrue(java.nio.file.Files.isExecutable(binary),
                 "le droit est réparé par la première exécution");
-        assertTrue(lignes.get(0).contains("aapt2 version répond"),
-                "le binaire s'exécute après réparation : " + lignes);
+        assertTrue(lines.get(0).contains("aapt2 version répond"),
+                "le binaire s'exécute après réparation : " + lines);
     }
 }

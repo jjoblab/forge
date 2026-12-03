@@ -14,68 +14,68 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class JsonTest {
 
     @Test
-    void parseObjetComplet() {
-        Object valeur = Json.parse("""
+    void parseObjectComplete() {
+        Object value = Json.parse("""
                 {"a": 1, "b": "texte", "c": true, "d": null, "e": [1, 2], "f": {"g": -3}}
                 """);
-        Map<String, Object> attendu = new java.util.HashMap<>();
-        attendu.put("a", 1L);
-        attendu.put("b", "texte");
-        attendu.put("c", true);
-        attendu.put("d", null);
-        attendu.put("e", List.of(1L, 2L));
-        attendu.put("f", Map.of("g", -3L));
-        assertEquals(attendu, valeur);
+        Map<String, Object> expected = new java.util.HashMap<>();
+        expected.put("a", 1L);
+        expected.put("b", "texte");
+        expected.put("c", true);
+        expected.put("d", null);
+        expected.put("e", List.of(1L, 2L));
+        expected.put("f", Map.of("g", -3L));
+        assertEquals(expected, value);
     }
 
     @Test
-    void parseTypesNombres() {
-        Object valeur = Json.parse("{\"entier\": 42, \"negatif\": -7, \"decimal\": 1.5}");
-        assertEquals(Map.of("entier", 42L, "negatif", -7L, "decimal", 1.5), valeur);
+    void parseTypesCounts() {
+        Object value = Json.parse("{\"entier\": 42, \"negatif\": -7, \"decimal\": 1.5}");
+        assertEquals(Map.of("entier", 42L, "negatif", -7L, "decimal", 1.5), value);
     }
 
     @Test
-    void parseAccentsEtEchappements() {
-        Object valeur = Json.parse("{\"nom\": \"échappé \\\"quoted\\\" et \\\\ et é\"}");
+    void parseAccentsAndEscapings() {
+        Object value = Json.parse("{\"nom\": \"échappé \\\"quoted\\\" et \\\\ et é\"}");
         assertEquals("échappé \"quoted\" et \\ et é",
-                ((Map<?, ?>) valeur).get("nom"));
+                ((Map<?, ?>) value).get("nom"));
     }
 
     @Test
-    void writePuisReparsRoundTrip() {
-        Map<String, Object> racine = new java.util.LinkedHashMap<>();
-        racine.put("liste", List.of("a", "b"));
-        racine.put("nombre", 12L);
-        racine.put("booleen", false);
-        racine.put("vide", Map.of());
-        String json = Json.write(racine);
+    void writeThenReparsRoundTrip() {
+        Map<String, Object> root = new java.util.LinkedHashMap<>();
+        root.put("liste", List.of("a", "b"));
+        root.put("nombre", 12L);
+        root.put("booleen", false);
+        root.put("vide", Map.of());
+        String json = Json.write(root);
         Object relue = Json.parse(json);
-        assertEquals(racine, relue);
+        assertEquals(root, relue);
     }
 
     @Test
-    void contenuResiduelRejete() {
+    void contenuResiduelRejected() {
         assertThrows(JsonException.class, () -> Json.parse("{\"a\": 1} résidu"));
     }
 
     @Test
-    void chaineNonFermeeRejetee() {
+    void stringNoClosedRejected() {
         assertThrows(JsonException.class, () -> Json.parse("{\"a\": \"oups}"));
     }
 
     @Test
-    void echappementInconnuRejete() {
+    void escapingUnknownRejected() {
         assertThrows(JsonException.class, () -> Json.parse("{\"a\": \"\\x\"}"));
     }
 
     @Test
-    void profondeurExcessiveRejetee() {
-        String profond = "[".repeat(100) + "]".repeat(100);
-        assertThrows(JsonException.class, () -> Json.parse(profond));
+    void depthExcessiveRejected() {
+        String deep = "[".repeat(100) + "]".repeat(100);
+        assertThrows(JsonException.class, () -> Json.parse(deep));
     }
 
     @Test
-    void virguleTraineeRejetee() {
+    void virguleTraineeRejected() {
         assertThrows(JsonException.class, () -> Json.parse("[1, 2,]"));
     }
 }

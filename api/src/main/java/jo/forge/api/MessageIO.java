@@ -100,7 +100,7 @@ public final class MessageIO {
      */
     public static List<String> readStringList(DataInput in) throws IOException {
         int size = in.readInt();
-        if (size < 0 || size > 1_000_000) {
+        if (size < 0 || size > 1000_000) {
             throw new ProtocolException("Taille de liste invalide : " + size);
         }
         List<String> values = new ArrayList<>(size);
@@ -260,14 +260,14 @@ public final class MessageIO {
         BuildEvent.LogEvent.LogLevel consoleLevel;
         try {
             consoleLevel = BuildEvent.LogEvent.LogLevel.fromWire(in.readInt());
-        } catch (java.io.EOFException chargeAncienne) {
+        } catch (java.io.EOFException loadOld) {
             consoleLevel = verbose ? BuildEvent.LogEvent.LogLevel.DEBUG
                     : BuildEvent.LogEvent.LogLevel.LIFECYCLE;
         }
         List<String> tasks;
         try {
             tasks = readStringList(in);
-        } catch (java.io.EOFException avantProtocoleCinq) {
+        } catch (java.io.EOFException beforeProtocolCinq) {
             tasks = List.of();
         }
         return new BuildRequest(buildId, projectRoot,
@@ -379,7 +379,7 @@ public final class MessageIO {
         List<String> modules;
         try {
             modules = readStringList(in);
-        } catch (java.io.EOFException avantProtocoleSix) {
+        } catch (java.io.EOFException beforeProtocolSix) {
             modules = List.of();
         }
         return new TasksRequest(projectRoot, modules);
@@ -396,8 +396,8 @@ public final class MessageIO {
             throws IOException {
         writeString(out, message.projectRoot());
         out.writeInt(message.tasks().size());
-        for (TaskDescription tâche : message.tasks()) {
-            writeTaskDescription(out, tâche);
+        for (TaskDescription task : message.tasks()) {
+            writeTaskDescription(out, task);
         }
     }
 
@@ -410,12 +410,12 @@ public final class MessageIO {
      */
     public static TasksResponse readTasksResponse(DataInput in) throws IOException {
         String projectRoot = readString(in);
-        int nombre = in.readInt();
-        if (nombre < 0 || nombre > 10_000) {
-            throw new IOException("Nombre de tâches invraisemblable : " + nombre);
+        int count = in.readInt();
+        if (count < 0 || count > 10000) {
+            throw new IOException("Nombre de tâches invraisemblable : " + count);
         }
-        List<TaskDescription> tasks = new ArrayList<>(nombre);
-        for (int i = 0; i < nombre; i++) {
+        List<TaskDescription> tasks = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
             tasks.add(readTaskDescription(in));
         }
         return new TasksResponse(projectRoot, tasks);
@@ -424,13 +424,13 @@ public final class MessageIO {
     /**
      * Encode un descripteur de tâche.
      */
-    private static void writeTaskDescription(DataOutput out, TaskDescription tâche)
+    private static void writeTaskDescription(DataOutput out, TaskDescription task)
             throws IOException {
-        writeString(out, tâche.name());
-        writeString(out, tâche.group());
-        writeString(out, tâche.description());
-        writeStringList(out, tâche.dependencies());
-        out.writeBoolean(tâche.lifecycle());
+        writeString(out, task.name());
+        writeString(out, task.group());
+        writeString(out, task.description());
+        writeStringList(out, task.dependencies());
+        out.writeBoolean(task.lifecycle());
     }
 
     /**
@@ -485,12 +485,12 @@ public final class MessageIO {
             out.writeLong(download.bytesDownloaded());
             out.writeLong(download.bytesTotal());
             out.writeBoolean(download.done());
-        } else if (event instanceof BuildEvent.HeartbeatEvent pulsation) {
+        } else if (event instanceof BuildEvent.HeartbeatEvent heartbeat) {
             out.writeByte(KIND_HEARTBEAT);
-            out.writeLong(pulsation.timestamp());
-            writeString(out, pulsation.taskName());
-            writeString(out, pulsation.message());
-            out.writeLong(pulsation.elapsedMs());
+            out.writeLong(heartbeat.timestamp());
+            writeString(out, heartbeat.taskName());
+            writeString(out, heartbeat.message());
+            out.writeLong(heartbeat.elapsedMs());
         } else if (event instanceof BuildEvent.BuildFinished finished) {
             out.writeByte(KIND_FINISHED);
             out.writeLong(finished.timestamp());
@@ -564,7 +564,7 @@ public final class MessageIO {
     private static boolean readCancelledField(DataInput in) throws IOException {
         try {
             return in.readBoolean();
-        } catch (java.io.EOFException chargeÉpuisée) {
+        } catch (java.io.EOFException loadExhausted) {
             return false;
         }
     }

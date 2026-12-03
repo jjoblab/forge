@@ -27,9 +27,9 @@ public interface TaskContext {
      * @param chemin chemin relatif ou absolu.
      * @return le chemin résolu.
      */
-    default Path resolve(String chemin) {
-        Path cheminPath = Path.of(chemin);
-        return cheminPath.isAbsolute() ? cheminPath : projectRoot().resolve(cheminPath);
+    default Path resolve(String path) {
+        Path pathPath = Path.of(path);
+        return pathPath.isAbsolute() ? pathPath : projectRoot().resolve(pathPath);
     }
 
     /**
@@ -72,8 +72,8 @@ public interface TaskContext {
      * @return le consommateur d'événements de téléchargement (jamais nul).
      */
     default java.util.function.Consumer<jo.forge.api.BuildEvent.DownloadEvent>
-    téléchargements() {
-        return événement -> {
+    downloads() {
+        return event -> {
         };
     }
 
@@ -92,7 +92,7 @@ public interface TaskContext {
      * sera {@code FROM_CACHE} au lieu de {@code SUCCEEDED} — parité avec le décompte
      * « from-cache » du moteur de référence).
      */
-    default void marquerDepuisCache() {
+    default void markSinceCache() {
     }
 
     /**
@@ -104,7 +104,7 @@ public interface TaskContext {
      *
      * @param message le message de progression (jamais null).
      */
-    default void progression(String message) {
+    default void progress(String message) {
     }
 
     /**
@@ -112,7 +112,7 @@ public interface TaskContext {
      *
      * @return le message (jamais null).
      */
-    default String messageProgression() {
+    default String messageProgress() {
         return "";
     }
 }

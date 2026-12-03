@@ -51,23 +51,23 @@ public final class DebugKeyStore {
     static final String ALIAS = "forge-debug";
 
     /** Taille de la clé RSA générée (2048 bits, minimum courant d'apksig). */
-    private static final int TAILLE_RSA = 2048;
+    private static final int SIZE_RSA = 2048;
 
     /** Validité du certificat de débogage (30 ans, comme -validity 10950). */
-    private static final int ANNÉES_VALIDITÉ = 30;
+    private static final int YEARS_VALIDITY = 30;
 
     /** Magie du conteneur Forge (une version, un format). */
-    private static final byte[] MAGIE = "FORGEDEBUG1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MAGIC = "FORGEDEBUG1".getBytes(StandardCharsets.US_ASCII);
 
-    private final Path répertoireForge;
+    private final Path directoryForge;
 
     /**
      * Crée le gestionnaire de clé de débogage d'un projet.
      *
      * @param répertoireForge répertoire {@code .forge} du projet.
      */
-    public DebugKeyStore(Path répertoireForge) {
-        this.répertoireForge = répertoireForge;
+    public DebugKeyStore(Path directoryForge) {
+        this.directoryForge = directoryForge;
     }
 
     /**
@@ -77,16 +77,16 @@ public final class DebugKeyStore {
      * @throws IOException si aucun magasin n'est lisible et que la génération
      *                     ou l'écriture échoue.
      */
-    public Clé chargerOuGénérer() throws IOException {
-        Path forge = répertoireForge.resolve("debug-key.forge");
+    public Key loadOrGenerate() throws IOException {
+        Path forge = directoryForge.resolve("debug-key.forge");
         if (Files.isRegularFile(forge)) {
-            return lireConteneurForge(forge);
+            return readContainerForge(forge);
         }
-        Clé héritée = lireMagasinHérité();
-        if (héritée != null) {
-            return héritée;
+        Key inherited = readStoreInherited();
+        if (inherited != null) {
+            return inherited;
         }
-        return générer(forge);
+        return generate(forge);
     }
 
     // ---- Génération ---------------------------------------------------------
@@ -94,40 +94,40 @@ public final class DebugKeyStore {
     /**
      * Génère la paire et le certificat, puis les pose atomiquement.
      */
-    private Clé générer(Path cible) throws IOException {
+    private Key generate(Path target) throws IOException {
         try {
-            KeyPairGenerator générateur = KeyPairGenerator.getInstance("RSA");
-            générateur.initialize(TAILLE_RSA);
-            KeyPair paire = générateur.generateKeyPair();
-            Date maintenant = new Date();
-            X509Certificate certificat = CertificatAutoSigné.certificat(paire,
-                    CertificatAutoSigné.nomDébogage(),
-                    CertificatAutoSigné.série(new SecureRandom()), maintenant,
-                    new Date(maintenant.getTime()
-                            + TimeUnit.DAYS.toMillis(365) * ANNÉES_VALIDITÉ));
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(SIZE_RSA);
+            KeyPair pair = generator.generateKeyPair();
+            Date now = new Date();
+            X509Certificate certificate = SelfSignedCertificate.certificate(pair,
+                    SelfSignedCertificate.nameDebug(),
+                    SelfSignedCertificate.series(new SecureRandom()), now,
+                    new Date(now.getTime()
+                            + TimeUnit.DAYS.toMillis(365) * YEARS_VALIDITY));
 
-            Files.createDirectories(répertoireForge);
-            Path temporaire = cible.resolveSibling(cible.getFileName() + ".part");
-            try (DataOutputStream sortie = new DataOutputStream(
-                    Files.newOutputStream(temporaire))) {
-                sortie.write(MAGIE);
-                byte[] certificatDér = certificat.getEncoded();
-                sortie.writeInt(certificatDér.length);
-                sortie.write(certificatDér);
-                byte[] cléPkcs8 = paire.getPrivate().getEncoded();
-                sortie.writeInt(cléPkcs8.length);
-                sortie.write(cléPkcs8);
+            Files.createDirectories(directoryForge);
+            Path temporary = target.resolveSibling(target.getFileName() + ".part");
+            try (DataOutputStream exited = new DataOutputStream(
+                    Files.newOutputStream(temporary))) {
+                exited.write(MAGIC);
+                byte[] certificateDerived = certificate.getEncoded();
+                exited.writeInt(certificateDerived.length);
+                exited.write(certificateDerived);
+                byte[] keyPkcs8 = pair.getPrivate().getEncoded();
+                exited.writeInt(keyPkcs8.length);
+                exited.write(keyPkcs8);
             }
             try {
-                Files.move(temporaire, cible, StandardCopyOption.ATOMIC_MOVE,
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException pasAtomique) {
-                Files.move(temporaire, cible, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException stepAtomic) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
             }
-            restreindreAuxPropriétaire(cible);
-            return new Clé(paire.getPrivate(), certificat);
-        } catch (IOException echec) {
-            throw echec;
+            restrictAtOwner(target);
+            return new Key(pair.getPrivate(), certificate);
+        } catch (IOException failure) {
+            throw failure;
         } catch (Exception e) {
             throw new IOException("clé de débogage : " + e.getMessage(), e);
         }
@@ -140,11 +140,11 @@ public final class DebugKeyStore {
      * Sans système POSIX (Windows), le fichier reste soumis aux permissions du
      * répertoire utilisateur.
      */
-    private static void restreindreAuxPropriétaire(Path fichier) {
+    private static void restrictAtOwner(Path file) {
         try {
-            Files.setPosixFilePermissions(fichier,
+            Files.setPosixFilePermissions(file,
                     java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-        } catch (IOException | UnsupportedOperationException pasPosix) {
+        } catch (IOException | UnsupportedOperationException stepPosix) {
             // Système sans permissions POSIX : rien de plus à faire.
         }
     }
@@ -155,29 +155,29 @@ public final class DebugKeyStore {
      * Lit le conteneur Forge (magie, certificat DER, clé PKCS#8) — uniquement
      * des API publiques, lisibles sur JVM comme sur ART.
      */
-    private Clé lireConteneurForge(Path fichier) throws IOException {
-        try (DataInputStream entrée = new DataInputStream(
-                Files.newInputStream(fichier))) {
-            byte[] magie = new byte[MAGIE.length];
-            entrée.readFully(magie);
-            if (!java.util.Arrays.equals(magie, MAGIE)) {
+    private Key readContainerForge(Path file) throws IOException {
+        try (DataInputStream entered = new DataInputStream(
+                Files.newInputStream(file))) {
+            byte[] magic = new byte[MAGIC.length];
+            entered.readFully(magic);
+            if (!java.util.Arrays.equals(magic, MAGIC)) {
                 throw new IOException("magie du magasin de débogage inconnue : "
-                        + fichier + " — supprimez-le, il sera régénéré");
+                        + file + " — supprimez-le, il sera régénéré");
             }
-            byte[] certificatDér = new byte[entrée.readInt()];
-            entrée.readFully(certificatDér);
-            byte[] cléPkcs8 = new byte[entrée.readInt()];
-            entrée.readFully(cléPkcs8);
-            X509Certificate certificat = (X509Certificate) CertificateFactory
+            byte[] certificateDerived = new byte[entered.readInt()];
+            entered.readFully(certificateDerived);
+            byte[] keyPkcs8 = new byte[entered.readInt()];
+            entered.readFully(keyPkcs8);
+            X509Certificate certificate = (X509Certificate) CertificateFactory
                     .getInstance("X.509")
-                    .generateCertificate(new ByteArrayInputStream(certificatDér));
-            PrivateKey privée = KeyFactory.getInstance("RSA")
-                    .generatePrivate(new PKCS8EncodedKeySpec(cléPkcs8));
-            return new Clé(privée, certificat);
-        } catch (IOException echec) {
-            throw echec;
+                    .generateCertificate(new ByteArrayInputStream(certificateDerived));
+            PrivateKey priv = KeyFactory.getInstance("RSA")
+                    .generatePrivate(new PKCS8EncodedKeySpec(keyPkcs8));
+            return new Key(priv, certificate);
+        } catch (IOException failure) {
+            throw failure;
         } catch (Exception e) {
-            throw new IOException("magasin de clé de débogage corrompu : " + fichier
+            throw new IOException("magasin de clé de débogage corrompu : " + file
                     + " — supprimez-le, il sera régénéré (" + e.getMessage() + ")", e);
         }
     }
@@ -188,29 +188,29 @@ public final class DebugKeyStore {
      * PBES2 modernes — la méthode rend alors {@code null} et une nouvelle clé
      * est générée au format Forge).
      */
-    private Clé lireMagasinHérité() {
-        Path p12 = répertoireForge.resolve("debug-key.p12");
+    private Key readStoreInherited() {
+        Path p12 = directoryForge.resolve("debug-key.p12");
         if (!Files.isRegularFile(p12)) {
             return null;
         }
         try {
             KeyStore pkcs12 = KeyStore.getInstance("PKCS12");
-            try (var entrée = Files.newInputStream(p12)) {
-                pkcs12.load(entrée, "forge-debug".toCharArray());
+            try (var entered = Files.newInputStream(p12)) {
+                pkcs12.load(entered, "forge-debug".toCharArray());
             }
-            PrivateKey privée = (PrivateKey) pkcs12.getKey(ALIAS,
+            PrivateKey priv = (PrivateKey) pkcs12.getKey(ALIAS,
                     "forge-debug".toCharArray());
-            X509Certificate certificat = (X509Certificate) pkcs12.getCertificate(ALIAS);
-            if (privée == null || certificat == null) {
+            X509Certificate certificate = (X509Certificate) pkcs12.getCertificate(ALIAS);
+            if (priv == null || certificate == null) {
                 return null;
             }
-            return new Clé(privée, certificat);
-        } catch (Exception illisibleSurCettePlateForme) {
+            return new Key(priv, certificate);
+        } catch (Exception unreadableOnFlatShape) {
             return null; // Pas de clé héritée exploitable : génération neuve.
         }
     }
 
     /** Une clé de signature avec son certificat. */
-    public record Clé(PrivateKey privée, X509Certificate certificat) {
+    public record Key(PrivateKey priv, X509Certificate certificate) {
     }
 }

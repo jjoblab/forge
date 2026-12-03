@@ -37,23 +37,23 @@ public final class TaskFingerprints {
      *                               traiter la tâche comme périmée — jamais l'inverse).
      */
     public static String compute(TaskIO io, Path projectRoot) {
-        MessageDigest digest = nouveauDigest();
-        maj(digest, "version", io.taskVersion());
+        MessageDigest digest = newDigest();
+        uppercase(digest, "version", io.taskVersion());
 
         // Propriétés : ordre déterministe (tri par clé).
         Map<String, String> proprieties = new TreeMap<>(io.properties());
         for (Map.Entry<String, String> entry : proprieties.entrySet()) {
-            maj(digest, "prop:" + entry.getKey(), entry.getValue());
+            uppercase(digest, "prop:" + entry.getKey(), entry.getValue());
         }
 
         // Fichiers d'entrée : chemin normalisé + contenu.
-        for (Path fichier : io.inputFiles()) {
-            hasherFichier(digest, "file", resoudre(fichier, projectRoot));
+        for (Path file : io.inputFiles()) {
+            hashFile(digest, "file", resolve(file, projectRoot));
         }
         // Répertoires d'entrée : parcours trié, chemin relatif + contenu de chaque
         // fichier régulier (pas de lien symbolique : refus explicite, constat C-12).
-        for (Path repertoire : io.inputDirs()) {
-            hasherRepertoire(digest, resoudre(repertoire, projectRoot));
+        for (Path directory : io.inputDirs()) {
+            hashDirectory(digest, resolve(directory, projectRoot));
         }
         return hex(digest.digest());
     }
@@ -66,103 +66,103 @@ public final class TaskFingerprints {
      * @return {@code true} si toutes les sorties existent (ou aucune déclarée).
      */
     public static boolean outputsExist(TaskIO io, Path projectRoot) {
-        for (Path sortie : io.outputPaths()) {
-            if (!Files.exists(resoudre(sorte(sortie), projectRoot))) {
+        for (Path exited : io.outputPaths()) {
+            if (!Files.exists(resolve(kind(exited), projectRoot))) {
                 return false;
             }
         }
         return true;
     }
 
-    private static Path sorte(Path sortie) {
-        return sortie;
+    private static Path kind(Path exited) {
+        return exited;
     }
 
-    private static void hasherFichier(MessageDigest digest, String prefixe, Path fichier) {
-        if (Files.isSymbolicLink(fichier)) {
+    private static void hashFile(MessageDigest digest, String prefix, Path file) {
+        if (Files.isSymbolicLink(file)) {
             throw new IllegalStateException(
-                    "Lien symbolique refusé dans les entrées : " + fichier
+                    "Lien symbolique refusé dans les entrées : " + file
                             + " (remplacez-le par un fichier réel)");
         }
-        if (!Files.exists(fichier)) {
+        if (!Files.exists(file)) {
             // Entrée absente : empreinte du vide — la tâche reste valide (fichier
             // optionnel) mais l'ajout du fichier changera l'empreinte.
-            maj(digest, prefixe + ":" + normaliser(fichier), "\u0000absent");
+            uppercase(digest, prefix + ":" + normalize(file), "\u0000absent");
             return;
         }
-        if (Files.isDirectory(fichier)) {
+        if (Files.isDirectory(file)) {
             // Répertoire déclaré comme fichier (rapport appareil v0.2.22 :
             // « Entrée non régulière » sur le répertoire de dex de packageApk) :
             // haché RÉCURSIVEMENT plutôt que refusé — une mauvaise déclaration ne
             // doit pas priver la tâche de son statut À JOUR.
-            hasherRepertoire(digest, fichier);
+            hashDirectory(digest, file);
             return;
         }
-        if (!Files.isRegularFile(fichier)) {
-            throw new IllegalStateException("Entrée non régulière : " + fichier);
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalStateException("Entrée non régulière : " + file);
         }
-        maj(digest, prefixe + ":" + normaliser(fichier), digestFichier(fichier));
+        uppercase(digest, prefix + ":" + normalize(file), digestFile(file));
     }
 
-    private static void hasherRepertoire(MessageDigest digest, Path repertoire) {
-        if (!Files.exists(repertoire)) {
-            maj(digest, "dir:" + normaliser(repertoire), "\u0000absent");
+    private static void hashDirectory(MessageDigest digest, Path directory) {
+        if (!Files.exists(directory)) {
+            uppercase(digest, "dir:" + normalize(directory), "\u0000absent");
             return;
         }
-        List<Path> fichiers = new ArrayList<>();
-        try (var chemins = Files.walk(repertoire)) {
-            chemins.filter(Files::isRegularFile).forEach(fichiers::add);
+        List<Path> files = new ArrayList<>();
+        try (var paths = Files.walk(directory)) {
+            paths.filter(Files::isRegularFile).forEach(files::add);
         } catch (IOException ioError) {
             throw new IllegalStateException("Répertoire d'entrée illisible : "
-                    + repertoire + " (" + ioError.getMessage() + ")");
+                    + directory + " (" + ioError.getMessage() + ")");
         }
         // Ordre déterministe : tri par chemin relatif.
-        fichiers.sort((a, b) -> repertoire.relativize(a).toString()
-                .compareTo(repertoire.relativize(b).toString()));
-        for (Path fichier : fichiers) {
-            if (Files.isSymbolicLink(fichier)) {
+        files.sort((a, b) -> directory.relativize(a).toString()
+                .compareTo(directory.relativize(b).toString()));
+        for (Path file : files) {
+            if (Files.isSymbolicLink(file)) {
                 throw new IllegalStateException(
-                        "Lien symbolique refusé dans les entrées : " + fichier);
+                        "Lien symbolique refusé dans les entrées : " + file);
             }
-            maj(digest, "dir:" + normaliser(repertoire),
-                    repertoire.relativize(fichier) + ":" + digestFichier(fichier));
+            uppercase(digest, "dir:" + normalize(directory),
+                    directory.relativize(file) + ":" + digestFile(file));
         }
     }
 
-    private static String digestFichier(Path fichier) {
+    private static String digestFile(Path file) {
         try {
-            MessageDigest digest = nouveauDigest();
-            try (var entree = Files.newInputStream(fichier)) {
-                byte[] tampon = new byte[64 * 1024];
-                int lus;
-                while ((lus = entree.read(tampon)) >= 0) {
-                    digest.update(tampon, 0, lus);
+            MessageDigest digest = newDigest();
+            try (var entry = Files.newInputStream(file)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = entry.read(buffer)) >= 0) {
+                    digest.update(buffer, 0, read);
                 }
             }
             return hex(digest.digest());
-        } catch (IOException illisible) {
+        } catch (IOException unreadable) {
             // Constat C-4 : jamais de digest silencieusement vide sur erreur de lecture.
-            throw new IllegalStateException("Fichier d'entrée illisible : " + fichier
-                    + " (" + illisible.getMessage() + ")");
+            throw new IllegalStateException("Fichier d'entrée illisible : " + file
+                    + " (" + unreadable.getMessage() + ")");
         }
     }
 
-    private static Path resoudre(Path chemin, Path projectRoot) {
-        return chemin.isAbsolute() ? chemin : projectRoot.resolve(chemin);
+    private static Path resolve(Path path, Path projectRoot) {
+        return path.isAbsolute() ? path : projectRoot.resolve(path);
     }
 
-    private static String normaliser(Path chemin) {
-        return chemin.toString().replace('\\', '/');
+    private static String normalize(Path path) {
+        return path.toString().replace('\\', '/');
     }
 
-    private static void maj(MessageDigest digest, String cle, String valeur) {
-        digest.update(cle.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    private static void uppercase(MessageDigest digest, String key, String value) {
+        digest.update(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         digest.update((byte) 0x1F);
-        digest.update(valeur.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        digest.update(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         digest.update((byte) 0x1E);
     }
 
-    private static MessageDigest nouveauDigest() {
+    private static MessageDigest newDigest() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (java.security.NoSuchAlgorithmException impossible) {
@@ -170,12 +170,12 @@ public final class TaskFingerprints {
         }
     }
 
-    private static String hex(byte[] octets) {
-        StringBuilder texte = new StringBuilder(octets.length * 2);
-        for (byte octet : octets) {
-            texte.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            texte.append(Character.forDigit(octet & 0xF, 16));
+    private static String hex(byte[] bytes) {
+        StringBuilder text = new StringBuilder(bytes.length * 2);
+        for (byte octet : bytes) {
+            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
+            text.append(Character.forDigit(octet & 0xF, 16));
         }
-        return texte.toString();
+        return text.toString();
     }
 }

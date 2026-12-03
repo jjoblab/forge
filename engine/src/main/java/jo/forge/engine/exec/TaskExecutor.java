@@ -3,7 +3,7 @@ package jo.forge.engine.exec;
 import jo.forge.api.BuildEvent;
 import jo.forge.api.FrameType;
 import jo.forge.engine.diag.Diagnostic;
-import jo.forge.engine.diag.MessagesErreursGraves;
+import jo.forge.engine.diag.SevereErrorMessages;
 import jo.forge.engine.graph.TaskGraph;
 import jo.forge.engine.tasks.CancellationFlag;
 import jo.forge.engine.tasks.Task;
@@ -84,7 +84,7 @@ public final class TaskExecutor {
                         UpToDateOracle oracle, int parallelism,
                         java.nio.file.Path projectRoot) {
         this(graph, events, cancellation, oracle, parallelism, projectRoot,
-                PÉRIODE_PULSATION_MS);
+                PERIOD_HEARTBEAT_MS);
     }
 
     /**
@@ -101,21 +101,21 @@ public final class TaskExecutor {
      */
     TaskExecutor(TaskGraph graph, BuildEvents events, CancellationFlag cancellation,
                  UpToDateOracle oracle, int parallelism,
-                 java.nio.file.Path projectRoot, long périodePulsationMs) {
+                 java.nio.file.Path projectRoot, long periodHeartbeatMs) {
         this.graph = graph;
         this.events = events;
         this.cancellation = cancellation;
         this.oracle = oracle == null ? UpToDateOracle.ALWAYS_RUN : oracle;
         this.parallelism = Math.max(1, Math.min(parallelism, MAX_HARD_PARALLELISM));
         this.projectRoot = java.util.Objects.requireNonNull(projectRoot, "projectRoot");
-        this.périodePulsationMs = Math.max(1, périodePulsationMs);
+        this.periodHeartbeatMs = Math.max(1, periodHeartbeatMs);
     }
 
     /** Période de la pulsation des tâches longues (décision D-17), en millisecondes. */
-    static final long PÉRIODE_PULSATION_MS = 30_000;
+    static final long PERIOD_HEARTBEAT_MS = 30000;
 
     /** Période effective de la pulsation (30 s, raccourcie par les tests). */
-    private final long périodePulsationMs;
+    private final long periodHeartbeatMs;
 
     /**
      * Exécute le graphe entier et produit le résultat du build.
@@ -128,20 +128,20 @@ public final class TaskExecutor {
      */
     public BuildResult execute() {
         String buildId = events.buildId();
-        long debut = System.currentTimeMillis();
+        long start = System.currentTimeMillis();
         // ConcurrentHashMap OBLIGATOIRE : les terminaisons de tâches (et donc les
         // décréments) se produisent en parallèle sur le pool — un HashMap simple se
         // corromprait (double soumission ou tâche jamais soumise, selon la course).
-        Map<String, Integer> restantes = new java.util.concurrent.ConcurrentHashMap<>();
+        Map<String, Integer> remaining = new java.util.concurrent.ConcurrentHashMap<>();
         // dependants : construit ici, uniquement LU ensuite (publication sûre par la
         // création des threads du pool).
-        Map<String, List<String>> dependants = new HashMap<>();
+        Map<String, List<String>> dependents = new HashMap<>();
         // Noms des tâches déjà terminées (idempotence de terminer, filet de sécurité).
-        Set<String> terminées = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        Set<String> finished = java.util.concurrent.ConcurrentHashMap.newKeySet();
         for (Task task : graph.allTasks()) {
-            restantes.put(task.name(), task.dependencies().size());
-            for (String dependance : task.dependencies()) {
-                dependants.computeIfAbsent(dependance, k -> new ArrayList<>())
+            remaining.put(task.name(), task.dependencies().size());
+            for (String dependency : task.dependencies()) {
+                dependents.computeIfAbsent(dependency, k -> new ArrayList<>())
                         .add(task.name());
             }
         }
@@ -152,47 +152,47 @@ public final class TaskExecutor {
                     thread.setDaemon(true);
                     return thread;
                 });
-        Phaser enCours = new Phaser(1); // Le thread orchestrateur compte pour un.
-        AtomicInteger terminees = new AtomicInteger();
-        AtomicInteger bloquables = new AtomicInteger(); // Sautées par blocage transitif.
+        Phaser inProgress = new Phaser(1); // Le thread orchestrateur compte pour un.
+        AtomicInteger finishedCount = new AtomicInteger();
+        AtomicInteger blockable = new AtomicInteger(); // Sautées par blocage transitif.
         // Constat B-1 : les tâches bloquées transitivement peuvent être atteintes par
         // PLUSIEURS chemins d'échec (un losange dont les deux branches échouent) — sans
         // garde, elles étaient comptées et notifiées une fois PAR chemin : événements
         // SKIPPED en double, décompte final faux, progression au-delà du total et coût
         // potentiellement exponentiel de la cascade sur les graphes denses.
-        Set<String> bloquées = java.util.concurrent.ConcurrentHashMap.newKeySet();
-        CompteurIssues issues = new CompteurIssues();
+        Set<String> blocked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        CounterIssues issues = new CounterIssues();
 
         // Pulsation (D-17) : les tâches EN COURS d'exécution sont inscrites ici
         // (nom → contexte + début) ; le chien de garde ci-dessous émet, au plus toutes
         // les 30 s, une pulsation par tâche inscrite — une tâche longue n'est jamais
         // muette, et son dernier message de progression voyage avec.
-        Map<String, TâchePulsée> tâchesEnCours =
+        Map<String, TaskPulsed> tasksInProgress =
                 new java.util.concurrent.ConcurrentHashMap<>();
-        java.util.concurrent.ScheduledExecutorService pulsateur =
+        java.util.concurrent.ScheduledExecutorService heartbeat =
                 java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
                         runnable -> {
                             Thread thread = new Thread(runnable, "forge-pulsation");
                             thread.setDaemon(true);
                             return thread;
                         });
-        java.util.concurrent.ScheduledFuture<?> battement = pulsateur.scheduleAtFixedRate(
+        java.util.concurrent.ScheduledFuture<?> heartbeatHandle = heartbeat.scheduleAtFixedRate(
                 () -> {
-                    long maintenant = System.currentTimeMillis();
-                    for (Map.Entry<String, TâchePulsée> inscription
-                            : tâchesEnCours.entrySet()) {
-                        TâchePulsée pulsée = inscription.getValue();
+                    long now = System.currentTimeMillis();
+                    for (Map.Entry<String, TaskPulsed> registration
+                            : tasksInProgress.entrySet()) {
+                        TaskPulsed pulsed = registration.getValue();
                         try {
-                            events.pulsation(inscription.getKey(),
-                                    pulsée.contexte().messageProgression(),
-                                    maintenant - pulsée.début());
-                        } catch (Throwable puitsEnPanne) {
+                            events.heartbeat(registration.getKey(),
+                                    pulsed.context().messageProgress(),
+                                    now - pulsed.start());
+                        } catch (Throwable sinkInFailure) {
                             // Le puits d'événements est en panne : la pulsation est un
                             // confort, jamais une obligation — le build continue.
                         }
                     }
                 },
-                périodePulsationMs, périodePulsationMs,
+                periodHeartbeatMs, periodHeartbeatMs,
                 java.util.concurrent.TimeUnit.MILLISECONDS);
 
         // Racines : déterminées AVANT tout démarrage du pool, depuis les dépendances
@@ -200,63 +200,63 @@ public final class TaskExecutor {
         // terminaisons) : une racine rapide pourrait décrémenter une tâche à zéro
         // pendant le balayage et provoquer une double soumission (course réelle,
         // corrigée à l'étape 9).
-        List<Task> racines = graph.allTasks().stream()
+        List<Task> roots = graph.allTasks().stream()
                 .filter(task -> task.dependencies().isEmpty()).toList();
         try {
-            for (Task task : racines) {
-                soumettre(task, pool, enCours, restantes, dependants, terminees,
-                        bloquables, terminées, bloquées, issues, tâchesEnCours);
+            for (Task task : roots) {
+                soumettre(task, pool, inProgress, remaining, dependents, finishedCount,
+                        blockable, finished, blocked, issues, tasksInProgress);
             }
             // Attendre la fin de toutes les soumissions (et des cascades).
-            enCours.arriveAndAwaitAdvance();
+            inProgress.arriveAndAwaitAdvance();
             // Filet final (constat B-2) : toute tâche restée sans issue — la course
             // « annulation posée entre le succès d'une dépendance et la soumission du
             // dépendant » est la seule fenêtre connue — est dite SAUTÉE : aucune tâche
             // ne reste « en attente » à jamais dans l'interface, et le décompte final
             // couvre tout le graphe.
             for (Task task : graph.allTasks()) {
-                if (terminées.contains(task.name())
-                        || !bloquées.add(task.name())) {
+                if (finished.contains(task.name())
+                        || !blocked.add(task.name())) {
                     continue;
                 }
-                bloquables.incrementAndGet();
-                issues.compter(BuildEvent.TaskState.SKIPPED);
+                blockable.incrementAndGet();
+                issues.count(BuildEvent.TaskState.SKIPPED);
                 try {
                     events.taskState(new BuildEvent.TaskStateEvent(buildId,
                             System.currentTimeMillis(), task.name(),
                             BuildEvent.TaskState.SKIPPED, 0));
-                } catch (Throwable puitsEnPanne) {
+                } catch (Throwable sinkInFailure) {
                     // Le puits est en panne : le comptage reste notre seule obligation.
                 }
             }
-            if (bloquables.get() > 0) {
-                events.progress(graph.size(), terminees.get() + bloquables.get());
+            if (blockable.get() > 0) {
+                events.progress(graph.size(), finishedCount.get() + blockable.get());
             }
         } finally {
-            battement.cancel(false);
-            pulsateur.shutdownNow();
+            heartbeatHandle.cancel(false);
+            heartbeat.shutdownNow();
             pool.shutdownNow();
         }
 
-        boolean annule = cancellation.isCancelled();
-        boolean succes = !annule
-                && terminees.get() + bloquables.get() == graph.size()
-                && events.dernierEchec() == null;
-        String tacheFautive = events.dernierEchec();
+        boolean cancelled = cancellation.isCancelled();
+        boolean success = !cancelled
+                && finishedCount.get() + blockable.get() == graph.size()
+                && events.lastFailure() == null;
+        String taskFaulty = events.lastFailure();
         // R3 (constat L-4) : le message de synthèse ne RÉPÈTE plus le verdict —
         // la nature de la fin (réussite, échec, annulation) vit dans les champs
         // TYPÉS (success, failedTask, cancelled), la ligne de verdict la compose
         // une seule fois, le message porte le décompte seul.
-        String message = issues.résumé();
+        String message = issues.summary();
         events.buildFinished(new BuildEvent.BuildFinished(buildId,
-                System.currentTimeMillis(), succes, tacheFautive,
-                System.currentTimeMillis() - debut, message, annule));
-        return new BuildResult(succesBuild(annule, succes), tacheFautive,
-                System.currentTimeMillis() - debut, annule);
+                System.currentTimeMillis(), success, taskFaulty,
+                System.currentTimeMillis() - start, message, cancelled));
+        return new BuildResult(successBuild(cancelled, success), taskFaulty,
+                System.currentTimeMillis() - start, cancelled);
     }
 
-    private boolean succesBuild(boolean annule, boolean succes) {
-        return succes && !annule;
+    private boolean successBuild(boolean cancelled, boolean success) {
+        return success && !cancelled;
     }
 
     /**
@@ -270,23 +270,23 @@ public final class TaskExecutor {
      * diagnostic (flocons constatés en CI : tâches « jamais soumises », build
      * prématurément terminé sans tâche fautive).</p>
      */
-    private void soumettre(Task task, ExecutorService pool, Phaser enCours,
-                           Map<String, Integer> restantes,
-                           Map<String, List<String>> dependants,
-                           AtomicInteger terminees, AtomicInteger bloquables,
-                           Set<String> terminées, Set<String> bloquées,
-                           CompteurIssues issues,
-                           Map<String, TâchePulsée> tâchesEnCours) {
-        enCours.register();
+    private void soumettre(Task task, ExecutorService pool, Phaser inProgress,
+                           Map<String, Integer> remaining,
+                           Map<String, List<String>> dependents,
+                           AtomicInteger finishedCount, AtomicInteger blockable,
+                           Set<String> finished, Set<String> blocked,
+                           CounterIssues issues,
+                           Map<String, TaskPulsed> tasksInProgress) {
+        inProgress.register();
         pool.submit(() -> {
             try {
-                executerUne(task, restantes, dependants, pool, enCours, terminees,
-                        bloquables, terminées, bloquées, issues, tâchesEnCours);
-            } catch (Throwable fuite) {
-                échecImprévu(task, fuite, restantes, dependants, pool, enCours,
-                        terminees, bloquables, terminées, bloquées, issues, tâchesEnCours);
+                execute(task, remaining, dependents, pool, inProgress, finishedCount,
+                        blockable, finished, blocked, issues, tasksInProgress);
+            } catch (Throwable leak) {
+                failureUnexpected(task, leak, remaining, dependents, pool, inProgress,
+                        finishedCount, blockable, finished, blocked, issues, tasksInProgress);
             } finally {
-                enCours.arriveAndDeregister();
+                inProgress.arriveAndDeregister();
             }
         });
     }
@@ -296,137 +296,137 @@ public final class TaskExecutor {
      * protégées échoue PROPREMENT — état FAILED, tâche fautive enregistrée,
      * dépendants bloqués, comptage exact.
      */
-    private void échecImprévu(Task task, Throwable fuite, Map<String, Integer> restantes,
-                              Map<String, List<String>> dependants, ExecutorService pool,
-                              Phaser enCours, AtomicInteger terminees,
-                              AtomicInteger bloquables, Set<String> terminées,
-                              Set<String> bloquées, CompteurIssues issues,
-                              Map<String, TâchePulsée> tâchesEnCours) {
-        String cause = fuite.getMessage() == null
-                ? fuite.getClass().getSimpleName() : fuite.getMessage();
-        List<String> pile = stackOf(fuite);
-        issues.compter(BuildEvent.TaskState.FAILED);
+    private void failureUnexpected(Task task, Throwable leak, Map<String, Integer> remaining,
+                              Map<String, List<String>> dependents, ExecutorService pool,
+                              Phaser inProgress, AtomicInteger finishedCount,
+                              AtomicInteger blockable, Set<String> finished,
+                              Set<String> blocked, CounterIssues issues,
+                              Map<String, TaskPulsed> tasksInProgress) {
+        String cause = leak.getMessage() == null
+                ? leak.getClass().getSimpleName() : leak.getMessage();
+        List<String> stack = stackOf(leak);
+        issues.count(BuildEvent.TaskState.FAILED);
         try {
-            events.tacheEchouee(task.name());
-            events.failureStack(task.name(), pile);
+            events.taskFailed(task.name());
+            events.failureStack(task.name(), stack);
             events.taskState(new BuildEvent.TaskStateEvent(events.buildId(),
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, 0));
             events.log(BuildEvent.LogEvent.LogLevel.ERROR,
                     "Erreur non attrapée dans " + task.name() + " ("
-                            + fuite.getClass().getSimpleName() + ") : " + cause);
-        } catch (Throwable puitsEnPanne) {
+                            + leak.getClass().getSimpleName() + ") : " + cause);
+        } catch (Throwable sinkInFailure) {
             // Le puits d'événements est lui-même écroulé : la comptabilité ci-dessous
             // reste notre seule obligation.
         }
-        terminer(task, restantes, dependants, pool, enCours, terminees, bloquables,
-                terminées, bloquées, issues, tâchesEnCours, false);
+        finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
+                finished, blocked, issues, tasksInProgress, false);
     }
 
     /**
      * Exécute une tâche puis propage l'effet à ses dépendants.
      */
-    private void executerUne(Task task, Map<String, Integer> restantes,
-                             Map<String, List<String>> dependants, ExecutorService pool,
-                             Phaser enCours, AtomicInteger terminees,
-                             AtomicInteger bloquables, Set<String> terminées,
-                             Set<String> bloquées, CompteurIssues issues,
-                             Map<String, TâchePulsée> tâchesEnCours) {
+    private void execute(Task task, Map<String, Integer> remaining,
+                             Map<String, List<String>> dependents, ExecutorService pool,
+                             Phaser inProgress, AtomicInteger finishedCount,
+                             AtomicInteger blockable, Set<String> finished,
+                             Set<String> blocked, CounterIssues issues,
+                             Map<String, TaskPulsed> tasksInProgress) {
         String buildId = events.buildId();
         // Annulation posée avant le tour de cette tâche : saut silencieux.
         if (cancellation.isCancelled()) {
-            issues.compter(BuildEvent.TaskState.SKIPPED);
+            issues.count(BuildEvent.TaskState.SKIPPED);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.SKIPPED, 0));
-            terminer(task, restantes, dependants, pool, enCours, terminees, bloquables,
-                    terminées, bloquées, issues, tâchesEnCours, false);
+            finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
+                    finished, blocked, issues, tasksInProgress, false);
             return;
         }
 
         // Oracle d'up-to-date : rien à faire si les entrées n'ont pas changé.
         if (oracle.isUpToDate(task)) {
-            issues.compter(BuildEvent.TaskState.UP_TO_DATE);
+            issues.count(BuildEvent.TaskState.UP_TO_DATE);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.UP_TO_DATE, 0));
-            terminer(task, restantes, dependants, pool, enCours, terminees, bloquables,
-                    terminées, bloquées, issues, tâchesEnCours, true);
+            finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
+                    finished, blocked, issues, tasksInProgress, true);
             return;
         }
 
-        long debut = System.currentTimeMillis();
+        long start = System.currentTimeMillis();
         // L'émission STARTED et l'inscription au jeton vivent DANS la zone protégée :
         // une erreur grave (mémoire saturée au moment de la construction de
         // l'événement, puits en panne) est convertie en échec propre, pas en perte
         // silencieuse de la tâche.
-        ContexteTache contexte = new ContexteTache(task, events, cancellation, projectRoot);
-        tâchesEnCours.put(task.name(), new TâchePulsée(contexte, debut));
+        ContextTask context = new ContextTask(task, events, cancellation, projectRoot);
+        tasksInProgress.put(task.name(), new TaskPulsed(context, start));
         try {
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.STARTED, 0));
             // Inscription pour l'interruption immédiate à l'annulation (décision D-08).
             cancellation.registerCurrent();
-            task.execute(contexte);
+            task.execute(context);
             if (cancellation.isCancelled()) {
                 // Réussie mais annulation demandée pendant l'exécution : annulée.
                 throw new TaskCancelledException("annulation pendant l'exécution");
             }
             oracle.recordSuccess(task);
-            BuildEvent.TaskState étatFinal = contexte.depuisCache()
+            BuildEvent.TaskState stateFinal = context.sinceCache()
                     ? BuildEvent.TaskState.FROM_CACHE
                     : BuildEvent.TaskState.SUCCEEDED;
-            issues.compter(étatFinal);
+            issues.count(stateFinal);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
-                    System.currentTimeMillis(), task.name(), étatFinal,
-                    System.currentTimeMillis() - debut));
-            terminer(task, restantes, dependants, pool, enCours, terminees, bloquables,
-                    terminées, bloquées, issues, tâchesEnCours, true);
-        } catch (TaskCancelledException annulation) {
-            issues.compter(BuildEvent.TaskState.FAILED);
+                    System.currentTimeMillis(), task.name(), stateFinal,
+                    System.currentTimeMillis() - start));
+            finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
+                    finished, blocked, issues, tasksInProgress, true);
+        } catch (TaskCancelledException cancellation) {
+            issues.count(BuildEvent.TaskState.FAILED);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
-                    BuildEvent.TaskState.FAILED, System.currentTimeMillis() - debut));
+                    BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
             events.log(BuildEvent.LogEvent.LogLevel.INFO,
                     "Tâche " + task.name() + " annulée");
-            terminer(task, restantes, dependants, pool, enCours, terminees, bloquables,
-                    terminées, bloquées, issues, tâchesEnCours, false);
-        } catch (Exception echec) {
-            String cause = echec.getMessage() == null
-                    ? echec.getClass().getSimpleName() : echec.getMessage();
-            List<String> pile = stackOf(echec);
-            issues.compter(BuildEvent.TaskState.FAILED);
-            events.tacheEchouee(task.name());
-            events.failureStack(task.name(), pile);
+            finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
+                    finished, blocked, issues, tasksInProgress, false);
+        } catch (Exception failure) {
+            String cause = failure.getMessage() == null
+                    ? failure.getClass().getSimpleName() : failure.getMessage();
+            List<String> stack = stackOf(failure);
+            issues.count(BuildEvent.TaskState.FAILED);
+            events.taskFailed(task.name());
+            events.failureStack(task.name(), stack);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
-                    BuildEvent.TaskState.FAILED, System.currentTimeMillis() - debut));
+                    BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
             events.log(BuildEvent.LogEvent.LogLevel.ERROR,
                     "Échec de " + task.name() + " : " + cause);
-            terminer(task, restantes, dependants, pool, enCours, terminees, bloquables,
-                    terminées, bloquées, issues, tâchesEnCours, false);
-        } catch (java.lang.Error erreurGrave) {
+            finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
+                    finished, blocked, issues, tasksInProgress, false);
+        } catch (java.lang.Error errorSevere) {
             // Un Error ne doit JAMAIS rompre le comptage silencieusement : la tâche
             // échoue proprement, la cause est journalisée ET diagnostiquée, le build
             // se termine avec un message honnête — la mémoire n'est qu'UNE cause
             // possible (correctif v0.2.6 : un LinkageError n'est pas un manque de
             // mémoire ; le crash ECJ sur ART s'affichait sous un faux diagnostic et
             // le rapport n'avait aucun diagnostic structuré).
-            String message = MessagesErreursGraves.pour(erreurGrave, task.name());
-            List<String> pile = stackOf(erreurGrave);
-            issues.compter(BuildEvent.TaskState.FAILED);
-            events.tacheEchouee(task.name());
-            events.failureStack(task.name(), pile);
+            String message = SevereErrorMessages.pour(errorSevere, task.name());
+            List<String> stack = stackOf(errorSevere);
+            issues.count(BuildEvent.TaskState.FAILED);
+            events.taskFailed(task.name());
+            events.failureStack(task.name(), stack);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
-                    BuildEvent.TaskState.FAILED, System.currentTimeMillis() - debut));
+                    BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
             events.log(BuildEvent.LogEvent.LogLevel.ERROR, message);
             events.diagnostic(Diagnostic.error(task.name(), message));
-            terminer(task, restantes, dependants, pool, enCours, terminees, bloquables,
-                    terminées, bloquées, issues, tâchesEnCours, false);
+            finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
+                    finished, blocked, issues, tasksInProgress, false);
         } finally {
-            tâchesEnCours.remove(task.name());
+            tasksInProgress.remove(task.name());
             cancellation.unregisterCurrent();
         }
     }
@@ -438,53 +438,53 @@ public final class TaskExecutor {
      * dépendants qu'une seule fois, quels que soient les chemins d'erreur
      * parcourus (filet de sécurité compris).</p>
      */
-    private void terminer(Task task, Map<String, Integer> restantes,
-                          Map<String, List<String>> dependants, ExecutorService pool,
-                          Phaser enCours, AtomicInteger terminees,
-                          AtomicInteger bloquables, Set<String> terminées,
-                          Set<String> bloquées, CompteurIssues issues,
-                          Map<String, TâchePulsée> tâchesEnCours,
-                          boolean reussie) {
-        if (!terminées.add(task.name())) {
+    private void finish(Task task, Map<String, Integer> remaining,
+                          Map<String, List<String>> dependents, ExecutorService pool,
+                          Phaser inProgress, AtomicInteger finishedCount,
+                          AtomicInteger blockable, Set<String> finished,
+                          Set<String> blocked, CounterIssues issues,
+                          Map<String, TaskPulsed> tasksInProgress,
+                          boolean succeeded) {
+        if (!finished.add(task.name())) {
             return; // Déjà terminée (double passage d'un chemin d'erreur) : ignorer.
         }
-        terminees.incrementAndGet();
-        events.progress(graph.size(), terminees.get() + bloquables.get());
-        for (String dependant : dependants.getOrDefault(task.name(), List.of())) {
-            if (!reussie) {
+        finishedCount.incrementAndGet();
+        events.progress(graph.size(), finishedCount.get() + blockable.get());
+        for (String dependent : dependents.getOrDefault(task.name(), List.of())) {
+            if (!succeeded) {
                 // Échec ou annulation : les dépendants sont bloqués transitivement —
                 // UNE seule fois chacun, quel que soit le nombre de chemins d'échec
                 // qui les atteignent (garde du constat B-1).
-                if (bloquées.add(dependant)) {
-                    bloquables.incrementAndGet();
-                    issues.compter(BuildEvent.TaskState.SKIPPED);
+                if (blocked.add(dependent)) {
+                    blockable.incrementAndGet();
+                    issues.count(BuildEvent.TaskState.SKIPPED);
                     events.taskState(new BuildEvent.TaskStateEvent(events.buildId(),
-                            System.currentTimeMillis(), dependant,
+                            System.currentTimeMillis(), dependent,
                             BuildEvent.TaskState.SKIPPED, 0));
                     // Cascade : les dépendants du dépendant sont bloqués aussi.
-                    terminerBloques(dependant, dependants, bloquables, issues, bloquées);
+                    finishBlocked(dependent, dependents, blockable, issues, blocked);
                 }
                 continue;
             }
-            int restant = restantes.merge(dependant, -1, Integer::sum);
-            if (restant == 0) {
+            int left = remaining.merge(dependent, -1, Integer::sum);
+            if (left == 0) {
                 if (cancellation.isCancelled()) {
                     // Constat B-2 : la tâche est prête mais l'annulation est posée —
                     // ni soumise (correct) ni laissée muette (le défaut) : elle est
                     // dite SAUTÉE, l'interface ne la garde pas « en attente » à jamais.
-                    if (bloquées.add(dependant)) {
-                        bloquables.incrementAndGet();
-                        issues.compter(BuildEvent.TaskState.SKIPPED);
+                    if (blocked.add(dependent)) {
+                        blockable.incrementAndGet();
+                        issues.count(BuildEvent.TaskState.SKIPPED);
                         events.taskState(new BuildEvent.TaskStateEvent(
                                 events.buildId(), System.currentTimeMillis(),
-                                dependant, BuildEvent.TaskState.SKIPPED, 0));
+                                dependent, BuildEvent.TaskState.SKIPPED, 0));
                         events.progress(graph.size(),
-                                terminees.get() + bloquables.get());
+                                finishedCount.get() + blockable.get());
                     }
                 } else {
-                    soumettre(graph.task(dependant), pool, enCours, restantes, dependants,
-                            terminees, bloquables, terminées, bloquées, issues,
-                            tâchesEnCours);
+                    soumettre(graph.task(dependent), pool, inProgress, remaining,
+                            dependents, finishedCount, blockable, finished, blocked,
+                            issues, tasksInProgress);
                 }
             }
         }
@@ -493,21 +493,21 @@ public final class TaskExecutor {
     /**
      * Marque bloquées (transitivement) les tâches qui dépendent d'une tâche bloquée.
      */
-    private void terminerBloques(String nom, Map<String, List<String>> dependants,
-                                 AtomicInteger bloquables, CompteurIssues issues,
-                                 Set<String> bloquées) {
-        for (String dependant : dependants.getOrDefault(nom, List.of())) {
+    private void finishBlocked(String name, Map<String, List<String>> dependents,
+                                 AtomicInteger blockable, CounterIssues issues,
+                                 Set<String> blocked) {
+        for (String dependent : dependents.getOrDefault(name, List.of())) {
             // Garde B-1 : chaque tâche bloquée est comptée et notifiée une seule fois,
             // même si plusieurs branches échouées y convergent.
-            if (!bloquées.add(dependant)) {
+            if (!blocked.add(dependent)) {
                 continue;
             }
-            bloquables.incrementAndGet();
-            issues.compter(BuildEvent.TaskState.SKIPPED);
+            blockable.incrementAndGet();
+            issues.count(BuildEvent.TaskState.SKIPPED);
             events.taskState(new BuildEvent.TaskStateEvent(events.buildId(),
-                    System.currentTimeMillis(), dependant,
+                    System.currentTimeMillis(), dependent,
                     BuildEvent.TaskState.SKIPPED, 0));
-            terminerBloques(dependant, dependants, bloquables, issues, bloquées);
+            finishBlocked(dependent, dependents, blockable, issues, blocked);
         }
     }
 
@@ -525,22 +525,22 @@ public final class TaskExecutor {
      * @param échec l'exception échappée.
      * @return les lignes, de la première à la cause racine.
      */
-    private static List<String> stackOf(Throwable échec) {
-        List<String> lignes = new ArrayList<>();
-        java.util.Set<Throwable> vues = java.util.Collections.newSetFromMap(
+    private static List<String> stackOf(Throwable failure) {
+        List<String> lines = new ArrayList<>();
+        java.util.Set<Throwable> views = java.util.Collections.newSetFromMap(
                 new java.util.IdentityHashMap<>());
-        boolean première = true;
-        for (Throwable courant = échec; courant != null && vues.add(courant);
-                courant = courant.getCause()) {
-            lignes.add((première ? "" : "Causé par : ")
-                    + courant.getClass().getName()
-                    + (courant.getMessage() == null ? "" : " : " + courant.getMessage()));
-            première = false;
-            for (StackTraceElement cadre : courant.getStackTrace()) {
-                lignes.add("    à " + cadre);
+        boolean first = true;
+        for (Throwable current = failure; current != null && views.add(current);
+                current = current.getCause()) {
+            lines.add((first ? "" : "Causé par : ")
+                    + current.getClass().getName()
+                    + (current.getMessage() == null ? "" : " : " + current.getMessage()));
+            first = false;
+            for (StackTraceElement frame : current.getStackTrace()) {
+                lines.add("    à " + frame);
             }
         }
-        return lignes;
+        return lines;
     }
 
     /** Puits des événements d'un build (tamponnés au nom de la tâche courante). */
@@ -588,14 +588,14 @@ public final class TaskExecutor {
          *
          * @return le nom, ou null.
          */
-        String dernierEchec();
+        String lastFailure();
 
         /**
          * Enregistre une tâche échouée (première seulement).
          *
          * @param taskName nom de la tâche.
          */
-        void tacheEchouee(String taskName);
+        void taskFailed(String taskName);
 
         /**
          * Émet un diagnostic structuré (erreur localisée, avertissement) — distinct du
@@ -612,7 +612,7 @@ public final class TaskExecutor {
          *
          * @param événement la progression du téléchargement.
          */
-        default void téléchargement(BuildEvent.DownloadEvent événement) {
+        default void download(BuildEvent.DownloadEvent event) {
         }
 
         /**
@@ -624,7 +624,7 @@ public final class TaskExecutor {
          * @param message   dernier message de progression (peut être vide).
          * @param elapsedMs temps écoulé depuis le début de la tâche.
          */
-        default void pulsation(String taskName, String message, long elapsedMs) {
+        default void heartbeat(String taskName, String message, long elapsedMs) {
         }
 
         /**
@@ -642,7 +642,7 @@ public final class TaskExecutor {
     }
 
     /** Une tâche inscrite à la pulsation : son contexte et son début. */
-    private record TâchePulsée(ContexteTache contexte, long début) {
+    private record TaskPulsed(ContextTask context, long start) {
     }
 
     /**
@@ -651,57 +651,57 @@ public final class TaskExecutor {
      * référence : les sautées ne sont pas actionnables, elles n'entrent pas dans
      * le compte des tâches utiles.
      */
-    static final class CompteurIssues {
+    static final class CounterIssues {
 
         private final java.util.Map<BuildEvent.TaskState, Integer> issues =
                 new java.util.concurrent.ConcurrentHashMap<>();
 
         /** Compte une issue (thread-safe). */
-        void compter(BuildEvent.TaskState état) {
-            issues.merge(état, 1, Integer::sum);
+        void count(BuildEvent.TaskState state) {
+            issues.merge(state, 1, Integer::sum);
         }
 
         /**
          * Le résumé lisible du décompte (ex. {@code 24 tâches : 5 exécutées,
          * 12 à jour, 2 du cache, 5 sautées}).
          */
-        String résumé() {
-            int exécutées = issues.getOrDefault(BuildEvent.TaskState.SUCCEEDED, 0);
-            int àJour = issues.getOrDefault(BuildEvent.TaskState.UP_TO_DATE, 0);
-            int duCache = issues.getOrDefault(BuildEvent.TaskState.FROM_CACHE, 0);
-            int échouées = issues.getOrDefault(BuildEvent.TaskState.FAILED, 0);
-            int sautées = issues.getOrDefault(BuildEvent.TaskState.SKIPPED, 0);
-            int actionnables = exécutées + àJour + duCache + échouées;
-            StringBuilder texte = new StringBuilder().append(actionnables).append(" tâche")
+        String summary() {
+            int executed = issues.getOrDefault(BuildEvent.TaskState.SUCCEEDED, 0);
+            int upToDate = issues.getOrDefault(BuildEvent.TaskState.UP_TO_DATE, 0);
+            int ofCache = issues.getOrDefault(BuildEvent.TaskState.FROM_CACHE, 0);
+            int failed = issues.getOrDefault(BuildEvent.TaskState.FAILED, 0);
+            int skipped = issues.getOrDefault(BuildEvent.TaskState.SKIPPED, 0);
+            int actionnables = executed + upToDate + ofCache + failed;
+            StringBuilder text = new StringBuilder().append(actionnables).append(" tâche")
                     .append(actionnables > 1 ? "s" : "").append(" : ");
             List<String> parties = new ArrayList<>();
-            if (exécutées > 0) {
-                parties.add(exécutées + " exécutée" + (exécutées > 1 ? "s" : ""));
+            if (executed > 0) {
+                parties.add(executed + " exécutée" + (executed > 1 ? "s" : ""));
             }
-            if (àJour > 0) {
-                parties.add(àJour + " à jour");
+            if (upToDate > 0) {
+                parties.add(upToDate + " à jour");
             }
-            if (duCache > 0) {
-                parties.add(duCache + " du cache");
+            if (ofCache > 0) {
+                parties.add(ofCache + " du cache");
             }
-            if (échouées > 0) {
-                parties.add(échouées + " échouée" + (échouées > 1 ? "s" : ""));
+            if (failed > 0) {
+                parties.add(failed + " échouée" + (failed > 1 ? "s" : ""));
             }
             if (parties.isEmpty()) {
-                texte.append("aucune");
+                text.append("aucune");
             } else {
-                texte.append(String.join(", ", parties));
+                text.append(String.join(", ", parties));
             }
-            if (sautées > 0) {
-                texte.append(", ").append(sautées).append(" sautée")
-                        .append(sautées > 1 ? "s" : "").append(" (non actionnables)");
+            if (skipped > 0) {
+                text.append(", ").append(skipped).append(" sautée")
+                        .append(skipped > 1 ? "s" : "").append(" (non actionnables)");
             }
-            return texte.toString();
+            return text.toString();
         }
     }
 
     /** Contexte d'exécution donné aux tâches (journal tamponné au nom de la tâche). */
-    private static final class ContexteTache implements TaskContext {
+    private static final class ContextTask implements TaskContext {
 
         private final Task task;
         private final BuildEvents events;
@@ -709,12 +709,12 @@ public final class TaskExecutor {
         private final java.nio.file.Path projectRoot;
 
         /** Posé par {@link #marquerDepuisCache()} pendant l'exécution de la tâche. */
-        private volatile boolean depuisCache;
+        private volatile boolean sinceCache;
 
         /** Dernier message de progression posé par la tâche (D-17). */
-        private volatile String messageProgression = "";
+        private volatile String messageProgress = "";
 
-        ContexteTache(Task task, BuildEvents events, CancellationFlag cancellation,
+        ContextTask(Task task, BuildEvents events, CancellationFlag cancellation,
                       java.nio.file.Path projectRoot) {
             this.task = task;
             this.events = events;
@@ -723,8 +723,8 @@ public final class TaskExecutor {
         }
 
         /** La tâche a-t-elle marqué qu'elle relisait un cache ? */
-        boolean depuisCache() {
-            return depuisCache;
+        boolean sinceCache() {
+            return sinceCache;
         }
 
         @Override
@@ -738,8 +738,8 @@ public final class TaskExecutor {
         }
 
         @Override
-        public java.util.function.Consumer<BuildEvent.DownloadEvent> téléchargements() {
-            return events::téléchargement;
+        public java.util.function.Consumer<BuildEvent.DownloadEvent> downloads() {
+            return events::download;
         }
 
         @Override
@@ -748,18 +748,18 @@ public final class TaskExecutor {
         }
 
         @Override
-        public void marquerDepuisCache() {
-            depuisCache = true;
+        public void markSinceCache() {
+            sinceCache = true;
         }
 
         @Override
-        public void progression(String message) {
-            messageProgression = message == null ? "" : message;
+        public void progress(String message) {
+            messageProgress = message == null ? "" : message;
         }
 
         @Override
-        public String messageProgression() {
-            return messageProgression;
+        public String messageProgress() {
+            return messageProgress;
         }
 
         @Override

@@ -70,46 +70,46 @@ public final class CompileTestJavaTask implements Task {
 
     @Override
     public List<String> dependencies() {
-        List<String> dépendances = new ArrayList<>(dependencies);
-        dépendances.add(module.compileTaskName());
-        dépendances.add(module.name() + ":resolveDependencies");
-        return dépendances;
+        List<String> deps = new ArrayList<>(dependencies);
+        deps.add(module.compileTaskName());
+        deps.add(module.name() + ":resolveDependencies");
+        return deps;
     }
 
     @Override
     public TaskIO io() {
-        List<Path> entrées = new ArrayList<>(répertoiresTest());
-        entrées.add(layout.classesDir(module.name()));
-        entrées.addAll(classpathDirs);
-        List<Path> fichiers = new ArrayList<>(List.of(classpathFileTest));
-        fichiers.addAll(platform);
-        return new TaskIO(fichiers, entrées,
+        List<Path> entries = new ArrayList<>(directoriesTest());
+        entries.add(layout.classesDir(module.name()));
+        entries.addAll(classpathDirs);
+        List<Path> files = new ArrayList<>(List.of(classpathFileTest));
+        files.addAll(platform);
+        return new TaskIO(files, entries,
                 Map.of("release", Integer.toString(module.javaRelease()),
                         "compilateur", "ecj:" + EcjCompiler.compilerVersion()),
-                List.of(répertoireSortie()), TASK_VERSION);
+                List.of(directoryExited()), TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
         List<Path> sources = new ArrayList<>();
-        for (Path dir : répertoiresTest()) {
-            try (Stream<Path> parcours = Files.walk(dir)) {
-                parcours.filter(Files::isRegularFile)
+        for (Path dir : directoriesTest()) {
+            try (Stream<Path> walk = Files.walk(dir)) {
+                walk.filter(Files::isRegularFile)
                         .filter(p -> p.getFileName().toString().endsWith(".java"))
                         .forEach(sources::add);
             }
         }
         sources.sort(Path::compareTo);
         if (sources.isEmpty()) {
-            Files.createDirectories(répertoireSortie());
+            Files.createDirectories(directoryExited());
             context.logger().info("aucune source de test Java — rien à compiler");
             return;
         }
         List<Path> kotlin = new ArrayList<>();
-        for (Path dir : répertoiresTest()) {
-            try (Stream<Path> parcours = Files.walk(dir)) {
-                parcours.filter(Files::isRegularFile)
+        for (Path dir : directoriesTest()) {
+            try (Stream<Path> walk = Files.walk(dir)) {
+                walk.filter(Files::isRegularFile)
                         .filter(p -> p.getFileName().toString().endsWith(".kt"))
                         .forEach(kotlin::add);
             }
@@ -122,34 +122,34 @@ public final class CompileTestJavaTask implements Task {
         List<Path> classpath = new ArrayList<>(classpathDirs);
         classpath.add(layout.classesDir(module.name()));
         if (Files.isRegularFile(classpathFileTest)) {
-            classpath.addAll(ClasspathFile.lireJarsCompilation(classpathFileTest));
+            classpath.addAll(ClasspathFile.readJarsCompilation(classpathFileTest));
         }
-        EcjCompiler.CompileResult resultat = EcjCompiler.compile(sources, classpath,
-                platform, répertoireSortie(), module.javaRelease(), context.diagnostics());
-        for (String ligne : resultat.consoleLines()) {
-            context.logger().debug(ligne);
+        EcjCompiler.CompileResult result = EcjCompiler.compile(sources, classpath,
+                platform, directoryExited(), module.javaRelease(), context.diagnostics());
+        for (String line : result.consoleLines()) {
+            context.logger().debug(line);
         }
         context.checkCancelled();
-        if (!resultat.success()) {
+        if (!result.success()) {
             throw new IllegalStateException("échec de compilation des tests de "
                     + module.name() + " : voir les diagnostics");
         }
     }
 
     /** Répertoires de sources de test existants du module. */
-    private List<Path> répertoiresTest() {
-        List<Path> répertoires = new ArrayList<>();
-        for (String chemin : module.testSources()) {
-            Path dir = layout.moduleDir(module.name()).resolve(chemin);
+    private List<Path> directoriesTest() {
+        List<Path> directories = new ArrayList<>();
+        for (String path : module.testSources()) {
+            Path dir = layout.moduleDir(module.name()).resolve(path);
             if (Files.isDirectory(dir)) {
-                répertoires.add(dir);
+                directories.add(dir);
             }
         }
-        return répertoires;
+        return directories;
     }
 
     /** Répertoire de sortie : {@code build/<module>/testClasses}. */
-    private Path répertoireSortie() {
+    private Path directoryExited() {
         return layout.buildDir(module.name()).resolve("testClasses");
     }
 }

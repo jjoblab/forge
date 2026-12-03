@@ -19,18 +19,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectModelLoaderTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
-    void sansScriptsGradleLeForgeJsonResteLu() throws IOException {
-        écrire("forge.json", """
+    void withoutScriptsGradleForgeJsonResteRead() throws IOException {
+        write("forge.json", """
                 {
                   "modelVersion": 1,
                   "repositories": [],
                   "modules": [{"name": "seul", "type": "java-library"}]
                 }
                 """);
-        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(temporaire);
+        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(temporary);
         assertEquals("seul", loaded.model().modules().get(0).name());
         assertTrue(loaded.warnings().stream()
                         .anyMatch(a -> a.contains("forge.json est déprécié")),
@@ -39,17 +39,17 @@ class ProjectModelLoaderTest {
     }
 
     @Test
-    void lesScriptsGradleGagnentEtLeForgeJsonEstSignalé() throws IOException {
-        écrire("settings.gradle", "include ':gradle'\n");
-        écrire("gradle/build.gradle", "plugins { id 'java-library' }\n");
-        écrire("forge.json", """
+    void ScriptsGradleGagnentAndForgeJsonIsReported() throws IOException {
+        write("settings.gradle", "include ':gradle'\n");
+        write("gradle/build.gradle", "plugins { id 'java-library' }\n");
+        write("forge.json", """
                 {
                   "modelVersion": 1,
                   "repositories": [],
                   "modules": [{"name": "ancien", "type": "java-library"}]
                 }
                 """);
-        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(temporaire);
+        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(temporary);
         assertEquals("gradle", loaded.model().modules().get(0).name(),
                 "settings.gradle présent : les scripts sont la source");
         assertTrue(loaded.warnings().stream()
@@ -59,15 +59,15 @@ class ProjectModelLoaderTest {
     }
 
     @Test
-    void lesAvertissementsDImportRemontent() throws IOException {
-        écrire("settings.gradle", "include ':a'\n");
-        écrire("a/build.gradle", """
+    void WarningsOfImportRemontent() throws IOException {
+        write("settings.gradle", "include ':a'\n");
+        write("a/build.gradle", """
                 plugins { id 'java-library' }
                 dependencies {
                     implementation "com.exemple:outils:${version}"
                 }
                 """);
-        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(temporaire);
+        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(temporary);
         assertTrue(loaded.warnings().stream()
                         .anyMatch(a -> a.contains("version interpolée non résolue")),
                 "l'avertissement de l'import remonte au chargeur : "
@@ -75,11 +75,11 @@ class ProjectModelLoaderTest {
     }
 
     @Test
-    void sansAucuneSourceRefusPropre() {
-        ModelException refus = assertThrows(ModelException.class,
-                () -> ProjectModelLoader.load(temporaire));
-        assertTrue(refus.getMessage().contains("forge.json"),
-                "le message cite la source attendue : " + refus.getMessage());
+    void withoutNoneSourceRefusalClean() {
+        ModelException refusal = assertThrows(ModelException.class,
+                () -> ProjectModelLoader.load(temporary));
+        assertTrue(refusal.getMessage().contains("forge.json"),
+                "le message cite la source attendue : " + refusal.getMessage());
     }
 
     /**
@@ -89,24 +89,24 @@ class ProjectModelLoaderTest {
      * avertissements.
      */
     @Test
-    void leCacheDérivéEstÉcritPuisRelu() throws IOException {
-        écrire("settings.gradle", "include ':a'\n");
-        écrire("a/build.gradle", """
+    void CacheDriftedIsWrittenThenRelu() throws IOException {
+        write("settings.gradle", "include ':a'\n");
+        write("a/build.gradle", """
                 plugins { id 'java-library' }
                 dependencies {
                     implementation "com.exemple:outils:${version}"
                 }
                 """);
-        ProjectModelLoader.LoadedModel premier = ProjectModelLoader.load(temporaire);
-        assertTrue(premier.warnings().stream()
+        ProjectModelLoader.LoadedModel first = ProjectModelLoader.load(temporary);
+        assertTrue(first.warnings().stream()
                         .anyMatch(a -> a.contains("version interpolée non résolue")),
-                "l'avertissement est là au premier passage : " + premier.warnings());
-        try (var fichiers = Files.list(temporaire.resolve(".forge").resolve("model"))) {
-            assertTrue(fichiers.anyMatch(f -> f.getFileName().toString().endsWith(".json")),
+                "l'avertissement est là au premier passage : " + first.warnings());
+        try (var files = Files.list(temporary.resolve(".forge").resolve("model"))) {
+            assertTrue(files.anyMatch(f -> f.getFileName().toString().endsWith(".json")),
                     "le cache dérivé est écrit : .forge/model/");
         }
-        ProjectModelLoader.LoadedModel second = ProjectModelLoader.load(temporaire);
-        assertEquals(premier.model(), second.model(),
+        ProjectModelLoader.LoadedModel second = ProjectModelLoader.load(temporary);
+        assertEquals(first.model(), second.model(),
                 "le second chargement relit le cache — même modèle");
         assertTrue(second.warnings().stream()
                         .anyMatch(a -> a.contains("version interpolée non résolue")),
@@ -119,40 +119,40 @@ class ProjectModelLoaderTest {
      * ERREUR de build, citée (rapport §6.4, recommandé en CI).
      */
     @Test
-    void leModeStrictRefuseLesAvertissementsDimport() throws IOException {
-        écrire("settings.gradle", "include ':a'\n");
-        écrire("gradle.properties", "forge.strict=true\n");
-        écrire("a/build.gradle", """
+    void ModeStrictRefusedWarningsOfImport() throws IOException {
+        write("settings.gradle", "include ':a'\n");
+        write("gradle.properties", "forge.strict=true\n");
+        write("a/build.gradle", """
                 plugins { id 'java-library' }
                 dependencies {
                     implementation "com.exemple:outils:${version}"
                 }
                 """);
-        ModelException refus = assertThrows(ModelException.class,
-                () -> ProjectModelLoader.load(temporaire));
-        assertTrue(refus.getMessage().contains("forge.strict"),
-                "le message cite le mode strict : " + refus.getMessage());
-        assertTrue(refus.getMessage().contains("a/build.gradle"),
-                "le message cite le fichier fautif : " + refus.getMessage());
+        ModelException refusal = assertThrows(ModelException.class,
+                () -> ProjectModelLoader.load(temporary));
+        assertTrue(refusal.getMessage().contains("forge.strict"),
+                "le message cite le mode strict : " + refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("a/build.gradle"),
+                "le message cite le fichier fautif : " + refusal.getMessage());
     }
 
     /** Le mode strict sans avertissement : le build passe. */
     @Test
-    void leModeStrictSansAvertissementPasse() throws IOException {
-        écrire("settings.gradle", "include ':a'\n");
-        écrire("gradle.properties", "forge.strict=true\n");
-        écrire("a/build.gradle", "plugins { id 'java-library' }\n");
-        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(temporaire);
+    void ModeStrictWithoutWarningPasses() throws IOException {
+        write("settings.gradle", "include ':a'\n");
+        write("gradle.properties", "forge.strict=true\n");
+        write("a/build.gradle", "plugins { id 'java-library' }\n");
+        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(temporary);
         assertEquals("a", loaded.model().modules().get(0).name());
         assertTrue(loaded.warnings().isEmpty(),
                 "aucun avertissement : le strict passe : " + loaded.warnings());
     }
 
-    private void écrire(String chemin, String contenu) throws IOException {
-        Path fichier = temporaire.resolve(chemin);
-        if (fichier.getParent() != null) {
-            Files.createDirectories(fichier.getParent());
+    private void write(String path, String contenu) throws IOException {
+        Path file = temporary.resolve(path);
+        if (file.getParent() != null) {
+            Files.createDirectories(file.getParent());
         }
-        Files.writeString(fichier, contenu);
+        Files.writeString(file, contenu);
     }
 }

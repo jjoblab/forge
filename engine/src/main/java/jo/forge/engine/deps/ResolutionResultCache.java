@@ -43,14 +43,14 @@ public final class ResolutionResultCache {
     /** Version du format (toute évolution incrémente ET change l'empreinte). */
     private static final long VERSION_FORMAT = 1;
 
-    private final Path répertoire;
+    private final Path directory;
 
     /** Une coordonnée mémorisée et son empaquetage. */
-    public record EntréeMémorisée(Coordinate coordinate, String packaging) {
+    public record EnteredCached(Coordinate coordinate, String packaging) {
     }
 
     /** Un résultat de résolution mémorisé. */
-    public record Mémoire(List<EntréeMémorisée> compile, List<EntréeMémorisée> runtime) {
+    public record Memory(List<EnteredCached> compile, List<EnteredCached> runtime) {
     }
 
     /**
@@ -58,8 +58,8 @@ public final class ResolutionResultCache {
      *
      * @param répertoire répertoire {@code .forge/résolutions} (créé s'il manque).
      */
-    public ResolutionResultCache(Path répertoire) {
-        this.répertoire = répertoire;
+    public ResolutionResultCache(Path directory) {
+        this.directory = directory;
     }
 
     /**
@@ -68,9 +68,9 @@ public final class ResolutionResultCache {
      * @param racines les dépendances racines du module.
      * @return {@code true} si le cache s'applique.
      */
-    public static boolean mémorisable(List<DependencyResolver.RootDependency> racines) {
-        for (DependencyResolver.RootDependency racine : racines) {
-            if (racine.coordinate().version().contains("-SNAPSHOT")) {
+    public static boolean cacheable(List<DependencyResolver.RootDependency> roots) {
+        for (DependencyResolver.RootDependency root : roots) {
+            if (root.coordinate().version().contains("-SNAPSHOT")) {
                 return false;
             }
         }
@@ -88,21 +88,21 @@ public final class ResolutionResultCache {
      * @param politique    politique de médiation.
      * @return l'empreinte hexadécimale.
      */
-    public static String empreinte(List<DependencyResolver.RootDependency> racines,
-                                   List<String> dépôts, boolean cibleAndroid,
-                                   int apiCible, ConflictPolicy politique) {
-        StringBuilder canonique = new StringBuilder("v").append(VERSION_FORMAT);
-        canonique.append("|android=").append(cibleAndroid)
-                .append("|api=").append(apiCible)
-                .append("|médiation=").append(politique);
-        for (String dépôt : dépôts) {
-            canonique.append("|d=").append(dépôt);
+    public static String fingerprint(List<DependencyResolver.RootDependency> roots,
+                                   List<String> repositories, boolean targetAndroid,
+                                   int apiTarget, ConflictPolicy policy) {
+        StringBuilder canonical = new StringBuilder("v").append(VERSION_FORMAT);
+        canonical.append("|android=").append(targetAndroid)
+                .append("|api=").append(apiTarget)
+                .append("|médiation=").append(policy);
+        for (String repository : repositories) {
+            canonical.append("|d=").append(repository);
         }
-        for (DependencyResolver.RootDependency racine : racines) {
-            canonique.append("|r=").append(racine.coordinate())
-                    .append(':').append(racine.scope().wireName());
+        for (DependencyResolver.RootDependency root : roots) {
+            canonical.append("|r=").append(root.coordinate())
+                    .append(':').append(root.scope().wireName());
         }
-        return hex(digest(canonique.toString()));
+        return hex(digest(canonical.toString()));
     }
 
     /**
@@ -115,25 +115,25 @@ public final class ResolutionResultCache {
      *                  coexister sans s'écraser).
      * @return le résultat, ou vide si absent/périmé/illisible.
      */
-    public Optional<Mémoire> lire(String module, String empreinte) {
-        Path fichier = fichierDe(module, empreinte);
-        if (!Files.isRegularFile(fichier)) {
+    public Optional<Memory> read(String module, String fingerprint) {
+        Path file = fileOf(module, fingerprint);
+        if (!Files.isRegularFile(file)) {
             return Optional.empty();
         }
         try {
-            Map<?, ?> racine = (Map<?, ?>) Json.parse(
-                    Files.readString(fichier, StandardCharsets.UTF_8));
-            if (!Long.toString(VERSION_FORMAT).equals(texte(racine.get("version")))
-                    || !empreinte.equals(texte(racine.get("empreinte")))) {
+            Map<?, ?> root = (Map<?, ?>) Json.parse(
+                    Files.readString(file, StandardCharsets.UTF_8));
+            if (!Long.toString(VERSION_FORMAT).equals(text(root.get("version")))
+                    || !fingerprint.equals(text(root.get("empreinte")))) {
                 return Optional.empty();
             }
-            List<EntréeMémorisée> compile = entrées(racine.get("compile"));
-            List<EntréeMémorisée> runtime = entrées(racine.get("runtime"));
+            List<EnteredCached> compile = entries(root.get("compile"));
+            List<EnteredCached> runtime = entries(root.get("runtime"));
             if (compile == null || runtime == null) {
                 return Optional.empty();
             }
-            return Optional.of(new Mémoire(compile, runtime));
-        } catch (IOException | JsonException | ClassCastException | NumberFormatException illisible) {
+            return Optional.of(new Memory(compile, runtime));
+        } catch (IOException | JsonException | ClassCastException | NumberFormatException unreadable) {
             return Optional.empty(); // Échec de cache, pas de build.
         }
     }
@@ -146,105 +146,105 @@ public final class ResolutionResultCache {
      * @param compile   classpath de compilation mémorisé.
      * @param runtime   classpath d'exécution mémorisé.
      */
-    public void écrire(String module, String empreinte,
-                       List<EntréeMémorisée> compile, List<EntréeMémorisée> runtime) {
-        Map<String, Object> racine = new LinkedHashMap<>();
-        racine.put("version", VERSION_FORMAT);
-        racine.put("module", module);
-        racine.put("empreinte", empreinte);
-        racine.put("compile", jsonDe(compile));
-        racine.put("runtime", jsonDe(runtime));
+    public void write(String module, String fingerprint,
+                       List<EnteredCached> compile, List<EnteredCached> runtime) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("version", VERSION_FORMAT);
+        root.put("module", module);
+        root.put("empreinte", fingerprint);
+        root.put("compile", jsonOf(compile));
+        root.put("runtime", jsonOf(runtime));
         try {
-            Files.createDirectories(répertoire);
-            Path cible = fichierDe(module, empreinte);
-            Path temporaire = répertoire.resolve(cible.getFileName() + ".part");
-            Files.writeString(temporaire, Json.write(racine), StandardCharsets.UTF_8);
+            Files.createDirectories(directory);
+            Path target = fileOf(module, fingerprint);
+            Path temporary = directory.resolve(target.getFileName() + ".part");
+            Files.writeString(temporary, Json.write(root), StandardCharsets.UTF_8);
             try {
-                Files.move(temporaire, cible, StandardCopyOption.ATOMIC_MOVE,
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException pasAtomique) {
-                Files.move(temporaire, cible,
+            } catch (IOException stepAtomic) {
+                Files.move(temporary, target,
                         StandardCopyOption.REPLACE_EXISTING);
             }
-        } catch (IOException échecÉcriture) {
+        } catch (IOException failureWriting) {
             // Le cache de résolution est une optimisation : son échec d'écriture
             // ne doit jamais faire échouer un build réussi.
         }
     }
 
     /** Sérialise une liste d'entrées mémorisées. */
-    private static List<Object> jsonDe(List<EntréeMémorisée> entrées) {
-        List<Object> liste = new ArrayList<>();
-        for (EntréeMémorisée entrée : entrées) {
-            Map<String, Object> objet = new LinkedHashMap<>();
-            objet.put("g", entrée.coordinate().group());
-            objet.put("a", entrée.coordinate().artifact());
-            objet.put("v", entrée.coordinate().version());
-            objet.put("packaging", entrée.packaging());
-            liste.add(objet);
+    private static List<Object> jsonOf(List<EnteredCached> entries) {
+        List<Object> list = new ArrayList<>();
+        for (EnteredCached entered : entries) {
+            Map<String, Object> object = new LinkedHashMap<>();
+            object.put("g", entered.coordinate().group());
+            object.put("a", entered.coordinate().artifact());
+            object.put("v", entered.coordinate().version());
+            object.put("packaging", entered.packaging());
+            list.add(object);
         }
-        return liste;
+        return list;
     }
 
     /** Lit une liste d'entrées mémorisées (null si malformée). */
-    private static List<EntréeMémorisée> entrées(Object valeur) {
-        if (!(valeur instanceof List<?> liste)) {
+    private static List<EnteredCached> entries(Object value) {
+        if (!(value instanceof List<?> list)) {
             return null;
         }
-        List<EntréeMémorisée> résultat = new ArrayList<>();
-        for (Object élément : liste) {
-            if (!(élément instanceof Map<?, ?> objet)) {
+        List<EnteredCached> result = new ArrayList<>();
+        for (Object element : list) {
+            if (!(element instanceof Map<?, ?> object)) {
                 return null;
             }
-            String groupe = texte(objet.get("g"));
-            String artefact = texte(objet.get("a"));
-            String version = texte(objet.get("v"));
-            String packaging = texte(objet.get("packaging"));
+            String groupe = text(object.get("g"));
+            String artefact = text(object.get("a"));
+            String version = text(object.get("v"));
+            String packaging = text(object.get("packaging"));
             if (groupe == null || artefact == null || version == null
                     || packaging == null) {
                 return null;
             }
-            résultat.add(new EntréeMémorisée(
+            result.add(new EnteredCached(
                     new Coordinate(groupe, artefact, version), packaging));
         }
-        return résultat;
+        return result;
     }
 
     /** Texte d'une valeur JSON (null si absent). */
-    private static String texte(Object valeur) {
-        return valeur == null ? null : valeur.toString();
+    private static String text(Object value) {
+        return value == null ? null : value.toString();
     }
 
     /** Fichier d'une résolution : hexadécimal injectif du nom de module (constat
      * C-3), PRÉFIXÉ par l'empreinte des entrées — le cache étant partagé entre
      * projets (D-18), deux projets au même nom de module et à des entrées
      * différentes coexistent au lieu de s'écraser à chaque build. */
-    private Path fichierDe(String module, String empreinte) {
+    private Path fileOf(String module, String fingerprint) {
         StringBuilder hex = new StringBuilder();
         for (byte octet : module.getBytes(StandardCharsets.UTF_8)) {
             hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
             hex.append(Character.forDigit(octet & 0xF, 16));
         }
-        return répertoire.resolve(empreinte.substring(0,
-                Math.min(12, empreinte.length())) + "-" + hex + ".json");
+        return directory.resolve(fingerprint.substring(0,
+                Math.min(12, fingerprint.length())) + "-" + hex + ".json");
     }
 
-    private static byte[] digest(String texte) {
+    private static byte[] digest(String text) {
         try {
             return MessageDigest.getInstance("SHA-256")
-                    .digest(texte.getBytes(StandardCharsets.UTF_8));
+                    .digest(text.getBytes(StandardCharsets.UTF_8));
         } catch (Exception impossible) {
             throw new IllegalStateException("SHA-256 absent de la plate-forme",
                     impossible);
         }
     }
 
-    private static String hex(byte[] somme) {
-        StringBuilder texte = new StringBuilder(somme.length * 2);
-        for (byte octet : somme) {
-            texte.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            texte.append(Character.forDigit(octet & 0xF, 16));
+    private static String hex(byte[] sum) {
+        StringBuilder text = new StringBuilder(sum.length * 2);
+        for (byte octet : sum) {
+            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
+            text.append(Character.forDigit(octet & 0xF, 16));
         }
-        return texte.toString();
+        return text.toString();
     }
 }

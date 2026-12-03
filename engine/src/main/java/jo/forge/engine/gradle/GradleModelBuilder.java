@@ -246,10 +246,10 @@ public final class GradleModelBuilder {
         // un module Kotlin vit en src/main/kotlin PUIS src/main/java (convention
         // du codec, v0.2.9), un module Java en src/main/java.
         List<String> mainSources = new ArrayList<>(
-                ForgeModule.LANGUAGE_KOTLIN.equals(langagePrésumé(nodes))
+                ForgeModule.LANGUAGE_KOTLIN.equals(languagePresumed(nodes))
                         ? List.of("src/main/kotlin", "src/main/java")
                         : List.of("src/main/java"));
-        List<String> sourcesDeTest = new ArrayList<>(testSourcesOf(langagePrésumé(nodes)));
+        List<String> sourcesOfTest = new ArrayList<>(testSourcesOf(languagePresumed(nodes)));
         // Plusieurs blocs android { } dans un même script (réels : le dépôt
         // Forge en a trois) : Gradle les FUSIONNE — l'import fait pareil.
         List<GradleScriptParser.Block> androidBlocks = new ArrayList<>();
@@ -265,7 +265,7 @@ public final class GradleModelBuilder {
                     case "java", "compileOptions" -> javaRelease = readCompatibilityBlock(
                             javaRelease, block, fileName);
                     case "sourceSets" ->
-                            readSourceSets(block, fileName, mainSources, sourcesDeTest);
+                            readSourceSets(block, fileName, mainSources, sourcesOfTest);
                     default -> visitOutOfScopeStatement(node, fileName);
                 }
                 continue;
@@ -295,12 +295,12 @@ public final class GradleModelBuilder {
                     : readAndroidFacet(androidBlocks, fileName, name);
             return androidModule(name, plugins.contains("com.android.application"),
                     language, javaRelease, dependencies, android, script, fileName,
-                    sourcesDeTest, testDependencies);
+                    sourcesOfTest, testDependencies);
         }
         return new ForgeModule(name, ModuleType.JAVA_LIBRARY, javaRelease,
                 List.copyOf(mainSources), List.of("src/main/resources"),
                 dependencies, java.util.Optional.empty(), language,
-                List.copyOf(sourcesDeTest), List.of("src/test/resources"), testDependencies);
+                List.copyOf(sourcesOfTest), List.of("src/test/resources"), testDependencies);
     }
 
     /**
@@ -313,20 +313,20 @@ public final class GradleModelBuilder {
     }
 
     /** Le langage présumé du module (pré-analyse des plugins, pour les conventions). */
-    private static String langagePrésumé(List<GradleScriptParser.Node> nodes) {
+    private static String languagePresumed(List<GradleScriptParser.Node> nodes) {
         for (GradleScriptParser.Node node : nodes) {
             if (node instanceof GradleScriptParser.Block block
                     && block.name().equals("plugins")) {
-                for (GradleScriptParser.Node enfant : block.children()) {
-                    if (enfant instanceof GradleScriptParser.Call call
+                for (GradleScriptParser.Node child : block.children()) {
+                    if (child instanceof GradleScriptParser.Call call
                             && call.name().equals("id") && !call.args().isEmpty()
                             && call.args().get(0) instanceof GradleScriptParser.StringArg id
                             && id.value().startsWith("org.jetbrains.kotlin.")) {
                         return ForgeModule.LANGUAGE_KOTLIN;
                     }
-                    if (enfant instanceof GradleScriptParser.Call call
+                    if (child instanceof GradleScriptParser.Call call
                             && call.name().equals("kotlin") && !call.args().isEmpty()
-                            && call.args().get(0) instanceof GradleScriptParser.StringArg cible) {
+                            && call.args().get(0) instanceof GradleScriptParser.StringArg target) {
                         return ForgeModule.LANGUAGE_KOTLIN;
                     }
                 }
@@ -347,8 +347,8 @@ public final class GradleModelBuilder {
                 }
                 // kotlin("android") ≡ id("org.jetbrains.kotlin.android").
                 if (call.name().equals("kotlin") && !call.args().isEmpty()
-                        && call.args().get(0) instanceof GradleScriptParser.StringArg cible) {
-                    plugins.add("org.jetbrains.kotlin." + cible.value());
+                        && call.args().get(0) instanceof GradleScriptParser.StringArg target) {
+                    plugins.add("org.jetbrains.kotlin." + target.value());
                     continue;
                 }
                 if (call.name().equals("alias")) {
@@ -435,10 +435,10 @@ public final class GradleModelBuilder {
                 // (le constat F-6 est fermé). Les avertissements de l'intérieur
                 // citent le nom ORIGINEL (testImplementation), pas le nom amputé.
                 if (TEST_SCOPES.contains(call.name())) {
-                    GradleScriptParser.Call appelTest = new GradleScriptParser.Call(
+                    GradleScriptParser.Call callTest = new GradleScriptParser.Call(
                             call.name().substring("test".length()), call.args(),
                             call.line(), call.column());
-                    ModuleDependency dependency = readDependency(appelTest, fileName,
+                    ModuleDependency dependency = readDependency(callTest, fileName,
                             render(child));
                     if (dependency != null) {
                         testDependencies.add(dependency);
@@ -451,9 +451,9 @@ public final class GradleModelBuilder {
                         "dépendance non reconnue, ignorée : " + render(child));
                 continue;
             }
-            if (child instanceof GradleScriptParser.Block sousBloc) {
-                report.warn(fileName, sousBloc.line(), sousBloc.column(),
-                        "sous-bloc non importé : " + sousBloc.name());
+            if (child instanceof GradleScriptParser.Block underBlock) {
+                report.warn(fileName, underBlock.line(), underBlock.column(),
+                        "sous-bloc non importé : " + underBlock.name());
                 continue;
             }
             if (child instanceof GradleScriptParser.Unknown) {
@@ -472,8 +472,8 @@ public final class GradleModelBuilder {
      */
     private void readSourceSets(GradleScriptParser.Block block, String fileName,
                                  List<String> mainSources, List<String> testSources) {
-        for (GradleScriptParser.Node ensemble : block.children()) {
-            if (!(ensemble instanceof GradleScriptParser.Block sourceSet)) {
+        for (GradleScriptParser.Node together : block.children()) {
+            if (!(together instanceof GradleScriptParser.Block sourceSet)) {
                 continue;
             }
             boolean main = sourceSet.name().equals("main");
@@ -483,50 +483,50 @@ public final class GradleModelBuilder {
                                 + " hors périmètre, ignoré");
                 continue;
             }
-            for (GradleScriptParser.Node enfant : sourceSet.children()) {
-                String nom = statementName(enfant);
-                if (nom == null || !(nom.endsWith(".srcDirs")
-                        || nom.endsWith(".setSrcDirs"))) {
+            for (GradleScriptParser.Node child : sourceSet.children()) {
+                String name = statementName(child);
+                if (name == null || !(name.endsWith(".srcDirs")
+                        || name.endsWith(".setSrcDirs"))) {
                     continue;
                 }
-                List<String> répertoires = répertoires(statementArgs(enfant));
-                if (répertoires == null) {
-                    report.warn(fileName, statementLine(enfant),
-                            statementColumn(enfant),
-                            "sourceSets." + sourceSet.name() + "." + nom
+                List<String> directories = directories(statementArgs(child));
+                if (directories == null) {
+                    report.warn(fileName, statementLine(child),
+                            statementColumn(child),
+                            "sourceSets." + sourceSet.name() + "." + name
                                     + " non compris, ignoré");
                     continue;
                 }
-                List<String> cible = main ? mainSources : testSources;
-                if (nom.endsWith(".setSrcDirs")) {
-                    cible.clear();
+                List<String> target = main ? mainSources : testSources;
+                if (name.endsWith(".setSrcDirs")) {
+                    target.clear();
                 }
-                cible.addAll(répertoires);
-                report.info(fileName, statementLine(enfant), statementColumn(enfant),
-                        "sourceSets." + sourceSet.name() + "." + nom
-                                + " appliqué : " + répertoires);
+                target.addAll(directories);
+                report.info(fileName, statementLine(child), statementColumn(child),
+                        "sourceSets." + sourceSet.name() + "." + name
+                                + " appliqué : " + directories);
             }
         }
     }
 
     /** Les chaînes d'un srcDirs : une valeur unique ou une liste. */
-    private static List<String> répertoires(List<GradleScriptParser.Arg> args) {
-        List<String> valeurs = new ArrayList<>();
+    private static List<String> directories(List<GradleScriptParser.Arg> args) {
+        List<String> values = new ArrayList<>();
         for (GradleScriptParser.Arg arg : args) {
-            if (arg instanceof GradleScriptParser.StringArg chaîne) {
-                valeurs.add(chaîne.value());
-            } else if (arg instanceof GradleScriptParser.ListArg liste) {
-                for (GradleScriptParser.Arg élément : liste.items()) {
-                    if (!(élément instanceof GradleScriptParser.StringArg chaîne)) {
+            if (arg instanceof GradleScriptParser.StringArg string) {
+                values.add(string.value());
+            } else if (arg instanceof GradleScriptParser.ListArg list) {
+                for (GradleScriptParser.Arg element : list.items()) {
+                    if (!(element instanceof GradleScriptParser.StringArg string)) {
                         return null;
                     }
-                    valeurs.add(chaîne.value());
+                    values.add(string.value());
                 }
             } else {
                 return null;
             }
         }
-        return valeurs;
+        return values;
     }
 
     /** Une dépendance : 'g:a:v', ("g:a:v"), group:/name:/version:, project(':x'), cartes. */
@@ -539,7 +539,7 @@ public final class GradleModelBuilder {
      * d'appel peut être amputé de son préfixe test — lot L3).
      */
     private ModuleDependency readDependency(GradleScriptParser.Call call, String fileName,
-                                              String affichage) {
+                                              String display) {
         DependencyScope scope = switch (call.name()) {
             case "api" -> DependencyScope.API;
             case "compileOnly" -> DependencyScope.COMPILE_ONLY;
@@ -548,27 +548,27 @@ public final class GradleModelBuilder {
         };
         if (call.args().isEmpty()) {
             report.warn(fileName, call.line(), call.column(),
-                    "dépendance sans argument, ignorée : " + affichage);
+                    "dépendance sans argument, ignorée : " + display);
             return null;
         }
         GradleScriptParser.Arg arg = call.args().get(0);
-        if (arg instanceof GradleScriptParser.StringArg coordonnée) {
-            return mavenOrWarn(coordonnée.value(), scope, call, fileName, affichage);
+        if (arg instanceof GradleScriptParser.StringArg coordinate) {
+            return mavenOrWarn(coordinate.value(), scope, call, fileName, display);
         }
         if (arg instanceof GradleScriptParser.IdentArg ident
                 && ident.name().startsWith("libs.")) {
-            return dependencyFromCatalog(ident, scope, call, fileName, affichage);
+            return dependencyFromCatalog(ident, scope, call, fileName, display);
         }
         if (arg instanceof GradleScriptParser.CallArg nested) {
             if (nested.name().equals("project") && !nested.args().isEmpty()
-                    && nested.args().get(0) instanceof GradleScriptParser.StringArg cible) {
-                return new ModuleDependency.ProjectDependency(stripColon(cible.value()),
+                    && nested.args().get(0) instanceof GradleScriptParser.StringArg target) {
+                return new ModuleDependency.ProjectDependency(stripColon(target.value()),
                         scope);
             }
             if (nested.name().equals("platform") || nested.name().equals("enforcedPlatform")) {
                 report.warn(fileName, call.line(), call.column(),
                         "BOM non importé (contraintes d'alignement à venir) : "
-                                + affichage);
+                                + display);
                 return null;
             }
         }
@@ -578,11 +578,11 @@ public final class GradleModelBuilder {
             String version = stringValue(named.entries().get("version"));
             if (group != null && name != null && version != null) {
                 return mavenOrWarn(group + ":" + name + ":" + version, scope, call,
-                        fileName, affichage);
+                        fileName, display);
             }
         }
         report.warn(fileName, call.line(), call.column(),
-                "dépendance non reconnue, ignorée : " + affichage);
+                "dépendance non reconnue, ignorée : " + display);
         return null;
     }
 
@@ -593,24 +593,24 @@ public final class GradleModelBuilder {
     private ModuleDependency dependencyFromCatalog(GradleScriptParser.IdentArg ident,
                                                     DependencyScope scope,
                                                     GradleScriptParser.Call call,
-                                                    String fileName, String affichage) {
+                                                    String fileName, String display) {
         String accessor = ident.name().substring("libs.".length());
         if (catalog == null) {
             report.warn(fileName, call.line(), call.column(),
                     "dépendance par catalogue non résolue (pas de"
-                            + " gradle/libs.versions.toml) : " + affichage);
+                            + " gradle/libs.versions.toml) : " + display);
             return null;
         }
-        return catalog.library(accessor).map(bibliothèque -> {
-            if (bibliothèque.version() == null) {
+        return catalog.library(accessor).map(library -> {
+            if (library.version() == null) {
                 report.warn(fileName, call.line(), call.column(),
                         "version manquante pour l'alias libs." + accessor
                                 + " — ajoutez-la au catalogue");
                 return null;
             }
             return (ModuleDependency) new ModuleDependency.MavenDependency(
-                    bibliothèque.group(), bibliothèque.artifact(),
-                    bibliothèque.version(), scope);
+                    library.group(), library.artifact(),
+                    library.version(), scope);
         }).orElseGet(() -> {
             report.warn(fileName, call.line(), call.column(),
                     "alias de catalogue inconnu : libs." + accessor
@@ -622,13 +622,13 @@ public final class GradleModelBuilder {
     /** Un alias de plugin (lot L2) : alias(libs.plugins.android.application). */
     private void resolveAlias(GradleScriptParser.Call call, Set<String> plugins,
                               String fileName) {
-        String amorce = null;
+        String bootstrap = null;
         if (!call.args().isEmpty()
                 && call.args().get(0) instanceof GradleScriptParser.IdentArg ident
                 && ident.name().startsWith("libs.plugins.")) {
-            amorce = ident.name().substring("libs.plugins.".length());
+            bootstrap = ident.name().substring("libs.plugins.".length());
         }
-        final String accessor = amorce;
+        final String accessor = bootstrap;
         if (accessor == null || catalog == null) {
             report.warn(fileName, call.line(), call.column(),
                     "alias non résolu (catalogue " + (catalog == null ? "absent"
@@ -650,20 +650,20 @@ public final class GradleModelBuilder {
      */
     private ModuleDependency mavenOrWarn(String coordinate, DependencyScope scope,
                                          GradleScriptParser.Call call, String fileName,
-                                         String affichage) {
-        String résolue = properties.resolve(coordinate);
-        if (résolue == null) {
+                                         String display) {
+        String resolved = properties.resolve(coordinate);
+        if (resolved == null) {
             report.warn(fileName, call.line(), call.column(),
                     "version interpolée non résolue (" + coordinate + ") — déclarez la"
                             + " valeur dans gradle.properties, ext ou val ; la coordonnée"
                             + " passe telle quelle");
-            résolue = coordinate;
+            resolved = coordinate;
         }
-        String[] parts = résolue.split(":");
+        String[] parts = resolved.split(":");
         if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank()
                 || parts[2].isBlank()) {
             report.warn(fileName, call.line(), call.column(),
-                    "dépendance non reconnue, ignorée : " + affichage);
+                    "dépendance non reconnue, ignorée : " + display);
             return null;
         }
         return new ModuleDependency.MavenDependency(parts[0], parts[1], parts[2], scope);
@@ -700,10 +700,10 @@ public final class GradleModelBuilder {
         if (namespace == null) {
             namespace = "import." + moduleName.replace(':', '.');
         }
-        int versionCode = firstNumber(numbers, AndroidFacet.VERSION_CODE_DÉFAUT,
+        int versionCode = firstNumber(numbers, AndroidFacet.DEFAULT_VERSION_CODE,
                 "versionCode");
         String versionName = strings.getOrDefault("versionName",
-                AndroidFacet.VERSION_NOM_DÉFAUT);
+                AndroidFacet.DEFAULT_VERSION_NAME);
         return new AndroidFacet("src/main/AndroidManifest.xml",
                 List.of("src/main/res"), List.of("src/main/assets"), minSdk,
                 targetSdk, strings.get("applicationId"), namespace, versionCode,
@@ -869,8 +869,8 @@ public final class GradleModelBuilder {
             if (raw.startsWith("VERSION_")) {
                 raw = raw.substring("VERSION_".length());
             }
-        } else if (arg instanceof GradleScriptParser.StringArg chaîne) {
-            raw = chaîne.value();
+        } else if (arg instanceof GradleScriptParser.StringArg string) {
+            raw = string.value();
         }
         if (raw == null) {
             return current;
@@ -881,7 +881,7 @@ public final class GradleModelBuilder {
         }
         try {
             return Integer.parseInt(raw);
-        } catch (NumberFormatException pasUnNiveau) {
+        } catch (NumberFormatException stepLevel) {
             return current;
         }
     }
@@ -1002,7 +1002,7 @@ public final class GradleModelBuilder {
     private static String moduleNameAwareName(Path root, Path script) {
         try {
             return root.relativize(script).toString().replace('\\', '/');
-        } catch (IllegalArgumentException horsRacine) {
+        } catch (IllegalArgumentException outsideRoot) {
             return script.getFileName().toString();
         }
     }
@@ -1088,10 +1088,10 @@ public final class GradleModelBuilder {
 
     private static Integer firstNumber(List<GradleScriptParser.Arg> args) {
         for (GradleScriptParser.Arg arg : args) {
-            if (arg instanceof GradleScriptParser.NumberArg nombre) {
+            if (arg instanceof GradleScriptParser.NumberArg count) {
                 try {
-                    return (int) Double.parseDouble(nombre.raw());
-                } catch (NumberFormatException pasUnNiveau) {
+                    return (int) Double.parseDouble(count.raw());
+                } catch (NumberFormatException stepLevel) {
                     return null;
                 }
             }
@@ -1120,9 +1120,9 @@ public final class GradleModelBuilder {
     private String propertyString(List<GradleScriptParser.Arg> args) {
         for (GradleScriptParser.Arg arg : args) {
             if (arg instanceof GradleScriptParser.IdentArg ident) {
-                String valeur = properties.get(ident.name());
-                if (valeur != null) {
-                    return valeur;
+                String value = properties.get(ident.name());
+                if (value != null) {
+                    return value;
                 }
             }
         }
@@ -1136,11 +1136,11 @@ public final class GradleModelBuilder {
     private Integer propertyNumber(List<GradleScriptParser.Arg> args) {
         for (GradleScriptParser.Arg arg : args) {
             if (arg instanceof GradleScriptParser.IdentArg ident) {
-                String valeur = properties.get(ident.name());
-                if (valeur != null) {
+                String value = properties.get(ident.name());
+                if (value != null) {
                     try {
-                        return (int) Double.parseDouble(valeur.trim());
-                    } catch (NumberFormatException pasUnNombre) {
+                        return (int) Double.parseDouble(value.trim());
+                    } catch (NumberFormatException stepCount) {
                         return null;
                     }
                 }
@@ -1149,7 +1149,7 @@ public final class GradleModelBuilder {
         return null;
     }
 
-    private static int firstNumber(Map<String, Integer> numbers, int défaut,
+    private static int firstNumber(Map<String, Integer> numbers, int defaultValue,
                                    String... keys) {
         for (String key : keys) {
             Integer value = numbers.get(key);
@@ -1157,7 +1157,7 @@ public final class GradleModelBuilder {
                 return value;
             }
         }
-        return défaut;
+        return defaultValue;
     }
 
     /** Rendu compact d'un nœud pour les messages (jamais le JSON, juste lisible). */
@@ -1195,28 +1195,28 @@ public final class GradleModelBuilder {
             return renderArgs(l.items());
         }
         if (arg instanceof GradleScriptParser.MapArg m) {
-            StringBuilder texte = new StringBuilder("[");
-            boolean premier = true;
+            StringBuilder text = new StringBuilder("[");
+            boolean first = true;
             for (Map.Entry<String, GradleScriptParser.Arg> entry : m.entries().entrySet()) {
-                if (!premier) {
-                    texte.append(", ");
+                if (!first) {
+                    text.append(", ");
                 }
-                premier = false;
-                texte.append(entry.getKey()).append(": ").append(renderArg(entry.getValue()));
+                first = false;
+                text.append(entry.getKey()).append(": ").append(renderArg(entry.getValue()));
             }
-            return texte.append("]").toString();
+            return text.append("]").toString();
         }
         return arg.toString();
     }
 
     private static String renderArgs(List<GradleScriptParser.Arg> args) {
-        StringBuilder texte = new StringBuilder("(");
+        StringBuilder text = new StringBuilder("(");
         for (int i = 0; i < args.size(); i++) {
             if (i > 0) {
-                texte.append(", ");
+                text.append(", ");
             }
-            texte.append(renderArg(args.get(i)));
+            text.append(renderArg(args.get(i)));
         }
-        return texte.append(")").toString();
+        return text.append(")").toString();
     }
 }

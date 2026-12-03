@@ -69,7 +69,7 @@ public final class LifecycleTasks {
     /** Suffixes des tâches concrètes de vérification : LE vocabulaire qui fait
      *  exister {@code check}/{@code lint}/{@code test} — ajouter une tâche
      *  {@code app:lint} au pipeline suffit, l'alias apparaît. */
-    static final Set<String> SUFFIXES_VÉRIFICATION = Set.of("lint", "test");
+    static final Set<String> SUFFIXES_VERIFICATION = Set.of("lint", "test");
 
     private LifecycleTasks() {
     }
@@ -84,8 +84,8 @@ public final class LifecycleTasks {
      * @param concrètes les tâches concrètes du projet (graphe non injecté).
      * @return la tâche {@code assemble}.
      */
-    public static Task tâcheAssemble(List<Task> concrètes) {
-        return new TâcheAgrégat(ASSEMBLE, tâchesTerminales(concrètes));
+    public static Task taskAssemble(List<Task> concrete) {
+        return new TaskAggregate(ASSEMBLE, tasksTerminal(concrete));
     }
 
     /**
@@ -101,8 +101,8 @@ public final class LifecycleTasks {
      * @param concrètes les tâches concrètes du projet.
      * @return la tâche {@code build}.
      */
-    public static Task tâcheBuild(List<Task> concrètes) {
-        return new TâcheAgrégat(BUILD, cibleDeBuild(concrètes));
+    public static Task taskBuild(List<Task> concrete) {
+        return new TaskAggregate(BUILD, targetOfBuild(concrete));
     }
 
     /**
@@ -116,8 +116,8 @@ public final class LifecycleTasks {
      * @param racine racine du projet.
      * @return la tâche {@code clean}.
      */
-    public static Task tâcheClean(Path racine) {
-        return new TâcheClean(CLEAN, racine.resolve("build"));
+    public static Task taskClean(Path root) {
+        return new TaskClean(CLEAN, root.resolve("build"));
     }
 
     /**
@@ -129,9 +129,9 @@ public final class LifecycleTasks {
      * @param module    le module demandé (doit exister dans le graphe).
      * @return la tâche {@code module:assemble}.
      */
-    static Task tâcheAssembleDeModule(List<Task> concrètes, String module) {
-        return new TâcheAgrégat(module + ":" + ASSEMBLE,
-                tâchesTerminales(tâchesDuModule(concrètes, module)));
+    static Task taskAssembleOfModule(List<Task> concrete, String module) {
+        return new TaskAggregate(module + ":" + ASSEMBLE,
+                tasksTerminal(tasksOfModule(concrete, module)));
     }
 
     /**
@@ -143,9 +143,9 @@ public final class LifecycleTasks {
      * @param module le module demandé.
      * @return la tâche {@code module:clean}.
      */
-    static Task tâcheCleanDeModule(Path racine, String module) {
-        return new TâcheClean(module + ":" + CLEAN,
-                racine.resolve("build").resolve(module));
+    static Task taskCleanOfModule(Path root, String module) {
+        return new TaskClean(module + ":" + CLEAN,
+                root.resolve("build").resolve(module));
     }
 
     /**
@@ -168,66 +168,66 @@ public final class LifecycleTasks {
      * @return les tâches à exécuter (ordre indifférent : le graphe re-classe).
      * @throws GraphException si un nom ou un module demandé est inconnu.
      */
-    public static List<Task> cible(Path racine, List<Task> concrètes,
-                                   List<String> demandées) {
-        if (demandées == null || demandées.isEmpty()) {
-            return concrètes;
+    public static List<Task> target(Path root, List<Task> concrete,
+                                   List<String> requested) {
+        if (requested == null || requested.isEmpty()) {
+            return concrete;
         }
-        Set<String> nomsConcrets = new java.util.HashSet<>();
-        for (Task tâche : concrètes) {
-            nomsConcrets.add(tâche.name());
+        Set<String> namesConcrete = new java.util.HashSet<>();
+        for (Task task : concrete) {
+            namesConcrete.add(task.name());
         }
-        List<Task> augmentées = new ArrayList<>(concrètes);
+        List<Task> increased = new ArrayList<>(concrete);
         // Un nom de cycle de vie ne remplace JAMAIS une tâche concrète homonyme
         // (sécurité du jour où un pipeline définirait son propre :assemble).
-        if (demandées.contains(CLEAN) && !nomsConcrets.contains(CLEAN)) {
-            augmentées.add(tâcheClean(racine));
+        if (requested.contains(CLEAN) && !namesConcrete.contains(CLEAN)) {
+            increased.add(taskClean(root));
         }
-        if (demandées.contains(ASSEMBLE) && !nomsConcrets.contains(ASSEMBLE)) {
-            augmentées.add(tâcheAssemble(concrètes));
+        if (requested.contains(ASSEMBLE) && !namesConcrete.contains(ASSEMBLE)) {
+            increased.add(taskAssemble(concrete));
         }
-        if (demandées.contains(BUILD) && !nomsConcrets.contains(BUILD)) {
-            augmentées.add(tâcheBuild(concrètes));
+        if (requested.contains(BUILD) && !namesConcrete.contains(BUILD)) {
+            increased.add(taskBuild(concrete));
         }
-        injecterAliasVérification(augmentées, concrètes, demandées, CHECK,
-                SUFFIXES_VÉRIFICATION);
-        injecterAliasVérification(augmentées, concrètes, demandées, LINT,
+        injectAliasVerification(increased, concrete, requested, CHECK,
+                SUFFIXES_VERIFICATION);
+        injectAliasVerification(increased, concrete, requested, LINT,
                 Set.of("lint"));
-        injecterAliasVérification(augmentées, concrètes, demandées, TEST,
+        injectAliasVerification(increased, concrete, requested, TEST,
                 Set.of("test"));
-        for (String demandée : demandées) {
-            String module = moduleDAgrégat(demandée, ASSEMBLE);
-            if (module != null && !nomsConcrets.contains(demandée)) {
-                vérifierModule(concrètes, module);
-                augmentées.add(tâcheAssembleDeModule(concrètes, module));
+        for (String asked : requested) {
+            String module = moduleOfAggregate(asked, ASSEMBLE);
+            if (module != null && !namesConcrete.contains(asked)) {
+                verifyModule(concrete, module);
+                increased.add(taskAssembleOfModule(concrete, module));
             }
-            module = moduleDAgrégat(demandée, CLEAN);
-            if (module != null && !nomsConcrets.contains(demandée)) {
-                vérifierModule(concrètes, module);
-                augmentées.add(tâcheCleanDeModule(racine, module));
+            module = moduleOfAggregate(asked, CLEAN);
+            if (module != null && !namesConcrete.contains(asked)) {
+                verifyModule(concrete, module);
+                increased.add(taskCleanOfModule(root, module));
             }
         }
-        return clôture(augmentées, demandées);
+        return closure(increased, requested);
     }
 
     /**
      * Vérifie qu'un module d'agrégat demandé existe dans le graphe — sinon
      * refus honnête avec les modules disponibles.
      */
-    private static void vérifierModule(List<Task> concrètes, String module) {
-        boolean existe = concrètes.stream()
-                .anyMatch(t -> module.equals(moduleDe(t.name())));
-        if (!existe) {
-            Set<String> existants = new LinkedHashSet<>();
-            for (Task tâche : concrètes) {
-                String présent = moduleDe(tâche.name());
-                if (présent != null) {
-                    existants.add(présent);
+    private static void verifyModule(List<Task> concrete, String module) {
+        boolean exists = concrete.stream()
+                .anyMatch(t -> module.equals(moduleOf(t.name())));
+        if (!exists) {
+            Set<String> existing = new LinkedHashSet<>();
+            for (Task task : concrete) {
+                String present = moduleOf(task.name());
+                if (present != null) {
+                    existing.add(present);
                 }
             }
             throw new GraphException("Module demandé inconnu : " + module
                     + " — modules disponibles : "
-                    + existants.stream().sorted().toList());
+                    + existing.stream().sorted().toList());
         }
     }
 
@@ -236,18 +236,18 @@ public final class LifecycleTasks {
      * le sous-tendent : sinon le nom reste inconnu et le refus cite les
      * candidats — le répertoire ne promet rien.
      */
-    private static void injecterAliasVérification(List<Task> augmentées,
-                                                  List<Task> concrètes,
-                                                  List<String> demandées,
+    private static void injectAliasVerification(List<Task> increased,
+                                                  List<Task> concrete,
+                                                  List<String> requested,
                                                   String alias, Set<String> suffixes) {
-        if (!demandées.contains(alias)) {
+        if (!requested.contains(alias)) {
             return;
         }
-        List<String> sousTendues = tâchesDeSuffixes(concrètes, suffixes);
-        if (sousTendues.isEmpty()) {
+        List<String> underTendues = tasksOfSuffixes(concrete, suffixes);
+        if (underTendues.isEmpty()) {
             return; // inconnu : la clôture refusera avec les candidats.
         }
-        augmentées.add(new TâcheAgrégat(alias, sousTendues));
+        increased.add(new TaskAggregate(alias, underTendues));
     }
 
     /**
@@ -258,28 +258,28 @@ public final class LifecycleTasks {
      * @return les tâches demandées et toutes leurs dépendances transitives.
      * @throws GraphException si un nom est absent de la liste (candidats cités).
      */
-    private static List<Task> clôture(List<Task> tâches, List<String> demandées) {
-        var parNom = new java.util.LinkedHashMap<String, Task>();
-        for (Task tâche : tâches) {
-            parNom.put(tâche.name(), tâche);
+    private static List<Task> closure(List<Task> tasks, List<String> requested) {
+        var perName = new java.util.LinkedHashMap<String, Task>();
+        for (Task task : tasks) {
+            perName.put(task.name(), task);
         }
-        for (String demandée : demandées) {
-            if (!parNom.containsKey(demandée)) {
-                throw new GraphException("Tâche demandée inconnue : " + demandée
+        for (String asked : requested) {
+            if (!perName.containsKey(asked)) {
+                throw new GraphException("Tâche demandée inconnue : " + asked
                         + " — tâches disponibles : "
-                        + parNom.keySet().stream().sorted().toList());
+                        + perName.keySet().stream().sorted().toList());
             }
         }
-        Set<String> retenues = new LinkedHashSet<>();
-        java.util.ArrayDeque<String> àVisiter = new java.util.ArrayDeque<>(demandées);
-        while (!àVisiter.isEmpty()) {
-            String nom = àVisiter.pop();
-            if (!retenues.add(nom)) {
+        Set<String> retained = new LinkedHashSet<>();
+        java.util.ArrayDeque<String> atVisit = new java.util.ArrayDeque<>(requested);
+        while (!atVisit.isEmpty()) {
+            String name = atVisit.pop();
+            if (!retained.add(name)) {
                 continue;
             }
-            àVisiter.addAll(parNom.get(nom).dependencies());
+            atVisit.addAll(perName.get(name).dependencies());
         }
-        return tâches.stream().filter(t -> retenues.contains(t.name())).toList();
+        return tasks.stream().filter(t -> retained.contains(t.name())).toList();
     }
 
     /**
@@ -291,8 +291,8 @@ public final class LifecycleTasks {
      * @param concrètes les tâches concrètes du projet.
      * @return les descripteurs, concrets d'abord puis cycle de vie.
      */
-    public static List<TaskDescription> descripteurs(List<Task> concrètes) {
-        return descripteurs(concrètes, List.of());
+    public static List<TaskDescription> descriptors(List<Task> concrete) {
+        return descriptors(concrete, List.of());
     }
 
     /**
@@ -311,42 +311,42 @@ public final class LifecycleTasks {
      * @return les descripteurs, concrets d'abord puis cycle de vie.
      * @throws GraphException si un module demandé est inconnu (candidats cités).
      */
-    public static List<TaskDescription> descripteurs(List<Task> concrètes,
+    public static List<TaskDescription> descriptors(List<Task> concrete,
                                                      List<String> modules) {
-        List<Task> périmètre = sousEnsemble(concrètes, modules);
-        List<TaskDescription> répertoire = périmètre.stream()
+        List<Task> perimeter = underTogether(concrete, modules);
+        List<TaskDescription> directory = perimeter.stream()
                 .map(t -> new TaskDescription(t.name(), groupe(t.name()),
                         description(t.name()), t.dependencies(), false))
                 .sorted(Comparator.comparing(TaskDescription::group)
                         .thenComparing(TaskDescription::name))
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         if (modules == null || modules.isEmpty()) {
-            répertoire.add(new TaskDescription(ASSEMBLE, "cycle de vie",
+            directory.add(new TaskDescription(ASSEMBLE, "cycle de vie",
                     "Assemble les sorties de tous les modules du projet",
-                    tâchesTerminales(périmètre), true));
-            répertoire.add(new TaskDescription(BUILD, "cycle de vie",
-                    descriptionBuild(périmètre), cibleDeBuild(périmètre), true));
-            ajouterAliasVérification(répertoire, périmètre);
-            répertoire.add(new TaskDescription(CLEAN, "cycle de vie",
+                    tasksTerminal(perimeter), true));
+            directory.add(new TaskDescription(BUILD, "cycle de vie",
+                    descriptionBuild(perimeter), targetOfBuild(perimeter), true));
+            addAliasVerification(directory, perimeter);
+            directory.add(new TaskDescription(CLEAN, "cycle de vie",
                     "Supprime le répertoire build/ du projet (les sorties, jamais les sources)",
                     List.of(), true));
         } else {
-            Set<String> demandés = new LinkedHashSet<>(modules);
-            for (String module : demandés) {
-                List<String> terminales = tâchesTerminales(
-                        tâchesDuModule(périmètre, module));
-                répertoire.add(new TaskDescription(module + ":" + ASSEMBLE,
+            Set<String> requested = new LinkedHashSet<>(modules);
+            for (String module : requested) {
+                List<String> terminal = tasksTerminal(
+                        tasksOfModule(perimeter, module));
+                directory.add(new TaskDescription(module + ":" + ASSEMBLE,
                         "cycle de vie",
                         "Assemble les sorties du module " + module + " ("
-                                + String.join(", ", terminales) + ")",
-                        terminales, true));
-                répertoire.add(new TaskDescription(module + ":" + CLEAN,
+                                + String.join(", ", terminal) + ")",
+                        terminal, true));
+                directory.add(new TaskDescription(module + ":" + CLEAN,
                         "cycle de vie",
                         "Supprime build/" + module + "/ (les sorties du module, jamais les sources)",
                         List.of(), true));
             }
         }
-        return répertoire;
+        return directory;
     }
 
     /**
@@ -354,26 +354,26 @@ public final class LifecycleTasks {
      * graphe — et seulement eux : {@code check} (toutes les vérifications),
      * {@code lint}, {@code test}. Aucun aujourd'hui : aucun ajout.
      */
-    private static void ajouterAliasVérification(List<TaskDescription> répertoire,
-                                                 List<Task> concrètes) {
-        List<String> vérifications = tâchesDeSuffixes(concrètes,
-                SUFFIXES_VÉRIFICATION);
-        if (!vérifications.isEmpty()) {
-            répertoire.add(new TaskDescription(CHECK, "cycle de vie",
+    private static void addAliasVerification(List<TaskDescription> directory,
+                                                 List<Task> concrete) {
+        List<String> verifications = tasksOfSuffixes(concrete,
+                SUFFIXES_VERIFICATION);
+        if (!verifications.isEmpty()) {
+            directory.add(new TaskDescription(CHECK, "cycle de vie",
                     "Exécute toutes les tâches de vérification du projet ("
-                            + vérifications.size() + ")",
-                    vérifications, true));
+                            + verifications.size() + ")",
+                    verifications, true));
         }
-        List<String> lint = tâchesDeSuffixes(concrètes, Set.of("lint"));
+        List<String> lint = tasksOfSuffixes(concrete, Set.of("lint"));
         if (!lint.isEmpty()) {
-            répertoire.add(new TaskDescription(LINT, "cycle de vie",
+            directory.add(new TaskDescription(LINT, "cycle de vie",
                     "Exécute toutes les tâches de lint du projet (" + lint.size()
                             + ")",
                     lint, true));
         }
-        List<String> test = tâchesDeSuffixes(concrètes, Set.of("test"));
+        List<String> test = tasksOfSuffixes(concrete, Set.of("test"));
         if (!test.isEmpty()) {
-            répertoire.add(new TaskDescription(TEST, "cycle de vie",
+            directory.add(new TaskDescription(TEST, "cycle de vie",
                     "Exécute toutes les tâches de test du projet (" + test.size()
                             + ")",
                     test, true));
@@ -390,28 +390,28 @@ public final class LifecycleTasks {
      * @return les tâches des modules demandés, ordre du graphe conservé.
      * @throws GraphException si un module demandé est inconnu.
      */
-    private static List<Task> sousEnsemble(List<Task> concrètes,
+    private static List<Task> underTogether(List<Task> concrete,
                                            List<String> modules) {
         if (modules == null || modules.isEmpty()) {
-            return concrètes;
+            return concrete;
         }
-        Set<String> existants = new LinkedHashSet<>();
-        for (Task tâche : concrètes) {
-            String module = moduleDe(tâche.name());
+        Set<String> existing = new LinkedHashSet<>();
+        for (Task task : concrete) {
+            String module = moduleOf(task.name());
             if (module != null) {
-                existants.add(module);
+                existing.add(module);
             }
         }
-        for (String demandé : modules) {
-            if (!existants.contains(demandé)) {
-                throw new GraphException("Module demandé inconnu : " + demandé
+        for (String requested : modules) {
+            if (!existing.contains(requested)) {
+                throw new GraphException("Module demandé inconnu : " + requested
                         + " — modules disponibles : "
-                        + existants.stream().sorted().toList());
+                        + existing.stream().sorted().toList());
             }
         }
-        Set<String> demandés = new LinkedHashSet<>(modules);
-        return concrètes.stream()
-                .filter(t -> demandés.contains(moduleDe(t.name())))
+        Set<String> requested = new LinkedHashSet<>(modules);
+        return concrete.stream()
+                .filter(t -> requested.contains(moduleOf(t.name())))
                 .toList();
     }
 
@@ -423,18 +423,18 @@ public final class LifecycleTasks {
      * @param concrètes les tâches concrètes.
      * @return les noms des tâches sans dépendant, triés.
      */
-    static List<String> tâchesTerminales(List<Task> concrètes) {
-        Set<String> dépendues = new java.util.HashSet<>();
-        for (Task tâche : concrètes) {
-            dépendues.addAll(tâche.dependencies());
+    static List<String> tasksTerminal(List<Task> concrete) {
+        Set<String> depended = new java.util.HashSet<>();
+        for (Task task : concrete) {
+            depended.addAll(task.dependencies());
         }
-        return concrètes.stream()
+        return concrete.stream()
                 .map(Task::name)
-                .filter(nom -> !dépendues.contains(nom))
+                .filter(name -> !depended.contains(name))
                 // Les tâches de vérification (:test, :lint depuis le lot L3) sont
                 // terminales sans être des SORTIES : assemble ne les exécute pas —
                 // build les ajoute aux terminales (cibleDeBuild).
-                .filter(nom -> !SUFFIXES_VÉRIFICATION.contains(suffixe(nom)))
+                .filter(name -> !SUFFIXES_VERIFICATION.contains(suffixed(name)))
                 .sorted()
                 .toList();
     }
@@ -446,9 +446,9 @@ public final class LifecycleTasks {
      * @param module    le module demandé.
      * @return les tâches du module, ordre du graphe conservé.
      */
-    private static List<Task> tâchesDuModule(List<Task> concrètes, String module) {
-        return concrètes.stream()
-                .filter(t -> module.equals(moduleDe(t.name())))
+    private static List<Task> tasksOfModule(List<Task> concrete, String module) {
+        return concrete.stream()
+                .filter(t -> module.equals(moduleOf(t.name())))
                 .toList();
     }
 
@@ -456,11 +456,11 @@ public final class LifecycleTasks {
      * Les noms des tâches concrètes dont le suffixe est dans le vocabulaire
      * donné, triés — la base des agrégats de vérification.
      */
-    private static List<String> tâchesDeSuffixes(List<Task> concrètes,
+    private static List<String> tasksOfSuffixes(List<Task> concrete,
                                                  Set<String> suffixes) {
-        return concrètes.stream()
+        return concrete.stream()
                 .map(Task::name)
-                .filter(nom -> suffixes.contains(suffixe(nom)))
+                .filter(name -> suffixes.contains(suffixed(name)))
                 .sorted()
                 .toList();
     }
@@ -471,24 +471,24 @@ public final class LifecycleTasks {
      * TERMINALE (rien n'en dépend) est déjà dans les terminales : l'union se
      * DÉDUPE, sinon le répertoire la montrerait deux fois.
      */
-    private static List<String> cibleDeBuild(List<Task> concrètes) {
-        Set<String> cible = new LinkedHashSet<>(tâchesTerminales(concrètes));
-        cible.addAll(tâchesDeSuffixes(concrètes, SUFFIXES_VÉRIFICATION));
-        return List.copyOf(cible);
+    private static List<String> targetOfBuild(List<Task> concrete) {
+        Set<String> target = new LinkedHashSet<>(tasksTerminal(concrete));
+        target.addAll(tasksOfSuffixes(concrete, SUFFIXES_VERIFICATION));
+        return List.copyOf(target);
     }
 
     /**
      * La description de {@code build}, dérivée du graphe réel : ce qu'il fait
      * AUJOURD'HUI, pas ce que Gradle ferait.
      */
-    private static String descriptionBuild(List<Task> concrètes) {
-        List<String> vérifications = tâchesDeSuffixes(concrètes,
-                SUFFIXES_VÉRIFICATION);
-        if (vérifications.isEmpty()) {
+    private static String descriptionBuild(List<Task> concrete) {
+        List<String> verifications = tasksOfSuffixes(concrete,
+                SUFFIXES_VERIFICATION);
+        if (verifications.isEmpty()) {
             return "Assemble les sorties du projet — aucune tâche de vérification "
                     + "n'existe aujourd'hui : assemble seul";
         }
-        return "Assemble les sorties et exécute les " + vérifications.size()
+        return "Assemble les sorties et exécute les " + verifications.size()
                 + " tâche(s) de vérification du projet (assemble + check)";
     }
 
@@ -497,26 +497,26 @@ public final class LifecycleTasks {
      * {@code core:clean} → {@code core} ; {@code null} sinon (nom global ou
      * tâche concrète ordinaire).
      */
-    static String moduleDAgrégat(String nom, String agrégat) {
-        String cherché = ":" + agrégat;
-        if (!nom.endsWith(cherché) || nom.length() <= cherché.length()) {
+    static String moduleOfAggregate(String name, String aggregate) {
+        String searched = ":" + aggregate;
+        if (!name.endsWith(searched) || name.length() <= searched.length()) {
             return null;
         }
-        return nom.substring(0, nom.length() - cherché.length());
+        return name.substring(0, name.length() - searched.length());
     }
 
     /**
      * Le module d'un nom de tâche : {@code app:compileJava} → {@code app} ;
      * {@code null} si le nom n'est pas qualifié.
      */
-    private static String moduleDe(String nom) {
-        int deuxPoints = nom.lastIndexOf(':');
-        return deuxPoints < 0 ? null : nom.substring(0, deuxPoints);
+    private static String moduleOf(String name) {
+        int twoPoints = name.lastIndexOf(':');
+        return twoPoints < 0 ? null : name.substring(0, twoPoints);
     }
 
     /** Groupe d'affichage d'une tâche, dérivé du vocabulaire du pipeline. */
-    private static String groupe(String nom) {
-        return switch (suffixe(nom)) {
+    private static String groupe(String name) {
+        return switch (suffixed(name)) {
             case "resolveDependencies" -> "dépendances";
             case "processResources" -> "ressources";
             case "generateBuildConfig", "generateViewBinding" -> "génération";
@@ -528,8 +528,8 @@ public final class LifecycleTasks {
     }
 
     /** Description humaine d'une tâche, dérivée du vocabulaire du pipeline. */
-    private static String description(String nom) {
-        return switch (suffixe(nom)) {
+    private static String description(String name) {
+        return switch (suffixed(name)) {
             case "resolveDependencies" -> "Résout et télécharge les dépendances Maven du module";
             case "processResources" -> "Compile et fusionne les ressources du module (aapt2)";
             case "generateBuildConfig" -> "Génère la classe BuildConfig du module";
@@ -547,15 +547,15 @@ public final class LifecycleTasks {
     }
 
     /** Le suffixe d'un nom de tâche ({@code app:compileJava} → {@code compileJava}). */
-    private static String suffixe(String nom) {
-        int deuxPoints = nom.lastIndexOf(':');
-        return deuxPoints < 0 ? nom : nom.substring(deuxPoints + 1);
+    private static String suffixed(String name) {
+        int twoPoints = name.lastIndexOf(':');
+        return twoPoints < 0 ? name : name.substring(twoPoints + 1);
     }
 
     /** Une tâche d'agrégation : son travail est sa liste de dépendances. */
-    private record TâcheAgrégat(String name, List<String> dependencies) implements Task {
+    private record TaskAggregate(String name, List<String> dependencies) implements Task {
 
-        TâcheAgrégat {
+        TaskAggregate {
             dependencies = List.copyOf(dependencies);
         }
 
@@ -563,7 +563,7 @@ public final class LifecycleTasks {
         public void execute(TaskContext context) {
             // Rien : une tâche de cycle de vie ne fait rien elle-même — ses
             // dépendances sont le travail. Elle SUCCEEDED dès qu'elles passent.
-            context.progression(name + " : " + dependencies.size()
+            context.progress(name + " : " + dependencies.size()
                     + " tâche(s) demandée(s)");
         }
     }
@@ -571,32 +571,32 @@ public final class LifecycleTasks {
     /** La tâche clean : suppression récursive, bornée au répertoire qui lui
      *  est donné — le projet ({@code build/}) ou un module
      *  ({@code build/<module>/}). */
-    private record TâcheClean(String nom, Path répertoire) implements Task {
+    private record TaskClean(String name, Path directory) implements Task {
 
         @Override
         public String name() {
-            return nom;
+            return name;
         }
 
         @Override
         public void execute(TaskContext context) {
-            if (Files.notExists(répertoire)) {
-                context.progression("rien à nettoyer : " + répertoire
+            if (Files.notExists(directory)) {
+                context.progress("rien à nettoyer : " + directory
                         + " est absent");
                 return;
             }
-            try (Stream<Path> chemins = Files.walk(répertoire)) {
-                chemins.sorted(Comparator.reverseOrder()).forEach(chemin -> {
+            try (Stream<Path> paths = Files.walk(directory)) {
+                paths.sorted(Comparator.reverseOrder()).forEach(path -> {
                     try {
-                        Files.delete(chemin);
-                    } catch (IOException échec) {
-                        throw new UncheckedIOException(échec);
+                        Files.delete(path);
+                    } catch (IOException failure) {
+                        throw new UncheckedIOException(failure);
                     }
                 });
-            } catch (IOException échec) {
-                throw new UncheckedIOException(échec);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
             }
-            context.progression("supprimé : " + répertoire);
+            context.progress("supprimé : " + directory);
         }
     }
 }

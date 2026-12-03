@@ -17,16 +17,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TaskGraphTest {
 
     /** Tâche factice minimale. */
-    private static Task tache(String nom, String... dependances) {
+    private static Task task(String name, String... dependencies) {
         return new Task() {
             @Override
             public String name() {
-                return nom;
+                return name;
             }
 
             @Override
             public List<String> dependencies() {
-                return List.of(dependances);
+                return List.of(dependencies);
             }
 
             @Override
@@ -37,68 +37,68 @@ class TaskGraphTest {
     }
 
     @Test
-    void niveauxTopologiquesCorrects() {
-        TaskGraph graphe = TaskGraph.of(List.of(
-                tache("c", "a", "b"),
-                tache("a"),
-                tache("b")));
-        assertEquals(3, graphe.size());
-        assertEquals(2, graphe.levels().size());
+    void levelsTopologiquesCorrects() {
+        TaskGraph graph = TaskGraph.of(List.of(
+                task("c", "a", "b"),
+                task("a"),
+                task("b")));
+        assertEquals(3, graph.size());
+        assertEquals(2, graph.levels().size());
         // Niveau 0 : a et b (indépendantes), triées par nom.
         assertEquals(List.of("a", "b"),
-                graphe.levels().get(0).stream().map(Task::name).toList());
+                graph.levels().get(0).stream().map(Task::name).toList());
         // Niveau 1 : c seule.
         assertEquals(List.of("c"),
-                graphe.levels().get(1).stream().map(Task::name).toList());
+                graph.levels().get(1).stream().map(Task::name).toList());
     }
 
     @Test
-    void ordreTotalDeterministe() {
-        TaskGraph graphe = TaskGraph.of(List.of(
-                tache("z"),
-                tache("m", "z"),
-                tache("a", "z"),
-                tache("b", "m", "a")));
+    void orderTotalDeterministic() {
+        TaskGraph graph = TaskGraph.of(List.of(
+                task("z"),
+                task("m", "z"),
+                task("a", "z"),
+                task("b", "m", "a")));
         assertEquals(List.of("z", "a", "m", "b"),
-                graphe.allTasks().stream().map(Task::name).toList());
+                graph.allTasks().stream().map(Task::name).toList());
     }
 
     @Test
-    void cycleDetecteAvecLeChemin() {
-        GraphException erreur = assertThrows(GraphException.class, () -> TaskGraph.of(
-                List.of(tache("a", "c"), tache("b", "a"), tache("c", "b"))));
-        assertTrue(erreur.getMessage().contains("→"),
-                "le message doit citer le cycle : " + erreur.getMessage());
-        assertTrue(erreur.getMessage().contains("a") && erreur.getMessage().contains("b")
-                && erreur.getMessage().contains("c"));
+    void cycleDetectedWithPath() {
+        GraphException error = assertThrows(GraphException.class, () -> TaskGraph.of(
+                List.of(task("a", "c"), task("b", "a"), task("c", "b"))));
+        assertTrue(error.getMessage().contains("→"),
+                "le message doit citer le cycle : " + error.getMessage());
+        assertTrue(error.getMessage().contains("a") && error.getMessage().contains("b")
+                && error.getMessage().contains("c"));
     }
 
     @Test
-    void autoDependanceDetectee() {
-        GraphException erreur = assertThrows(GraphException.class, () ->
-                TaskGraph.of(List.of(tache("a", "a"))));
-        assertTrue(erreur.getMessage().contains("Cycle"));
+    void autoDependencyDetected() {
+        GraphException error = assertThrows(GraphException.class, () ->
+                TaskGraph.of(List.of(task("a", "a"))));
+        assertTrue(error.getMessage().contains("Cycle"));
     }
 
     @Test
-    void dependanceInconnueSignalee() {
-        GraphException erreur = assertThrows(GraphException.class, () ->
-                TaskGraph.of(List.of(tache("a", "fantome"))));
-        assertTrue(erreur.getMessage().contains("fantome"));
-        assertTrue(erreur.getMessage().contains("a"));
+    void dependencyUnknownReported() {
+        GraphException error = assertThrows(GraphException.class, () ->
+                TaskGraph.of(List.of(task("a", "fantome"))));
+        assertTrue(error.getMessage().contains("fantome"));
+        assertTrue(error.getMessage().contains("a"));
     }
 
     @Test
-    void nomDupliqueRefuse() {
-        GraphException erreur = assertThrows(GraphException.class, () ->
-                TaskGraph.of(List.of(tache("a"), tache("a"))));
-        assertTrue(erreur.getMessage().contains("dupliqué"));
+    void nameDuplicatesRefused() {
+        GraphException error = assertThrows(GraphException.class, () ->
+                TaskGraph.of(List.of(task("a"), task("a"))));
+        assertTrue(error.getMessage().contains("dupliqué"));
     }
 
     @Test
-    void accesParNom() {
-        TaskGraph graphe = TaskGraph.of(List.of(tache("a"), tache("b", "a")));
-        assertEquals("b", graphe.task("b").name());
-        assertThrows(GraphException.class, () -> graphe.task("inconnue"));
+    void accessPerName() {
+        TaskGraph graph = TaskGraph.of(List.of(task("a"), task("b", "a")));
+        assertEquals("b", graph.task("b").name());
+        assertThrows(GraphException.class, () -> graph.task("inconnue"));
     }
 }

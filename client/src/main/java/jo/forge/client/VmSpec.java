@@ -49,7 +49,7 @@ public record VmSpec(List<String> classpathEntries, String mainClass, int heapMb
     public VmSpec {
         classpathEntries = List.copyOf(classpathEntries);
         args = List.copyOf(args);
-        env = copierEnv(env);
+        env = copyEnv(env);
         if (mainClass == null || mainClass.isBlank()) {
             throw new IllegalArgumentException("Classe principale manquante");
         }
@@ -63,18 +63,18 @@ public record VmSpec(List<String> classpathEntries, String mainClass, int heapMb
      * refus net d'une valeur nulle (un {@code Map.of} désordonné ou lacunaire
      * serait silencieusement trompeur pour le moteur).
      */
-    private static Map<String, String> copierEnv(Map<String, String> env) {
+    private static Map<String, String> copyEnv(Map<String, String> env) {
         if (env == null) {
             return Map.of();
         }
-        Map<String, String> copie = new LinkedHashMap<>();
-        for (Map.Entry<String, String> entree : env.entrySet()) {
-            if (entree.getValue() == null) {
+        Map<String, String> copy = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : env.entrySet()) {
+            if (entry.getValue() == null) {
                 throw new IllegalArgumentException(
-                        "Valeur nulle dans l'environnement de la VM : " + entree.getKey());
+                        "Valeur nulle dans l'environnement de la VM : " + entry.getKey());
             }
-            copie.put(entree.getKey(), entree.getValue());
+            copy.put(entry.getKey(), entry.getValue());
         }
-        return java.util.Collections.unmodifiableMap(copie);
+        return java.util.Collections.unmodifiableMap(copy);
     }
 }

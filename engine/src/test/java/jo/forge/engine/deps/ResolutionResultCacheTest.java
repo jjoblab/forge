@@ -23,79 +23,79 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ResolutionResultCacheTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
-    private static List<DependencyResolver.RootDependency> racines(String version) {
+    private static List<DependencyResolver.RootDependency> roots(String version) {
         return List.of(new DependencyResolver.RootDependency(
                 new Coordinate("com.exemple", "bibli", version), DependencyScope.API));
     }
 
     @Test
-    void empreinteStableEtSensibleAuxEntrées() {
-        List<String> dépôts = List.of("https://repo.exemple/maven2");
-        String base = ResolutionResultCache.empreinte(racines("1.0"), dépôts, true, 34,
+    void fingerprintStableAndSensitiveAtEntries() {
+        List<String> repositories = List.of("https://repo.exemple/maven2");
+        String base = ResolutionResultCache.fingerprint(roots("1.0"), repositories, true, 34,
                 ConflictPolicy.NEWEST);
-        assertEquals(base, ResolutionResultCache.empreinte(racines("1.0"), dépôts, true,
+        assertEquals(base, ResolutionResultCache.fingerprint(roots("1.0"), repositories, true,
                 34, ConflictPolicy.NEWEST));
         // Version différente, portée différente, cible différente, dépôt différent,
         // médiation différente : autant d'empreintes distinctes.
-        assertNotEquals(base, ResolutionResultCache.empreinte(racines("1.1"), dépôts,
+        assertNotEquals(base, ResolutionResultCache.fingerprint(roots("1.1"), repositories,
                 true, 34, ConflictPolicy.NEWEST));
-        assertNotEquals(base, ResolutionResultCache.empreinte(
+        assertNotEquals(base, ResolutionResultCache.fingerprint(
                 List.of(new DependencyResolver.RootDependency(
                         new Coordinate("com.exemple", "bibli", "1.0"),
                         DependencyScope.IMPLEMENTATION)),
-                dépôts, true, 34, ConflictPolicy.NEWEST));
-        assertNotEquals(base, ResolutionResultCache.empreinte(racines("1.0"), dépôts,
+                repositories, true, 34, ConflictPolicy.NEWEST));
+        assertNotEquals(base, ResolutionResultCache.fingerprint(roots("1.0"), repositories,
                 false, 34, ConflictPolicy.NEWEST));
-        assertNotEquals(base, ResolutionResultCache.empreinte(racines("1.0"),
+        assertNotEquals(base, ResolutionResultCache.fingerprint(roots("1.0"),
                 List.of("https://autre.exemple/maven2"), true, 34,
                 ConflictPolicy.NEWEST));
-        assertNotEquals(base, ResolutionResultCache.empreinte(racines("1.0"), dépôts,
+        assertNotEquals(base, ResolutionResultCache.fingerprint(roots("1.0"), repositories,
                 true, 34, ConflictPolicy.FAIL_ON_CONFLICT));
     }
 
     @Test
-    void allerRetourÉcritureLecture() {
-        ResolutionResultCache cache = new ResolutionResultCache(temporaire);
-        List<ResolutionResultCache.EntréeMémorisée> compile = List.of(
-                new ResolutionResultCache.EntréeMémorisée(
+    void roundTripWritingRead() {
+        ResolutionResultCache cache = new ResolutionResultCache(temporary);
+        List<ResolutionResultCache.EnteredCached> compile = List.of(
+                new ResolutionResultCache.EnteredCached(
                         new Coordinate("com.exemple", "a", "1.0"), "jar"),
-                new ResolutionResultCache.EntréeMémorisée(
+                new ResolutionResultCache.EnteredCached(
                         new Coordinate("com.exemple", "b", "2.0"), "aar"));
-        cache.écrire("app", "emp", compile, compile);
-        Optional<ResolutionResultCache.Mémoire> lue = cache.lire("app", "emp");
-        assertTrue(lue.isPresent());
-        assertEquals(compile, lue.get().compile());
-        assertEquals(compile, lue.get().runtime());
+        cache.write("app", "emp", compile, compile);
+        Optional<ResolutionResultCache.Memory> read = cache.read("app", "emp");
+        assertTrue(read.isPresent());
+        assertEquals(compile, read.get().compile());
+        assertEquals(compile, read.get().runtime());
     }
 
     @Test
-    void empreinteDifférenteOuModuleDifférentInvalide() {
-        ResolutionResultCache cache = new ResolutionResultCache(temporaire);
-        List<ResolutionResultCache.EntréeMémorisée> entrées = List.of(
-                new ResolutionResultCache.EntréeMémorisée(
+    void fingerprintDifferentOrModuleDifferentInvalid() {
+        ResolutionResultCache cache = new ResolutionResultCache(temporary);
+        List<ResolutionResultCache.EnteredCached> entries = List.of(
+                new ResolutionResultCache.EnteredCached(
                         new Coordinate("com.exemple", "a", "1.0"), "jar"));
-        cache.écrire("app", "emp1", entrées, entrées);
-        assertTrue(cache.lire("app", "emp1").isPresent());
-        assertFalse(cache.lire("app", "emp2").isPresent(), "empreinte différente");
-        assertFalse(cache.lire("autre", "emp1").isPresent(), "module différent");
+        cache.write("app", "emp1", entries, entries);
+        assertTrue(cache.read("app", "emp1").isPresent());
+        assertFalse(cache.read("app", "emp2").isPresent(), "empreinte différente");
+        assertFalse(cache.read("autre", "emp1").isPresent(), "module différent");
     }
 
     @Test
-    void fichierIllisibleEstUnÉchecDeCachePasDuBuild() throws Exception {
-        ResolutionResultCache cache = new ResolutionResultCache(temporaire);
-        Files.createDirectories(temporaire);
-        Files.writeString(temporaire.resolve(
+    void fileUnreadableIsFailureOfCacheStepOfBuild() throws Exception {
+        ResolutionResultCache cache = new ResolutionResultCache(temporary);
+        Files.createDirectories(temporary);
+        Files.writeString(temporary.resolve(
                 hex("app") + ".json"), "{ceci n'est pas du json");
-        assertFalse(cache.lire("app", "emp").isPresent());
+        assertFalse(cache.read("app", "emp").isPresent());
     }
 
     @Test
-    void racinesSnapshotNonMémorisables() {
-        assertTrue(ResolutionResultCache.mémorisable(racines("1.0.0")));
-        assertFalse(ResolutionResultCache.mémorisable(racines("1.0.0-SNAPSHOT")));
-        assertFalse(ResolutionResultCache.mémorisable(List.of(
+    void rootsSnapshotNoCacheable() {
+        assertTrue(ResolutionResultCache.cacheable(roots("1.0.0")));
+        assertFalse(ResolutionResultCache.cacheable(roots("1.0.0-SNAPSHOT")));
+        assertFalse(ResolutionResultCache.cacheable(List.of(
                 new DependencyResolver.RootDependency(
                         new Coordinate("com.exemple", "a", "1.0.0"),
                         DependencyScope.API),
@@ -106,11 +106,11 @@ class ResolutionResultCacheTest {
 
     /** Encodage hexadécimal d'un nom de module (même règle que le cache). */
     private static String hex(String module) {
-        StringBuilder texte = new StringBuilder();
+        StringBuilder text = new StringBuilder();
         for (byte octet : module.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
-            texte.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            texte.append(Character.forDigit(octet & 0xF, 16));
+            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
+            text.append(Character.forDigit(octet & 0xF, 16));
         }
-        return texte.toString();
+        return text.toString();
     }
 }

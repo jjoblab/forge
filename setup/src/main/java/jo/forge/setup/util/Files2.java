@@ -32,13 +32,13 @@ public final class Files2 {
      * @return la somme en hexadécimal minuscule.
      * @throws IOException en cas d'erreur de lecture.
      */
-    public static String sha256(Path fichier) throws IOException {
-        MessageDigest digest = nouveauDigest();
-        try (InputStream entree = Files.newInputStream(fichier)) {
-            byte[] tampon = new byte[64 * 1024];
-            int lus;
-            while ((lus = entree.read(tampon)) >= 0) {
-                digest.update(tampon, 0, lus);
+    public static String sha256(Path file) throws IOException {
+        MessageDigest digest = newDigest();
+        try (InputStream entry = Files.newInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = entry.read(buffer)) >= 0) {
+                digest.update(buffer, 0, read);
             }
         }
         return hex(digest.digest());
@@ -52,12 +52,12 @@ public final class Files2 {
      * @return la somme en hexadécimal minuscule.
      * @throws IOException en cas d'erreur de lecture.
      */
-    public static String sha256(InputStream entree) throws IOException {
-        MessageDigest digest = nouveauDigest();
-        byte[] tampon = new byte[64 * 1024];
-        int lus;
-        while ((lus = entree.read(tampon)) >= 0) {
-            digest.update(tampon, 0, lus);
+    public static String sha256(InputStream entry) throws IOException {
+        MessageDigest digest = newDigest();
+        byte[] buffer = new byte[64 * 1024];
+        int read;
+        while ((read = entry.read(buffer)) >= 0) {
+            digest.update(buffer, 0, read);
         }
         return hex(digest.digest());
     }
@@ -69,8 +69,8 @@ public final class Files2 {
      * @param octets octets à hacher.
      * @return la somme en hexadécimal minuscule.
      */
-    public static String sha256(byte[] octets) {
-        return hex(nouveauDigest().digest(octets));
+    public static String sha256(byte[] bytes) {
+        return hex(newDigest().digest(bytes));
     }
 
     /**
@@ -82,12 +82,12 @@ public final class Files2 {
      * @return la somme en hexadécimal minuscule.
      * @throws IllegalStateException si la lecture échoue.
      */
-    public static String sha256Strict(Path fichier) {
+    public static String sha256Strict(Path file) {
         try {
-            return sha256(fichier);
-        } catch (IOException illisible) {
+            return sha256(file);
+        } catch (IOException unreadable) {
             throw new IllegalStateException(
-                    "Fichier illisible pendant le hachage : " + fichier, illisible);
+                    "Fichier illisible pendant le hachage : " + file, unreadable);
         }
     }
 
@@ -98,24 +98,24 @@ public final class Files2 {
      * @param contenu octets à écrire.
      * @throws IOException en cas d'erreur d'écriture ou de renommage.
      */
-    public static void ecrireAtomique(Path cible, byte[] contenu) throws IOException {
-        Path temporaire = cible.resolveSibling(cible.getFileName() + ".tmp-"
+    public static void writeAtomic(Path target, byte[] contenu) throws IOException {
+        Path temporary = target.resolveSibling(target.getFileName() + ".tmp-"
                 + Long.toHexString(System.nanoTime()));
         try {
-            java.io.OutputStream sortie = Files.newOutputStream(temporaire);
-            try (java.io.OutputStream flux = sortie) {
-                flux.write(contenu);
-                flux.flush();
+            java.io.OutputStream exited = Files.newOutputStream(temporary);
+            try (java.io.OutputStream stream = exited) {
+                stream.write(contenu);
+                stream.flush();
             }
             // Force sur disque avant le renommage : l'état survit à une coupure brutale.
-            try (java.nio.channels.FileChannel canal = java.nio.channels.FileChannel.open(
-                    temporaire, java.nio.file.StandardOpenOption.READ)) {
-                canal.force(true);
+            try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(
+                    temporary, java.nio.file.StandardOpenOption.READ)) {
+                channel.force(true);
             }
-            Files.move(temporaire, cible, StandardCopyOption.ATOMIC_MOVE,
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
         } finally {
-            Files.deleteIfExists(temporaire);
+            Files.deleteIfExists(temporary);
         }
     }
 
@@ -126,22 +126,22 @@ public final class Files2 {
      * @param repertoire répertoire à supprimer.
      * @return {@code true} si tout a été supprimé.
      */
-    public static boolean supprimerRecursivement(Path repertoire) {
-        if (repertoire == null || !Files.exists(repertoire)) {
+    public static boolean removeRecursivement(Path directory) {
+        if (directory == null || !Files.exists(directory)) {
             return true;
         }
-        try (Stream<Path> chemins = Files.walk(repertoire)) {
-            chemins.sorted(Comparator.reverseOrder()).forEach(chemin -> {
+        try (Stream<Path> paths = Files.walk(directory)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> {
                 try {
-                    Files.deleteIfExists(chemin);
+                    Files.deleteIfExists(path);
                 } catch (IOException ignored) {
                     // Fichier occupé : la suppression du parent échouera et remontera.
                 }
             });
-        } catch (IOException echec) {
+        } catch (IOException failure) {
             return false;
         }
-        return !Files.exists(repertoire);
+        return !Files.exists(directory);
     }
 
     /**
@@ -149,7 +149,7 @@ public final class Files2 {
      *
      * @return le moteur de hachage.
      */
-    public static MessageDigest nouveauDigest() {
+    public static MessageDigest newDigest() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException impossible) {
@@ -163,12 +163,12 @@ public final class Files2 {
      * @param octets octets à encoder.
      * @return la représentation hexadécimale.
      */
-    public static String hex(byte[] octets) {
-        StringBuilder texte = new StringBuilder(octets.length * 2);
-        for (byte octet : octets) {
-            texte.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            texte.append(Character.forDigit(octet & 0xF, 16));
+    public static String hex(byte[] bytes) {
+        StringBuilder text = new StringBuilder(bytes.length * 2);
+        for (byte octet : bytes) {
+            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
+            text.append(Character.forDigit(octet & 0xF, 16));
         }
-        return texte.toString();
+        return text.toString();
     }
 }

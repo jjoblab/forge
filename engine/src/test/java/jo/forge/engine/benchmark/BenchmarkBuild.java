@@ -8,7 +8,7 @@ import jo.forge.engine.pipeline.ProjectLayout;
 import jo.forge.engine.pipeline.java.JavaPipeline;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.Task;
-import jo.forge.engine.testutil.Projets;
+import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -32,46 +32,46 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BenchmarkBuild {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
-    void buildCompletContreBuildIncrémental() throws Exception {
-        générerProjet(temporaire, 3, 40);
+    void buildCompleteAgainstBuildIncremental() throws Exception {
+        generateProject(temporary, 3, 40);
 
-        Mesure complet = exécuter(temporaire, "complet");
-        assertTrue(complet.succès, "le build complet doit réussir");
+        Measure complete = execute(temporary, "complet");
+        assertTrue(complete.success, "le build complet doit réussir");
 
         // Un seul fichier modifié, au plus bas de la pile : la branche basse relance.
-        Path uneSource = temporaire.resolve("m0/src/main/java/gen/m0/C0.java");
-        Projets.fichier(temporaire, "m0/src/main/java/gen/m0/C0.java", """
+        Path Source = temporary.resolve("m0/src/main/java/gen/m0/C0.java");
+        Projects.file(temporary, "m0/src/main/java/gen/m0/C0.java", """
                 package gen.m0;
 
                 public final class C0 {
                     public static int réponse() { return 42; }
                 }
                 """).toString();
-        assertTrue(java.nio.file.Files.exists(uneSource));
+        assertTrue(java.nio.file.Files.exists(Source));
 
-        Mesure incrément = exécuter(temporaire, "incrémental");
-        assertTrue(incrément.succès, "le build incrémental doit réussir : "
-                + journalDuDernierBuild);
+        Measure increment = execute(temporary, "incrémental");
+        assertTrue(increment.success, "le build incrémental doit réussir : "
+                + logOfLastBuild);
 
         System.out.println("[benchmark] tâches exécutées : complet="
-                + complet.tâchesExécutées + "/" + complet.tâchesTotales
-                + ", incrémental=" + incrément.tâchesExécutées + "/" + incrément.tâchesTotales);
-        System.out.println("[benchmark] durées : complet=" + complet.duréeMs
-                + " ms, incrémental=" + incrément.duréeMs + " ms");
+                + complete.tasksExecuted + "/" + complete.tasksTotal
+                + ", incrémental=" + increment.tasksExecuted + "/" + increment.tasksTotal);
+        System.out.println("[benchmark] durées : complet=" + complete.durationMs
+                + " ms, incrémental=" + increment.durationMs + " ms");
 
-        assertTrue(incrément.tâchesExécutées < complet.tâchesExécutées,
+        assertTrue(increment.tasksExecuted < complete.tasksExecuted,
                 "le build incrémental doit exécuter moins de tâches ("
-                        + incrément.tâchesExécutées + " < " + complet.tâchesExécutées
+                        + increment.tasksExecuted + " < " + complete.tasksExecuted
                         + ")");
     }
 
     /**
      * Génère un projet en chaîne : m0 ← m1 ← m2, chaque module avec N classes.
      */
-    private void générerProjet(Path racine, int modules, int classes) throws IOException {
+    private void generateProject(Path root, int modules, int classes) throws IOException {
         StringBuilder json = new StringBuilder("""
                 { "modelVersion": 1,
                   "modules": [
@@ -89,18 +89,18 @@ class BenchmarkBuild {
             json.append(" }");
         }
         json.append("\n  ]\n}\n");
-        Projets.fichier(racine, "forge.json", json.toString());
+        Projects.file(root, "forge.json", json.toString());
         for (int m = 0; m < modules; m++) {
             for (int c = 0; c < classes; c++) {
-                String nom = "C" + c;
-                Projets.fichier(racine, "m" + m + "/src/main/java/gen/m" + m + "/"
-                                + nom + ".java", """
+                String name = "C" + c;
+                Projects.file(root, "m" + m + "/src/main/java/gen/m" + m + "/"
+                                + name + ".java", """
                         package gen.m%d;
 
                         public final class %s {
                             public static int valeur() { return %d; }
                         }
-                        """.formatted(m, nom, m * 1000 + c));
+                        """.formatted(m, name, m * 1000 + c));
             }
         }
     }
@@ -108,42 +108,42 @@ class BenchmarkBuild {
     /**
      * Exécute un build et mesure : durée, tâches exécutées (STARTED), total.
      */
-    private Mesure exécuter(Path racine, String nom) throws IOException {
-        ForgeModel modèle = ModelCodec.read(racine);
-        List<Task> tâches = JavaPipeline.tasksFor(modèle, racine);
-        TaskGraph graphe = TaskGraph.of(tâches);
-        ProjectLayout disposition = new ProjectLayout(racine);
-        FingerprintStore magasin = new FingerprintStore(disposition.stateDir(), racine,
-                avertissement -> { });
+    private Measure execute(Path root, String name) throws IOException {
+        ForgeModel model = ModelCodec.read(root);
+        List<Task> tasks = JavaPipeline.tasksFor(model, root);
+        TaskGraph graph = TaskGraph.of(tasks);
+        ProjectLayout layout = new ProjectLayout(root);
+        FingerprintStore store = new FingerprintStore(layout.stateDir(), root,
+                warning -> { });
 
-        AtomicInteger exécutées = new AtomicInteger();
-        Compteur compteur = new Compteur(exécutées);
-        TaskExecutor.BuildResult résultat = new TaskExecutor(graphe,
-                compteur, new jo.forge.engine.tasks.CancellationFlag(),
-                magasin, 2, racine).execute();
+        AtomicInteger executed = new AtomicInteger();
+        Counter counter = new Counter(executed);
+        TaskExecutor.BuildResult result = new TaskExecutor(graph,
+                counter, new jo.forge.engine.tasks.CancellationFlag(),
+                store, 2, root).execute();
 
-        journalDuDernierBuild = compteur.journalErreur + " fin: " + compteur.messageFin
-                + " exécutées: " + compteur.nomsExécutées;
-        Mesure mesure = new Mesure();
-        mesure.succès = résultat.success();
-        mesure.duréeMs = résultat.durationMs();
-        mesure.tâchesExécutées = exécutées.get();
-        mesure.tâchesTotales = graphe.size();
-        System.out.println("[benchmark] " + nom + " : " + mesure.duréeMs + " ms, "
-                + mesure.tâchesExécutées + "/" + mesure.tâchesTotales
-                + " tâches exécutées " + compteur.nomsExécutées);
-        return mesure;
+        logOfLastBuild = counter.logError + " fin: " + counter.messageEnd
+                + " exécutées: " + counter.namesExecuted;
+        Measure measure = new Measure();
+        measure.success = result.success();
+        measure.durationMs = result.durationMs();
+        measure.tasksExecuted = executed.get();
+        measure.tasksTotal = graph.size();
+        System.out.println("[benchmark] " + name + " : " + measure.durationMs + " ms, "
+                + measure.tasksExecuted + "/" + measure.tasksTotal
+                + " tâches exécutées " + counter.namesExecuted);
+        return measure;
     }
 
     /** Puits d'événements qui compte les tâches réellement exécutées. */
-    private static final class Compteur implements TaskExecutor.BuildEvents {
+    private static final class Counter implements TaskExecutor.BuildEvents {
 
-        final AtomicInteger exécutées;
-        final List<String> nomsExécutées = new java.util.concurrent.CopyOnWriteArrayList<>();
-        final StringBuffer journalErreur = new StringBuffer();
+        final AtomicInteger executed;
+        final List<String> namesExecuted = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final StringBuffer logError = new StringBuffer();
 
-        Compteur(AtomicInteger exécutées) {
-            this.exécutées = exécutées;
+        Counter(AtomicInteger executed) {
+            this.executed = executed;
         }
 
         @Override
@@ -154,15 +154,15 @@ class BenchmarkBuild {
         @Override
         public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
             if (event.state() == jo.forge.api.BuildEvent.TaskState.STARTED) {
-                exécutées.incrementAndGet();
-                nomsExécutées.add(event.taskName());
+                executed.incrementAndGet();
+                namesExecuted.add(event.taskName());
             }
         }
 
         @Override
         public void log(jo.forge.api.BuildEvent.LogEvent.LogLevel level, String message) {
             if (level == jo.forge.api.BuildEvent.LogEvent.LogLevel.ERROR) {
-                journalErreur.append(message).append('\n');
+                logError.append(message).append('\n');
             }
         }
 
@@ -170,32 +170,32 @@ class BenchmarkBuild {
         public void progress(int total, int done) {
         }
 
-        volatile String messageFin;
+        volatile String messageEnd;
 
         @Override
         public void buildFinished(jo.forge.api.BuildEvent.BuildFinished finished) {
-            messageFin = finished.message() + " [succès=" + finished.success()
+            messageEnd = finished.message() + " [succès=" + finished.success()
                     + ", tâcheFautive=" + finished.failedTask() + "]";
         }
 
         @Override
-        public String dernierEchec() {
+        public String lastFailure() {
             return null;
         }
 
         @Override
-        public void tacheEchouee(String taskName) {
+        public void taskFailed(String taskName) {
         }
     }
 
     /** Résultat mesuré d'un build. */
-    private static final class Mesure {
-        boolean succès;
-        long duréeMs;
-        int tâchesExécutées;
-        int tâchesTotales;
+    private static final class Measure {
+        boolean success;
+        long durationMs;
+        int tasksExecuted;
+        int tasksTotal;
     }
 
     /** Journal d'erreurs du dernier build (diagnostic des échecs). */
-    private String journalDuDernierBuild = "";
+    private String logOfLastBuild = "";
 }

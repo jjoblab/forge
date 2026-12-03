@@ -60,10 +60,10 @@ public final class AndroidPipeline {
      *                   ou {@code null} (machine de développement : SDK local).
      * @return les tâches du module (le graphe les ordonne).
      */
-    public static List<Task> tâchesDe(ForgeModule module, ForgeModel model,
-                                      Path projectRoot, boolean horsLigne, String abi,
+    public static List<Task> tasksOf(ForgeModule module, ForgeModel model,
+                                      Path projectRoot, boolean offline, String abi,
                                       Path engineHome) {
-        return tâchesDe(module, model, projectRoot, horsLigne, abi, engineHome, null);
+        return tasksOf(module, model, projectRoot, offline, abi, engineHome, null);
     }
 
     /**
@@ -81,31 +81,31 @@ public final class AndroidPipeline {
      * @param cachesPartagés racine des caches partagés (null : cache projet).
      * @return les tâches du module (le graphe les ordonne).
      */
-    public static List<Task> tâchesDe(ForgeModule module, ForgeModel model,
-                                      Path projectRoot, boolean horsLigne, String abi,
-                                      Path engineHome, Path cachesPartagés) {
-        Map<String, ForgeModule> parNom = model.modules().stream()
+    public static List<Task> tasksOf(ForgeModule module, ForgeModel model,
+                                      Path projectRoot, boolean offline, String abi,
+                                      Path engineHome, Path cachesShared) {
+        Map<String, ForgeModule> perName = model.modules().stream()
                 .collect(Collectors.toMap(ForgeModule::name, Function.identity()));
         ProjectLayout layout = new ProjectLayout(projectRoot);
-        List<Task> tâches = new ArrayList<>();
+        List<Task> tasks = new ArrayList<>();
 
         ResolveDependenciesTask resolve = new ResolveDependenciesTask(module, layout,
-                racinesAvecGénération(parNom, module),
-                model.repositories(), horsLigne, cachesPartagés);
-        tâches.add(resolve);
+                rootsWithGeneration(perName, module),
+                model.repositories(), offline, cachesShared);
+        tasks.add(resolve);
 
-        List<String> dépendancesCompilation = new ArrayList<>();
-        List<Path> classesDépendances = new ArrayList<>();
+        List<String> dependenciesCompilation = new ArrayList<>();
+        List<Path> classesDependencies = new ArrayList<>();
         for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
             // La tâche d'un frère porte SON langage (kotlin → compileKotlin) —
             // un module Android peut être Kotlin depuis v0.2.11.
-            ForgeModule frère = parNom.get(dep.module());
-            dépendancesCompilation.add(frère != null && frère.estKotlin()
-                    ? frère.kotlinCompileTaskName() : dep.module() + ":compileJava");
-            classesDépendances.add(layout.classesDir(dep.module()));
+            ForgeModule brother = perName.get(dep.module());
+            dependenciesCompilation.add(brother != null && brother.isKotlin()
+                    ? brother.kotlinCompileTaskName() : dep.module() + ":compileJava");
+            classesDependencies.add(layout.classesDir(dep.module()));
         }
-        Path jarKotlinCompilateur = KotlinCompiler.jarComposant(engineHome);
-        Path jarPluginCompose = KotlinCompiler.jarComposePlugin(engineHome);
+        Path jarKotlinCompiler = KotlinCompiler.jarComponent(engineHome);
+        Path jarPluginComposed = KotlinCompiler.jarComposedPlugin(engineHome);
 
         if (module.type() == ModuleType.ANDROID_LIBRARY) {
             // V1 : une bibliothèque Android compile comme une bibliothèque Java
@@ -115,15 +115,15 @@ public final class AndroidPipeline {
             // classe générée ne compilerait pas (R.id introuvable).
             Path androidJar = AndroidToolsLocator.androidJar(
                     module.android().orElseThrow().targetSdk(), engineHome);
-            List<String> depsJava = new ArrayList<>(dépendancesCompilation);
-            List<Path> classpathJava = new ArrayList<>(classesDépendances);
-            List<Path> générées = List.of();
+            List<String> depsJava = new ArrayList<>(dependenciesCompilation);
+            List<Path> classpathJava = new ArrayList<>(classesDependencies);
+            List<Path> generated = List.of();
             if (module.android().orElseThrow().buildFeatures().buildConfig()) {
                 GenerateBuildConfigTask buildConfig =
                         new GenerateBuildConfigTask(module, layout);
-                tâches.add(buildConfig);
+                tasks.add(buildConfig);
                 depsJava.add(buildConfig.name());
-                générées = List.of(buildConfig.sortie());
+                generated = List.of(buildConfig.exited());
             }
             if (module.android().orElseThrow().buildFeatures().viewBinding()) {
                 throw new IllegalStateException("Module " + module.name()
@@ -131,11 +131,11 @@ public final class AndroidPipeline {
                         + "android-library (chaîne de ressources non livrée — "
                         + "voir limites-et-suite.md)");
             }
-            if (module.estKotlin()) {
-                tâches.add(new KotlinCompilerTask(module, layout,
-                        dépendancesCompilation, classesDépendances,
-                        List.of(androidJar), resolve.cheminClasspath(),
-                        générées, jarKotlinCompilateur, jarPluginCompose));
+            if (module.isKotlin()) {
+                tasks.add(new KotlinCompilerTask(module, layout,
+                        dependenciesCompilation, classesDependencies,
+                        List.of(androidJar), resolve.pathClasspath(),
+                        generated, jarKotlinCompiler, jarPluginComposed));
                 depsJava.add(module.kotlinCompileTaskName());
                 // Le Java du module compile CONTRE les classes Kotlin fraîches
                 // (même répertoire de sortie — le jar n'y voit qu'un module).
@@ -144,53 +144,53 @@ public final class AndroidPipeline {
                 // d8 sur « defined multiple times ».
                 classpathJava.add(layout.classesDir(module.name()));
             }
-            tâches.add(new CompileJavaTask(module, layout, depsJava,
-                    classpathJava, générées, List.of(androidJar),
-                    resolve.cheminClasspath()));
-            tâches.add(new JarTask(module, layout));
-            return tâches;
+            tasks.add(new CompileJavaTask(module, layout, depsJava,
+                    classpathJava, generated, List.of(androidJar),
+                    resolve.pathClasspath()));
+            tasks.add(new JarTask(module, layout));
+            return tasks;
         }
 
-        jo.forge.engine.model.AndroidFacet facette = module.android().orElseThrow();
+        jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
         Aapt2Tool aapt2 = new Aapt2Tool(
                 AndroidToolsLocator.aapt2(abi, engineHome));
-        Path androidJar = AndroidToolsLocator.androidJar(facette.targetSdk(), engineHome);
+        Path androidJar = AndroidToolsLocator.androidJar(facet.targetSdk(), engineHome);
 
-        ProcessResourcesTask ressources = new ProcessResourcesTask(module, layout,
-                aapt2, androidJar, resolve.cheminClasspath());
-        tâches.add(ressources);
+        ProcessResourcesTask resources = new ProcessResourcesTask(module, layout,
+                aapt2, androidJar, resolve.pathClasspath());
+        tasks.add(resources);
 
         // Génération de code (v0.2.18, opt-in buildFeatures — position AGP 8) :
         // les sources générées rejoignent le chemin des sources des DEUX
         // compilateurs, comme les sources R.
-        List<String> depsCompilation = new ArrayList<>(dépendancesCompilation);
-        depsCompilation.add(ressources.name());
-        List<Path> sourcesGénérées = new ArrayList<>();
-        sourcesGénérées.add(ressources.sourcesR());
-        if (facette.buildFeatures().buildConfig()) {
+        List<String> depsCompilation = new ArrayList<>(dependenciesCompilation);
+        depsCompilation.add(resources.name());
+        List<Path> sourcesGenerated = new ArrayList<>();
+        sourcesGenerated.add(resources.sourcesR());
+        if (facet.buildFeatures().buildConfig()) {
             GenerateBuildConfigTask buildConfig =
                     new GenerateBuildConfigTask(module, layout);
-            tâches.add(buildConfig);
+            tasks.add(buildConfig);
             depsCompilation.add(buildConfig.name());
-            sourcesGénérées.add(buildConfig.sortie());
+            sourcesGenerated.add(buildConfig.exited());
         }
-        if (facette.buildFeatures().viewBinding()) {
+        if (facet.buildFeatures().viewBinding()) {
             GenerateViewBindingTask viewBinding =
                     new GenerateViewBindingTask(module, layout);
-            tâches.add(viewBinding);
+            tasks.add(viewBinding);
             depsCompilation.add(viewBinding.name());
-            sourcesGénérées.add(viewBinding.sortie());
+            sourcesGenerated.add(viewBinding.exited());
         }
-        List<Path> classpathJava = new ArrayList<>(classesDépendances);
-        if (module.estKotlin()) {
+        List<Path> classpathJava = new ArrayList<>(classesDependencies);
+        if (module.isKotlin()) {
             // Kotlin d'application (v0.2.11) : compileKotlin suit processResources
             // — le R.java généré participe à la compilation jointe — et précède
             // compileJava ; le Kotlin et le Java partagent le répertoire de
             // classes, le dexeur n'y voit qu'un module.
-            tâches.add(new KotlinCompilerTask(module, layout, depsCompilation,
-                    classesDépendances, List.of(androidJar), resolve.cheminClasspath(),
-                    sourcesGénérées, jarKotlinCompilateur,
-                    jarPluginCompose));
+            tasks.add(new KotlinCompilerTask(module, layout, depsCompilation,
+                    classesDependencies, List.of(androidJar), resolve.pathClasspath(),
+                    sourcesGenerated, jarKotlinCompiler,
+                    jarPluginComposed));
             depsCompilation.add(module.kotlinCompileTaskName());
             // Le Java du module compile CONTRE les classes Kotlin fraîches
             // (même répertoire de sortie). Cette entrée reste HORS
@@ -199,19 +199,19 @@ public final class AndroidPipeline {
             // times ».
             classpathJava.add(layout.classesDir(module.name()));
         }
-        tâches.add(new CompileJavaTask(module, layout, depsCompilation,
-                classpathJava, sourcesGénérées,
-                List.of(androidJar), resolve.cheminClasspath()));
+        tasks.add(new CompileJavaTask(module, layout, depsCompilation,
+                classpathJava, sourcesGenerated,
+                List.of(androidJar), resolve.pathClasspath()));
 
-        DexTask dex = new DexTask(module, layout, classesDépendances,
-                resolve.cheminClasspath(), androidJar,
-                cachesPartagés != null ? cachesPartagés.resolve("dex") : null);
-        tâches.add(dex);
+        DexTask dex = new DexTask(module, layout, classesDependencies,
+                resolve.pathClasspath(), androidJar,
+                cachesShared != null ? cachesShared.resolve("dex") : null);
+        tasks.add(dex);
 
-        PackageApkTask empaquetage = new PackageApkTask(module, layout, ressources, dex);
-        tâches.add(empaquetage);
-        tâches.add(new SignApkTask(module, layout, empaquetage));
-        return tâches;
+        PackageApkTask packaging = new PackageApkTask(module, layout, resources, dex);
+        tasks.add(packaging);
+        tasks.add(new SignApkTask(module, layout, packaging));
+        return tasks;
     }
 
     /**
@@ -220,28 +220,28 @@ public final class AndroidPipeline {
      * arrive avec l'opt-in, le script du projet ne la porte pas) — sauf si le
      * projet la déclare déjà (sa version gagne).
      */
-    private static List<DependencyResolver.RootDependency> racinesAvecGénération(
-            Map<String, ForgeModule> parNom, ForgeModule module) {
-        List<DependencyResolver.RootDependency> racines =
-                ResolveDependenciesTask.racinesDe(parNom, module);
+    private static List<DependencyResolver.RootDependency> rootsWithGeneration(
+            Map<String, ForgeModule> perName, ForgeModule module) {
+        List<DependencyResolver.RootDependency> roots =
+                ResolveDependenciesTask.rootsOf(perName, module);
         if (module.android().isEmpty()
                 || !module.android().orElseThrow().buildFeatures().viewBinding()) {
-            return racines;
+            return roots;
         }
-        boolean déjàDéclarée = module.dependencies().stream()
-                .filter(d -> d instanceof ModuleDependency.MavenDependency maven
+        boolean alreadyDeclared = module.dependencies().stream()
+                .filter(of -> of instanceof ModuleDependency.MavenDependency maven
                         && "androidx.databinding".equals(maven.group())
                         && "viewbinding".equals(maven.artifact()))
                 .findFirst().isPresent();
-        if (déjàDéclarée) {
-            return racines;
+        if (alreadyDeclared) {
+            return roots;
         }
-        List<DependencyResolver.RootDependency> avec = new ArrayList<>(racines);
-        avec.add(new DependencyResolver.RootDependency(
+        List<DependencyResolver.RootDependency> with = new ArrayList<>(roots);
+        with.add(new DependencyResolver.RootDependency(
                 new Coordinate("androidx.databinding", "viewbinding",
                         RUNTIME_VIEWBINDING),
                 jo.forge.engine.model.DependencyScope.IMPLEMENTATION));
-        return avec;
+        return with;
     }
 
     /**
@@ -253,10 +253,10 @@ public final class AndroidPipeline {
      * @param projectRoot racine du projet.
      * @return les répertoires de classes (sans doublon, ordre stable).
      */
-    static LinkedHashSet<Path> fermeture(ForgeModule module,
-            Map<String, ForgeModule> parNom, Path projectRoot) {
+    static LinkedHashSet<Path> closing(ForgeModule module,
+            Map<String, ForgeModule> perName, Path projectRoot) {
         LinkedHashSet<Path> classpath = new LinkedHashSet<>();
-        JavaPipeline.fermetureCompilationPublique(module, parNom, classpath,
+        JavaPipeline.closingCompilationPublic(module, perName, classpath,
                 new HashSet<>(), projectRoot);
         return classpath;
     }

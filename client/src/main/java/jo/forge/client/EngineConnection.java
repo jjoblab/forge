@@ -55,13 +55,13 @@ public final class EngineConnection {
     private final Thread readerThread;
     private final Thread stderrThread;
     private final Thread sentinelThread;
-    private final JournalMoteur journalErreurs = new JournalMoteur(
-            JournalMoteur.CAPACITÉ_PAR_DÉFAUT);
-    private final AtomicReference<Integer> codeSortie = new AtomicReference<>();
+    private final EngineLog logErrors = new EngineLog(
+            EngineLog.DEFAULT_CAPACITY);
+    private final AtomicReference<Integer> codeExited = new AtomicReference<>();
     private volatile boolean closed;
 
     /** Mort du canal publiée (garde d'unicité) — les requêtes suivantes échouent vite. */
-    private final AtomicBoolean morte = new AtomicBoolean();
+    private final AtomicBoolean dead = new AtomicBoolean();
 
     /**
      * Crée la connexion au-dessus d'un processus moteur déjà lancé.
@@ -106,7 +106,7 @@ public final class EngineConnection {
         this.readerThread.setDaemon(true);
         this.stderrThread = new Thread(this::drainerStderr, "forge-draine-stderr");
         this.stderrThread.setDaemon(true);
-        this.sentinelThread = new Thread(this::surveillerSortie, "forge-sentinelle");
+        this.sentinelThread = new Thread(this::monitorExited, "forge-sentinelle");
         this.sentinelThread.setDaemon(true);
     }
 
@@ -139,7 +139,7 @@ public final class EngineConnection {
                                             FrameWriter.PayloadWriter payload) {
         long id = CORRELATION.getAndIncrement();
         CompletableFuture<Frame> future = new CompletableFuture<>();
-        if (morte.get()) {
+        if (dead.get()) {
             future.completeExceptionally(new EngineConnectionException(
                     "Canal du moteur déjà fermé : requête refusée"));
             return future;
@@ -147,8 +147,8 @@ public final class EngineConnection {
         pending.put(id, future);
         // Une requête qui échoue d'elle-même (délai côté appelant) libère son entrée :
         // la réponse tardive, si elle vient, ne trouvera qu'un futur déjà complété.
-        future.whenComplete((réponse, erreur) -> {
-            if (erreur != null) {
+        future.whenComplete((response, error) -> {
+            if (error != null) {
                 pending.remove(id);
             }
         });
@@ -163,7 +163,7 @@ public final class EngineConnection {
         }
         // Course : la mort a pu survenir entre la garde initiale et l'inscription —
         // les requêtes en attente viennent d'être toutes échouées, la nôtre y échappe.
-        if (morte.get()) {
+        if (dead.get()) {
             pending.remove(id);
             future.completeExceptionally(new EngineConnectionException(
                     "Canal du moteur fermé pendant l'envoi : requête refusée"));
@@ -222,8 +222,8 @@ public final class EngineConnection {
      *
      * @return la copie des lignes (vide si le moteur n'a rien écrit).
      */
-    public List<String> journalErreurs() {
-        return journalErreurs.copie();
+    public List<String> logErrors() {
+        return logErrors.copy();
     }
 
     /**
@@ -239,17 +239,17 @@ public final class EngineConnection {
      *
      * @return le code, ou {@code null} tant que le processus vit.
      */
-    public Integer codeSortie() {
-        Integer code = codeSortie.get();
+    public Integer codeExited() {
+        Integer code = codeExited.get();
         if (code == null && !process.isAlive()) {
             try {
                 code = process.waitFor();
-                codeSortie.compareAndSet(null, code);
-            } catch (InterruptedException attente) {
+                codeExited.compareAndSet(null, code);
+            } catch (InterruptedException wait) {
                 Thread.currentThread().interrupt();
             }
         }
-        return codeSortie.get();
+        return codeExited.get();
     }
 
     /**
@@ -266,7 +266,7 @@ public final class EngineConnection {
             handleDeath(null);
         } catch (Exception channelError) {
             // Canal coupé au milieu d'une trame ou erreur de protocole : moteur écroulé.
-            handleDeath(messageDErreurCanal(channelError));
+            handleDeath(messageOfErrorChannel(channelError));
         }
     }
 
@@ -278,7 +278,7 @@ public final class EngineConnection {
             java.io.DataInputStream in =
                     new java.io.DataInputStream(new java.io.ByteArrayInputStream(
                             frame.payload()));
-            remettre(jo.forge.api.MessageIO.readBuildEvent(in));
+            reset(jo.forge.api.MessageIO.readBuildEvent(in));
             return;
         }
         CompletableFuture<Frame> future = pending.remove(frame.correlationId());
@@ -290,11 +290,11 @@ public final class EngineConnection {
         if (spontaneousHandler != null) {
             try {
                 spontaneousHandler.accept(frame);
-            } catch (RuntimeException erreurCoquille) {
+            } catch (RuntimeException errorShell) {
                 // Constat M-3 : une faute du code de la coquille ne doit JAMAIS être
                 // lue comme une coupure du canal — le moteur, lui, est sain.
-                journalErreurs.ajouter("Rappel de trame spontanée en échec (canal intact) : "
-                        + description(erreurCoquille));
+                logErrors.add("Rappel de trame spontanée en échec (canal intact) : "
+                        + description(errorShell));
             }
         }
     }
@@ -306,19 +306,19 @@ public final class EngineConnection {
      * morte un moteur parfaitement sain (le build en cours était perdu avec lui).
      * Elle est désormais journalisée dans le journal du moteur et le canal continue.
      */
-    private void remettre(BuildEvent événement) {
+    private void reset(BuildEvent event) {
         try {
-            eventListener.accept(événement);
-        } catch (RuntimeException erreurCoquille) {
-            journalErreurs.ajouter("Rappel d'événement en échec (canal intact) : "
-                    + description(erreurCoquille));
+            eventListener.accept(event);
+        } catch (RuntimeException errorShell) {
+            logErrors.add("Rappel d'événement en échec (canal intact) : "
+                    + description(errorShell));
         }
     }
 
     /** Description courte d'une faute du rappel (message ou classe). */
-    private static String description(RuntimeException erreur) {
-        return erreur.getMessage() == null
-                ? erreur.getClass().getSimpleName() : erreur.getMessage();
+    private static String description(RuntimeException error) {
+        return error.getMessage() == null
+                ? error.getClass().getSimpleName() : error.getMessage();
     }
 
     /**
@@ -328,7 +328,7 @@ public final class EngineConnection {
      * la coquille ne doit pas masquer la mort réelle du moteur.
      */
     private void handleDeath(String reason) {
-        if (!morte.compareAndSet(false, true)) {
+        if (!dead.compareAndSet(false, true)) {
             return; // Déjà publiée : la mort n'est annoncée qu'une fois.
         }
         EngineConnectionException death = new EngineConnectionException(
@@ -338,8 +338,8 @@ public final class EngineConnection {
         if (onDead != null) {
             try {
                 onDead.run();
-            } catch (RuntimeException erreurCoquille) {
-                journalErreurs.ajouter("Rappel de mort en échec : " + description(erreurCoquille));
+            } catch (RuntimeException errorShell) {
+                logErrors.add("Rappel de mort en échec : " + description(errorShell));
             }
         }
     }
@@ -350,17 +350,17 @@ public final class EngineConnection {
      * un tube plein — et ses diagnostics d'écroulement seraient perdus avec lui.
      */
     private void drainerStderr() {
-        try (BufferedReader lecteur = new BufferedReader(new InputStreamReader(
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 process.getErrorStream(), StandardCharsets.UTF_8))) {
-            String ligne;
-            while ((ligne = lecteur.readLine()) != null) {
-                journalErreurs.ajouter(ligne);
+            String line;
+            while ((line = reader.readLine()) != null) {
+                logErrors.add(line);
                 Consumer<String> consommateur = stderrListener;
                 if (consommateur != null) {
-                    consommateur.accept(ligne);
+                    consommateur.accept(line);
                 }
             }
-        } catch (IOException canalFermé) {
+        } catch (IOException channelClosed) {
             // Le moteur est mort (ou a été détruit) : la sentinelle publie le code.
         }
     }
@@ -370,15 +370,15 @@ public final class EngineConnection {
      * l'EOF du canal — un moteur tué par signal ferme ses flux, mais seul le code dit
      * COMMENT il est mort (proprement, en échec, ou assassiné par le noyau).
      */
-    private void surveillerSortie() {
+    private void monitorExited() {
         try {
-            codeSortie.set(process.waitFor());
-        } catch (InterruptedException fin) {
+            codeExited.set(process.waitFor());
+        } catch (InterruptedException end) {
             Thread.currentThread().interrupt();
         }
     }
 
-    private static String messageDErreurCanal(Exception error) {
+    private static String messageOfErrorChannel(Exception error) {
         return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
     }
 

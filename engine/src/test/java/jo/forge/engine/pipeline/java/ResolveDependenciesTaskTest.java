@@ -7,8 +7,8 @@ import jo.forge.engine.model.ModelCodec;
 import jo.forge.engine.pipeline.ProjectLayout;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.Task;
-import jo.forge.engine.testutil.DépôtLocal;
-import jo.forge.engine.testutil.Projets;
+import jo.forge.engine.testutil.LocalRepository;
+import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -33,26 +33,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ResolveDependenciesTaskTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
-    void construitContreUneDépendanceMavenRéelle() throws Exception {
-        try (DépôtLocal dépôt = DépôtLocal.démarrer()) {
-            byte[] jarOutil = jarAvecClasseOutil();
-            dépôt.publierPom(new jo.forge.engine.deps.Coordinate(
+    void builtAgainstDependencyMavenReal() throws Exception {
+        try (LocalRepository repository = LocalRepository.start()) {
+            byte[] jarTool = jarWithClazzTool();
+            repository.publishPom(new jo.forge.engine.deps.Coordinate(
                             "demo", "outil", "1.0"),
                     "<project><groupId>demo</groupId><artifactId>outil</artifactId>"
                             + "<version>1.0</version></project>");
-            dépôt.publierJar(new jo.forge.engine.deps.Coordinate(
-                    "demo", "outil", "1.0"), jarOutil);
+            repository.publishJar(new jo.forge.engine.deps.Coordinate(
+                    "demo", "outil", "1.0"), jarTool);
 
-            Projets.fichier(temporaire, "forge.json", """
+            Projects.file(temporary, "forge.json", """
                     { "modelVersion": 1,
                       "repositories": ["%s"],
                       "modules": [ { "name": "app", "type": "java-library",
                         "dependencies": [ { "maven": "demo:outil:1.0" } ] } ] }
-                    """.formatted(dépôt.url()));
-            Projets.fichier(temporaire, "app/src/main/java/demo/app/Calcul.java", """
+                    """.formatted(repository.url()));
+            Projects.file(temporary, "app/src/main/java/demo/app/Calcul.java", """
                     package demo.app;
 
                     import demo.outil.Outil;
@@ -64,69 +64,69 @@ class ResolveDependenciesTaskTest {
                     }
                     """);
 
-            Enregistreur événements = new Enregistreur();
-            assertTrue(exécuter(événements).success(),
+            Recorder events = new Recorder();
+            assertTrue(execute(events).success(),
                     "le build doit réussir contre la dépendance téléchargée : "
-                            + événements.journalErreur);
-            assertTrue(Files.isRegularFile(temporaire.resolve(
+                            + events.logError);
+            assertTrue(Files.isRegularFile(temporary.resolve(
                             "build/app/classes/demo/app/Calcul.class")),
                     "la classe utilisant la dépendance doit être compilée");
-            assertTrue(Files.isRegularFile(temporaire.resolve(
+            assertTrue(Files.isRegularFile(temporary.resolve(
                     "build/app/resolved/classpath.json")));
 
             // Second build : tout à jour (le classpath résolu n'a pas changé).
-            Enregistreur secondPassage = new Enregistreur();
-            assertTrue(exécuter(secondPassage).success());
-            assertTrue(secondPassage.tâchesParÉtat(
+            Recorder secondPassage = new Recorder();
+            assertTrue(execute(secondPassage).success());
+            assertTrue(secondPassage.tasksPerState(
                     jo.forge.api.BuildEvent.TaskState.UP_TO_DATE).size() >= 3,
                     "résolution + compilation + jar à jour au second passage");
         }
     }
 
     @Test
-    void changerLaVersionRelanceRésolutionEtCompilation() throws Exception {
-        try (DépôtLocal dépôt = DépôtLocal.démarrer()) {
+    void changeVersionRelaunchResolutionAndCompilation() throws Exception {
+        try (LocalRepository repository = LocalRepository.start()) {
             for (String version : new String[]{"1.0", "2.0"}) {
-                jo.forge.engine.deps.Coordinate coordonnée =
+                jo.forge.engine.deps.Coordinate coordinate =
                         new jo.forge.engine.deps.Coordinate("demo", "outil", version);
-                dépôt.publierPom(coordonnée,
+                repository.publishPom(coordinate,
                         "<project><groupId>demo</groupId><artifactId>outil</artifactId>"
                                 + "<version>" + version + "</version></project>");
-                dépôt.publierJar(coordonnée, jarAvecClasseOutil());
+                repository.publishJar(coordinate, jarWithClazzTool());
             }
 
-            Projets.fichier(temporaire, "forge.json", """
+            Projects.file(temporary, "forge.json", """
                     { "modelVersion": 1,
                       "repositories": ["%s"],
                       "modules": [ { "name": "app", "type": "java-library",
                         "dependencies": [ { "maven": "demo:outil:1.0" } ] } ] }
-                    """.formatted(dépôt.url()));
-            Projets.fichier(temporaire, "app/src/main/java/demo/app/Calcul.java", """
+                    """.formatted(repository.url()));
+            Projects.file(temporary, "app/src/main/java/demo/app/Calcul.java", """
                     package demo.app;
 
                     public final class Calcul {
                         public static int réponse() { return 42; }
                     }
                     """);
-            assertTrue(exécuter(new Enregistreur()).success());
+            assertTrue(execute(new Recorder()).success());
 
             // Version bump : la résolution et la compilation repartent, pas le jar
             // (classes identiques), preuve que l'empreinte du classpath travaille.
-            Projets.fichier(temporaire, "forge.json", """
+            Projects.file(temporary, "forge.json", """
                     { "modelVersion": 1,
                       "repositories": ["%s"],
                       "modules": [ { "name": "app", "type": "java-library",
                         "dependencies": [ { "maven": "demo:outil:2.0" } ] } ] }
-                    """.formatted(dépôt.url()));
-            Enregistreur relance = new Enregistreur();
-            assertTrue(exécuter(relance).success());
-            List<String> exécutées = relance.tâchesParÉtat(
+                    """.formatted(repository.url()));
+            Recorder relaunch = new Recorder();
+            assertTrue(execute(relaunch).success());
+            List<String> executed = relaunch.tasksPerState(
                     jo.forge.api.BuildEvent.TaskState.STARTED).stream().sorted().toList();
-            assertTrue(exécutées.contains("app:resolveDependencies")
-                            && exécutées.contains("app:compileJava"),
-                    "résolution et compilation relancées : " + exécutées);
-            assertTrue(!exécutées.contains("app:jar"),
-                    "le jar reste à jour (classes inchangées) : " + exécutées);
+            assertTrue(executed.contains("app:resolveDependencies")
+                            && executed.contains("app:compileJava"),
+                    "résolution et compilation relancées : " + executed);
+            assertTrue(!executed.contains("app:jar"),
+                    "le jar reste à jour (classes inchangées) : " + executed);
         }
     }
 
@@ -139,24 +139,24 @@ class ResolveDependenciesTaskTest {
      * de projet (qui efface son .forge) ne perd plus rien.
      */
     @Test
-    void cachePartagéEntreProjetsSurvitAuRéseauCoupé() throws Exception {
-        jo.forge.engine.testutil.DépôtLocal dépôt =
-                jo.forge.engine.testutil.DépôtLocal.démarrer();
+    void cacheSharedBetweenProjectsSurvivesAtNetworkCut() throws Exception {
+        jo.forge.engine.testutil.LocalRepository repository =
+                jo.forge.engine.testutil.LocalRepository.start();
         try {
-            dépôt.publierPom(new jo.forge.engine.deps.Coordinate(
+            repository.publishPom(new jo.forge.engine.deps.Coordinate(
                             "demo", "outil", "1.0"),
                     "<project><groupId>demo</groupId><artifactId>outil</artifactId>"
                             + "<version>1.0</version></project>");
-            dépôt.publierJar(new jo.forge.engine.deps.Coordinate(
-                    "demo", "outil", "1.0"), jarAvecClasseOutil());
+            repository.publishJar(new jo.forge.engine.deps.Coordinate(
+                    "demo", "outil", "1.0"), jarWithClazzTool());
             String forgeJson = """
                     { "modelVersion": 1,
                       "repositories": ["%s"],
                       "modules": [ { "name": "app", "type": "java-library",
                         "dependencies": [ { "maven": "demo:outil:1.0" } ] } ] }
-                    """.formatted(dépôt.url());
-            Projets.fichier(temporaire, "projet1/forge.json", forgeJson);
-            Projets.fichier(temporaire, "projet1/app/src/main/java/demo/app/Un.java", """
+                    """.formatted(repository.url());
+            Projects.file(temporary, "projet1/forge.json", forgeJson);
+            Projects.file(temporary, "projet1/app/src/main/java/demo/app/Un.java", """
                     package demo.app;
 
                     import demo.outil.Outil;
@@ -165,25 +165,25 @@ class ResolveDependenciesTaskTest {
                         public static String bonjour() { return Outil.saluer(); }
                     }
                     """);
-            Path partagé = temporaire.resolve("cache-du-moteur");
+            Path shared = temporary.resolve("cache-du-moteur");
 
             // Premier projet : résolution complète (téléchargement vers la
             // réplique PARTAGÉE, jamais dans le projet).
-            Enregistreur premier = new Enregistreur();
-            assertTrue(exécuter(temporaire.resolve("projet1"), premier, partagé).success(),
-                    "le premier build doit réussir : " + premier.journalErreur);
-            assertTrue(Files.isRegularFile(partagé.resolve(
+            Recorder first = new Recorder();
+            assertTrue(execute(temporary.resolve("projet1"), first, shared).success(),
+                    "le premier build doit réussir : " + first.logError);
+            assertTrue(Files.isRegularFile(shared.resolve(
                             "maven/demo/outil/1.0/outil-1.0.jar")),
                     "la réplique vit sous le cache partagé");
-            assertTrue(!Files.exists(temporaire.resolve("projet1/.forge/deps")),
+            assertTrue(!Files.exists(temporary.resolve("projet1/.forge/deps")),
                     "plus de réplique dans le projet (D-18)");
 
             // Le réseau tombe : le dépôt s'arrête. Le deuxième projet, aux
             // empreintes neuves, doit résoudre SANS réseau (FROM_CACHE) et
             // compiler contre la réplique partagée.
-            dépôt.close();
-            Projets.fichier(temporaire, "projet2/forge.json", forgeJson);
-            Projets.fichier(temporaire, "projet2/app/src/main/java/demo/app/Deux.java", """
+            repository.close();
+            Projects.file(temporary, "projet2/forge.json", forgeJson);
+            Projects.file(temporary, "projet2/app/src/main/java/demo/app/Deux.java", """
                     package demo.app;
 
                     import demo.outil.Outil;
@@ -192,52 +192,52 @@ class ResolveDependenciesTaskTest {
                         public static String bonjour() { return Outil.saluer() + " 2"; }
                     }
                     """);
-            Enregistreur second = new Enregistreur();
-            assertTrue(exécuter(temporaire.resolve("projet2"), second, partagé).success(),
+            Recorder second = new Recorder();
+            assertTrue(execute(temporary.resolve("projet2"), second, shared).success(),
                     "le deuxième projet doit résoudre sans réseau : "
-                            + second.journalErreur);
-            assertTrue(second.tâchesParÉtat(
+                            + second.logError);
+            assertTrue(second.tasksPerState(
                             jo.forge.api.BuildEvent.TaskState.FROM_CACHE)
                             .contains("app:resolveDependencies"),
                     "la résolution du second projet doit être relue du cache partagé");
-            assertTrue(Files.isRegularFile(temporaire.resolve(
+            assertTrue(Files.isRegularFile(temporary.resolve(
                             "projet2/build/app/classes/demo/app/Deux.class")),
                     "la compilation du second projet utilise la réplique partagée");
         } finally {
-            dépôt.close();
+            repository.close();
         }
     }
 
     /**
      * Exécute un build complet avec empreintes persistantes.
      */
-    private TaskExecutor.BuildResult exécuter(Enregistreur événements)
+    private TaskExecutor.BuildResult execute(Recorder events)
             throws IOException {
-        return exécuter(temporaire, événements, null);
+        return execute(temporary, events, null);
     }
 
     /**
      * Exécute un build complet avec empreintes persistantes, sur une racine et un
      * cache partagé (D-18) donnés.
      */
-    private TaskExecutor.BuildResult exécuter(Path racine, Enregistreur événements,
-            Path cachePartagé) throws IOException {
-        ForgeModel modèle = ModelCodec.read(racine);
-        List<Task> tâches = JavaPipeline.tasksFor(modèle, racine, false,
-                "arm64-v8a", null, cachePartagé);
-        TaskGraph graphe = TaskGraph.of(tâches);
-        ProjectLayout disposition = new ProjectLayout(racine);
-        FingerprintStore magasin = new FingerprintStore(disposition.stateDir(),
-                racine, avertissement -> { });
-        return new TaskExecutor(graphe, événements,
-                new jo.forge.engine.tasks.CancellationFlag(), magasin, 2,
-                racine).execute();
+    private TaskExecutor.BuildResult execute(Path root, Recorder events,
+            Path cacheShared) throws IOException {
+        ForgeModel model = ModelCodec.read(root);
+        List<Task> tasks = JavaPipeline.tasksFor(model, root, false,
+                "arm64-v8a", null, cacheShared);
+        TaskGraph graph = TaskGraph.of(tasks);
+        ProjectLayout layout = new ProjectLayout(root);
+        FingerprintStore store = new FingerprintStore(layout.stateDir(),
+                root, warning -> { });
+        return new TaskExecutor(graph, events,
+                new jo.forge.engine.tasks.CancellationFlag(), store, 2,
+                root).execute();
     }
 
     /**
      * Construit un vrai jar contenant {@code demo.outil.Outil} compilé par ECJ.
      */
-    private byte[] jarAvecClasseOutil() throws IOException {
+    private byte[] jarWithClazzTool() throws IOException {
         Path sources = Files.createTempDirectory("outil-src");
         Path classes = Files.createTempDirectory("outil-classes");
         Files.writeString(sources.resolve("Outil.java"), """
@@ -251,27 +251,27 @@ class ResolveDependenciesTaskTest {
                 """);
         EcjCompiler.compile(List.of(sources.resolve("Outil.java")), List.of(), classes,
                 17, jo.forge.engine.diag.DiagnosticSink.NOOP);
-        java.io.ByteArrayOutputStream octets = new java.io.ByteArrayOutputStream();
-        try (ZipOutputStream zip = new ZipOutputStream(octets)) {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
             zip.putNextEntry(new ZipEntry("demo/outil/Outil.class"));
             Files.copy(classes.resolve("demo/outil/Outil.class"), zip);
             zip.closeEntry();
         }
-        return octets.toByteArray();
+        return bytes.toByteArray();
     }
 
     /** Enregistreur d'événements pour les assertions — collections concurrentes (le
      * puits est appelé depuis les threads du pool). */
-    private static final class Enregistreur implements TaskExecutor.BuildEvents {
+    private static final class Recorder implements TaskExecutor.BuildEvents {
 
-        final Map<jo.forge.api.BuildEvent.TaskState, List<String>> états =
+        final Map<jo.forge.api.BuildEvent.TaskState, List<String>> states =
                 new java.util.concurrent.ConcurrentHashMap<>();
-        final StringBuffer journalErreur = new StringBuffer();
-        private final java.util.concurrent.atomic.AtomicReference<String> premierÉchec =
+        final StringBuffer logError = new StringBuffer();
+        private final java.util.concurrent.atomic.AtomicReference<String> firstFailure =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
-        List<String> tâchesParÉtat(jo.forge.api.BuildEvent.TaskState état) {
-            return états.getOrDefault(état, List.of());
+        List<String> tasksPerState(jo.forge.api.BuildEvent.TaskState state) {
+            return states.getOrDefault(state, List.of());
         }
 
         @Override
@@ -281,7 +281,7 @@ class ResolveDependenciesTaskTest {
 
         @Override
         public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
-            états.computeIfAbsent(event.state(),
+            states.computeIfAbsent(event.state(),
                             k -> new java.util.concurrent.CopyOnWriteArrayList<>())
                     .add(event.taskName());
         }
@@ -289,7 +289,7 @@ class ResolveDependenciesTaskTest {
         @Override
         public void log(jo.forge.api.BuildEvent.LogEvent.LogLevel level, String message) {
             if (level == jo.forge.api.BuildEvent.LogEvent.LogLevel.ERROR) {
-                journalErreur.append(message).append('\n');
+                logError.append(message).append('\n');
             }
         }
 
@@ -302,13 +302,13 @@ class ResolveDependenciesTaskTest {
         }
 
         @Override
-        public String dernierEchec() {
-            return premierÉchec.get();
+        public String lastFailure() {
+            return firstFailure.get();
         }
 
         @Override
-        public void tacheEchouee(String taskName) {
-            premierÉchec.compareAndSet(null, taskName);
+        public void taskFailed(String taskName) {
+            firstFailure.compareAndSet(null, taskName);
         }
     }
 }

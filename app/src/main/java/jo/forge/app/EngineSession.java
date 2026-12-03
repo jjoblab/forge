@@ -77,8 +77,8 @@ public final class EngineSession {
         Path lib = engineDir.resolve("lib");
         if (Files.isDirectory(lib)) {
             List<Path> jars = new ArrayList<>();
-            try (DirectoryStream<Path> entrees = Files.newDirectoryStream(lib, "*.jar")) {
-                entrees.forEach(jars::add);
+            try (DirectoryStream<Path> entries = Files.newDirectoryStream(lib, "*.jar")) {
+                entries.forEach(jars::add);
             } catch (IOException ioError) {
                 throw new IllegalStateException(
                         "Bibliothèques du moteur illisibles : " + ioError.getMessage());
@@ -138,10 +138,10 @@ public final class EngineSession {
                                                InstalledState state, String shellVersion,
                                                Consumer<BuildEvent> eventConsumer,
                                                Runnable onDead, boolean lowMemory,
-                                               Consumer<String> journalMoteur) {
+                                               Consumer<String> logEngine) {
         VmSpec spec = specFor(home, state,
                 lowMemory ? HEAP_LOW_MEMORY_MB : HEAP_DEFAULT_MB);
         return EngineClient.launch(launcher, spec, shellVersion, eventConsumer, onDead,
-                journalMoteur);
+                logEngine);
     }
 }

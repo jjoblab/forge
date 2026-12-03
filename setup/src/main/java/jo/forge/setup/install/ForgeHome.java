@@ -20,7 +20,7 @@ import java.nio.file.Path;
  *
  * @param racine répertoire racine {@code forge}.
  */
-public record ForgeHome(Path racine) {
+public record ForgeHome(Path root) {
 
     /**
      * Valide la racine.
@@ -28,7 +28,7 @@ public record ForgeHome(Path racine) {
      * @throws InstallException si la racine est nulle.
      */
     public ForgeHome {
-        if (racine == null) {
+        if (root == null) {
             throw new InstallException("Racine Forge manquante");
         }
     }
@@ -38,8 +38,8 @@ public record ForgeHome(Path racine) {
      *
      * @return le chemin de {@code cache/composants}.
      */
-    public Path cacheComposants() {
-        return racine.resolve("cache").resolve("composants");
+    public Path cacheComponents() {
+        return root.resolve("cache").resolve("composants");
     }
 
     /**
@@ -48,7 +48,7 @@ public record ForgeHome(Path racine) {
      * @return le chemin de {@code engines/}.
      */
     public Path engines() {
-        return racine.resolve("engines");
+        return root.resolve("engines");
     }
 
     /**
@@ -67,7 +67,7 @@ public record ForgeHome(Path racine) {
      * @return le chemin {@code downloads/}.
      */
     public Path downloads() {
-        return racine.resolve("downloads");
+        return root.resolve("downloads");
     }
 
     /**
@@ -76,6 +76,6 @@ public record ForgeHome(Path racine) {
      * @return le chemin {@code state/installed.json}.
      */
     public Path installedState() {
-        return racine.resolve("state").resolve("installed.json");
+        return root.resolve("state").resolve("installed.json");
     }
 }

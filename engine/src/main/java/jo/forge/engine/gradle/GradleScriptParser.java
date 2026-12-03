@@ -219,8 +219,8 @@ public final class GradleScriptParser {
         while (peek().text().equals(".") && position + 1 < tokens.size()
                 && tokens.get(position + 1).type() == GradleLexer.TokenType.IDENT) {
             advance();
-            GradleLexer.Token suivant = advance();
-            name = name + "." + suivant.value();
+            GradleLexer.Token following = advance();
+            name = name + "." + following.value();
             if (matchPunct("(")) {
                 args = new ArrayList<>(parseArgs(")"));
                 hadParens = true;
@@ -365,8 +365,8 @@ public final class GradleScriptParser {
                         && tokens.get(position + 1).type() == GradleLexer.TokenType.IDENT
                         && peek().line() == token.line()) {
                     advance();
-                    GradleLexer.Token suivant = advance();
-                    name = name + "." + suivant.value();
+                    GradleLexer.Token following = advance();
+                    name = name + "." + following.value();
                 }
                 return new IdentArg(name, token.line(), token.column());
             }
@@ -413,17 +413,17 @@ public final class GradleScriptParser {
                 && position + 1 < tokens.size()
                 && tokens.get(position + 1).type() == GradleLexer.TokenType.IDENT) {
             advance(); // le point
-            GradleLexer.Token méthode = advance();
-            List<Arg> reçus = List.of();
+            GradleLexer.Token method = advance();
+            List<Arg> received = List.of();
             if (matchPunct("(")) {
-                reçus = parseArgs(")");
+                received = parseArgs(")");
             }
             if (matchPunct("{")) {
-                report.info(fileName, méthode.line(), méthode.column(),
+                report.info(fileName, method.line(), method.column(),
                         "closure d'argument ignorée (import statique)");
                 skipBalancedBraces();
             }
-            base = new CallArg(méthode.value(), reçus, méthode.line(), méthode.column());
+            base = new CallArg(method.value(), received, method.line(), method.column());
         }
         return base;
     }
@@ -432,25 +432,25 @@ public final class GradleScriptParser {
      * mapOf(k to v, …) : les triplets (clé, to, valeur) deviennent une carte —
      * sinon null (pas une carte mapOf, appel imbriqué ordinaire).
      */
-    private Arg carteKts(List<Arg> triplets, GradleLexer.Token jeton) {
+    private Arg carteKts(List<Arg> triplets, GradleLexer.Token token) {
         if (triplets.size() < 3 || triplets.size() % 3 != 0) {
             return null;
         }
         Map<String, Arg> entries = new LinkedHashMap<>();
         for (int i = 0; i < triplets.size(); i += 3) {
-            if (!(triplets.get(i + 1) instanceof IdentArg séparateur)
-                    || !"to".equals(séparateur.name())) {
+            if (!(triplets.get(i + 1) instanceof IdentArg separator)
+                    || !"to".equals(separator.name())) {
                 return null;
             }
-            Arg clé = triplets.get(i);
-            String nomClé = clé instanceof StringArg s ? s.value()
-                    : clé instanceof IdentArg id ? id.name() : null;
-            if (nomClé == null) {
+            Arg key = triplets.get(i);
+            String nameKey = key instanceof StringArg s ? s.value()
+                    : key instanceof IdentArg id ? id.name() : null;
+            if (nameKey == null) {
                 return null;
             }
-            entries.put(nomClé, triplets.get(i + 2));
+            entries.put(nameKey, triplets.get(i + 2));
         }
-        return new MapArg(entries, jeton.line(), jeton.column());
+        return new MapArg(entries, token.line(), token.column());
     }
 
     /** Une liste littérale [a, b] ou une carte littérale [clef: valeur]. */

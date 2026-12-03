@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class FrameRoundTripTest {
 
     @Test
-    void allerRetourTrameAvecChargeUtile() throws IOException {
+    void roundTripFrameWithPayload() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         FrameWriter writer = new FrameWriter(bytes);
         byte[] payload = {1, 2, 3, (byte) 0xFF};
@@ -34,7 +34,7 @@ class FrameRoundTripTest {
     }
 
     @Test
-    void allerRetourTrameVide() throws IOException {
+    void roundTripFrameEmpty() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         new FrameWriter(bytes).write(Frame.empty(FrameType.STATUS_REQUEST, 7));
 
@@ -46,7 +46,7 @@ class FrameRoundTripTest {
     }
 
     @Test
-    void plusieursTramesSeSuivent() throws IOException {
+    void severalFramesSuivent() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         FrameWriter writer = new FrameWriter(bytes);
         writer.write(Frame.empty(FrameType.PING, 1));
@@ -60,14 +60,14 @@ class FrameRoundTripTest {
     }
 
     @Test
-    void trameTropGrandeRefusee() {
-        byte[] tropGrande = new byte[Frame.MAX_FRAME_BYTES];
+    void frameTooLargeRefused() {
+        byte[] tooLarge = new byte[Frame.MAX_FRAME_BYTES];
         assertThrows(ProtocolException.class,
-                () -> new Frame(FrameType.BUILD_EVENT, 1, tropGrande));
+                () -> new Frame(FrameType.BUILD_EVENT, 1, tooLarge));
     }
 
     @Test
-    void longueurInvalideRefusee() throws IOException {
+    void lengthInvalidRefused() throws IOException {
         // Longueur annoncée trop petite (moins que l'en-tête seul).
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (java.io.DataOutputStream out = new java.io.DataOutputStream(bytes)) {
@@ -78,7 +78,7 @@ class FrameRoundTripTest {
     }
 
     @Test
-    void typeInconnuRefuse() throws IOException {
+    void typeUnknownRefused() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (java.io.DataOutputStream out = new java.io.DataOutputStream(bytes)) {
             out.writeInt(10);
@@ -90,14 +90,14 @@ class FrameRoundTripTest {
     }
 
     @Test
-    void canalCoupeAuMilieuDuneTrame() throws IOException {
+    void channelCutsAtMiddleOfAeFrame() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         new FrameWriter(bytes).write(Frame.empty(FrameType.PING, 1));
-        byte[] completes = bytes.toByteArray();
-        byte[] tronquees = new byte[completes.length - 3];
-        System.arraycopy(completes, 0, tronquees, 0, tronquees.length);
+        byte[] complete = bytes.toByteArray();
+        byte[] truncated = new byte[complete.length - 3];
+        System.arraycopy(complete, 0, truncated, 0, truncated.length);
 
-        FrameReader reader = new FrameReader(new ByteArrayInputStream(tronquees));
+        FrameReader reader = new FrameReader(new ByteArrayInputStream(truncated));
         assertThrows(EOFException.class, reader::readFrame);
     }
 }

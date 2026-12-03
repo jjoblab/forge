@@ -39,17 +39,17 @@ public final class EngineMain {
      */
     public static void main(String[] args) {
         PrintStream diagnostics = System.err;
-        boolean factice = Arrays.asList(args).contains("--fake");
-        Runnable serveur = factice
-                ? () -> lancerFactice(diagnostics)
-                : () -> lancerReel(diagnostics);
-        serveur.run();
+        boolean fake = Arrays.asList(args).contains("--fake");
+        Runnable server = fake
+                ? () -> launchFake(diagnostics)
+                : () -> launchReal(diagnostics);
+        server.run();
     }
 
     /**
      * Lance le moteur scripté (étape 2).
      */
-    private static void lancerFactice(PrintStream diagnostics) {
+    private static void launchFake(PrintStream diagnostics) {
         FakeEngineServer server = new FakeEngineServer(System.out, diagnostics);
         try {
             server.serve(System.in);
@@ -66,7 +66,7 @@ public final class EngineMain {
     /**
      * Lance le vrai moteur de build (étape 8 et suivantes).
      */
-    private static void lancerReel(PrintStream diagnostics) {
+    private static void launchReal(PrintStream diagnostics) {
         BuildEngineServer server = new BuildEngineServer(System.out, diagnostics);
         try {
             server.serve(System.in);
