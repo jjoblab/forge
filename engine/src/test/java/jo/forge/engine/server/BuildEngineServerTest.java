@@ -100,8 +100,15 @@ class BuildEngineServerTest {
                                     && t.taskName().startsWith("core:")),
                     "le module amont ne doit pas se relancer");
 
-            // État puis arrêt propre.
+            // État puis arrêt propre. La retombée du serveur à IDLE (retrait du
+            // build de la carte des builds actifs) suit l'ENVOI de la trame de
+            // fin : un client rapide peut interroger l'état AVANT la transition.
+            // On attend la retombée, borné — la course n'est pas le sujet du test.
             Status state = session.status();
+            for (int i = 0; i < 150 && state.state() != EngineState.IDLE; i++) {
+                Thread.sleep(20);
+                state = session.status();
+            }
             assertEquals(EngineState.IDLE, state.state());
             assertTrue(state.capabilities().contains("build"));
             session.stop();
