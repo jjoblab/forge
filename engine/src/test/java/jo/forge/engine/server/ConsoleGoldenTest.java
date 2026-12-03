@@ -1,13 +1,10 @@
 package jo.forge.engine.server;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import jo.forge.api.BuildEvent;
 import jo.forge.api.BuildOptions;
 import jo.forge.api.BuildRequest;
 import jo.forge.api.BuildStarted;
 import jo.forge.api.CancelRequest;
-import jo.forge.api.Cancelled;
 import jo.forge.api.ClientHello;
 import jo.forge.api.Frame;
 import jo.forge.api.FrameReader;
@@ -25,14 +22,12 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -218,69 +213,85 @@ class ConsoleGoldenTest {
     }
 
     /**
-     * Annulation au niveau par défaut : la résolution se suspend sur un dépôt
-     * local qui retient sa première réponse (le point d'arrêt déterministe),
-     * l'annulation arrive PENDANT la tâche, puis le loquet s'ouvre — le
-     * transport voit le drapeau et lève son annulation, jamais une erreur
-     * réseau. La transcription verrouille : la tâche dite ÉCHOUÉE, la cascade
-     * SAUTÉE, le verdict BUILD ANNULÉ typé, et l'ABSENCE de bloc d'échec (une
-     * annulation n'est pas un échec).
+     * Annulation au niveau par défaut : la tâche {@code alpha:test} ATTEND — un
+     * test dort une minute, l'annulation l'INTERROMPT. Le drapeau et
+     * l'interruption sont posés d'un SEUL geste (décision D-08) : le sommeil
+     * levé prouve le drapeau posé — jamais une course réseau, jamais une
+     * erreur de transport dans la transcription. Le test interrompu se termine
+     * proprement, l'issue vient du champ TYPÉ : la transcription verrouille la
+     * tâche dite ÉCHOUÉE, la tâche PRÊTE après l'annulation dite SAUTÉE (constat
+     * B-2), le verdict BUILD ANNULÉ, et l'ABSENCE de bloc d'échec comme
+     * d'erreur — une annulation n'est pas un échec.
      */
     @Test
-    @Timeout(90)
-    void cancelledDuringResolutionAtDefaultLevel() throws Exception {
-        try (BlockedRepo repo = BlockedRepo.start()) {
-            Path project = tempDir.resolve("projet");
-            Projets.fichier(project, "forge.json", """
-                    { "modelVersion": 1,
-                      "repositories": ["%s"],
-                      "modules": [ { "name": "core", "type": "java-library",
-                        "dependencies": [ { "maven": "demo:outil:1.0" } ] } ] }
-                    """.formatted(repo.url()));
-            Projets.fichier(project, "core/src/main/java/demo/core/Textes.java", """
-                    package demo.core;
+    @Timeout(120)
+    void cancelledDuringTestAtDefaultLevel() throws Exception {
+        Projets.fichier(tempDir, "forge.json", """
+                { "modelVersion": 1,
+                  "repositories": ["https://repo.maven.apache.org/maven2"],
+                  "modules": [
+                    { "name": "alpha", "type": "java-library",
+                      "testDependencies": [ { "maven": "junit:junit:4.13.2" } ] },
+                    { "name": "beta", "type": "java-library" }
+                  ] }
+                """);
+        Projets.fichier(tempDir, "alpha/src/test/java/demo/alpha/PatientTest.java", """
+                package demo.alpha;
 
-                    public final class Textes {
-                        private Textes() { }
+                import org.junit.Test;
 
-                        public static String joindre(String sep, String... mots) {
-                            return String.join(sep, mots);
+                public final class PatientTest {
+                    @Test
+                    public void attendre() throws InterruptedException {
+                        try {
+                            Thread.sleep(60_000);
+                        } catch (InterruptedException interruption) {
+                            // L'interruption EST le signal d'annulation (D-08) :
+                            // le test se termine proprement — l'issue annulée du
+                            // build n'est pas un échec du test.
                         }
                     }
-                    """);
-            try (EngineClient engine = EngineClient.start()) {
-                engine.handshake();
-                String buildId = engine.startBuild(project, LIFECYCLE);
-                // Transcription complète : les événements lus en cherchant le
-                // point d'arrêt font PARTIE du fichier d'or — la résolution
-                // DÉMARRE (sa ligne de démarrage est comptée à INFO, invisible
-                // au niveau par défaut — l'état structuré l'annonce), puis se
-                // suspend sur le dépôt, et l'annulation arrive PENDANT.
-                List<BuildEvent> events = new ArrayList<>();
-                while (true) {
-                    BuildEvent event = engine.nextEvent();
-                    events.add(event);
-                    if (event instanceof BuildEvent.TaskStateEvent task
-                            && task.state() == BuildEvent.TaskState.STARTED
-                            && task.taskName().equals("core:resolveDependencies")) {
-                        break;
-                    }
                 }
-                engine.cancel(buildId);
-                repo.release();
-                events.addAll(engine.drainBuildEvents());
-                BuildEvent.BuildFinished fin = finished(events);
-                assertTrue(fin.cancelled(), "la fin doit être une annulation typée");
-                // L'accusé suit la fin du build annulé (D-08 : aucun worker ne
-                // survit à l'accusé) — le build ÉTAIT en cours, suspendu sur le dépôt.
-                Frame cancelled = engine.nextFrame();
-                assertEquals(FrameType.CANCELLED, cancelled.type(),
-                        "l'accusé d'annulation suit la fin du build");
-                assertTrue(MessageIO.readCancelled(new DataInputStream(
-                        new ByteArrayInputStream(cancelled.payload()))).wasRunning(),
-                        "le build annulé était en cours (suspendu sur le dépôt)");
-                assertGolden("annulation-lifecycle", events, project);
+                """);
+        Projets.fichier(tempDir, "beta/src/main/java/demo/beta/Suite.java", """
+                package demo.beta;
+
+                public final class Suite {
+                    private Suite() { }
+
+                    public static String texte() { return "beta"; }
+                }
+                """);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            String buildId = engine.startBuild(tempDir, LIFECYCLE);
+            // Transcription complète : les événements lus en attendant le point
+            // d'arrêt font PARTIE du fichier d'or. La tâche :test dort une
+            // minute : l'annulation l'interrompt TOUJOURS pendant le sommeil
+            // (le banc réagit en bien moins d'une seconde).
+            List<BuildEvent> events = new ArrayList<>();
+            while (true) {
+                BuildEvent event = engine.nextEvent();
+                events.add(event);
+                if (event instanceof BuildEvent.TaskStateEvent task
+                        && task.state() == BuildEvent.TaskState.STARTED
+                        && task.taskName().equals("alpha:test")) {
+                    break;
+                }
             }
+            engine.cancel(buildId);
+            events.addAll(engine.drainBuildEvents());
+            BuildEvent.BuildFinished fin = finished(events);
+            assertTrue(fin.cancelled(), "la fin doit être une annulation typée");
+            // L'accusé suit la fin du build annulé (D-08 : aucun worker ne survit
+            // à l'accusé) — le build ÉTAIT en cours, son test attendait.
+            Frame cancelled = engine.nextFrame();
+            assertEquals(FrameType.CANCELLED, cancelled.type(),
+                    "l'accusé d'annulation suit la fin du build");
+            assertTrue(MessageIO.readCancelled(new DataInputStream(
+                    new ByteArrayInputStream(cancelled.payload()))).wasRunning(),
+                    "le build annulé était en cours (son test attendait)");
+            assertGolden("annulation-lifecycle", events, tempDir);
         }
     }
 
@@ -541,62 +552,6 @@ class ConsoleGoldenTest {
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Dépôt bloquant : le point d'arrêt déterministe de l'annulation.
-    // -----------------------------------------------------------------------
-
-    /**
-     * Dépôt Maven local de l'annulation : chaque requête attend le loquet
-     * avant de répondre 404. La résolution du build se suspend
-     * DÉTERMINISTEMENT sur la première requête ; le loquet ouvert (après
-     * l'annulation), le transport voit le drapeau et lève son annulation —
-     * jamais une erreur réseau dans la transcription.
-     */
-    private static final class BlockedRepo implements AutoCloseable {
-
-        private final HttpServer server;
-        private final CountDownLatch latch = new CountDownLatch(1);
-
-        private BlockedRepo(HttpServer server) {
-            this.server = server;
-        }
-
-        /** Démarre le dépôt sur un port libre de la boucle locale. */
-        static BlockedRepo start() throws IOException {
-            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            BlockedRepo repo = new BlockedRepo(server);
-            server.createContext("/", repo::serve);
-            server.start();
-            return repo;
-        }
-
-        /** L'URL racine du dépôt (HTTP toléré en boucle locale). */
-        String url() {
-            return "http://127.0.0.1:" + server.getAddress().getPort() + "/";
-        }
-
-        /** Ouvre le loquet : les requêtes suspendues reçoivent leur réponse. */
-        void release() {
-            latch.countDown();
-        }
-
-        private void serve(HttpExchange exchange) throws IOException {
-            try {
-                latch.await();
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
-            exchange.sendResponseHeaders(404, -1);
-            exchange.close();
-        }
-
-        @Override
-        public void close() {
-            release(); // Ne jamais laisser un handler suspendu derrière le banc.
-            server.stop(0);
         }
     }
 }
