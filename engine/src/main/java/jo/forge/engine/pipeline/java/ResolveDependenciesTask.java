@@ -16,6 +16,7 @@ import jo.forge.engine.tasks.TaskContext;
 import jo.forge.engine.tasks.TaskIO;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +47,7 @@ public final class ResolveDependenciesTask implements Task {
     private final ForgeModule module;
     private final ProjectLayout layout;
     private final List<DependencyResolver.RootDependency> racines;
+    private final List<DependencyResolver.RootDependency> racinesTest;
     private final List<String> dépôts;
     private final boolean horsLigne;
     private final Path cachePartagé;
@@ -62,7 +64,26 @@ public final class ResolveDependenciesTask implements Task {
     public ResolveDependenciesTask(ForgeModule module, ProjectLayout layout,
                                    List<DependencyResolver.RootDependency> racines,
                                    List<String> dépôts, boolean horsLigne) {
-        this(module, layout, racines, dépôts, horsLigne, null);
+        this(module, layout, racines, List.of(), dépôts, horsLigne, null);
+    }
+
+    /**
+     * Crée la tâche avec racines de TEST (lot L3) : les dépendances de test se
+     * résolvent dans un fichier de classpath PROPRE — la compilation principale
+     * ne les voit jamais, comme Gradle.
+     *
+     * @param module     module concerné.
+     * @param layout     disposition du projet.
+     * @param racines    dépendances principales à résoudre.
+     * @param racinesTest dépendances de test à résoudre.
+     * @param dépôts     dépôts Maven du projet (URLs).
+     * @param horsLigne  mode hors ligne (cache seul).
+     */
+    public ResolveDependenciesTask(ForgeModule module, ProjectLayout layout,
+                                   List<DependencyResolver.RootDependency> racines,
+                                   List<DependencyResolver.RootDependency> racinesTest,
+                                   List<String> dépôts, boolean horsLigne) {
+        this(module, layout, racines, racinesTest, dépôts, horsLigne, null);
     }
 
     /**
@@ -86,9 +107,29 @@ public final class ResolveDependenciesTask implements Task {
                                    List<DependencyResolver.RootDependency> racines,
                                    List<String> dépôts, boolean horsLigne,
                                    Path cachePartagé) {
+        this(module, layout, racines, List.of(), dépôts, horsLigne, cachePartagé);
+    }
+
+    /**
+     * Constructeur complet avec racines de test et cache partagé.
+     *
+     * @param module     module concerné.
+     * @param layout     disposition du projet.
+     * @param racines    dépendances principales à résoudre.
+     * @param racinesTest dépendances de test à résoudre (lot L3).
+     * @param dépôts     dépôts Maven du projet (URLs).
+     * @param horsLigne  mode hors ligne (cache seul).
+     * @param cachePartagé racine des caches partagés (null : cache du projet).
+     */
+    public ResolveDependenciesTask(ForgeModule module, ProjectLayout layout,
+                                   List<DependencyResolver.RootDependency> racines,
+                                   List<DependencyResolver.RootDependency> racinesTest,
+                                   List<String> dépôts, boolean horsLigne,
+                                   Path cachePartagé) {
         this.module = module;
         this.layout = layout;
         this.racines = List.copyOf(racines);
+        this.racinesTest = List.copyOf(racinesTest);
         this.dépôts = List.copyOf(dépôts);
         this.horsLigne = horsLigne;
         this.cachePartagé = cachePartagé;
@@ -111,8 +152,14 @@ public final class ResolveDependenciesTask implements Task {
         racines.forEach(racine -> propriétés.put(
                 "dép:" + racine.coordinate(),
                 racine.scope().wireName()));
-        return new TaskIO(List.of(), List.of(), propriétés,
-                List.of(cheminClasspath()), TASK_VERSION);
+        racinesTest.forEach(racine -> propriétés.put(
+                "dépTest:" + racine.coordinate(),
+                racine.scope().wireName()));
+        List<Path> sorties = new ArrayList<>(List.of(cheminClasspath()));
+        if (!racinesTest.isEmpty() || Files.isRegularFile(cheminClasspathTest())) {
+            sorties.add(cheminClasspathTest());
+        }
+        return new TaskIO(List.of(), List.of(), propriétés, sorties, TASK_VERSION);
     }
 
     @Override
@@ -121,6 +168,11 @@ public final class ResolveDependenciesTask implements Task {
         if (racines.isEmpty()) {
             ClasspathFile.écrire(cheminClasspath(), List.of(), List.of());
             context.logger().info("aucune dépendance Maven à résoudre");
+            résoudreTests(context,
+                    cachePartagé != null ? cachePartagé.resolve("maven")
+                            : layout.root().resolve(".forge").resolve("deps"),
+                    cachePartagé != null ? cachePartagé.resolve("résolutions")
+                            : layout.root().resolve(".forge").resolve("résolutions"));
             return;
         }
         AtomicLong téléchargées = new AtomicLong();
@@ -176,6 +228,53 @@ public final class ResolveDependenciesTask implements Task {
                 + (téléchargées.get() > 0
                         ? ", " + téléchargées.get() + " téléchargée(s)"
                         : ", cache complet"));
+        résoudreTests(context, racineDéps, racineRésolutions);
+    }
+
+    /**
+     * Lot L3 : les dépendances de TEST se résolvent à part — le classpath de
+     * test porte les entrées de compilation principales ET de test (les tests
+     * voient tout, la compilation principale ne voit pas les tests).
+     */
+    private void résoudreTests(TaskContext context, Path racineDéps,
+                               Path racineRésolutions) throws IOException {
+        if (racinesTest.isEmpty()) {
+            ClasspathFile.écrire(cheminClasspathTest(), List.of(), List.of());
+            return;
+        }
+        DependencyResolver résolveurTest = new DependencyResolver(dépôts,
+                new ResolverCache(racineDéps),
+                horsLigne,
+                avertissement -> context.logger().warn(avertissement),
+                module.type() == jo.forge.engine.model.ModuleType.APPLICATION
+                        || module.type() == jo.forge.engine.model.ModuleType.ANDROID_LIBRARY,
+                module.android().map(jo.forge.engine.model.AndroidFacet::targetSdk)
+                        .orElse(-1),
+                new ResolutionResultCache(racineRésolutions),
+                context.cancellation()::isCancelled,
+                new ProgressionTéléchargement() {
+                    // Résolution de test : silencieuse sur le canal — les
+                    // téléchargements des dépendances principales l'ont déjà dit.
+                });
+        try {
+            DependencyResolver.Result résultat = résolveurTest.resolve(
+                    module.name() + "-test", racinesTest, ConflictPolicy.NEWEST);
+            List<ClasspathFile.Entrée> entrées = new ArrayList<>();
+            if (Files.isRegularFile(cheminClasspath())) {
+                entrées.addAll(ClasspathFile.lireEntréesCompilation(cheminClasspath()));
+            }
+            for (var artefact : résultat.compileClasspath()) {
+                entrées.add(new ClasspathFile.Entrée(artefact.coordinate().toString(),
+                        artefact.jar(), artefact.sha256(), artefact.packaging(),
+                        artefact.exploded()));
+            }
+            ClasspathFile.écrire(cheminClasspathTest(), entrées, entrées);
+            context.logger().info(résultat.compileClasspath().size()
+                    + " dépendance(s) de test au classpath de test");
+        } catch (Exception échec) {
+            throw new IllegalStateException("échec de résolution des dépendances"
+                    + " de test de " + module.name() + " : " + échec.getMessage(), échec);
+        }
     }
 
     /**
@@ -219,6 +318,16 @@ public final class ResolveDependenciesTask implements Task {
     }
 
     /**
+     * Chemin du fichier de classpath de TEST du module (lot L3).
+     *
+     * @return {@code build/<module>/resolved/classpath-test.json}.
+     */
+    public Path cheminClasspathTest() {
+        return layout.root().resolve("build").resolve(module.name())
+                .resolve("resolved").resolve("classpath-test.json");
+    }
+
+    /**
      * Racines de résolution d'un module : ses dépendances Maven directes (portées de
      * compilation et d'exécution) et les dépendances Maven exportées par ses modules
      * frères en portée {@code api}.
@@ -238,6 +347,26 @@ public final class ResolveDependenciesTask implements Task {
             }
         }
         exportedParFrères(modules, module, new java.util.HashSet<>(), racines);
+        return racines;
+    }
+
+    /**
+     * Les racines de TEST d'un module (lot L3) : ses dépendances Maven de test
+     * seules — le classpath de test ajoute ensuite les entrées principales.
+     *
+     * @param module le module à câbler.
+     * @return les racines de test (sans doublon, ordre stable).
+     */
+    public static List<DependencyResolver.RootDependency> racinesTestDe(
+            ForgeModule module) {
+        List<DependencyResolver.RootDependency> racines = new ArrayList<>();
+        for (ModuleDependency dépendance : module.testDependencies()) {
+            if (dépendance instanceof ModuleDependency.MavenDependency maven) {
+                racines.add(new DependencyResolver.RootDependency(
+                        new Coordinate(maven.group(), maven.artifact(),
+                                maven.version()), maven.scope()));
+            }
+        }
         return racines;
     }
 

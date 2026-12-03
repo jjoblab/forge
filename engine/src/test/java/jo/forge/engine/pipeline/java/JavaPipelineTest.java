@@ -44,7 +44,8 @@ class JavaPipelineTest {
         ForgeModel modèle = ModelCodec.read(temporaire);
         List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire);
 
-        assertEquals(6, tâches.size(), "2 modules × (resolve, compile, jar)");
+        assertEquals(10, tâches.size(), "2 modules × (resolve, compile, jar,"
+                + " compileTestJava, test — le source set de test, lot L3)");
         Map<String, Task> parNom = tâches.stream()
                 .collect(Collectors.toMap(Task::name, t -> t));
         assertEquals(List.of("app:resolveDependencies", "core:compileJava"),
@@ -54,6 +55,13 @@ class JavaPipelineTest {
                 parNom.get("app:jar").dependencies());
         assertTrue(parNom.get("core:compileJava").dependencies()
                 .contains("core:resolveDependencies"));
+        // Source set de test (lot L3) : compilation puis exécution, câblées.
+        assertTrue(tâches.stream().anyMatch(t -> t.name().equals("core:compileTestJava")));
+        assertEquals(List.of("core:compileTestJava"),
+                parNom.get("core:test").dependencies(),
+                "core:test exécute ce que compileTestJava a produit");
+        assertTrue(parNom.get("core:compileTestJava").dependencies()
+                .contains("core:compileJava"));
     }
 
     /**
@@ -190,9 +198,10 @@ class JavaPipelineTest {
         événements = new Enregistreur();
         TaskExecutor.BuildResult second = exécuter(événements);
         assertTrue(second.success());
-        assertEquals(6, événements.tâchesParÉtat(
+        assertEquals(10, événements.tâchesParÉtat(
                 jo.forge.api.BuildEvent.TaskState.UP_TO_DATE).size(),
-                "le second build sans changement doit tout trouver à jour : "
+                "le second build sans changement doit tout trouver à jour (les tâches"
+                        + " de test comprises, lot L3) : "
                         + événements.tâchesParÉtat(
                                 jo.forge.api.BuildEvent.TaskState.STARTED));
     }
@@ -225,12 +234,13 @@ class JavaPipelineTest {
         Enregistreur événements = new Enregistreur();
         TaskExecutor.BuildResult relance = exécuter(événements);
         assertTrue(relance.success());
-        assertEquals(List.of("app:compileJava", "core:compileJava", "core:jar"),
+        assertEquals(List.of("app:compileJava", "app:compileTestJava", "core:compileJava",
+                        "core:compileTestJava", "core:jar", "core:test"),
                 trier(événements.tâchesParÉtat(
                         jo.forge.api.BuildEvent.TaskState.STARTED)),
-                "relancées : la branche basse ET la compilation descendante (classpath "
-                        + "changé), mais pas le jar descendant (classes identiques)"
-                        + " — à jour : " + événements.tâchesParÉtat(
+                "relancées : la branche basse ET la compilation descendante (classpath"
+                        + " changé), avec les tests (lot L3, leur classpath voit les"
+                        + " classes) — à jour : " + événements.tâchesParÉtat(
                                 jo.forge.api.BuildEvent.TaskState.UP_TO_DATE)
                         + " journal : " + événements.journalErreur);
     }
@@ -257,10 +267,12 @@ class JavaPipelineTest {
 
         Enregistreur événements = new Enregistreur();
         assertTrue(exécuter(événements).success());
-        assertEquals(List.of("app:compileJava", "app:jar"),
+        assertEquals(List.of("app:compileJava", "app:compileTestJava", "app:jar",
+                        "app:test"),
                 trier(événements.tâchesParÉtat(
                         jo.forge.api.BuildEvent.TaskState.STARTED)),
-                "le module amont doit rester à jour");
+                "le module amont doit rester à jour — les tests du module changé"
+                        + " se relancent (lot L3), pas ceux de l'amont");
     }
 
     @Test

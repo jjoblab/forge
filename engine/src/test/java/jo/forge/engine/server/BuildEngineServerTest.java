@@ -360,12 +360,14 @@ class BuildEngineServerTest {
             assertEquals(temporaire.toString(), répertoire.projectRoot());
             List<String> noms = répertoire.tasks().stream()
                     .map(TaskDescription::name).toList();
-            assertEquals(List.of("app:jar", "core:jar", "app:compileJava",
+            assertEquals(List.of("app:jar", "core:jar", "app:compileTestJava",
+                            "core:compileTestJava", "app:compileJava",
                             "core:compileJava", "app:resolveDependencies",
-                            "core:resolveDependencies", "assemble", "build",
-                            "clean"), noms,
-                    "six tâches concrètes (ordre : groupe puis nom) + cycle de vie "
-                            + "en fin (assemble, build, clean)");
+                            "core:resolveDependencies", "app:test", "core:test",
+                            "assemble", "build", "check", "test", "clean"), noms,
+                    "dix tâches concrètes (source set de test, lot L3) + cycle de vie "
+                            + "en fin (assemble, build, check, test, clean — l'agrégat"
+                            + " test existe désormais, une vraie tâche le porte)");
             TaskDescription compile = répertoire.tasks().stream()
                     .filter(t -> t.name().equals("app:compileJava")).findFirst().orElseThrow();
             assertEquals("compilation", compile.group());
@@ -384,15 +386,23 @@ class BuildEngineServerTest {
             TaskDescription build = répertoire.tasks().stream()
                     .filter(t -> t.name().equals("build")).findFirst().orElseThrow();
             assertTrue(build.lifecycle());
-            assertEquals(assemble.dependencies(), build.dependencies(),
-                    "build = assemble aujourd'hui : les dépendances le disent, "
-                            + "pas la promesse");
+            assertEquals(List.of("app:jar", "core:jar", "app:test", "core:test"),
+                    build.dependencies(),
+                    "build = assemble + les vérifications EXISTANTES (lot L3 : les"
+                            + " tests existent désormais) — les dépendances le"
+                            + " disent, pas la promesse");
             assertTrue(build.description().contains("assemble"),
                     "la description de build dit ce qu'il vaut : "
                             + build.description());
+            // Lot L3 : test et check EXISTENT désormais (une vraie tâche :test
+            // les porte) — lint reste promis seulement quand une tâche :lint
+            // existera. Aucun alias sans tâche.
             assertTrue(répertoire.tasks().stream().noneMatch(t ->
-                            List.of("check", "lint", "test").contains(t.name())),
-                    "aucun alias de vérification n'est promis sans tâche");
+                            t.name().equals("lint")),
+                    "lint n'est pas promis sans tâche de lint");
+            assertTrue(répertoire.tasks().stream().anyMatch(t ->
+                            t.name().equals("test")),
+                    "l'agrégat test existe : une vraie tâche :test le porte (F-6 fermé)");
             TaskDescription clean = répertoire.tasks().stream()
                     .filter(t -> t.name().equals("clean")).findFirst().orElseThrow();
             assertTrue(clean.lifecycle());
@@ -414,8 +424,9 @@ class BuildEngineServerTest {
             TasksResponse vue = session.répertoire(temporaire, List.of("core"));
             List<String> noms = vue.tasks().stream()
                     .map(TaskDescription::name).toList();
-            assertEquals(List.of("core:jar", "core:compileJava",
-                    "core:resolveDependencies", "core:assemble", "core:clean"), noms,
+            assertEquals(List.of("core:jar", "core:compileTestJava",
+                    "core:compileJava", "core:resolveDependencies", "core:test",
+                    "core:assemble", "core:clean"), noms,
                     "la vue sous-ensemble : les concrets du module + SES agrégats");
             TaskDescription assembleCore = vue.tasks().stream()
                     .filter(t -> t.name().equals("core:assemble")).findFirst().orElseThrow();
@@ -445,7 +456,7 @@ class BuildEngineServerTest {
             assertTrue(message.contains("zork") && message.contains("core"),
                     "le refus cite le fautif et les modules disponibles : " + message);
             // Le moteur reste vivant : le répertoire complet répond encore.
-            assertEquals(9, session.répertoire(temporaire).tasks().size(),
+            assertEquals(15, session.répertoire(temporaire).tasks().size(),
                     "le canal a survécu à la mauvaise question");
             session.arrêt();
         }
@@ -463,10 +474,12 @@ class BuildEngineServerTest {
                     List.of("build"));
             assertTrue(dernier(événements, BuildEvent.BuildFinished.class).success());
             List<String> exécutées = tâchesRéussies(événements);
-            assertEquals(List.of("app:compileJava", "app:jar",
-                    "app:resolveDependencies", "build", "core:compileJava",
-                    "core:jar", "core:resolveDependencies"), exécutées,
-                    "build exécute tout le graphe + l'agrégat — comme assemble");
+            assertEquals(List.of("app:compileJava", "app:compileTestJava",
+                    "app:jar", "app:resolveDependencies", "app:test", "build",
+                    "core:compileJava", "core:compileTestJava", "core:jar",
+                    "core:resolveDependencies", "core:test"), exécutées,
+                    "build exécute tout le graphe + l'agrégat — assemble ET"
+                            + " vérifications, l'alias honnête a grandi (lot L3)");
             session.arrêt();
         }
     }

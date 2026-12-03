@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -198,6 +199,41 @@ class ModelCodecTest {
         ForgeModel modèle = ModelCodec.parse(json);
         ForgeModel relu = ModelCodec.parse(ModelCodec.write(modèle));
         assertEquals(modèle, relu, "le round-trip doit donner un modèle égal");
+    }
+
+    /**
+     * Lot L3 : le source set de test fait le round-trip — dépendances de test
+     * et sources de test explicites, conventions comprises.
+     */
+    @Test
+    void roundTripDuSourceSetDeTest() throws IOException {
+        String json = """
+                { "modelVersion": 1,
+                  "repositories": [],
+                  "modules": [
+                    { "name": "core", "type": "java-library",
+                      "testDependencies": [ { "maven": "junit:junit:4.13.2" } ] },
+                    { "name": "app", "type": "java-library",
+                      "testSources": ["src/test/integration"],
+                      "testResources": ["src/test/ressources"],
+                      "testDependencies": [
+                        { "maven": "org.exemple:outils:1.0", "scope": "runtimeOnly" } ] } ] }
+                """;
+        ForgeModel modèle = ModelCodec.parse(json);
+        assertEquals(List.of("junit:junit:4.13.2"),
+                modèle.module("core").orElseThrow().testDependencies().stream()
+                        .map(d -> ((jo.forge.engine.model.ModuleDependency.MavenDependency) d)
+                                .coordinate())
+                        .toList(),
+                "les dépendances de test se lisent");
+        assertEquals(List.of("src/test/java"),
+                modèle.module("core").orElseThrow().testSources(),
+                "la convention des sources de test s'applique");
+        assertEquals(List.of("src/test/integration"),
+                modèle.module("app").orElseThrow().testSources(),
+                "les sources de test explicites restent");
+        ForgeModel relu = ModelCodec.parse(ModelCodec.write(modèle));
+        assertEquals(modèle, relu, "le round-trip du source set de test est stable");
     }
 
     @Test

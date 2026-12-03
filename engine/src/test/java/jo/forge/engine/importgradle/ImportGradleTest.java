@@ -133,11 +133,20 @@ class ImportGradleTest {
         assertTrue(résultat.avertissements().stream().anyMatch(a ->
                         a.contains("outilsVersion")),
                 "interpolation non résolue signalée : " + résultat.avertissements());
-        // testImplementation n'est pas une portée Forge : ignorée, pas silencieuse.
-        assertTrue(résultat.avertissements().stream().anyMatch(a ->
-                a.contains("testImplementation")));
-        assertTrue(résultat.modèle().module("a").orElseThrow()
-                .dependencies().isEmpty());
+        // Lot L3 : testImplementation est IMPORTÉE comme dépendance de test —
+        // plus jamais ignorée (le constat F-6 est fermé).
+        ForgeModule moduleA = résultat.modèle().module("a").orElseThrow();
+        assertTrue(moduleA.testDependencies().stream()
+                        .anyMatch(d -> d instanceof ModuleDependency.MavenDependency m
+                                && "junit".equals(m.group())
+                                && "4.13".equals(m.version())),
+                "testImplementation 'junit:junit:4.13' devient une dépendance de"
+                        + " test : " + moduleA.testDependencies());
+        assertTrue(résultat.avertissements().stream()
+                        .noneMatch(a -> a.contains("testImplementation")),
+                "plus d'avertissement sur testImplementation : "
+                        + résultat.avertissements());
+        assertTrue(moduleA.dependencies().isEmpty());
     }
 
     @Test
