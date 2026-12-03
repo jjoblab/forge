@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private Button cancelButton;
     private Button installerButton;
     private Button buttonVerbosity;
+    private Button buttonLanguage;
     private EditText inputTargetTasks;
     private EditText inputParallelism;
     private Switch switchOffline;
@@ -146,6 +147,17 @@ public class MainActivity extends Activity {
     private static final String KEY_OFFLINE = "horsLigne";
     private static final String KEY_PARALLELISM = "parallelisme";
     private static final String KEY_LOW_MEMORY = "basseMemoire";
+
+    /** Clé de persistance de la langue des sorties du moteur (protocole 8) —
+     * le même constat que la verbosité : un réglage perdu à l'ouverture se lit
+     * comme un bug du moteur. */
+    private static final String KEY_LANGUAGE = "langueSorties";
+
+    /** La langue courante des sorties du moteur (« fr » ou « en » — protocole 8).
+     * Le moteur COMPOSE dans cette langue, la coquille affiche sans rien
+     * retoucher (D-21) : c'est un argument de la requête, pas une retouche
+     * des sorties reçues. */
+    private String languageEngine = EngineArguments.DEFAULT_LANGUAGE;
 
     /** Fichier en cours de téléchargement (ligne vivante du résumé). */
     private String downloadCurrent = "";
@@ -237,6 +249,7 @@ public class MainActivity extends Activity {
         cancelButton = findViewById(R.id.action_cancel_build);
         installerButton = findViewById(R.id.action_install_apk);
         buttonVerbosity = findViewById(R.id.action_log_verbosity);
+        buttonLanguage = findViewById(R.id.action_log_language);
         inputTargetTasks = findViewById(R.id.build_target_tasks);
         inputParallelism = findViewById(R.id.option_parallelism);
         switchOffline = findViewById(R.id.option_offline);
@@ -249,6 +262,8 @@ public class MainActivity extends Activity {
         logBuild.setMovementMethod(new ScrollingMovementMethod());
         loadVerbosity();
         setUpToDateButtonVerbosity();
+        loadLanguageEngine();
+        setUpToDateButtonLanguage();
         loadBuildOptions();
 
         channelUrl.setText(getString(R.string.install_channel_default));
@@ -279,6 +294,16 @@ public class MainActivity extends Activity {
                     .putString(KEY_VERBOSITY, verbosity.name()).apply();
             setUpToDateButtonVerbosity();
         });
+        // La langue des sorties du MOTEUR (protocole 8) : un argument de la
+        // requête, exactement comme la verbosité — le moteur compose dans la
+        // langue choisie, la coquille AFFICHE ce qu'elle reçoit sans jamais le
+        // retoucher (D-21 : c'est le moteur qui dicte ses sorties).
+        buttonLanguage.setOnClickListener(view -> {
+            languageEngine = EngineArguments.nextLanguage(languageEngine);
+            getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                    .putString(KEY_LANGUAGE, languageEngine).apply();
+            setUpToDateButtonLanguage();
+        });
 
         // Constat M-1 : réparer au démarrage une installation interrompue (un moteur
         // mis à l'écart par une réinstallation tuée entre deux renommages, jamais
@@ -296,17 +321,33 @@ public class MainActivity extends Activity {
     /**
      * Paramètres d'exécution capturés sur le fil d'interface au lancement d'un
      * build (D-25) : ils partent avec la requête dans {@code BuildOptions} — c'est
-     * l'équivalent des options d'une ligne de build (niveau de journal, tâches
-     * demandées, hors ligne, parallélisme, basse mémoire). La coquille de
-     * référence les expose TOUS : c'est elle qui sert d'exemple d'intégration.
+     * l'équivalent des options d'une ligne de build (niveau de journal, langue
+     * des sorties, tâches demandées, hors ligne, parallélisme, basse mémoire).
+     * La coquille de référence les expose TOUS : c'est elle qui sert d'exemple
+     * d'intégration.
      *
      * <p>La basse mémoire combine l'AUTOMATIQUE (RAM de l'appareil, historique
      * v0.2.15) et le FORÇAGE demandé : une seule valeur pilote le tas de la VM
      * ET les budgets du moteur.</p>
      */
     private record BuildParameters(List<String> tasks, int parallelism, boolean offline,
-                                   boolean lowMemory,
+                                   boolean lowMemory, String language,
                                    BuildEvent.LogEvent.LogLevel consoleLevel) {
+    }
+
+    /** Charge la langue des sorties du moteur mémorisée (défaut : le français — la langue historique, aucune sortie installée ne change). */
+    private void loadLanguageEngine() {
+        languageEngine = EngineArguments.parseLanguage(
+                getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                        .getString(KEY_LANGUAGE, EngineArguments.DEFAULT_LANGUAGE));
+    }
+
+    /** Texte du bouton de langue selon la langue courante (chaque langue se dit par son nom). */
+    private void setUpToDateButtonLanguage() {
+        int identifier = EngineArguments.LANGUAGE_ENGLISH.equals(languageEngine)
+                ? R.string.language_english : R.string.language_french;
+        buttonLanguage.setText(getString(R.string.action_log_language,
+                getString(identifier)));
     }
 
     /** Charge la verbosité mémorisée (défaut : essentiel). */
@@ -379,6 +420,7 @@ public class MainActivity extends Activity {
                         EngineArguments.DEFAULT_PARALLELISM),
                 switchOffline.isChecked(),
                 memoryTotalMo() < 2500 || switchLowMemory.isChecked(),
+                EngineArguments.parseLanguage(languageEngine),
                 levelConsoleOf(verbosity));
     }
 
@@ -886,15 +928,18 @@ public class MainActivity extends Activity {
             String buildId = (sync ? "sync-" : "app-") + System.currentTimeMillis();
             lastBuildId = buildId;
             // D-21/D-25 : TOUT est un argument de la requête — le niveau de console
-            // (l'équivalent des -q/-i/-d de Gradle), les tâches demandées (les
+            // (l'équivalent des -q/-i/-d de Gradle), la LANGUE des sorties
+            // (protocole 8 : le moteur compose en français ou en anglais, la
+            // coquille affiche ce qu'elle reçoit), les tâches demandées (les
             // arguments de gradlew), le hors ligne, le parallélisme, la basse
-            // mémoire. Le moteur applique, trie et compose : la coquille, elle,
-            // affiche ce qu'elle reçoit — jamais elle ne retouche les sorties.
+            // mémoire. Le moteur applique, trie, compose et traduit : la
+            // coquille, elle, affiche ce qu'elle reçoit — jamais elle ne
+            // retouche les sorties.
             BuildRequest request = new BuildRequest(buildId, path,
                     new BuildOptions(parameters.parallelism(), parameters.lowMemory(),
                             parameters.offline(), false, memoryTotalMo(),
                             abiMain(), parameters.consoleLevel(),
-                            parameters.tasks()));
+                            parameters.tasks(), parameters.language()));
             BuildStarted started = sync
                     ? engine.sync(request).get()
                     : engine.startBuild(request).get();
