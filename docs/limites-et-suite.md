@@ -622,6 +622,15 @@ StAX dédiée verts ; voir les inconnues listées dans « Manques »).
 
 ## Prochaines étapes (après la Phase 4)
 
+0. **i18n du modèle (suite de D-26)** — la langue des sorties du moteur est un
+   argument depuis `v0.4.2` (protocole 8 : catalogue `Texts`, français/anglais,
+   fichiers d'or des deux langues). Restent en français cette version, par
+   choix de périmètre documenté : les AVERTISSEMENTS D'IMPORT du modèle (les
+   constructions Gradle non comprises, `ProjectModelLoader`/`ImportGradle`,
+   préfixés « import du modèle : »/« model import: » localisés) et les
+   EXCEPTIONS de validation du modèle (`ModelCodec`, `GradleModelBuilder`) —
+   ils ne passent pas par la console de tâches ; leur traduction exige de
+   câbler `Texts` dans le lecteur de modèle statique (un lot dédié).
 1. **Vérification sur appareil réel (ART)** — le build Java complet est validé
    (`multi-modules-java`, `v0.2.7`, rapports du 2026-11-20 ; re-confirmé `v0.2.8`,
    801 ms) et **la chaîne Android complète est validée jusqu'à l'APK signé**
