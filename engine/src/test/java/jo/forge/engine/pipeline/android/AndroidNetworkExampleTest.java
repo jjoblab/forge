@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Construction de l'EXEMPLE {@code application-android} du dépôt avec les VRAIS
  * dépôts Maven (Google compris) — la validation de bureau de ce que l'appareil
- * va construire. Opt-in : {@code -Dforge.exempleRéseau=1} (la CI ne le lance
+ * va construire. Opt-in : {@code -Dforge.network.example=1} (la CI ne le lance
  * pas — la résolution réseau y serait lente et non déterministe ; les tests
  * harnais couvrent déjà la chaîne avec des dépôts locaux).
  *
@@ -42,8 +42,8 @@ class AndroidNetworkExampleTest {
 
     @BeforeAll
     static void tools() throws IOException {
-        Assumptions.assumeTrue("1".equals(System.getProperty("forge.exempleRéseau")),
-                "test réseau opt-in : -Dforge.exempleRéseau=1");
+        Assumptions.assumeTrue("1".equals(System.getProperty("forge.network.example")),
+                "test réseau opt-in : -Dforge.network.example=1");
         aapt2 = AndroidTestTools.extractAapt2();
         androidJar = AndroidTestTools.androidJar();
         Assumptions.assumeTrue(aapt2 != null && androidJar != null,
