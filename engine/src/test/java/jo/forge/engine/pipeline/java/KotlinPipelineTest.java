@@ -52,10 +52,11 @@ class KotlinPipelineTest {
         ForgeModel model = ModelCodec.read(temporary);
         List<Task> tasks = JavaPipeline.tasksFor(model, temporary);
 
-        // 6 tâches : resolve, compileKotlin, compileJava, jar, compileTestJava,
-        // test (le source set de test, lot L3 — la compilation des tests Java).
-        assertEquals(6, tasks.size(), "resolve + compileKotlin + compileJava + jar"
-                + " + compileTestJava + test : "
+        // 7 tâches : resolve, compileKotlin, compileJava, jar, compileTestKotlin,
+        // compileTestJava, test (le source set de test, lot L3 — depuis v0.4.2,
+        // les tests KOTLIN compilent aussi, avant les tests Java).
+        assertEquals(7, tasks.size(), "resolve + compileKotlin + compileJava + jar"
+                + " + compileTestKotlin + compileTestJava + test : "
                 + tasks.stream().map(Task::name).toList());
         Map<String, Task> perName = tasks.stream()
                 .collect(Collectors.toMap(Task::name, t -> t));
@@ -67,6 +68,12 @@ class KotlinPipelineTest {
                 "le Java compile APRÈS le Kotlin du même module");
         assertEquals(List.of("kalc:compileJava"),
                 perName.get("kalc:jar").dependencies());
+        assertTrue(perName.get("kalc:compileTestKotlin").dependencies()
+                        .contains("kalc:compileKotlin"),
+                "les tests Kotlin compilent APRÈS le Kotlin principal");
+        assertTrue(perName.get("kalc:compileTestJava").dependencies()
+                        .contains("kalc:compileTestKotlin"),
+                "les tests Java compilent APRÈS les tests Kotlin");
     }
 
     @Test

@@ -11,8 +11,8 @@ public final class Texts {
     /**
      * Joint des mots avec un séparateur.
      *
-     * @param separateur séparateur inséré entre les mots.
-     * @param mots       mots à joindre.
+     * @param separator séparateur inséré entre les mots.
+     * @param words      mots à joindre.
      * @return la chaîne jointe.
      */
     public static String join(String separator, String... words) {

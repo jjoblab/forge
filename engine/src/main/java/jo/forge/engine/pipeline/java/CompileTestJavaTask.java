@@ -25,10 +25,11 @@ import java.util.stream.Stream;
  * classpath-test.json}) : la compilation PRINCIPALE ne les voit jamais, comme
  * Gradle.</p>
  *
- * <p>Périmètre : les sources Java de test ({@code .java}). Les sources
- * Kotlin de test d'un module Kotlin sont déclarées dans le modèle mais leur
- * compilation reste à venir (feuille de route) — signalée par la tâche
- * {@code test}.</p>
+ * <p>Périmètre : les sources Java de test ({@code .java}). Depuis v0.4.2,
+ * les sources KOTLIN de test ({@code .kt}) compilent par la tâche sœur
+ * {@link KotlinTestCompilerTask} ({@code <module>:compileTestKotlin}) — ce
+ * module Kotlin en dépend, ses classes rejoignent le MÊME répertoire de
+ * sortie ({@code testClasses}) et son classpath.</p>
  */
 public final class CompileTestJavaTask implements Task {
 
@@ -72,6 +73,13 @@ public final class CompileTestJavaTask implements Task {
     public List<String> dependencies() {
         List<String> deps = new ArrayList<>(dependencies);
         deps.add(module.compileTaskName());
+        // v0.4.2 : les tests KOTLIN du module compilent AVANT les tests Java —
+        // le Java de test voit les classes Kotlin de test (même répertoire de
+        // sortie, fichiers disjoints, comme compileKotlin/compileJava du
+        // principal).
+        if (module.isKotlin()) {
+            deps.add(module.kotlinCompileTestTaskName());
+        }
         deps.add(module.name() + ":resolveDependencies");
         return deps;
     }
@@ -106,21 +114,14 @@ public final class CompileTestJavaTask implements Task {
             context.logger().info("aucune source de test Java — rien à compiler");
             return;
         }
-        List<Path> kotlin = new ArrayList<>();
-        for (Path dir : directoriesTest()) {
-            try (Stream<Path> walk = Files.walk(dir)) {
-                walk.filter(Files::isRegularFile)
-                        .filter(p -> p.getFileName().toString().endsWith(".kt"))
-                        .forEach(kotlin::add);
-            }
-        }
-        if (!kotlin.isEmpty()) {
-            context.logger().warn(kotlin.size() + " source(s) de test Kotlin déclarée(s)"
-                    + " — la compilation des tests Kotlin reste à venir (feuille de route)");
-        }
         context.logger().debug(sources.size() + " fichiers de test à compiler");
         List<Path> classpath = new ArrayList<>(classpathDirs);
         classpath.add(layout.classesDir(module.name()));
+        // v0.4.2 : le Java de test voit les classes Kotlin de test (même
+        // répertoire de sortie — fichiers disjoints).
+        if (module.isKotlin()) {
+            classpath.add(directoryExited());
+        }
         if (Files.isRegularFile(classpathFileTest)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFileTest));
         }

@@ -96,6 +96,56 @@ class AndroidNetworkExampleTest {
                 "le BuildConfig de l'exemple est généré ET compilé");
         assertTrue(Files.isRegularFile(root.resolve(
                 "build/app/outputs/app-debug.apk")),
+                "l'APK signé de l'exemple existe — tâches : " + log.states
+                        + " journal : " + log.allLines);
+    }
+
+    /**
+     * L'exemple {@code application-compose} du dépôt (v0.4.2) : Compose complet
+     * avec les VRAIS dépôts Maven (Google compris) — le plugin compilateur
+     * Compose s'active par la sonde de classpath et transforme les
+     * {@code @Composable} jusqu'à l'APK signé. Opt-in (dépendances Compose
+     * massives) : la CI ne le lance pas, la validation de bureau si.
+     */
+    @Test
+    void exampleComposeBuildsUpToTheApk() throws Exception {
+        Path root = temporary.resolve("projet-compose");
+        Path example = Path.of("..", "examples", "application-compose");
+        Assumptions.assumeTrue(Files.isDirectory(example),
+                "exemple introuvable : " + example.toAbsolutePath());
+        try (var walk = Files.walk(example)) {
+            walk.filter(Files::isRegularFile).forEach(source -> {
+                try {
+                    Path target = root.resolve(example.relativize(source).toString());
+                    Files.createDirectories(target.getParent());
+                    Files.copy(source, target);
+                } catch (IOException failure) {
+                    throw new java.io.UncheckedIOException(failure);
+                }
+            });
+        }
+
+        ForgeModel model = ModelCodec.read(root);
+        List<Task> tasks = JavaPipeline.tasksFor(model, root, false, "x86_64");
+        TaskGraph graph = TaskGraph.of(tasks);
+        ProjectLayout layout = new ProjectLayout(root);
+        FingerprintStore store = new FingerprintStore(layout.stateDir(),
+                root, warning -> { });
+        PipelineCodeGenerationTest.Recorder log =
+                new PipelineCodeGenerationTest.Recorder();
+        TaskExecutor.BuildResult result = new TaskExecutor(graph, log,
+                new jo.forge.engine.tasks.CancellationFlag(), store, 2,
+                root).execute();
+
+        assertTrue(result.success(), "l'exemple application-compose construit de "
+                + "bout en bout : " + log.diagnostics
+                + " journal=" + log.allLines
+                + " échec=" + result.failedTask());
+        assertTrue(Files.isRegularFile(root.resolve(
+                        "build/app/classes/demo/app/MainActivity.class")),
+                "le composable de l'exemple est compilé — tâches : " + log.states);
+        assertTrue(Files.isRegularFile(root.resolve(
+                "build/app/outputs/app-debug.apk")),
                 "l'APK signé de l'exemple existe");
     }
 }

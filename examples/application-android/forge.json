@@ -29,7 +29,7 @@
           "viewBinding": true
         },
         "buildConfigFields": [
-          { "type": "String", "name": "EXEMPLE_URL",
+          { "type": "String", "name": "EXAMPLE_URL",
             "value": "\"https://exemple.forge.dev\"" }
         ]
       }

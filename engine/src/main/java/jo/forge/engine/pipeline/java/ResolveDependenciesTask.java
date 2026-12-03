@@ -262,11 +262,36 @@ public final class ResolveDependenciesTask implements Task {
             List<ClasspathFile.Entered> entries = new ArrayList<>();
             if (Files.isRegularFile(pathClasspath())) {
                 entries.addAll(ClasspathFile.readEntriesCompilation(pathClasspath()));
+                // v0.4.2 (parité Gradle : testRuntimeClasspath étend runtimeClasspath)
+                // : l'EXÉCUTION du principal rejoint le classpath de test — fermeture
+                // runtime des frères incluse (voir runtimePerBrothers).
+                for (ClasspathFile.Entered execution :
+                        ClasspathFile.readEntriesExecution(pathClasspath())) {
+                    if (entries.stream().noneMatch(alreadyPresent ->
+                            alreadyPresent.jar().equals(execution.jar()))) {
+                        entries.add(execution);
+                    }
+                }
             }
             for (var artefact : result.compileClasspath()) {
                 entries.add(new ClasspathFile.Entered(artefact.coordinate().toString(),
                         artefact.jar(), artefact.sha256(), artefact.packaging(),
                         artefact.exploded()));
+            }
+            // v0.4.2 : l'EXÉCUTION de test rejoint aussi le classpath de test —
+            // une dépendance testRuntimeOnly (ex. junit-platform-launcher, la
+            // forme canonique d'un projet Gradle Jupiter) tombait sinon du
+            // classpath d'exécution des tests : la tâche test voyait les classes
+            // mais pas le lanceur. Le classpath de test est lu aux DEUX sections
+            // par la tâche test, mais un seul fichier les porte.
+            for (var artefact : result.runtimeClasspath()) {
+                if (entries.stream().noneMatch(alreadyPresent ->
+                        alreadyPresent.jar().equals(artefact.jar()))) {
+                    entries.add(new ClasspathFile.Entered(
+                            artefact.coordinate().toString(),
+                            artefact.jar(), artefact.sha256(), artefact.packaging(),
+                            artefact.exploded()));
+                }
             }
             ClasspathFile.write(pathClasspathTest(), entries, entries);
             context.logger().info(result.compileClasspath().size()
@@ -329,8 +354,9 @@ public final class ResolveDependenciesTask implements Task {
 
     /**
      * Racines de résolution d'un module : ses dépendances Maven directes (portées de
-     * compilation et d'exécution) et les dépendances Maven exportées par ses modules
-     * frères en portée {@code api}.
+     * compilation et d'exécution), les dépendances Maven exportées par ses modules
+     * frères en portée {@code api}, et — depuis v0.4.2 — la fermeture RUNTIME des
+     * frères (voir {@link #runtimePerBrothers}).
      *
      * @param modules   tous les modules du projet, indexés par nom.
      * @param module    le module à câbler.
@@ -347,6 +373,7 @@ public final class ResolveDependenciesTask implements Task {
             }
         }
         exportedPerBrothers(modules, module, new java.util.HashSet<>(), roots);
+        runtimePerBrothers(modules, module, new java.util.HashSet<>(), roots);
         return roots;
     }
 
@@ -368,6 +395,53 @@ public final class ResolveDependenciesTask implements Task {
             }
         }
         return roots;
+    }
+
+    /**
+     * La fermeture RUNTIME des dépendances de projet (v0.4.2, parité Gradle) :
+     * les dépendances Maven d'EXÉCUTION des frères ({@code api},
+     * {@code implementation}, {@code runtimeOnly} — jamais {@code compileOnly},
+     * jamais les dépendances de test) rejoignent le classpath d'exécution du
+     * consommateur comme racines {@code runtimeOnly}.
+     *
+     * <p>Sans elle, la stdlib d'une bibliothèque Kotlin déclarée en
+     * {@code implementation} manquait au dex de l'application qui la consomme :
+     * l'APK s'installait et s'écroulait à la première classe chargée — le
+     * consommateur compilait (la portée n'est pas exportée, à juste titre) mais
+     * n'exécutait pas (la fermeture manquait). Constaté en construisant
+     * {@code examples/application-bibliotheque}.</p>
+     *
+     * <p>Une coordonnée déjà racine directe ou exportée garde SA portée (la plus
+     * forte) : la fermeture ne fait qu'AJOUTER l'exécution, jamais rétrograder.</p>
+     */
+    private static void runtimePerBrothers(Map<String, ForgeModule> modules,
+            ForgeModule module, java.util.Set<String> seen,
+            List<DependencyResolver.RootDependency> roots) {
+        if (!seen.add(module.name())) {
+            return;
+        }
+        for (ModuleDependency dependency : module.dependencies()) {
+            if (!(dependency instanceof ModuleDependency.ProjectDependency project)
+                    || project.scope() == DependencyScope.COMPILE_ONLY) {
+                continue;
+            }
+            ForgeModule brother = modules.get(project.module());
+            if (brother == null) {
+                continue;
+            }
+            for (ModuleDependency depBrother : brother.dependencies()) {
+                if (depBrother instanceof ModuleDependency.MavenDependency maven
+                        && depBrother.scope() != DependencyScope.COMPILE_ONLY
+                        && roots.stream().noneMatch(root -> root.coordinate().equals(
+                                new Coordinate(maven.group(), maven.artifact(),
+                                        maven.version())))) {
+                    roots.add(new DependencyResolver.RootDependency(
+                            new Coordinate(maven.group(), maven.artifact(),
+                                    maven.version()), DependencyScope.RUNTIME_ONLY));
+                }
+            }
+            runtimePerBrothers(modules, brother, seen, roots);
+        }
     }
 
     /**

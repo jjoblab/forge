@@ -194,13 +194,17 @@ public final class JavaPipeline {
                 continue;
             }
             ProjectLayout layout = new ProjectLayout(projectRoot);
-            // La tâche de compilation d'une dépendance porte SON langage : un
+            // La tâche de compilation d'une dépendance porte son langage : un
             // module Kotlin dépend des classes du compileKotlin de son frère.
+            // Correctif v0.4.2 : la dépendance est le compileJAVA du frère —
+            // pour un frère Kotlin, compileJava SUIT compileKotlin (il compile
+            // les sources Java du module contre les classes Kotlin fraîches),
+            // et le répertoire de classes du frère n'est COMPLET qu'à sa fin :
+            // les classes Java du frère (le BuildConfig généré d'une
+            // android-library compris) restaient invisibles du consommateur.
             List<String> dependencies = new ArrayList<>();
             for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
-                ForgeModule brother = perName.get(dep.module());
-                dependencies.add(brother != null && brother.isKotlin()
-                        ? brother.kotlinCompileTaskName() : dep.module() + ":compileJava");
+                dependencies.add(dep.module() + ":compileJava");
             }
             LinkedHashSet<Path> classpath = new LinkedHashSet<>();
             closingCompilationPublic(module, perName, classpath,
@@ -239,7 +243,18 @@ public final class JavaPipeline {
             // tests puis leur exécution — les agrégats test et build existent
             // dès lors. Le classpath de test est PROPRE : la compilation
             // principale ne voit jamais les dépendances de test.
+            // v0.4.2 : les sources KOTLIN de test compilent d'abord (un module
+            // Kotlin peut écrire ses tests en .kt — l'écart a été exposé par
+            // l'exemple kotlin-dsl), le Java de test suit CONTRE ses classes.
             List<String> dependenciesTest = new ArrayList<>(dependencies);
+            if (module.isKotlin()) {
+                List<Path> classpathTestKotlin = new ArrayList<>(classpath);
+                classpathTestKotlin.add(layout.classesDir(module.name()));
+                tasks.add(new KotlinTestCompilerTask(module, layout, dependencies,
+                        classpathTestKotlin, platformJava,
+                        resolve.pathClasspathTest(), jarKotlinCompiler,
+                        jarPluginComposed));
+            }
             tasks.add(new CompileTestJavaTask(module, layout, dependenciesTest,
                     new ArrayList<>(classpath), platformJava,
                     resolve.pathClasspathTest()));

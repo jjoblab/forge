@@ -95,13 +95,19 @@ android {
     }
 }
 
-def zipExamplesTasks = ['multi-modules-java', 'application-android', 'kotlin-simple', 'application-kotlin', 'application-compose'].collect { example ->
+// Le forge.json de chaque exemple reste dans le dépôt : il est le TEST DE
+// PARITÉ de l'import (lot L4, décision D-24). Il n'a rien à faire sur
+// l'appareil — sa présence à côté des scripts y déclencherait l'avertissement
+// « forge.json ignoré » à chaque build : il est exclu du zip embarqué.
+def zipExamplesTasks = ['multi-modules-java', 'application-android', 'kotlin-simple', 'application-kotlin', 'application-compose', 'application-bibliotheque', 'kotlin-dsl'].collect { example ->
     tasks.register("zipExample-${example}", Zip) {
         group = 'construction'
         description = "Embarque examples/${example} en asset de la coquille."
         archiveFileName = "${example}.zip"
         destinationDirectory = new File(examplesAssets, 'examples')
-        from(rootProject.file("examples/${example}"))
+        from(rootProject.file("examples/${example}")) {
+            exclude 'forge.json'
+        }
     }
 }
 

@@ -14,10 +14,10 @@ public final class App {
     /**
      * Construit le message de bienvenue de l'application.
      *
-     * @param nom nom de l'utilisateur.
+     * @param name nom de l'utilisateur.
      * @return le message complet.
      */
-    public static String bienvenue(String name) {
+    public static String welcome(String name) {
         return Texts.join(" — ", Greetings.greet(name),
                 "bienvenue dans l'exemple Forge multi-modules");
     }

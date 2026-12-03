@@ -157,7 +157,10 @@ public final class ResolutionResultCache {
         try {
             Files.createDirectories(directory);
             Path target = fileOf(module, fingerprint);
-            Path temporary = directory.resolve(target.getFileName() + ".part");
+            // Correctif v0.4.2 : temporaire unique par écriture (deux modules aux
+            // mêmes racines peuvent écrire en parallèle — voir HttpTransport).
+            Path temporary = Files.createTempFile(directory,
+                    target.getFileName().toString(), ".part");
             Files.writeString(temporary, Json.write(root), StandardCharsets.UTF_8);
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,

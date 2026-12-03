@@ -1,0 +1,15 @@
+// Application Android JAVA de l'exemple : elle consomme la bibliothèque
+// android-library « ui » (Kotlin) en portée api — le Java de l'application
+// compile contre les classes Kotlin de la bibliothèque.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'demo.app'
+    compileSdk 34
+}
+
+dependencies {
+    api project(':ui')
+}

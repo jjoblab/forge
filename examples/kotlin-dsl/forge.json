@@ -1,0 +1,27 @@
+{
+  "modelVersion": 1,
+  "repositories": [
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "modules": [
+    {
+      "name": "core",
+      "type": "java-library",
+      "language": "kotlin",
+      "dependencies": [
+        { "maven": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21" }
+      ],
+      "testDependencies": [
+        { "maven": "org.junit.jupiter:junit-jupiter:5.11.4" },
+        { "maven": "org.junit.platform:junit-platform-launcher:1.11.4", "scope": "runtimeOnly" }
+      ]
+    },
+    {
+      "name": "app",
+      "type": "java-library",
+      "dependencies": [
+        { "project": "core", "scope": "api" }
+      ]
+    }
+  ]
+}

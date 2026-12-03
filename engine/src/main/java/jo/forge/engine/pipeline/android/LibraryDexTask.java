@@ -453,7 +453,9 @@ final class LibraryDexTask {
 
     /** Scelle un seau : sentinelle atomique avec le compte de classes. */
     private static void sceller(Path bucket, int classes) throws IOException {
-        Path temporary = bucket.resolve(SENTINEL + ".part");
+        // Correctif v0.4.2 : temporaire unique — deux builds parallèles peuvent
+        // sceller le même seau du cache partagé (D-18).
+        Path temporary = Files.createTempFile(bucket, SENTINEL, ".part");
         Files.writeString(temporary, classes + "\n");
         try {
             Files.move(temporary, bucket.resolve(SENTINEL),
@@ -567,7 +569,9 @@ final class LibraryDexTask {
             return target;
         }
         Files.createDirectories(target.getParent());
-        Path temporary = target.resolveSibling(target.getFileName() + ".part");
+        // Correctif v0.4.2 : temporaire unique (cache de seaux partagé — D-18).
+        Path temporary = Files.createTempFile(target.getParent(),
+                target.getFileName().toString(), ".part");
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile());
              java.util.zip.ZipOutputStream exited = new java.util.zip.ZipOutputStream(
                      Files.newOutputStream(temporary))) {

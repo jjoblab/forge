@@ -201,6 +201,17 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
     }
 
     /**
+     * Nom de la tâche de compilation Kotlin des TESTS de ce module (v0.4.2 :
+     * les sources {@code .kt} du source set de test compilent enfin — avant,
+     * elles étaient déclarées dans le modèle et jamais compilées).
+     *
+     * @return {@code <module>:compileTestKotlin}.
+     */
+    public String kotlinCompileTestTaskName() {
+        return name + ":compileTestKotlin";
+    }
+
+    /**
      * Nom de la tâche de packaging jar de ce module.
      *
      * @return {@code <module>:jar}.

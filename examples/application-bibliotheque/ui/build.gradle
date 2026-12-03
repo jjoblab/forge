@@ -1,0 +1,24 @@
+// Bibliothèque Android KOTLIN de l'exemple : le type « com.android.library »
+// devient un module android-library (classes contre android.jar + jar), le
+// plugin Kotlin fait de la bibliothèque un module Kotlin, et buildConfig
+// génère les constantes de la bibliothèque (LIBRARY_PACKAGE_NAME + champ
+// personnalisé).
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'demo.ui'
+    compileSdk 34
+    buildFeatures {
+        buildConfig true
+    }
+    defaultConfig {
+        buildConfigField 'String', 'LIBRARY_NAME', '"ui-forge"'
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}

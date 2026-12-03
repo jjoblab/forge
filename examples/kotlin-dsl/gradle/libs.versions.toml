@@ -1,0 +1,11 @@
+# Catalogue de versions de l'exemple (lot L2) : les alias libs.* servent les
+# dépendances des scripts — module et version au même endroit.
+[versions]
+kotlin = "2.0.21"
+junit = "5.11.4"
+platform = "1.11.4"
+
+[libraries]
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "platform" }
