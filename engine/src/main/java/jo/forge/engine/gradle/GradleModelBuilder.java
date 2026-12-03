@@ -96,6 +96,8 @@ public final class GradleModelBuilder {
     private final Path root;
     private final ImportReport report = new ImportReport();
     private final Set<String> repositories = new LinkedHashSet<>();
+    private final GradleProperties properties = new GradleProperties();
+    private VersionCatalog catalog;
 
     private GradleModelBuilder(Path root) {
         this.root = root;
@@ -133,6 +135,12 @@ public final class GradleModelBuilder {
                     + " : ce n'est pas un projet Gradle");
         }
         List<GradleScriptParser.Node> settingsNodes = parseScript(settings, null);
+        // Lot L2 : les valeurs interpolées se résolvent — gradle.properties,
+        // ext { } / extra { }, val/def des scripts ; le catalogue
+        // gradle/libs.versions.toml sert les alias libs.*.
+        properties.loadPropertiesFile(root);
+        properties.collectScript(settingsNodes);
+        catalog = VersionCatalog.load(root).orElse(null);
         Set<String> moduleNames = new LinkedHashSet<>();
         for (GradleScriptParser.Node node : settingsNodes) {
             if (node instanceof GradleScriptParser.Call call && call.name().equals("include")) {
@@ -156,7 +164,9 @@ public final class GradleModelBuilder {
         Path rootBuild = firstExisting(root, "build.gradle", "build.gradle.kts");
         if (rootBuild != null) {
             String rootName = scriptName(rootBuild);
-            for (GradleScriptParser.Node node : parseScript(rootBuild, null)) {
+            List<GradleScriptParser.Node> rootNodes = parseScript(rootBuild, null);
+            properties.collectScript(rootNodes);
+            for (GradleScriptParser.Node node : rootNodes) {
                 if (node instanceof GradleScriptParser.Block block
                         && block.name().equals("repositories")) {
                     readRepositories(block, rootName);
@@ -220,6 +230,9 @@ public final class GradleModelBuilder {
         }
         String fileName = scriptName(script);
         List<GradleScriptParser.Node> nodes = parseScript(script, name);
+        // Lot L2 : les valeurs locales du module (ext, val, def) complètent les
+        // propriétés du projet — périmètre simplifié documenté.
+        properties.collectScript(nodes);
         Set<String> plugins = new LinkedHashSet<>();
         List<ModuleDependency> dependencies = new ArrayList<>();
         // Plusieurs blocs android { } dans un même script (réels : le dépôt
@@ -288,9 +301,7 @@ public final class GradleModelBuilder {
                     continue;
                 }
                 if (call.name().equals("alias")) {
-                    report.warn(fileName, call.line(), call.column(),
-                            "alias non résolu (catalogue de versions au lot L2) : "
-                                    + render(child));
+                    resolveAlias(call, plugins, fileName);
                     continue;
                 }
             }
@@ -405,6 +416,10 @@ public final class GradleModelBuilder {
         if (arg instanceof GradleScriptParser.StringArg coordonnée) {
             return mavenOrWarn(coordonnée.value(), scope, call, fileName);
         }
+        if (arg instanceof GradleScriptParser.IdentArg ident
+                && ident.name().startsWith("libs.")) {
+            return dependencyFromCatalog(ident, scope, call, fileName);
+        }
         if (arg instanceof GradleScriptParser.CallArg nested) {
             if (nested.name().equals("project") && !nested.args().isEmpty()
                     && nested.args().get(0) instanceof GradleScriptParser.StringArg cible) {
@@ -423,35 +438,93 @@ public final class GradleModelBuilder {
             String name = stringValue(named.entries().get("name"));
             String version = stringValue(named.entries().get("version"));
             if (group != null && name != null && version != null) {
-                return mavenOrWarn(group + ":" + name + ":" + version, scope, call, fileName);
+                return mavenOrWarn(group + ":" + name + ":" + version, scope, call,
+                        fileName);
             }
-        }
-        if (arg instanceof GradleScriptParser.IdentArg ident
-                && ident.name().startsWith("libs.")) {
-            report.warn(fileName, call.line(), call.column(),
-                    "dépendance par catalogue non résolue (lot L2) : " + render(call));
-            return null;
         }
         report.warn(fileName, call.line(), call.column(),
                 "dépendance non reconnue, ignorée : " + render(call));
         return null;
     }
 
-    /** Une coordonnée 'g:a:v' : importée ; interpolée, elle passe AVEC un avertissement. */
+    /**
+     * Une dépendance par catalogue (lot L2) : {@code implementation libs.okhttp}
+     * → la coordonnée de l'alias, version comprise (version.ref résolue).
+     */
+    private ModuleDependency dependencyFromCatalog(GradleScriptParser.IdentArg ident,
+                                                    DependencyScope scope,
+                                                    GradleScriptParser.Call call,
+                                                    String fileName) {
+        String accessor = ident.name().substring("libs.".length());
+        if (catalog == null) {
+            report.warn(fileName, call.line(), call.column(),
+                    "dépendance par catalogue non résolue (pas de"
+                            + " gradle/libs.versions.toml) : " + render(call));
+            return null;
+        }
+        return catalog.library(accessor).map(bibliothèque -> {
+            if (bibliothèque.version() == null) {
+                report.warn(fileName, call.line(), call.column(),
+                        "version manquante pour l'alias libs." + accessor
+                                + " — ajoutez-la au catalogue");
+                return null;
+            }
+            return (ModuleDependency) new ModuleDependency.MavenDependency(
+                    bibliothèque.group(), bibliothèque.artifact(),
+                    bibliothèque.version(), scope);
+        }).orElseGet(() -> {
+            report.warn(fileName, call.line(), call.column(),
+                    "alias de catalogue inconnu : libs." + accessor
+                            + " (connus : " + catalog.libraryAliases() + ")");
+            return null;
+        });
+    }
+
+    /** Un alias de plugin (lot L2) : alias(libs.plugins.android.application). */
+    private void resolveAlias(GradleScriptParser.Call call, Set<String> plugins,
+                              String fileName) {
+        String amorce = null;
+        if (!call.args().isEmpty()
+                && call.args().get(0) instanceof GradleScriptParser.IdentArg ident
+                && ident.name().startsWith("libs.plugins.")) {
+            amorce = ident.name().substring("libs.plugins.".length());
+        }
+        final String accessor = amorce;
+        if (accessor == null || catalog == null) {
+            report.warn(fileName, call.line(), call.column(),
+                    "alias non résolu (catalogue " + (catalog == null ? "absent"
+                            + " : gradle/libs.versions.toml" : "sans cet alias") + ") : "
+                            + render(call));
+            return;
+        }
+        catalog.plugin(accessor).ifPresentOrElse(
+                plugin -> plugins.add(plugin.id()),
+                () -> report.warn(fileName, call.line(), call.column(),
+                        "alias de plugin inconnu : libs.plugins." + accessor));
+    }
+
+    /**
+     * Une coordonnée 'g:a:v' : les interpolations ${v}/$v se résolvent
+     * (gradle.properties, ext, val — lot L2) ; une valeur manquante garde la
+     * coordonnée BRUTE, avec un avertissement localisé — jamais une perte
+     * silencieuse (rapport §6.4 ; le mode strict, lot L4, la refusera).
+     */
     private ModuleDependency mavenOrWarn(String coordinate, DependencyScope scope,
                                          GradleScriptParser.Call call, String fileName) {
-        String[] parts = coordinate.split(":");
+        String résolue = properties.resolve(coordinate);
+        if (résolue == null) {
+            report.warn(fileName, call.line(), call.column(),
+                    "version interpolée non résolue (" + coordinate + ") — déclarez la"
+                            + " valeur dans gradle.properties, ext ou val ; la coordonnée"
+                            + " passe telle quelle");
+            résolue = coordinate;
+        }
+        String[] parts = résolue.split(":");
         if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank()
                 || parts[2].isBlank()) {
             report.warn(fileName, call.line(), call.column(),
                     "dépendance non reconnue, ignorée : " + render(call));
             return null;
-        }
-        if (parts[2].contains("$")) {
-            report.warn(fileName, call.line(), call.column(),
-                    "version interpolée non résolue (" + parts[2] + ") — déclarez la"
-                            + " valeur dans gradle.properties, ext ou le catalogue de"
-                            + " versions ; la coordonnée passe telle quelle");
         }
         return new ModuleDependency.MavenDependency(parts[0], parts[1], parts[2], scope);
     }
@@ -564,6 +637,9 @@ public final class GradleModelBuilder {
         switch (name) {
             case "namespace", "applicationId", "versionName", "applicationIdSuffix" -> {
                 String value = firstString(args);
+                if (value == null) {
+                    value = propertyString(args);
+                }
                 if (value != null) {
                     strings.putIfAbsent(name, value);
                 }
@@ -572,6 +648,9 @@ public final class GradleModelBuilder {
             case "minSdk", "minSdkVersion", "targetSdk", "targetSdkVersion", "compileSdk",
                     "compileSdkVersion", "versionCode" -> {
                 Integer value = firstNumber(args);
+                if (value == null) {
+                    value = propertyNumber(args);
+                }
                 if (value != null) {
                     numbers.putIfAbsent(name, value);
                 }
@@ -739,9 +818,11 @@ public final class GradleModelBuilder {
         }
         if (node instanceof GradleScriptParser.Assign assign
                 && assign.declaration() != null) {
-            // def/val/var : une valeur locale — le lot L2 les résoud.
+            // def/val/var : une valeur locale — collectée par les propriétés
+            // (L2) quand elle est statique ; un calcul reste hors périmètre,
+            // jamais évalué (D-24).
             report.info(fileName, assign.line(), assign.column(),
-                    "valeur locale « " + assign.key() + " » lue au lot L2 (ext/val)");
+                    "valeur locale « " + assign.key() + " » collectée si statique");
             return;
         }
         if (node instanceof GradleScriptParser.Unknown) {
@@ -882,6 +963,42 @@ public final class GradleModelBuilder {
                 }
                 if (ident.name().equals("false")) {
                     return false;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Un identifiant résolu en chaîne par les propriétés (lot L2) :
+     * {@code versionName forgeVersion} → la valeur de gradle.properties.
+     */
+    private String propertyString(List<GradleScriptParser.Arg> args) {
+        for (GradleScriptParser.Arg arg : args) {
+            if (arg instanceof GradleScriptParser.IdentArg ident) {
+                String valeur = properties.get(ident.name());
+                if (valeur != null) {
+                    return valeur;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Un identifiant résolu en nombre par les propriétés (lot L2) :
+     * {@code versionCode forgeVersionCode as Integer} → la valeur numérique.
+     */
+    private Integer propertyNumber(List<GradleScriptParser.Arg> args) {
+        for (GradleScriptParser.Arg arg : args) {
+            if (arg instanceof GradleScriptParser.IdentArg ident) {
+                String valeur = properties.get(ident.name());
+                if (valeur != null) {
+                    try {
+                        return (int) Double.parseDouble(valeur.trim());
+                    } catch (NumberFormatException pasUnNombre) {
+                        return null;
+                    }
                 }
             }
         }
