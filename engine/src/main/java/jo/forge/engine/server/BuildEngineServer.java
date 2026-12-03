@@ -485,6 +485,19 @@ public final class BuildEngineServer {
             // Console du moteur (protocole 4, D-21) : la ligne d'issue part du MOTEUR,
             // composée une seule fois — une coquille plus ancienne la compose encore
             // elle-même depuis l'événement structuré (rien ne double).
+            //
+            // Démarrage (R4, écart §7.2) : la ligne part au niveau INFO — invisible
+            // au niveau par défaut (la sortie visible ne change pas), mais le
+            // journal de trace sait CE QUI TOURNAIT au moment d'un échec ou d'un
+            // blocage (une tâche longue restait invisible : sa ligne ne venait
+            // qu'à l'issue, jamais atteinte).
+            if (émis.state() == BuildEvent.TaskState.STARTED) {
+                if (protocole >= 4) {
+                    consoleLigne(BuildEvent.LogEvent.LogLevel.INFO,
+                            console.ligneDémarrageTâche(émis));
+                }
+                return;
+            }
             String ligne = console.ligneTâche(émis);
             if (ligne != null && protocole >= 4) {
                 consoleLigne(BuildEvent.LogEvent.LogLevel.LIFECYCLE, ligne);
@@ -580,6 +593,20 @@ public final class BuildEngineServer {
 
         @Override
         public void buildFinished(BuildEvent.BuildFinished finished) {
+            // Bloc d'échec (R4) puis verdict : composés AVANT l'écriture de la trace
+            // — le journal exporté contient la transcription console complète du
+            // build (bloc et verdict inclus), et l'ordre du canal reste : lignes de
+            // console, puis la trame de fin = DERNIER événement émis.
+            if (protocole >= 4) {
+                if (!finished.success() && !finished.cancelled()) {
+                    for (String ligne : console.blocÉchec(finished,
+                            diagnosticsParSévérité)) {
+                        consoleLigne(BuildEvent.LogEvent.LogLevel.LIFECYCLE, ligne);
+                    }
+                }
+                consoleLigne(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
+                        console.verdict(finished));
+            }
             // La trace est écrite AVANT l'émission de la fin : le client qui voit la
             // trame BuildFinished peut affirmer immédiatement que la trace existe
             // (l'ordre du canal reste : fin = dernier événement émis).
@@ -600,13 +627,10 @@ public final class BuildEngineServer {
                 diagnostics.println("Trace de build non écrite (" + buildId + ") : "
                         + e.getMessage());
             }
-            // Console du moteur (protocole 4) : le verdict compose la DERNIÈRE ligne
-            // de la console, juste avant la trame de fin — le contrat « BuildFinished
-            // toujours dernier » tient : le verdict précède, il n'a pas de successeur.
-            if (protocole >= 4) {
-                consoleLigne(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
-                        console.verdict(finished));
-            }
+            // Console du moteur (protocole 4) : le bloc d'échec et le verdict ont
+            // déjà été composés ci-dessus, AVANT l'écriture de la trace (journal
+            // complet) — le contrat « BuildFinished toujours dernier » tient : le
+            // verdict précède, il n'a pas de successeur.
             event(BuildEvent.BuildFinished.class, finished);
         }
 
