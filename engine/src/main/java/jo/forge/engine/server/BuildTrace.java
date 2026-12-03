@@ -25,6 +25,16 @@ public final class BuildTrace {
     /** Version du format de trace. */
     private static final long VERSION_FORMAT = 1;
 
+    /**
+     * Rétention des traces (R5, constat L-6) : les plus anciennes sortent,
+     * les 20 plus récentes restent — un répertoire traces/ ne croît plus
+     * sans borne (un build par fichier, jamais purgé avant).
+     */
+    public static final int RÉTENTION = 20;
+
+    /** Caractères autorisés dans un identifiant de build (R5, L-6) : [A-Za-z0-9._-]. */
+    private static final String IDENTIFIANT_VALIDE = "[A-Za-z0-9._-]+";
+
     /** État final d'une tâche dans la trace (pile d'exception si échec, R2). */
     public record Tâche(String nom, String état, long duréeMs, List<String> pile) {
 
@@ -59,6 +69,13 @@ public final class BuildTrace {
     public BuildTrace(String buildId, String projet, String versionMoteur,
                       List<Tâche> tâches, Map<String, Long> diagnosticsParSévérité,
                       List<String> journal) {
+        if (buildId == null || !buildId.matches(IDENTIFIANT_VALIDE)) {
+            // R5 (constat L-6) : l'identifiant venait de la coquille sans
+            // autre validation que « non vide » — un « ../ » sortait du
+            // répertoire des traces. La liste blanche ferme la porte.
+            throw new IllegalArgumentException("identifiant de build invalide : "
+                    + buildId + " (autorisé : [A-Za-z0-9._-])");
+        }
         this.buildId = buildId;
         this.projet = projet;
         this.versionMoteur = versionMoteur;
@@ -110,6 +127,27 @@ public final class BuildTrace {
         } catch (IOException pasAtomique) {
             Files.move(temporaire, cible, StandardCopyOption.REPLACE_EXISTING);
         }
+        purgerAnciennes(répertoireTraces);
         return cible;
+    }
+
+    /**
+     * Rétention (R5, constat L-6) : ne garde que les {@link #RÉTENTION} traces
+     * les plus récentes — les plus anciennes sortent, SILENCIEUSEMENT pour le
+     * build (un échec de purge ne doit jamais faire échouer un build réussi).
+     */
+    private static void purgerAnciennes(Path répertoireTraces) {
+        try (var fichiers = Files.list(répertoireTraces)) {
+            List<Path> traces = fichiers
+                    .filter(f -> f.getFileName().toString().endsWith(".json"))
+                    .sorted(java.util.Comparator.comparingLong(
+                            f -> f.toFile().lastModified()))
+                    .toList();
+            for (int i = 0; i + RÉTENTION < traces.size(); i++) {
+                Files.deleteIfExists(traces.get(i));
+            }
+        } catch (IOException purgeImpossible) {
+            // La purge est un entretien, jamais une obligation du build.
+        }
     }
 }

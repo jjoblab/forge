@@ -87,11 +87,12 @@ public class MainActivity extends Activity {
 
     /**
      * Verbosité du journal de build — le modèle des consoles de build classiques :
-     * essentiel (lignes de tâches, avertissements, verdict), détaillé (+ informations
-     * et téléchargements), tout (+ débogage).
+     * silencieux (avertissements et erreurs seulement — l'équivalent du
+     * {@code -w} de Gradle, R5), essentiel (lignes de tâches, avertissements,
+     * verdict), détaillé (+ informations et téléchargements), tout (+ débogage).
      */
     private enum Verbosité {
-        ESSENTIEL, DÉTAILLÉ, TOUT
+        SILENCIEUX, ESSENTIEL, DÉTAILLÉ, TOUT
     }
 
     private Verbosité verbosité = Verbosité.ESSENTIEL;
@@ -216,9 +217,10 @@ public class MainActivity extends Activity {
         boutonPartagerJournaux.setOnClickListener(vue -> partagerJournaux());
         boutonVerbosité.setOnClickListener(vue -> {
             verbosité = switch (verbosité) {
+                case SILENCIEUX -> Verbosité.ESSENTIEL;
                 case ESSENTIEL -> Verbosité.DÉTAILLÉ;
                 case DÉTAILLÉ -> Verbosité.TOUT;
-                case TOUT -> Verbosité.ESSENTIEL;
+                case TOUT -> Verbosité.SILENCIEUX;
             };
             getSharedPreferences(PRÉFÉRENCES, MODE_PRIVATE).edit()
                     .putString(CLÉ_VERBOSITÉ, verbosité.name()).apply();
@@ -252,6 +254,7 @@ public class MainActivity extends Activity {
     /** Texte du bouton de verbosité selon le niveau courant. */
     private void mettreÀJourBoutonVerbosité() {
         int identifiant = switch (verbosité) {
+            case SILENCIEUX -> R.string.verbosity_silent;
             case ESSENTIEL -> R.string.verbosity_essential;
             case DÉTAILLÉ -> R.string.verbosity_detailed;
             case TOUT -> R.string.verbosity_everything;
@@ -270,7 +273,7 @@ public class MainActivity extends Activity {
      */
     private boolean niveauAffiché(BuildEvent.LogEvent.LogLevel niveau) {
         return switch (verbosité) {
-            case ESSENTIEL -> niveau == BuildEvent.LogEvent.LogLevel.WARN
+            case SILENCIEUX, ESSENTIEL -> niveau == BuildEvent.LogEvent.LogLevel.WARN
                     || niveau == BuildEvent.LogEvent.LogLevel.ERROR;
             case DÉTAILLÉ -> niveau != BuildEvent.LogEvent.LogLevel.DEBUG;
             case TOUT -> true;
@@ -1015,6 +1018,7 @@ public class MainActivity extends Activity {
      */
     private static BuildEvent.LogEvent.LogLevel niveauConsoleDe(Verbosité verbosité) {
         return switch (verbosité) {
+            case SILENCIEUX -> BuildEvent.LogEvent.LogLevel.WARN;
             case ESSENTIEL -> BuildEvent.LogEvent.LogLevel.LIFECYCLE;
             case DÉTAILLÉ -> BuildEvent.LogEvent.LogLevel.INFO;
             case TOUT -> BuildEvent.LogEvent.LogLevel.DEBUG;
