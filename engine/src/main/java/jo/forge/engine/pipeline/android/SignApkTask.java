@@ -94,8 +94,8 @@ public final class SignApkTask implements Task {
         try {
             signer.sign();
         } catch (Exception failure) {
-            throw new IOException("échec de la signature de " + module.name() + " : "
-                    + failure.getMessage(), failure);
+            throw new IOException(context.texts().apkSigningFailed(module.name(),
+                    failure.getMessage()), failure);
         }
         try {
             Files.move(temporary, signed, StandardCopyOption.ATOMIC_MOVE,
@@ -103,7 +103,7 @@ public final class SignApkTask implements Task {
         } catch (IOException stepAtomic) {
             Files.move(temporary, signed, StandardCopyOption.REPLACE_EXISTING);
         }
-        context.logger().info("APK signé (v1+v2) : " + signed.getFileName());
+        context.logger().info(context.texts().apkSigned(signed.getFileName().toString()));
     }
 
     /** APK final signé. */

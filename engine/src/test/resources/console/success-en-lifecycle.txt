@@ -1,0 +1,12 @@
+[WARN] model import: forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
+[LIFECYCLE] > Task app:resolveDependencies
+[LIFECYCLE] > Task core:resolveDependencies
+[LIFECYCLE] > Task core:compileJava
+[LIFECYCLE] > Task app:compileJava
+[LIFECYCLE] > Task core:compileTestJava
+[LIFECYCLE] > Task core:jar
+[LIFECYCLE] > Task app:compileTestJava
+[LIFECYCLE] > Task app:jar
+[LIFECYCLE] > Task core:test
+[LIFECYCLE] > Task app:test
+[LIFECYCLE] BUILD SUCCESSFUL in <durée> — 10 tasks: 10 executed

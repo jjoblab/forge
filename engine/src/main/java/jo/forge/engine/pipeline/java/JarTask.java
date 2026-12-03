@@ -94,7 +94,8 @@ public final class JarTask implements Task {
         Files.move(staging, jar,
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        context.logger().info(contenu.size() + " entrées -> " + jar.getFileName());
+        context.logger().info(context.texts().jarAssembled(contenu.size(),
+                jar.getFileName().toString()));
     }
 
     /**
@@ -132,8 +133,8 @@ public final class JarTask implements Task {
         contenu.sort(Comparator.comparing(Contenu::name));
         for (int i = 1; i < contenu.size(); i++) {
             if (contenu.get(i - 1).name().equals(contenu.get(i).name())) {
-                throw new IOException("conflit d'entrées dans le jar de "
-                        + module.name() + " : " + contenu.get(i).name());
+                throw new IOException(context.texts().jarEntryConflict(module.name(),
+                        contenu.get(i).name()));
             }
         }
         return contenu;

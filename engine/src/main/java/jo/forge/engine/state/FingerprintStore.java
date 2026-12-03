@@ -4,6 +4,8 @@ import jo.forge.engine.exec.UpToDateOracle;
 import jo.forge.engine.tasks.Task;
 import jo.forge.engine.tasks.TaskIO;
 
+import jo.forge.engine.text.Texts;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -37,6 +39,7 @@ public final class FingerprintStore implements UpToDateOracle {
     private final Path tasksDir;
     private final Path projectRoot;
     private final WarningListener warnings;
+    private final Texts texts;
 
     /** Consommateur d'avertissements (corruption, réinitialisation). */
     public interface WarningListener {
@@ -58,9 +61,24 @@ public final class FingerprintStore implements UpToDateOracle {
      * @param warnings    consommateur d'avertissements (peut être nul).
      */
     public FingerprintStore(Path stateDir, Path projectRoot, WarningListener warnings) {
+        this(stateDir, projectRoot, warnings, Texts.FRENCH);
+    }
+
+    /**
+     * Crée le magasin dans la langue du build (protocole 8 — les
+     * avertissements partent sur le canal, dans la langue demandée).
+     *
+     * @param stateDir    répertoire d'état ({@code state/}).
+     * @param projectRoot racine du projet (normalisation des chemins d'entrées).
+     * @param warnings    consommateur d'avertissements (peut être nul).
+     * @param texts       le catalogue de la langue du build.
+     */
+    public FingerprintStore(Path stateDir, Path projectRoot, WarningListener warnings,
+                            Texts texts) {
         this.tasksDir = stateDir.resolve("tasks");
         this.projectRoot = projectRoot;
         this.warnings = warnings == null ? message -> { } : warnings;
+        this.texts = java.util.Objects.requireNonNull(texts, "texts");
     }
 
     @Override
@@ -77,16 +95,15 @@ public final class FingerprintStore implements UpToDateOracle {
         try {
             current = TaskFingerprints.compute(task.io(), projectRoot);
         } catch (IllegalStateException unreadable) {
-            warnings.warn("Entrée illisible pour " + task.name() + " : "
-                    + unreadable.getMessage() + " — la tâche sera ré-exécutée");
+            warnings.warn(texts.fingerprintUnreadable(task.name(),
+                    unreadable.getMessage()));
             return false;
         }
         if (!read.fingerprint.equals(current)) {
             return false;
         }
         if (!TaskFingerprints.outputsExist(task.io(), projectRoot)) {
-            warnings.warn("Sorties de " + task.name()
-                    + " absentes — la tâche sera ré-exécutée");
+            warnings.warn(texts.fingerprintOutputsMissing(task.name()));
             return false;
         }
         return true;
@@ -100,8 +117,8 @@ public final class FingerprintStore implements UpToDateOracle {
         } catch (IllegalStateException unreadable) {
             // Le succès est enregistré sans empreinte exploitable : prochain passage
             // ré-exécuté (sûr, jamais faux up-to-date).
-            warnings.warn("Empreinte impossible pour " + task.name() + " : "
-                    + unreadable.getMessage());
+            warnings.warn(texts.fingerprintImpossible(task.name(),
+                    unreadable.getMessage()));
             return;
         }
         List<String> outputs = new ArrayList<>();
@@ -131,19 +148,16 @@ public final class FingerprintStore implements UpToDateOracle {
             DataInputStream in = new DataInputStream(
                     new ByteArrayInputStream(contenu));
             if (in.readInt() != MAGIC) {
-                warnings.warn("Enregistrement de " + nameTask
-                        + " corrompu (magie invalide) — ré-exécution");
+                warnings.warn(texts.fingerprintCorrupted(nameTask));
                 return null;
             }
             if (in.readInt() != FORMAT_VERSION) {
-                warnings.warn("Enregistrement de " + nameTask
-                        + " d'un format inconnu — ré-exécution");
+                warnings.warn(texts.fingerprintUnknownFormat(nameTask));
                 return null;
             }
             int length = in.readInt();
             if (length < 0 || length > contenu.length) {
-                warnings.warn("Enregistrement de " + nameTask
-                        + " corrompu (longueur invalide) — ré-exécution");
+                warnings.warn(texts.fingerprintCorruptedLength(nameTask));
                 return null;
             }
             byte[] load = new byte[length];
@@ -151,16 +165,15 @@ public final class FingerprintStore implements UpToDateOracle {
             String sum = hex(digest(load));
             String expected = in.readUTF();
             if (!sum.equals(expected)) {
-                warnings.warn("Enregistrement de " + nameTask
-                        + " corrompu (somme invalide) — ré-exécution");
+                warnings.warn(texts.fingerprintCorruptedDigest(nameTask));
                 return null;
             }
             DataInputStream loadIn = new DataInputStream(
                     new ByteArrayInputStream(load));
             return new Enregistrement(loadIn.readUTF(), readList(loadIn));
         } catch (IOException | RuntimeException failure) {
-            warnings.warn("Enregistrement de " + nameTask + " illisible ("
-                    + failure.getClass().getSimpleName() + ") — ré-exécution");
+            warnings.warn(texts.fingerprintUnreadableRecord(nameTask,
+                    failure.getClass().getSimpleName()));
             return null;
         }
     }
@@ -196,8 +209,7 @@ public final class FingerprintStore implements UpToDateOracle {
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException failure) {
-            warnings.warn("Écriture de l'état de tâche impossible ("
-                    + failure.getMessage() + ") — le prochain build ré-exécutera");
+            warnings.warn(texts.fingerprintUnwritable(failure.getMessage()));
         }
     }
 

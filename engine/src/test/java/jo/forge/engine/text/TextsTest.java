@@ -1,0 +1,145 @@
+package jo.forge.engine.text;
+
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Le contrat du catalogue des messages du moteur (protocole 8) : chaque
+ * méthode produit UN texte par langue, jamais nul ni vide — et les textes
+ * français et anglais DIFFÈRENT (une méthode qui rend le même texte pour
+ * les deux langues est une traduction oubliée ; seules les méthodes
+ * explicitement réputées neutres y échappent, et elles sont listées ici).
+ */
+class TextsTest {
+
+    /** Les méthodes réputées NEUTRES : même texte pour les deux langues. */
+    private static final List<String> NEUTRAL = List.of(
+            // La flèche et le format sont universels ; la taille intérieure
+            // est localisée.
+            "downloadLine",
+            // Millisecondes, secondes, minutes : les unités courtes sont
+            // universelles.
+            "durationReadable");
+
+    @Test
+    void everyMessageDiffersBetweenFrenchAndEnglish() {
+        List<String> methods = new java.util.ArrayList<>();
+        for (Method method : Texts.class.getDeclaredMethods()) {
+            // values() et les synthétiques ne sont pas des messages (leur
+            // retour n'est pas une chaîne) ; les neutres sont listés.
+            if (method.isSynthetic() || NEUTRAL.contains(method.getName())
+                    || method.getReturnType() != String.class) {
+                continue;
+            }
+            Object[] arguments = argumentsOf(method);
+            String french = invoke(Texts.FRENCH, method, arguments);
+            String english = invoke(Texts.ENGLISH, method, arguments);
+            assertNotNull(french, method.getName() + " : jamais nul en français");
+            assertNotNull(english, method.getName() + " : jamais nul en anglais");
+            assertTrue(!french.isBlank(), method.getName() + " : jamais vide en français");
+            assertTrue(!english.isBlank(),
+                    method.getName() + " : jamais vide en anglais");
+            assertNotEquals(french, english, method.getName()
+                    + " rend le MÊME texte pour les deux langues — traduction"
+                    + " oubliée (français : « " + french + " »)");
+            methods.add(method.getName());
+        }
+        assertTrue(methods.size() >= 100,
+                "le catalogue porte tous les messages du moteur : "
+                        + methods.size());
+    }
+
+    /** Des arguments factices, typés par paramètre. */
+    private static Object[] argumentsOf(Method method) {
+        Object[] arguments = new Object[method.getParameterCount()];
+        for (int i = 0; i < method.getParameterCount(); i++) {
+            Class<?> type = method.getParameterTypes()[i];
+            if (type == String.class) {
+                arguments[i] = "x";
+            } else if (type == int.class) {
+                arguments[i] = 2;
+            } else if (type == long.class) {
+                arguments[i] = 2L;
+            } else if (type == boolean.class) {
+                arguments[i] = true;
+            } else if (type == List.class) {
+                arguments[i] = List.of("x");
+            } else {
+                throw new IllegalStateException("paramètre non factice : " + type);
+            }
+        }
+        return arguments;
+    }
+
+    private static String invoke(Texts language, Method method, Object[] arguments) {
+        try {
+            return (String) method.invoke(language, arguments);
+        } catch (IllegalAccessException | InvocationTargetException failure) {
+            throw new IllegalStateException("méthode invoquable : " + method, failure);
+        }
+    }
+
+    @Test
+    void ofResolvesCodesInsensitively() {
+        assertSame(Texts.FRENCH, Texts.of(null), "nul : le français historique");
+        assertSame(Texts.FRENCH, Texts.of(""), "vide : le français historique");
+        assertSame(Texts.FRENCH, Texts.of("fr"));
+        assertSame(Texts.FRENCH, Texts.of("FR"));
+        assertSame(Texts.FRENCH, Texts.of(" français "));
+        assertSame(Texts.ENGLISH, Texts.of("en"));
+        assertSame(Texts.ENGLISH, Texts.of("EN"));
+        assertSame(Texts.FRENCH, Texts.of("de"),
+                "une langue inconnue retombe sur le français stable");
+    }
+
+    @Test
+    void engineDefaultIsFrenchUntilChanged() {
+        assertEquals(Texts.FRENCH, Texts.engineDefault(),
+                "le défaut du processus démarre en français (jamais de surprise"
+                        + " pour une coquille installée)");
+    }
+
+    @Test
+    void engineDefaultCanBeChangedByLaunchArgument() {
+        Texts.setEngineDefault("en");
+        try {
+            assertSame(Texts.ENGLISH, Texts.engineDefault(),
+                    "--lang=en oriente le défaut du processus");
+        } finally {
+            Texts.setEngineDefault("fr");
+        }
+        Texts.setEngineDefault("zz");
+        try {
+            assertSame(Texts.FRENCH, Texts.engineDefault(),
+                    "une demande illisible ne change pas le défaut");
+        } finally {
+            Texts.setEngineDefault("fr");
+        }
+    }
+
+    @Test
+    void englishConsoleReadsLikeTheReferenceEngine() {
+        assertEquals("> Task :app:compileJava — UP-TO-DATE",
+                Texts.ENGLISH.taskLine(":app:compileJava")
+                        + Texts.ENGLISH.badgeUpToDate());
+        assertEquals("BUILD SUCCESSFUL in 12 s — done",
+                Texts.ENGLISH.buildSuccess("12 s", "done"));
+        assertEquals("FAILURE: Build failed with task :app:compileKotlin.",
+                Texts.ENGLISH.failureAtTask(":app:compileKotlin"));
+        assertEquals("* What went wrong: task :app:compileKotlin — 3 errors, 1 warning",
+                Texts.ENGLISH.whatHappenedTask(":app:compileKotlin", 3, 1));
+        assertEquals("8 tasks: 7 up-to-date, 1 failed, 4 skipped (non-actionable)",
+                Texts.ENGLISH.summaryCounts(0, 7, 0, 1, 4));
+        assertEquals("4.2 MiB", Texts.ENGLISH.sizeReadable(4 * 1024 * 1024 + 200 * 1024));
+        assertEquals("4,2 Mio", Texts.FRENCH.sizeReadable(4 * 1024 * 1024 + 200 * 1024));
+    }
+}

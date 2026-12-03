@@ -82,8 +82,20 @@ public final class ProtocolVersions {
      * durée sous la seconde s'affiche en millisecondes, et la ligne de
      * diagnostic porte sa sévérité ({@code error:}/{@code warning:}) et sa
      * colonne (constats L-3, L-4).</p>
+     *
+     * <p>Version 8 (additive) : la LANGUE des sorties du moteur devient un
+     * ARGUMENT ({@code BuildOptions.language}, {@code "fr"}/{@code "en"}, nul
+     * pour une coquille plus ancienne — le moteur suit alors son défaut de
+     * processus {@code --lang}/{@code FORGE_LANG}, français historique). Le
+     * catalogue des messages vit côté moteur ({@code Texts}, une seule
+     * console — D-21) : la coquille choisit, le moteur compose, la coquille
+     * affiche sans rien retoucher — exactement comme le niveau de console
+     * (protocole 4), la cible (protocole 5) et le sous-ensemble (protocole 6).
+     * Les textes français par défaut sont STRICTEMENT inchangés : aucune
+     * coquille installée ne voit ses sorties changer sans demander
+     * {@code "en"}.</p>
      */
-    public static final int PROTOCOL_MAX = 7;
+    public static final int PROTOCOL_MAX = 8;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

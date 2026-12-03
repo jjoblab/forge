@@ -1,5 +1,7 @@
 package jo.forge.engine.diag;
 
+import jo.forge.engine.text.Texts;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.regex.PatternSyntaxException;
@@ -39,7 +41,7 @@ class SevereErrorMessagesTest {
         } catch (ExceptionInInitializerError wrapper) {
             error = wrapper;
         }
-        String message = SevereErrorMessages.pour(error, "app:processResources");
+        String message = SevereErrorMessages.messageFor(Texts.FRENCH, error, "app:processResources");
         assertTrue(message.contains("Erreur grave dans app:processResources"),
                 message);
         assertTrue(message.contains("cause racine java.util.regex.PatternSyntaxException"),
@@ -59,7 +61,7 @@ class SevereErrorMessagesTest {
         NoClassDefFoundError root = new NoClassDefFoundError("java/lang/ProcessHandle");
         IllegalStateException stage = new IllegalStateException("étage", root);
         ExceptionInInitializerError error = new ExceptionInInitializerError(stage);
-        String message = SevereErrorMessages.pour(error, "app:resolveDependencies");
+        String message = SevereErrorMessages.messageFor(Texts.FRENCH, error, "app:resolveDependencies");
         assertTrue(message.contains("cause racine java.lang.NoClassDefFoundError"),
                 message);
         assertTrue(message.contains("java/lang/ProcessHandle"), message);
@@ -70,7 +72,7 @@ class SevereErrorMessagesTest {
     @Test
     void LinkageWithoutCauseGuardMessageOfFamily() {
         NoClassDefFoundError error = new NoClassDefFoundError("javax/xml/stream/XMLEventFactory");
-        String message = SevereErrorMessages.pour(error, "core:compileJava");
+        String message = SevereErrorMessages.messageFor(Texts.FRENCH, error, "core:compileJava");
         assertTrue(message.contains("classe ou membre manquant"), message);
         assertTrue(message.contains("assistant d'installation"), message);
         assertFalse(message.contains("cause racine"),
@@ -79,7 +81,7 @@ class SevereErrorMessagesTest {
 
     @Test
     void MemoryResteMemory() {
-        String message = SevereErrorMessages.pour(
+        String message = SevereErrorMessages.messageFor(Texts.FRENCH,
                 new OutOfMemoryError("Java heap space"), "app:dex");
         assertTrue(message.contains("mémoire insuffisante"), message);
         assertTrue(message.contains("mode basse mémoire"), message);
@@ -88,7 +90,7 @@ class SevereErrorMessagesTest {
     @Test
     void MessageRootIsCapped() {
         String longText = "x".repeat(5000);
-        String message = SevereErrorMessages.pour(
+        String message = SevereErrorMessages.messageFor(Texts.FRENCH,
                 new ExceptionInInitializerError(new IllegalStateException(longText)),
                 "app:dex");
         assertTrue(message.length() < 1000,

@@ -10,6 +10,7 @@ import jo.forge.engine.tasks.Task;
 import jo.forge.engine.tasks.TaskCancelledException;
 import jo.forge.engine.tasks.TaskContext;
 import jo.forge.engine.tasks.TaskLogger;
+import jo.forge.engine.text.Texts;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -52,6 +53,7 @@ public final class TaskExecutor {
     private final UpToDateOracle oracle;
     private final int parallelism;
     private final java.nio.file.Path projectRoot;
+    private final Texts texts;
 
     /**
      * Crée l'exécuteur (racine de projet : répertoire courant).
@@ -88,6 +90,25 @@ public final class TaskExecutor {
     }
 
     /**
+     * Crée l'exécuteur dans la LANGUE du build (protocole 8) — la période de
+     * pulsation est celle de production (30 s).
+     *
+     * @param graph        graphe validé à exécuter.
+     * @param events       puits d'événements du build.
+     * @param cancellation jeton d'annulation partagé.
+     * @param oracle       oracle d'up-to-date (empreintes).
+     * @param parallelism  parallélisme demandé (plafonné, minimum 1).
+     * @param projectRoot  racine du projet construit.
+     * @param texts        le catalogue des messages de la langue du build.
+     */
+    public TaskExecutor(TaskGraph graph, BuildEvents events, CancellationFlag cancellation,
+                        UpToDateOracle oracle, int parallelism,
+                        java.nio.file.Path projectRoot, Texts texts) {
+        this(graph, events, cancellation, oracle, parallelism, projectRoot,
+                PERIOD_HEARTBEAT_MS, texts);
+    }
+
+    /**
      * Crée l'exécuteur avec période de pulsation explicite (tests : une période
      * courte rend la pulsation observable sans attendre 30 s).
      *
@@ -102,6 +123,26 @@ public final class TaskExecutor {
     TaskExecutor(TaskGraph graph, BuildEvents events, CancellationFlag cancellation,
                  UpToDateOracle oracle, int parallelism,
                  java.nio.file.Path projectRoot, long periodHeartbeatMs) {
+        this(graph, events, cancellation, oracle, parallelism, projectRoot,
+                periodHeartbeatMs, Texts.FRENCH);
+    }
+
+    /**
+     * Crée l'exécuteur complet : période de pulsation explicite (tests) et
+     * catalogue des messages de la langue du build (protocole 8).
+     *
+     * @param graph             graphe validé à exécuter.
+     * @param events            puits d'événements du build.
+     * @param cancellation      jeton d'annulation partagé.
+     * @param oracle            oracle d'up-to-date (empreintes).
+     * @param parallelism       parallélisme demandé (plafonné, minimum 1).
+     * @param projectRoot       racine du projet construit.
+     * @param periodHeartbeatMs période de la pulsation des tâches longues (D-17).
+     * @param texts             le catalogue des messages de la langue du build.
+     */
+    TaskExecutor(TaskGraph graph, BuildEvents events, CancellationFlag cancellation,
+                 UpToDateOracle oracle, int parallelism,
+                 java.nio.file.Path projectRoot, long periodHeartbeatMs, Texts texts) {
         this.graph = graph;
         this.events = events;
         this.cancellation = cancellation;
@@ -109,6 +150,7 @@ public final class TaskExecutor {
         this.parallelism = Math.max(1, Math.min(parallelism, MAX_HARD_PARALLELISM));
         this.projectRoot = java.util.Objects.requireNonNull(projectRoot, "projectRoot");
         this.periodHeartbeatMs = Math.max(1, periodHeartbeatMs);
+        this.texts = java.util.Objects.requireNonNull(texts, "texts");
     }
 
     /** Période de la pulsation des tâches longues (décision D-17), en millisecondes. */
@@ -204,7 +246,7 @@ public final class TaskExecutor {
                 .filter(task -> task.dependencies().isEmpty()).toList();
         try {
             for (Task task : roots) {
-                soumettre(task, pool, inProgress, remaining, dependents, finishedCount,
+                submit(task, pool, inProgress, remaining, dependents, finishedCount,
                         blockable, finished, blocked, issues, tasksInProgress);
             }
             // Attendre la fin de toutes les soumissions (et des cascades).
@@ -247,7 +289,7 @@ public final class TaskExecutor {
         // la nature de la fin (réussite, échec, annulation) vit dans les champs
         // TYPÉS (success, failedTask, cancelled), la ligne de verdict la compose
         // une seule fois, le message porte le décompte seul.
-        String message = issues.summary();
+        String message = issues.summary(texts);
         events.buildFinished(new BuildEvent.BuildFinished(buildId,
                 System.currentTimeMillis(), success, taskFaulty,
                 System.currentTimeMillis() - start, message, cancelled));
@@ -263,14 +305,14 @@ public final class TaskExecutor {
      * Soumet une tâche au pool ; à sa fin, décrémente ses dépendants et soumet les
      * prêts (ou les marque bloqués si elle a échoué/été annulée).
      *
-     * <p>Filet de sécurité : tout throwable sorti d'{@link #executerUne} (erreur
+     * <p>Filet de sécurité : tout throwable sorti de l'exécution d'une tâche (erreur
      * grave avant le corps protégé, puits d'événements en panne…) est converti en
      * échec PROPRE de la tâche — jamais en mort silencieuse dans le {@link Future}.
      * Sans ce filet, le comptage se rompt et un sous-graphe entier disparaît sans
      * diagnostic (flocons constatés en CI : tâches « jamais soumises », build
      * prématurément terminé sans tâche fautive).</p>
      */
-    private void soumettre(Task task, ExecutorService pool, Phaser inProgress,
+    private void submit(Task task, ExecutorService pool, Phaser inProgress,
                            Map<String, Integer> remaining,
                            Map<String, List<String>> dependents,
                            AtomicInteger finishedCount, AtomicInteger blockable,
@@ -304,7 +346,7 @@ public final class TaskExecutor {
                               Map<String, TaskPulsed> tasksInProgress) {
         String cause = leak.getMessage() == null
                 ? leak.getClass().getSimpleName() : leak.getMessage();
-        List<String> stack = stackOf(leak);
+        List<String> stack = stackOf(texts, leak);
         issues.count(BuildEvent.TaskState.FAILED);
         try {
             events.taskFailed(task.name());
@@ -313,8 +355,8 @@ public final class TaskExecutor {
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, 0));
             events.log(BuildEvent.LogEvent.LogLevel.ERROR,
-                    "Erreur non attrapée dans " + task.name() + " ("
-                            + leak.getClass().getSimpleName() + ") : " + cause);
+                    texts.uncaughtError(task.name(), leak.getClass().getSimpleName(),
+                            cause));
         } catch (Throwable sinkInFailure) {
             // Le puits d'événements est lui-même écroulé : la comptabilité ci-dessous
             // reste notre seule obligation.
@@ -389,13 +431,13 @@ public final class TaskExecutor {
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
             events.log(BuildEvent.LogEvent.LogLevel.INFO,
-                    "Tâche " + task.name() + " annulée");
+                    texts.taskCancelled(task.name()));
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, false);
         } catch (Exception failure) {
             String cause = failure.getMessage() == null
                     ? failure.getClass().getSimpleName() : failure.getMessage();
-            List<String> stack = stackOf(failure);
+            List<String> stack = stackOf(texts, failure);
             issues.count(BuildEvent.TaskState.FAILED);
             events.taskFailed(task.name());
             events.failureStack(task.name(), stack);
@@ -403,7 +445,7 @@ public final class TaskExecutor {
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
             events.log(BuildEvent.LogEvent.LogLevel.ERROR,
-                    "Échec de " + task.name() + " : " + cause);
+                    texts.taskFailed(task.name(), cause));
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, false);
         } catch (java.lang.Error errorSevere) {
@@ -413,8 +455,8 @@ public final class TaskExecutor {
             // possible (correctif v0.2.6 : un LinkageError n'est pas un manque de
             // mémoire ; le crash ECJ sur ART s'affichait sous un faux diagnostic et
             // le rapport n'avait aucun diagnostic structuré).
-            String message = SevereErrorMessages.pour(errorSevere, task.name());
-            List<String> stack = stackOf(errorSevere);
+            String message = SevereErrorMessages.messageFor(texts, errorSevere, task.name());
+            List<String> stack = stackOf(texts, errorSevere);
             issues.count(BuildEvent.TaskState.FAILED);
             events.taskFailed(task.name());
             events.failureStack(task.name(), stack);
@@ -482,7 +524,7 @@ public final class TaskExecutor {
                                 finishedCount.get() + blockable.get());
                     }
                 } else {
-                    soumettre(graph.task(dependent), pool, inProgress, remaining,
+                    submit(graph.task(dependent), pool, inProgress, remaining,
                             dependents, finishedCount, blockable, finished, blocked,
                             issues, tasksInProgress);
                 }
@@ -520,24 +562,25 @@ public final class TaskExecutor {
      * Lignes de pile d'une défaillance (R2) : l'exception, ses cadres, puis ses
      * causes chaînées — l'équivalent textuel du {@code --stacktrace}. La boucle
      * des causes est bornée par un garde d'identité (une cause circulaire ne
-     * boucle pas).
+     * boucle pas). Les préfixes suivent la LANGUE du build (protocole 8).
      *
-     * @param échec l'exception échappée.
+     * @param texts  le catalogue de la langue du build.
+     * @param failure l'exception échappée.
      * @return les lignes, de la première à la cause racine.
      */
-    private static List<String> stackOf(Throwable failure) {
+    private static List<String> stackOf(Texts texts, Throwable failure) {
         List<String> lines = new ArrayList<>();
         java.util.Set<Throwable> views = java.util.Collections.newSetFromMap(
                 new java.util.IdentityHashMap<>());
         boolean first = true;
         for (Throwable current = failure; current != null && views.add(current);
                 current = current.getCause()) {
-            lines.add((first ? "" : "Causé par : ")
+            lines.add((first ? "" : texts.stackCausedBy())
                     + current.getClass().getName()
                     + (current.getMessage() == null ? "" : " : " + current.getMessage()));
             first = false;
             for (StackTraceElement frame : current.getStackTrace()) {
-                lines.add("    à " + frame);
+                lines.add(texts.stackFrameAt(String.valueOf(frame)));
             }
         }
         return lines;
@@ -663,52 +706,31 @@ public final class TaskExecutor {
 
         /**
          * Le résumé lisible du décompte (ex. {@code 24 tâches : 5 exécutées,
-         * 12 à jour, 2 du cache, 5 sautées}).
+         * 12 à jour, 2 du cache, 5 sautées}) — composé dans la LANGUE du build
+         * (protocole 8 : le texte vit dans le catalogue, le compte ici).
          */
-        String summary() {
-            int executed = issues.getOrDefault(BuildEvent.TaskState.SUCCEEDED, 0);
-            int upToDate = issues.getOrDefault(BuildEvent.TaskState.UP_TO_DATE, 0);
-            int ofCache = issues.getOrDefault(BuildEvent.TaskState.FROM_CACHE, 0);
-            int failed = issues.getOrDefault(BuildEvent.TaskState.FAILED, 0);
-            int skipped = issues.getOrDefault(BuildEvent.TaskState.SKIPPED, 0);
-            int actionnables = executed + upToDate + ofCache + failed;
-            StringBuilder text = new StringBuilder().append(actionnables).append(" tâche")
-                    .append(actionnables > 1 ? "s" : "").append(" : ");
-            List<String> parties = new ArrayList<>();
-            if (executed > 0) {
-                parties.add(executed + " exécutée" + (executed > 1 ? "s" : ""));
-            }
-            if (upToDate > 0) {
-                parties.add(upToDate + " à jour");
-            }
-            if (ofCache > 0) {
-                parties.add(ofCache + " du cache");
-            }
-            if (failed > 0) {
-                parties.add(failed + " échouée" + (failed > 1 ? "s" : ""));
-            }
-            if (parties.isEmpty()) {
-                text.append("aucune");
-            } else {
-                text.append(String.join(", ", parties));
-            }
-            if (skipped > 0) {
-                text.append(", ").append(skipped).append(" sautée")
-                        .append(skipped > 1 ? "s" : "").append(" (non actionnables)");
-            }
-            return text.toString();
+        String summary(Texts texts) {
+            return texts.summaryCounts(
+                    issues.getOrDefault(BuildEvent.TaskState.SUCCEEDED, 0),
+                    issues.getOrDefault(BuildEvent.TaskState.UP_TO_DATE, 0),
+                    issues.getOrDefault(BuildEvent.TaskState.FROM_CACHE, 0),
+                    issues.getOrDefault(BuildEvent.TaskState.FAILED, 0),
+                    issues.getOrDefault(BuildEvent.TaskState.SKIPPED, 0));
         }
     }
 
     /** Contexte d'exécution donné aux tâches (journal tamponné au nom de la tâche). */
-    private static final class ContextTask implements TaskContext {
+    private final class ContextTask implements TaskContext {
 
         private final Task task;
         private final BuildEvents events;
         private final CancellationFlag cancellation;
         private final java.nio.file.Path projectRoot;
 
-        /** Posé par {@link #marquerDepuisCache()} pendant l'exécution de la tâche. */
+        /** La langue du build (protocole 8) — le catalogue des messages. */
+        private final Texts texts;
+
+        /** Posé par {@link #markSinceCache()} pendant l'exécution de la tâche. */
         private volatile boolean sinceCache;
 
         /** Dernier message de progression posé par la tâche (D-17). */
@@ -720,6 +742,13 @@ public final class TaskExecutor {
             this.events = events;
             this.cancellation = cancellation;
             this.projectRoot = projectRoot;
+            this.texts = TaskExecutor.this.texts;
+        }
+
+        /** Le catalogue de la langue du build (protocole 8). */
+        @Override
+        public Texts texts() {
+            return texts;
         }
 
         /** La tâche a-t-elle marqué qu'elle relisait un cache ? */

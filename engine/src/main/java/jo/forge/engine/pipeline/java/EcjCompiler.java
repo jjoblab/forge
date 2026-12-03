@@ -1,6 +1,7 @@
 package jo.forge.engine.pipeline.java;
 
 import jo.forge.engine.diag.Diagnostic;
+import jo.forge.engine.text.Texts;
 import jo.forge.engine.diag.DiagnosticSink;
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
@@ -110,6 +111,26 @@ public final class EcjCompiler {
     }
 
     /**
+     * Compile dans la LANGUE du build (protocole 8 — échecs et lignes de
+     * console composés par le catalogue).
+     *
+     * @param sources   fichiers {@code .java} à compiler (au moins un).
+     * @param classpath entrées du classpath de compilation.
+     * @param outputDir répertoire de sortie des {@code .class}.
+     * @param release   niveau Java cible.
+     * @param sink      puits des diagnostics structurés.
+     * @param texts     le catalogue de la langue du build.
+     * @return le résultat : succès, lignes de console et nombre d'erreurs.
+     * @throws IOException si la préparation du répertoire de sortie échoue.
+     */
+    public static CompileResult compile(List<Path> sources, List<Path> classpath,
+                                        Path outputDir, int release, DiagnosticSink sink,
+                                        Texts texts)
+            throws IOException {
+        return compile(sources, classpath, List.of(), outputDir, release, sink, texts);
+    }
+
+    /**
      * Compile des sources Java vers un répertoire de classes, avec une bibliothèque
      * de plate-forme.
      *
@@ -133,7 +154,29 @@ public final class EcjCompiler {
                                         List<Path> platform, Path outputDir,
                                         int release, DiagnosticSink sink)
             throws IOException {
-        return compile(sources, classpath, platform, outputDir, release, sink, onArt());
+        return compile(sources, classpath, platform, outputDir, release, sink, onArt(),
+                Texts.FRENCH);
+    }
+
+    /**
+     * Compile avec plate-forme, dans la LANGUE du build (protocole 8).
+     *
+     * @param sources    fichiers {@code .java} à compiler.
+     * @param classpath  entrées du classpath de compilation.
+     * @param platform   bibliothèque de plate-forme (vide sur JVM de bureau).
+     * @param outputDir  répertoire de sortie des {@code .class}.
+     * @param release    niveau Java cible.
+     * @param sink       puits des diagnostics structurés.
+     * @param texts      le catalogue de la langue du build.
+     * @return le résultat : succès, lignes de console et nombre d'erreurs.
+     * @throws IOException si la préparation du répertoire de sortie échoue.
+     */
+    public static CompileResult compile(List<Path> sources, List<Path> classpath,
+                                        List<Path> platform, Path outputDir,
+                                        int release, DiagnosticSink sink, Texts texts)
+            throws IOException {
+        return compile(sources, classpath, platform, outputDir, release, sink, onArt(),
+                texts);
     }
 
     /**
@@ -141,11 +184,12 @@ public final class EcjCompiler {
      */
     static CompileResult compile(List<Path> sources, List<Path> classpath,
                                  List<Path> platform, Path outputDir, int release,
-                                 DiagnosticSink sink, boolean onArt)
+                                 DiagnosticSink sink, boolean onArt, Texts texts)
             throws IOException {
         Files.createDirectories(outputDir);
         if (sources.isEmpty()) {
-            return new CompileResult(true, List.of("aucune source à compiler"), 0);
+            return new CompileResult(true, List.of(
+                    texts.ecjNoSources()), 0);
         }
 
         if (platform.isEmpty()) {
@@ -155,11 +199,10 @@ public final class EcjCompiler {
             }
             // Sur ART sans plate-forme, ne laissons pas trente diagnostics
             // « cannot be resolved » noyer la cause : un échec net, actionnable.
-            String message = "aucune bibliothèque de plate-forme pour la compilation — "
-                    + "sur appareil, installez le composant platform (android.jar) "
-                    + "du moteur ou définissez forge.androidJar";
+            String message = texts.ecjNoPlatformLibrary();
             sink.report(Diagnostic.error(TOOL, message));
-            return new CompileResult(false, List.of("erreur : " + message), 1);
+            return new CompileResult(false, List.of(
+                    texts.ecjError() + message), 1);
         }
 
         if (release > LEVEL_FRONTEND_CLASSIQUE_MAX) {
@@ -168,7 +211,7 @@ public final class EcjCompiler {
             List<Path> libraries = new ArrayList<>(platform);
             libraries.addAll(classpath);
             return HeadlessCompiler.compiler(sources, libraries,
-                    outputDir, release, sink);
+                    outputDir, release, sink, texts);
         }
         return compilerPerFrontend(sources, classpath, platform,
                 outputDir, release, sink);

@@ -1,8 +1,7 @@
 package jo.forge.engine.server;
 
 import jo.forge.api.BuildEvent;
-
-import java.util.Locale;
+import jo.forge.engine.text.Texts;
 
 /**
  * La console de build du moteur (protocole 4, décision D-21) : LE point unique où
@@ -15,6 +14,12 @@ import java.util.Locale;
  * coquille recomposait ces lignes elle-même : deux coquilles = deux consoles qui
  * divergent ; désormais le format vit dans le moteur, comme la sémantique des tâches
  * et l'ordre du canal.</p>
+ *
+ * <p>Depuis le protocole 8 (v0.4.2), le TEXTE des lignes suit la LANGUE du build :
+ * le catalogue vit dans {@link Texts}, la coquille choisit
+ * ({@code BuildOptions.language}, {@code "fr"}/{@code "en"}), le moteur compose —
+ * le français par défaut reste STRICTEMENT le texte d'avant (aucune coquille
+ * installée ne voit ses sorties changer sans demander {@code "en"}).</p>
  *
  * <p>Cette classe est aussi l'arbitre du tri par argument ({@code BuildOptions.consoleLevel},
  * l'équivalent des {@code -q}/{@code -i}/{@code -d} de Gradle) : {@link #visible}
@@ -48,14 +53,30 @@ public final class BuildConsole {
     /** Niveau de console demandé par la requête (jamais nul). */
     private final BuildEvent.LogEvent.LogLevel levelConsole;
 
+    /** Le catalogue des messages de la langue du build (protocole 8). */
+    private final Texts texts;
+
     /**
-     * Crée la console au niveau demandé.
+     * Crée la console au niveau demandé, dans la langue historique (français —
+     * compatibilité des appelants d'avant le protocole 8).
      *
      * @param levelConsole sévérité minimale des entrées émises sur le canal
      *                      ({@code null} → {@link #DEFAULT_LEVEL}).
      */
     public BuildConsole(BuildEvent.LogEvent.LogLevel levelConsole) {
+        this(levelConsole, Texts.FRENCH);
+    }
+
+    /**
+     * Crée la console au niveau demandé, dans la langue du build (protocole 8).
+     *
+     * @param levelConsole sévérité minimale des entrées émises sur le canal
+     *                      ({@code null} → {@link #DEFAULT_LEVEL}).
+     * @param texts        le catalogue des messages de la langue du build.
+     */
+    public BuildConsole(BuildEvent.LogEvent.LogLevel levelConsole, Texts texts) {
         this.levelConsole = levelConsole == null ? DEFAULT_LEVEL : levelConsole;
+        this.texts = java.util.Objects.requireNonNull(texts, "texts");
     }
 
     /**
@@ -91,8 +112,8 @@ public final class BuildConsole {
         }
         String badge = badgeState(task.state());
         return badge == null
-                ? "> Tâche " + task.taskName()
-                : "> Tâche " + task.taskName() + badge;
+                ? texts.taskLine(task.taskName())
+                : texts.taskLine(task.taskName()) + badge;
     }
 
     /**
@@ -110,7 +131,7 @@ public final class BuildConsole {
      * @return la ligne de démarrage.
      */
     public String lineStartupTask(BuildEvent.TaskStateEvent task) {
-        return "> Tâche " + task.taskName();
+        return texts.taskLine(task.taskName());
     }
 
     /**
@@ -124,26 +145,18 @@ public final class BuildConsole {
      * @return les lignes du bloc, dans l'ordre d'affichage.
      */
     public java.util.List<String> blockFailure(BuildEvent.BuildFinished end,
-                                             java.util.Map<String, Long> diagnosticsPerSeverity) {
+                                               java.util.Map<String, Long> diagnosticsPerSeverity) {
         java.util.List<String> lines = new java.util.ArrayList<>();
         long errors = diagnosticsPerSeverity.getOrDefault("ERROR", 0L);
         long warnings = diagnosticsPerSeverity.getOrDefault("WARNING", 0L);
         if (end.failedTask() != null) {
-            lines.add("ÉCHEC : le build a échoué à la tâche " + end.failedTask() + ".");
-            StringBuilder past = new StringBuilder("* Ce qui s'est passé : tâche "
-                    + end.failedTask());
-            if (errors > 0 || warnings > 0) {
-                past.append(" — ").append(errors).append(errors > 1 ? " erreurs" : " erreur")
-                        .append(", ").append(warnings)
-                        .append(warnings > 1 ? " avertissements" : " avertissement");
-            }
-            lines.add(past.toString());
+            lines.add(texts.failureAtTask(end.failedTask()));
+            lines.add(texts.whatHappenedTask(end.failedTask(), errors, warnings));
         } else {
-            lines.add("ÉCHEC : le build a échoué avant toute tâche.");
-            lines.add("* Ce qui s'est passé : " + end.message());
+            lines.add(texts.failureBeforeTasks());
+            lines.add(texts.whatHappenedMessage(end.message()));
         }
-        lines.add("* Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) "
-                + "pour la pile — la trace complète reste dans .forge/traces/");
+        lines.add(texts.tryRerunVerbose());
         return lines;
     }
 
@@ -157,18 +170,17 @@ public final class BuildConsole {
      * @return la ligne de verdict.
      */
     public String verdict(BuildEvent.BuildFinished end) {
-        String duration = durationReadable(end.durationMs());
+        String duration = texts.durationReadable(end.durationMs());
         if (end.success()) {
-            return "BUILD RÉUSSI en " + duration + " — " + end.message();
+            return texts.buildSuccess(duration, end.message());
         }
         if (end.cancelled()) {
-            return "BUILD ANNULÉ en " + duration + " — " + end.message();
+            return texts.buildCancelled(duration, end.message());
         }
         if (end.failedTask() != null) {
-            return "BUILD ÉCHOUÉ à la tâche " + end.failedTask() + " en " + duration
-                    + " — " + end.message();
+            return texts.buildFailedAtTask(end.failedTask(), duration, end.message());
         }
-        return "BUILD ÉCHOUÉ en " + duration + " — " + end.message();
+        return texts.buildFailed(duration, end.message());
     }
 
     /**
@@ -224,8 +236,8 @@ public final class BuildConsole {
      * @return la ligne de console.
      */
     public String lineDownload(BuildEvent.DownloadEvent download) {
-        return "↓ " + download.resource() + " ("
-                + sizeReadable(download.bytesDownloaded()) + ")";
+        return texts.downloadLine(download.resource(),
+                texts.sizeReadable(download.bytesDownloaded()));
     }
 
     /**
@@ -233,51 +245,13 @@ public final class BuildConsole {
      * exécution réussie — comme les consoles classiques, l'absence de badge est
      * l'information).
      */
-    private static String badgeState(BuildEvent.TaskState state) {
+    private String badgeState(BuildEvent.TaskState state) {
         return switch (state) {
             case STARTED, SUCCEEDED -> null;
-            case FAILED -> " — ÉCHOUÉE";
-            case SKIPPED -> " — SAUTÉE";
-            case UP_TO_DATE -> " — À JOUR";
-            case FROM_CACHE -> " — DU CACHE";
+            case FAILED -> texts.badgeFailed();
+            case SKIPPED -> texts.badgeSkipped();
+            case UP_TO_DATE -> texts.badgeUpToDate();
+            case FROM_CACHE -> texts.badgeFromCache();
         };
-    }
-
-    /**
-     * Durée lisible (R3) : millisecondes sous la seconde, secondes sous la
-     * minute, sinon minutes et secondes — plus de plancher à 1 s (un build de
-     * 300 ms affichait « 1 s »).
-     *
-     * @param durationMs durée en millisecondes.
-     * @return la forme lisible (ex. {@code 740 ms}, {@code 12 s},
-     *         {@code 1 min 05 s}).
-     */
-    private static String durationReadable(long durationMs) {
-        if (durationMs < 1000) {
-            return durationMs + " ms";
-        }
-        long seconds = durationMs / 1000;
-        if (seconds < 60) {
-            return seconds + " s";
-        }
-        return seconds / 60 + " min " + String.format(Locale.ROOT, "%02d", seconds % 60)
-                + " s";
-    }
-
-    /**
-     * Taille lisible : octets, kio, Mio (une décimale à partir du Mio).
-     *
-     * @param bytes la taille en octets.
-     * @return la forme lisible (ex. {@code 512 o}, {@code 64 Kio}, {@code 4,2 Mio}).
-     */
-    private static String sizeReadable(long bytes) {
-        if (bytes < 1024) {
-            return bytes + " o";
-        }
-        if (bytes < 1024L * 1024) {
-            return bytes / 1024 + " Kio";
-        }
-        return String.format(Locale.ROOT, "%.1f", bytes / (1024.0 * 1024.0))
-                .replace('.', ',') + " Mio";
     }
 }
