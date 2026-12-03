@@ -121,6 +121,10 @@ tasks.named('test') {
     // Les tests réseau opt-in (ex. ExempleApplicationAndroidRéseauTest) se
     // déclenchent depuis la ligne de commande : -Dforge.exempleRéseau=1.
     systemProperty 'forge.exempleRéseau', System.getProperty('forge.exempleRéseau', '')
+    // Régénération délibérée des fichiers d'or de la console (R8, tests
+    // ConsoleGoldenTest) : -Dforge.golden.regenerate=true — relire le diff
+    // ensuite, un fichier d'or ne se réécrit jamais par accident.
+    systemProperty 'forge.golden.regenerate', System.getProperty('forge.golden.regenerate', '')
     testLogging {
         events 'failed', 'skipped'
         exceptionFormat 'full'

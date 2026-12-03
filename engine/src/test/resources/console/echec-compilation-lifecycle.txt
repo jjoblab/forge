@@ -1,0 +1,17 @@
+[WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
+[LIFECYCLE] > Tâche app:resolveDependencies
+[LIFECYCLE] > Tâche core:resolveDependencies
+[ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
+[LIFECYCLE] > Tâche core:compileJava — ÉCHOUÉE
+[ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur(s) — voir les diagnostics
+[LIFECYCLE] > Tâche app:compileJava — SAUTÉE
+[LIFECYCLE] > Tâche app:compileTestJava — SAUTÉE
+[LIFECYCLE] > Tâche app:test — SAUTÉE
+[LIFECYCLE] > Tâche app:jar — SAUTÉE
+[LIFECYCLE] > Tâche core:compileTestJava — SAUTÉE
+[LIFECYCLE] > Tâche core:test — SAUTÉE
+[LIFECYCLE] > Tâche core:jar — SAUTÉE
+[LIFECYCLE] ÉCHEC : le build a échoué à la tâche core:compileJava.
+[LIFECYCLE] * Ce qui s'est passé : tâche core:compileJava — 1 erreur, 0 avertissement
+[LIFECYCLE] * Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
+[LIFECYCLE] BUILD ÉCHOUÉ à la tâche core:compileJava en <durée> — 3 tâches : 2 exécutées, 1 échouée, 7 sautées (non actionnables)
