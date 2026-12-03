@@ -135,17 +135,31 @@ public final class ModelCodec {
                 List<Object> deps = new ArrayList<>();
                 for (ModuleDependency dep : module.dependencies()) {
                     Map<String, Object> d = new java.util.LinkedHashMap<>();
-                    if (dep instanceof ModuleDependency.ProjectDependency projet) {
-                        d.put("project", projet.module());
-                    } else if (dep instanceof ModuleDependency.MavenDependency maven) {
-                        d.put("maven", maven.coordinate());
-                    }
-                    if (dep.scope() != DependencyScope.IMPLEMENTATION) {
-                        d.put("scope", dep.scope().wireName());
-                    }
+                    d = dépendanceVersJson(dep, d);
                     deps.add(d);
                 }
                 m.put("dependencies", deps);
+            }
+            // Source set de test (L3) : écrit seulement quand il s'écarte de la
+            // convention (round-trip stable, fichier compact).
+            List<String> conventionTestSources = ForgeModule.LANGUAGE_KOTLIN.equals(
+                    module.language())
+                    ? List.of("src/test/kotlin", "src/test/java")
+                    : List.of("src/test/java");
+            if (!module.testSources().equals(conventionTestSources)) {
+                m.put("testSources", module.testSources());
+            }
+            if (!module.testResources().equals(List.of("src/test/resources"))) {
+                m.put("testResources", module.testResources());
+            }
+            if (!module.testDependencies().isEmpty()) {
+                List<Object> deps = new ArrayList<>();
+                for (ModuleDependency dep : module.testDependencies()) {
+                    Map<String, Object> d = new java.util.LinkedHashMap<>();
+                    d = dépendanceVersJson(dep, d);
+                    deps.add(d);
+                }
+                m.put("testDependencies", deps);
             }
             module.android().ifPresent(facet -> {
                 Map<String, Object> a = new java.util.LinkedHashMap<>();
@@ -234,14 +248,46 @@ public final class ModelCodec {
         List<ModuleDependency> dependencies = readDependencies(
                 asObjectList(brut.get("dependencies"), chemin + ".dependencies", List.of()),
                 chemin + ".dependencies");
+        // Source set de test (L3) : conventions quand absent — src/test/java
+        // (plus src/test/kotlin pour un module Kotlin) et src/test/resources.
+        List<String> testSources = brut.containsKey("testSources")
+                ? asStringList(brut.get("testSources"), chemin + ".testSources", List.of())
+                : ForgeModule.LANGUAGE_KOTLIN.equals(language)
+                ? List.of("src/test/kotlin", "src/test/java")
+                : List.of("src/test/java");
+        List<String> testResources = brut.containsKey("testResources")
+                ? asStringList(brut.get("testResources"), chemin + ".testResources", List.of())
+                : List.of("src/test/resources");
+        List<ModuleDependency> testDependencies = readDependencies(
+                asObjectList(brut.get("testDependencies"), chemin + ".testDependencies",
+                        List.of()),
+                chemin + ".testDependencies");
         Optional<AndroidFacet> android = brut.containsKey("android")
                 ? Optional.of(readAndroidFacet(
                         asObject(brut.get("android"), chemin + ".android"), chemin + ".android"))
                 : Optional.empty();
         checkRelativePaths(nom, sources, "sources");
         checkRelativePaths(nom, resources, "resources");
+        checkRelativePaths(nom, testSources, "testSources");
+        checkRelativePaths(nom, testResources, "testResources");
         return new ForgeModule(nom, type, javaRelease, sources, resources, dependencies,
-                android, language);
+                android, language, testSources, testResources, testDependencies);
+    }
+
+    /**
+     * Une dépendance vers sa forme JSON (partagée main et test).
+     */
+    private static Map<String, Object> dépendanceVersJson(ModuleDependency dep,
+                                                          Map<String, Object> d) {
+        if (dep instanceof ModuleDependency.ProjectDependency projet) {
+            d.put("project", projet.module());
+        } else if (dep instanceof ModuleDependency.MavenDependency maven) {
+            d.put("maven", maven.coordinate());
+        }
+        if (dep.scope() != DependencyScope.IMPLEMENTATION) {
+            d.put("scope", dep.scope().wireName());
+        }
+        return d;
     }
 
     /**
@@ -363,6 +409,20 @@ public final class ModelCodec {
                     if (!noms.contains(projet.module())) {
                         throw new ModelException("Le module " + module.name()
                                 + " dépend d'un module inconnu : " + projet.module());
+                    }
+                }
+            }
+            // Mêmes règles pour le source set de test (L3).
+            for (ModuleDependency dep : module.testDependencies()) {
+                if (dep instanceof ModuleDependency.ProjectDependency projet) {
+                    if (projet.module().equals(module.name())) {
+                        throw new ModelException("Le module " + module.name()
+                                + " dépend de lui-même (test)");
+                    }
+                    if (!noms.contains(projet.module())) {
+                        throw new ModelException("Le module " + module.name()
+                                + " dépend d'un module inconnu (test) : "
+                                + projet.module());
                     }
                 }
             }

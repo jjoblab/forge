@@ -52,8 +52,10 @@ class KotlinPipelineTest {
         ForgeModel modèle = ModelCodec.read(temporaire);
         List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire);
 
-        // 4 tâches : resolve, compileKotlin, compileJava, jar.
-        assertEquals(4, tâches.size(), "resolve + compileKotlin + compileJava + jar : "
+        // 6 tâches : resolve, compileKotlin, compileJava, jar, compileTestJava,
+        // test (le source set de test, lot L3 — la compilation des tests Java).
+        assertEquals(6, tâches.size(), "resolve + compileKotlin + compileJava + jar"
+                + " + compileTestJava + test : "
                 + tâches.stream().map(Task::name).toList());
         Map<String, Task> parNom = tâches.stream()
                 .collect(Collectors.toMap(Task::name, t -> t));
