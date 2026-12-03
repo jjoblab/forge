@@ -3,6 +3,7 @@ package jo.forge.engine.pipeline;
 import jo.forge.api.TaskDescription;
 import jo.forge.engine.graph.GraphException;
 import jo.forge.engine.tasks.Task;
+import jo.forge.engine.text.Texts;
 import jo.forge.engine.tasks.TaskContext;
 
 import java.io.IOException;
@@ -170,6 +171,16 @@ public final class LifecycleTasks {
      */
     public static List<Task> target(Path root, List<Task> concrete,
                                    List<String> requested) {
+        return target(root, concrete, requested, Texts.FRENCH);
+    }
+
+    /**
+     * Les tâches à exécuter pour la cible demandée, dans la LANGUE du build
+     * (protocole 8 — les refus honnêtes citent les candidats dans la langue
+     * demandée).
+     */
+    public static List<Task> target(Path root, List<Task> concrete,
+                                   List<String> requested, Texts texts) {
         if (requested == null || requested.isEmpty()) {
             return concrete;
         }
@@ -198,23 +209,23 @@ public final class LifecycleTasks {
         for (String asked : requested) {
             String module = moduleOfAggregate(asked, ASSEMBLE);
             if (module != null && !namesConcrete.contains(asked)) {
-                verifyModule(concrete, module);
+                verifyModule(concrete, module, texts);
                 increased.add(taskAssembleOfModule(concrete, module));
             }
             module = moduleOfAggregate(asked, CLEAN);
             if (module != null && !namesConcrete.contains(asked)) {
-                verifyModule(concrete, module);
+                verifyModule(concrete, module, texts);
                 increased.add(taskCleanOfModule(root, module));
             }
         }
-        return closure(increased, requested);
+        return closure(increased, requested, texts);
     }
 
     /**
      * Vérifie qu'un module d'agrégat demandé existe dans le graphe — sinon
      * refus honnête avec les modules disponibles.
      */
-    private static void verifyModule(List<Task> concrete, String module) {
+    private static void verifyModule(List<Task> concrete, String module, Texts texts) {
         boolean exists = concrete.stream()
                 .anyMatch(t -> module.equals(moduleOf(t.name())));
         if (!exists) {
@@ -225,9 +236,8 @@ public final class LifecycleTasks {
                     existing.add(present);
                 }
             }
-            throw new GraphException("Module demandé inconnu : " + module
-                    + " — modules disponibles : "
-                    + existing.stream().sorted().toList());
+            throw new GraphException(texts.moduleUnknown(module,
+                    existing.stream().sorted().toList()));
         }
     }
 
@@ -258,16 +268,16 @@ public final class LifecycleTasks {
      * @return les tâches demandées et toutes leurs dépendances transitives.
      * @throws GraphException si un nom est absent de la liste (candidats cités).
      */
-    private static List<Task> closure(List<Task> tasks, List<String> requested) {
+    private static List<Task> closure(List<Task> tasks, List<String> requested,
+                                      Texts texts) {
         var perName = new java.util.LinkedHashMap<String, Task>();
         for (Task task : tasks) {
             perName.put(task.name(), task);
         }
         for (String asked : requested) {
             if (!perName.containsKey(asked)) {
-                throw new GraphException("Tâche demandée inconnue : " + asked
-                        + " — tâches disponibles : "
-                        + perName.keySet().stream().sorted().toList());
+                throw new GraphException(texts.taskRequestedUnknown(asked,
+                        perName.keySet().stream().sorted().toList()));
             }
         }
         Set<String> retained = new LinkedHashSet<>();
@@ -296,6 +306,14 @@ public final class LifecycleTasks {
     }
 
     /**
+     * Le répertoire des tâches dans la LANGUE du moteur (protocole 8 — les
+     * descripteurs partent sur le canal : la coquille les AFFICHE).
+     */
+    public static List<TaskDescription> descriptors(List<Task> concrete, Texts texts) {
+        return descriptors(concrete, List.of(), texts);
+    }
+
+    /**
      * Le répertoire des tâches, éventuellement PAR SOUS-ENSEMBLE de modules
      * (protocole 6, D-23 — l'équivalent de {@code gradlew :core:tasks}).
      *
@@ -313,37 +331,44 @@ public final class LifecycleTasks {
      */
     public static List<TaskDescription> descriptors(List<Task> concrete,
                                                      List<String> modules) {
-        List<Task> perimeter = underTogether(concrete, modules);
+        return descriptors(concrete, modules, Texts.FRENCH);
+    }
+
+    /**
+     * Le répertoire des tâches, éventuellement PAR SOUS-ENSEMBLE de modules,
+     * dans la LANGUE du moteur (protocole 8).
+     */
+    public static List<TaskDescription> descriptors(List<Task> concrete,
+                                                     List<String> modules, Texts texts) {
+        List<Task> perimeter = underTogether(concrete, modules, texts);
         List<TaskDescription> directory = perimeter.stream()
-                .map(t -> new TaskDescription(t.name(), groupe(t.name()),
-                        description(t.name()), t.dependencies(), false))
+                .map(t -> new TaskDescription(t.name(), texts.groupOfTask(suffixed(t.name())),
+                        texts.descriptionOfTask(suffixed(t.name())), t.dependencies(),
+                        false))
                 .sorted(Comparator.comparing(TaskDescription::group)
                         .thenComparing(TaskDescription::name))
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         if (modules == null || modules.isEmpty()) {
-            directory.add(new TaskDescription(ASSEMBLE, "cycle de vie",
-                    "Assemble les sorties de tous les modules du projet",
+            directory.add(new TaskDescription(ASSEMBLE, texts.lifecycleGroup(),
+                    texts.assembleDescription(),
                     tasksTerminal(perimeter), true));
-            directory.add(new TaskDescription(BUILD, "cycle de vie",
-                    descriptionBuild(perimeter), targetOfBuild(perimeter), true));
-            addAliasVerification(directory, perimeter);
-            directory.add(new TaskDescription(CLEAN, "cycle de vie",
-                    "Supprime le répertoire build/ du projet (les sorties, jamais les sources)",
-                    List.of(), true));
+            directory.add(new TaskDescription(BUILD, texts.lifecycleGroup(),
+                    descriptionBuild(perimeter, texts), targetOfBuild(perimeter), true));
+            addAliasVerification(directory, perimeter, texts);
+            directory.add(new TaskDescription(CLEAN, texts.lifecycleGroup(),
+                    texts.cleanDescription(), List.of(), true));
         } else {
             Set<String> requested = new LinkedHashSet<>(modules);
             for (String module : requested) {
                 List<String> terminal = tasksTerminal(
                         tasksOfModule(perimeter, module));
                 directory.add(new TaskDescription(module + ":" + ASSEMBLE,
-                        "cycle de vie",
-                        "Assemble les sorties du module " + module + " ("
-                                + String.join(", ", terminal) + ")",
+                        texts.lifecycleGroup(),
+                        texts.moduleAssembleDescription(module, terminal),
                         terminal, true));
                 directory.add(new TaskDescription(module + ":" + CLEAN,
-                        "cycle de vie",
-                        "Supprime build/" + module + "/ (les sorties du module, jamais les sources)",
-                        List.of(), true));
+                        texts.lifecycleGroup(),
+                        texts.moduleCleanDescription(module), List.of(), true));
             }
         }
         return directory;
@@ -355,28 +380,23 @@ public final class LifecycleTasks {
      * {@code lint}, {@code test}. Aucun aujourd'hui : aucun ajout.
      */
     private static void addAliasVerification(List<TaskDescription> directory,
-                                                 List<Task> concrete) {
+                                                 List<Task> concrete, Texts texts) {
         List<String> verifications = tasksOfSuffixes(concrete,
                 SUFFIXES_VERIFICATION);
         if (!verifications.isEmpty()) {
-            directory.add(new TaskDescription(CHECK, "cycle de vie",
-                    "Exécute toutes les tâches de vérification du projet ("
-                            + verifications.size() + ")",
+            directory.add(new TaskDescription(CHECK, texts.lifecycleGroup(),
+                    texts.checkDescription(verifications.size()),
                     verifications, true));
         }
         List<String> lint = tasksOfSuffixes(concrete, Set.of("lint"));
         if (!lint.isEmpty()) {
-            directory.add(new TaskDescription(LINT, "cycle de vie",
-                    "Exécute toutes les tâches de lint du projet (" + lint.size()
-                            + ")",
-                    lint, true));
+            directory.add(new TaskDescription(LINT, texts.lifecycleGroup(),
+                    texts.lintDescription(lint.size()), lint, true));
         }
         List<String> test = tasksOfSuffixes(concrete, Set.of("test"));
         if (!test.isEmpty()) {
-            directory.add(new TaskDescription(TEST, "cycle de vie",
-                    "Exécute toutes les tâches de test du projet (" + test.size()
-                            + ")",
-                    test, true));
+            directory.add(new TaskDescription(TEST, texts.lifecycleGroup(),
+                    texts.testDescription(test.size()), test, true));
         }
     }
 
@@ -391,7 +411,7 @@ public final class LifecycleTasks {
      * @throws GraphException si un module demandé est inconnu.
      */
     private static List<Task> underTogether(List<Task> concrete,
-                                           List<String> modules) {
+                                           List<String> modules, Texts texts) {
         if (modules == null || modules.isEmpty()) {
             return concrete;
         }
@@ -404,9 +424,8 @@ public final class LifecycleTasks {
         }
         for (String requested : modules) {
             if (!existing.contains(requested)) {
-                throw new GraphException("Module demandé inconnu : " + requested
-                        + " — modules disponibles : "
-                        + existing.stream().sorted().toList());
+                throw new GraphException(texts.moduleUnknown(requested,
+                        existing.stream().sorted().toList()));
             }
         }
         Set<String> requested = new LinkedHashSet<>(modules);
@@ -481,15 +500,13 @@ public final class LifecycleTasks {
      * La description de {@code build}, dérivée du graphe réel : ce qu'il fait
      * AUJOURD'HUI, pas ce que Gradle ferait.
      */
-    private static String descriptionBuild(List<Task> concrete) {
+    private static String descriptionBuild(List<Task> concrete, Texts texts) {
         List<String> verifications = tasksOfSuffixes(concrete,
                 SUFFIXES_VERIFICATION);
         if (verifications.isEmpty()) {
-            return "Assemble les sorties du projet — aucune tâche de vérification "
-                    + "n'existe aujourd'hui : assemble seul";
+            return texts.buildDescriptionAssembleOnly();
         }
-        return "Assemble les sorties et exécute les " + verifications.size()
-                + " tâche(s) de vérification du projet (assemble + check)";
+        return texts.buildDescriptionWithChecks(verifications.size());
     }
 
     /**
@@ -514,38 +531,6 @@ public final class LifecycleTasks {
         return twoPoints < 0 ? null : name.substring(0, twoPoints);
     }
 
-    /** Groupe d'affichage d'une tâche, dérivé du vocabulaire du pipeline. */
-    private static String groupe(String name) {
-        return switch (suffixed(name)) {
-            case "resolveDependencies" -> "dépendances";
-            case "processResources" -> "ressources";
-            case "generateBuildConfig", "generateViewBinding" -> "génération";
-            case "compileJava", "compileKotlin" -> "compilation";
-            case "dex", "packageApk", "signApk", "jar" -> "assemblage";
-            case "lint", "test" -> "vérification";
-            default -> "autre";
-        };
-    }
-
-    /** Description humaine d'une tâche, dérivée du vocabulaire du pipeline. */
-    private static String description(String name) {
-        return switch (suffixed(name)) {
-            case "resolveDependencies" -> "Résout et télécharge les dépendances Maven du module";
-            case "processResources" -> "Compile et fusionne les ressources du module (aapt2)";
-            case "generateBuildConfig" -> "Génère la classe BuildConfig du module";
-            case "generateViewBinding" -> "Génère les classes de liaison de vues du module";
-            case "compileJava" -> "Compile les sources Java du module";
-            case "compileKotlin" -> "Compile les sources Kotlin du module";
-            case "dex" -> "Convertit les classes et bibliothèques en dex";
-            case "packageApk" -> "Assemble et aligne l'APK du module";
-            case "signApk" -> "Signe l'APK du module (clé de débogage, v1 + v2)";
-            case "jar" -> "Assemble le jar du module";
-            case "lint" -> "Vérifie le code du module (lint)";
-            case "test" -> "Exécute les tests du module";
-            default -> "Tâche du pipeline Forge";
-        };
-    }
-
     /** Le suffixe d'un nom de tâche ({@code app:compileJava} → {@code compileJava}). */
     private static String suffixed(String name) {
         int twoPoints = name.lastIndexOf(':');
@@ -563,8 +548,8 @@ public final class LifecycleTasks {
         public void execute(TaskContext context) {
             // Rien : une tâche de cycle de vie ne fait rien elle-même — ses
             // dépendances sont le travail. Elle SUCCEEDED dès qu'elles passent.
-            context.progress(name + " : " + dependencies.size()
-                    + " tâche(s) demandée(s)");
+            context.progress(context.texts().aggregateProgress(name,
+                    dependencies.size()));
         }
     }
 
@@ -581,8 +566,8 @@ public final class LifecycleTasks {
         @Override
         public void execute(TaskContext context) {
             if (Files.notExists(directory)) {
-                context.progress("rien à nettoyer : " + directory
-                        + " est absent");
+                context.progress(context.texts().nothingToClean(
+                        directory.toString()));
                 return;
             }
             try (Stream<Path> paths = Files.walk(directory)) {
@@ -596,7 +581,7 @@ public final class LifecycleTasks {
             } catch (IOException failure) {
                 throw new UncheckedIOException(failure);
             }
-            context.progress("supprimé : " + directory);
+            context.progress(context.texts().cleaned(directory.toString()));
         }
     }
 }

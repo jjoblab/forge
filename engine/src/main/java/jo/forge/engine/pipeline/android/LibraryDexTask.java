@@ -192,8 +192,8 @@ final class LibraryDexTask {
             D8.run(command.build());
         } catch (CompilationFailedException failure) {
             removeTree(bucket);
-            throw new IOException("échec du dex de " + jar.getFileName()
-                    + " — voir les diagnostics", failure);
+            throw new IOException(context.texts().libraryDexFailed(
+                    jar.getFileName().toString()), failure);
         }
         // Exactitude : chaque classe dexable du jar doit avoir son .dex — un dexeur
         // peut « réussir » en silenciant des classes (leçon du moteur de référence).
@@ -206,9 +206,8 @@ final class LibraryDexTask {
         }
         if (!missing.isEmpty()) {
             removeTree(bucket);
-            throw new IOException("d8 a silencieusement écarté " + missing.size()
-                    + " classe(s) de " + jar.getFileName() + " — première : "
-                    + missing.get(0));
+            throw new IOException(context.texts().d8DroppedClasses(
+                    jar.getFileName().toString(), missing.size(), missing.get(0)));
         }
     }
 
@@ -230,15 +229,14 @@ final class LibraryDexTask {
             D8.run(command.build());
         } catch (CompilationFailedException failure) {
             removeTree(bucket);
-            throw new IOException("échec du dex final de " + jar.getFileName()
-                    + " — voir les diagnostics", failure);
+            throw new IOException(context.texts().libraryDexFinalFailed(
+                    jar.getFileName().toString()), failure);
         }
         List<String> missing = classesMissing(bucket, sanitized);
         if (!missing.isEmpty()) {
             removeTree(bucket);
-            throw new IOException("d8 a silencieusement écarté " + missing.size()
-                    + " classe(s) de " + jar.getFileName() + " — première : "
-                    + missing.get(0));
+            throw new IOException(context.texts().d8DroppedClasses(
+                    jar.getFileName().toString(), missing.size(), missing.get(0)));
         }
     }
 
@@ -442,8 +440,7 @@ final class LibraryDexTask {
         if (indexDex == 0) {
             throw new IOException("l'assemblage n'a produit aucun dex — seaux vides ?");
         }
-        context.progress("assemblage multidex : " + libraries
-                + " bibliothèque(s), " + indexDex + " dex");
+        context.progress(context.texts().multiDexAssembly(libraries, indexDex));
     }
 
     /** Nom APK du i-ème dex : {@code classes.dex}, {@code classes2.dex}… */

@@ -216,7 +216,10 @@ public final class MessageIO {
      * <p>Le niveau de console (protocole 4) part en fin de charge utile : un moteur
      * plus ancien lit ses champs fixes et ignore l'excédent — pas de rupture. Les
      * tâches demandées (protocole 5) suivent la même règle : écrites après le
-     * niveau, lues à défaut par un lecteur plus ancien qui s'arrête avant.</p>
+     * niveau, lues à défaut par un lecteur plus ancien qui s'arrête avant. La
+     * langue des sorties (protocole 8) ferme la charge : même règle — un moteur
+     * plus ancien ignore, un lecteur plus ancien tolère la fin de charge (le
+     * moteur suit alors son défaut de processus).</p>
      *
      * @param out    flux cible.
      * @param message message à encoder.
@@ -233,16 +236,23 @@ public final class MessageIO {
         writeString(out, message.options().abi());
         out.writeInt(message.options().consoleLevel().wireCode());
         writeStringList(out, message.options().tasks());
+        // Protocole 8 (additif, fin de charge) : la LANGUE des sorties. Une chaîne
+        // NULLE est le marqueur d'une coquille qui ne connaît pas la langue — le
+        // moteur suit alors son défaut de processus, jamais un « fr » figé qui
+        // volerait le choix d'un moteur lancé --lang=en.
+        writeString(out, message.options().language());
     }
 
     /**
      * Décode un {@link BuildRequest}.
      *
-     * <p>Lecteur tolérant, deux paliers : une charge d'avant le protocole 4 s'arrête
+     * <p>Lecteur tolérant, trois paliers : une charge d'avant le protocole 4 s'arrête
      * après l'ABI (fin de flux avant le niveau de console) — le niveau est alors
      * dérivé du booléen {@code verbose} historique ; une charge d'avant le
      * protocole 5 s'arrête après le niveau (fin de flux avant la liste de tâches)
-     * — la cible est alors le graphe complet, la forme d'alors.</p>
+     * — la cible est alors le graphe complet, la forme d'alors ; une charge d'avant
+     * le protocole 8 s'arrête après les tâches (fin de flux avant la langue) — la
+     * langue est alors nulle et le moteur suit son défaut de processus.</p>
      *
      * @param in flux source.
      * @return le message décodé.
@@ -270,9 +280,15 @@ public final class MessageIO {
         } catch (java.io.EOFException beforeProtocolCinq) {
             tasks = List.of();
         }
+        String language;
+        try {
+            language = readString(in);
+        } catch (java.io.EOFException beforeProtocolHuit) {
+            language = null;
+        }
         return new BuildRequest(buildId, projectRoot,
                 new BuildOptions(parallelism, lowMemory, offline, verbose, totalRamMb,
-                        abi, consoleLevel, tasks));
+                        abi, consoleLevel, tasks, language));
     }
 
     /**

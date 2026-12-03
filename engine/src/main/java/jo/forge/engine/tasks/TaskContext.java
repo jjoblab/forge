@@ -1,6 +1,7 @@
 package jo.forge.engine.tasks;
 
 import jo.forge.engine.diag.DiagnosticSink;
+import jo.forge.engine.text.Texts;
 
 import java.nio.file.Path;
 
@@ -13,6 +14,19 @@ import java.nio.file.Path;
  * contre la racine du projet fournie par la requête de build.</p>
  */
 public interface TaskContext {
+
+    /**
+     * Le catalogue des messages de la tâche (protocole 8) : la langue des
+     * sorties est un ARGUMENT du build ({@code BuildOptions.language}) — chaque
+     * message émis par la tâche se compose PAR LUI, jamais par une constante
+     * locale. Le défaut ({@code Texts.FRENCH}) sert les contextes de test hors
+     * exécuteur.
+     *
+     * @return le catalogue de la langue du build (jamais nul).
+     */
+    default Texts texts() {
+        return Texts.FRENCH;
+    }
 
     /**
      * Racine du projet en construction.

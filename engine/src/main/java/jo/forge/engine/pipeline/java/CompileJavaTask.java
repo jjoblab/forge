@@ -126,33 +126,25 @@ public final class CompileJavaTask implements Task {
         Path exited = layout.classesDir(module.name());
         if (sources.isEmpty()) {
             Files.createDirectories(exited);
-            context.logger().info("aucune source Java — rien à compiler");
+            context.logger().info(context.texts().noJavaSources());
             return;
         }
-        context.logger().debug(sources.size() + " fichiers à compiler");
+        context.logger().debug(context.texts().javaSourcesCount(sources.size()));
         List<Path> classpath = new ArrayList<>(classpathDirs);
         if (Files.isRegularFile(classpathFile)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFile));
         }
         EcjCompiler.CompileResult result = EcjCompiler.compile(sources, classpath,
-                platform, exited, module.javaRelease(), context.diagnostics());
+                platform, exited, module.javaRelease(), context.diagnostics(),
+                context.texts());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }
         context.checkCancelled();
         if (!result.success()) {
-            throw new IllegalStateException("échec de compilation de " + module.name()
-                    + " : " + countErrors(result) + " — voir les diagnostics");
+            throw new IllegalStateException(context.texts()
+                    .javaCompileFailed(module.name(), result.errorCount()));
         }
-    }
-
-    /**
-     * Compte des erreurs pour le message d'échec (les diagnostics détaillés sont
-     * déjà partis dans le puits).
-     */
-    private String countErrors(EcjCompiler.CompileResult result) {
-        return result.errorCount() > 0 ? result.errorCount() + " erreur(s)"
-                : "erreurs";
     }
 
     /**

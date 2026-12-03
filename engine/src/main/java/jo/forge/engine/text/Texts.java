@@ -1,0 +1,1309 @@
+package jo.forge.engine.text;
+
+import java.util.List;
+
+/**
+ * LE catalogue des messages du moteur, en français et en anglais (protocole 8).
+ *
+ * <p>La langue des sorties du moteur est un ARGUMENT, comme le niveau de
+ * console (décision D-25) : la coquille — ou la ligne de lancement
+ * ({@code --lang=fr|en}, {@code FORGE_LANG}) — choisit, le moteur compose,
+ * la coquille AFFICHE sans rien retoucher (D-21 : le moteur dicte ses
+ * sorties, comme le moteur de référence). Chaque texte émis sur le canal de
+ * build, sur stderr de diagnostic ou dans la trace JSON (les VALEURS du
+ * journal — les CLÉS du fichier restent le format filaire stable) passe par
+ * CE catalogue : une méthode par message, DEUX textes par méthode, jamais
+ * de constante au-dehors.</p>
+ *
+ * <p>Défaut : le français — la langue historique du moteur, celle des
+ * coquilles installées (aucune ne voit ses sorties changer sans demander
+ * {@code en}). La sélection par build ({@code BuildOptions.language}) prime
+ * sur le défaut du processus ; le défaut du processus ({@code --lang} puis
+ * {@code FORGE_LANG}) prime sur le français pour les messages hors build
+ * (répertoire des tâches, écroulements stderr) et les coquilles anciennes
+ * qui n'envoient pas la langue.</p>
+ *
+ * <p>Charte des textes anglais : la console du moteur de référence —
+ * {@code > Task :app:compileJava}, {@code BUILD SUCCESSFUL in 12s},
+ * {@code FAILURE: Build failed with a task.}, {@code * What went wrong:},
+ * {@code 8 tasks: 7 up-to-date, 1 failed, 4 skipped (non-actionable)}.</p>
+ */
+public enum Texts {
+
+    /** Le français — la langue historique du moteur. */
+    FRENCH("fr"),
+
+    /** L'anglais — la console du moteur de référence. */
+    ENGLISH("en");
+
+    /** Le code filaire ({@code fr} / {@code en}). */
+    private final String code;
+
+    /** Le défaut du processus : {@code --lang}, puis {@code FORGE_LANG}, puis le français. */
+    private static volatile Texts defaultLanguage = FRENCH;
+
+    Texts(String code) {
+        this.code = code;
+    }
+
+    /**
+     * Le code filaire de la langue, échangé dans {@code BuildOptions.language}.
+     *
+     * @return {@code "fr"} ou {@code "en"}.
+     */
+    public String code() {
+        return code;
+    }
+
+    /**
+     * Résout une langue demandée : {@code fr} ou {@code en}, insensible à la
+     * casse — toute demande illisible retombe sur le français (stable, jamais
+     * nul : le moteur compose toujours).
+     *
+     * @param requested la demande (peut être nulle ou illisible).
+     * @return la langue, français par défaut.
+     */
+    public static Texts of(String requested) {
+        if (requested != null) {
+            for (Texts language : values()) {
+                if (language.code.equalsIgnoreCase(requested.trim())) {
+                    return language;
+                }
+            }
+        }
+        return FRENCH;
+    }
+
+    /**
+     * Le défaut du PROCESSUS : posé au lancement ({@code --lang=fr|en}, puis
+     * la variable d'environnement {@code FORGE_LANG}), français sinon. Il
+     * sert les messages HORS build (répertoire des tâches, stderr
+     * d'écroulement) et les coquilles anciennes qui n'envoient pas la langue.
+     *
+     * @return le défaut du processus (jamais nul).
+     */
+    public static Texts engineDefault() {
+        return defaultLanguage;
+    }
+
+    /**
+     * Pose le défaut du processus (lancement : {@code --lang}, FORGE_LANG).
+     *
+     * @param requested la demande (illisible : français ; nulle : ignorée).
+     */
+    public static void setEngineDefault(String requested) {
+        if (requested != null && !requested.isBlank()) {
+            defaultLanguage = of(requested);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Console de build (BuildConsole) — lignes de tâches, verdict, bloc.
+    // ------------------------------------------------------------------
+
+    /** La ligne d'une tâche : {@code > Tâche app:compileJava}. */
+    public String taskLine(String taskName) {
+        return this == FRENCH ? "> Tâche " + taskName : "> Task " + taskName;
+    }
+
+    /** Le badge d'une tâche à jour. */
+    public String badgeUpToDate() {
+        return this == FRENCH ? " — À JOUR" : " — UP-TO-DATE";
+    }
+
+    /** Le badge d'une tâche relue d'un cache. */
+    public String badgeFromCache() {
+        return this == FRENCH ? " — DU CACHE" : " — FROM-CACHE";
+    }
+
+    /** Le badge d'une tâche sautée. */
+    public String badgeSkipped() {
+        return this == FRENCH ? " — SAUTÉE" : " — SKIPPED";
+    }
+
+    /** Le badge d'une tâche échouée. */
+    public String badgeFailed() {
+        return this == FRENCH ? " — ÉCHOUÉE" : " — FAILED";
+    }
+
+    /** Le verdict de réussite. */
+    public String buildSuccess(String duration, String summary) {
+        return this == FRENCH
+                ? "BUILD RÉUSSI en " + duration + " — " + summary
+                : "BUILD SUCCESSFUL in " + duration + " — " + summary;
+    }
+
+    /** Le verdict d'annulation. */
+    public String buildCancelled(String duration, String summary) {
+        return this == FRENCH
+                ? "BUILD ANNULÉ en " + duration + " — " + summary
+                : "BUILD CANCELLED in " + duration + " — " + summary;
+    }
+
+    /** Le verdict d'échec, tâche fautive citée. */
+    public String buildFailedAtTask(String task, String duration, String summary) {
+        return this == FRENCH
+                ? "BUILD ÉCHOUÉ à la tâche " + task + " en " + duration + " — " + summary
+                : "BUILD FAILED at task " + task + " in " + duration + " — " + summary;
+    }
+
+    /** Le verdict d'échec sans tâche fautive. */
+    public String buildFailed(String duration, String summary) {
+        return this == FRENCH
+                ? "BUILD ÉCHOUÉ en " + duration + " — " + summary
+                : "BUILD FAILED in " + duration + " — " + summary;
+    }
+
+    /** La première ligne du bloc d'échec : la tâche fautive. */
+    public String failureAtTask(String task) {
+        return this == FRENCH
+                ? "ÉCHEC : le build a échoué à la tâche " + task + "."
+                : "FAILURE: Build failed with task " + task + ".";
+    }
+
+    /** La première ligne du bloc d'échec sans tâche. */
+    public String failureBeforeTasks() {
+        return this == FRENCH
+                ? "ÉCHEC : le build a échoué avant toute tâche."
+                : "FAILURE: Build failed before any task.";
+    }
+
+    /** La ligne « ce qui s'est passé » du bloc d'échec, avec décompte. */
+    public String whatHappenedTask(String task, long errors, long warnings) {
+        return this == FRENCH
+                ? "* Ce qui s'est passé : tâche " + task + " — "
+                        + errors + (errors > 1 ? " erreurs" : " erreur") + ", "
+                        + warnings + (warnings > 1 ? " avertissements" : " avertissement")
+                : "* What went wrong: task " + task + " — "
+                        + errors + (errors > 1 ? " errors" : " error") + ", "
+                        + warnings + (warnings > 1 ? " warnings" : " warning");
+    }
+
+    /** La ligne « ce qui s'est passé » du bloc d'échec, message seul. */
+    public String whatHappenedMessage(String message) {
+        return this == FRENCH
+                ? "* Ce qui s'est passé : " + message
+                : "* What went wrong: " + message;
+    }
+
+    /** La ligne « essayez » du bloc d'échec (la pile vit aux niveaux INFO/DEBUG). */
+    public String tryRerunVerbose() {
+        return this == FRENCH
+                ? "* Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) "
+                        + "pour la pile — la trace complète reste dans .forge/traces/"
+                : "* Try: rerun with the verbose (INFO) or full (DEBUG) console level "
+                        + "to get the stack — the full trace stays in .forge/traces/";
+    }
+
+    /** La ligne d'un téléchargement fini. */
+    public String downloadLine(String resource, String size) {
+        return "↓ " + resource + " (" + size + ")";
+    }
+
+    /**
+     * Une durée lisible : millisecondes sous la seconde, secondes sous la
+     * minute, sinon minutes et secondes.
+     */
+    public String durationReadable(long durationMs) {
+        if (durationMs < 1000) {
+            return durationMs + " ms";
+        }
+        long seconds = durationMs / 1000;
+        if (seconds < 60) {
+            return seconds + " s";
+        }
+        return seconds / 60 + " min "
+                + String.format(java.util.Locale.ROOT, "%02d", seconds % 60) + " s";
+    }
+
+    /** Une taille lisible : octets, kio, Mio (une décimale à partir du Mio). */
+    public String sizeReadable(long bytes) {
+        if (bytes < 1024) {
+            return this == FRENCH ? bytes + " o" : bytes + " B";
+        }
+        if (bytes < 1024L * 1024) {
+            return bytes / 1024 + (this == FRENCH ? " Kio" : " KiB");
+        }
+        return String.format(java.util.Locale.ROOT, "%.1f", bytes / (1024.0 * 1024.0))
+                .replace('.', this == FRENCH ? ',' : '.')
+                + (this == FRENCH ? " Mio" : " MiB");
+    }
+
+    // ------------------------------------------------------------------
+    // Exécuteur (TaskExecutor) — échecs, annulation, décompte, piles.
+    // ------------------------------------------------------------------
+
+    /** L'échec d'une tâche, cause citée. */
+    public String taskFailed(String taskName, String cause) {
+        return this == FRENCH
+                ? "Échec de " + taskName + " : " + cause
+                : taskName + " failed: " + cause;
+    }
+
+    /** Une tâche annulée pendant son exécution. */
+    public String taskCancelled(String taskName) {
+        return this == FRENCH
+                ? "Tâche " + taskName + " annulée"
+                : "Task " + taskName + " cancelled";
+    }
+
+    /** Une erreur non attrapée dans une tâche (filet de sécurité). */
+    public String uncaughtError(String taskName, String type, String cause) {
+        return this == FRENCH
+                ? "Erreur non attrapée dans " + taskName + " (" + type + ") : " + cause
+                : "Uncaught error in " + taskName + " (" + type + "): " + cause;
+    }
+
+    /** Le préfixe d'une cause chaînée dans une pile. */
+    public String stackCausedBy() {
+        return this == FRENCH ? "Causé par : " : "Caused by: ";
+    }
+
+    /** Le préfixe d'un cadre de pile. */
+    public String stackFrameAt(String frame) {
+        return this == FRENCH ? "    à " + frame : "    at " + frame;
+    }
+
+    /**
+     * Le décompte final du build : « 8 tâches : 7 à jour, 1 échouée,
+     * 4 sautées (non actionnables) » — les sautées ne sont pas actionnables,
+     * elles n'entrent pas dans le compte des tâches utiles.
+     *
+     * @param executed  tâches exécutées.
+     * @param upToDate  tâches à jour.
+     * @param fromCache tâches relues d'un cache.
+     * @param failed    tâches échouées.
+     * @param skipped   tâches sautées (non actionnables).
+     * @return la ligne de décompte.
+     */
+    public String summaryCounts(int executed, int upToDate, int fromCache,
+                                int failed, int skipped) {
+        int actionable = executed + upToDate + fromCache + failed;
+        StringBuilder text = new StringBuilder().append(actionable);
+        if (this == FRENCH) {
+            text.append(" tâche").append(actionable > 1 ? "s" : "");
+        } else {
+            text.append(" task").append(actionable == 1 ? "" : "s");
+        }
+        text.append(this == FRENCH ? " : " : ": ");
+        List<String> parts = new java.util.ArrayList<>();
+        if (executed > 0) {
+            parts.add(executed + (this == FRENCH
+                    ? " exécutée" + (executed > 1 ? "s" : "")
+                    : " executed"));
+        }
+        if (upToDate > 0) {
+            parts.add(upToDate + (this == FRENCH ? " à jour" : " up-to-date"));
+        }
+        if (fromCache > 0) {
+            parts.add(fromCache + (this == FRENCH ? " du cache" : " from cache"));
+        }
+        if (failed > 0) {
+            parts.add(failed + (this == FRENCH
+                    ? " échouée" + (failed > 1 ? "s" : "")
+                    : " failed"));
+        }
+        if (parts.isEmpty()) {
+            text.append(this == FRENCH ? "aucune" : "none");
+        } else {
+            text.append(String.join(", ", parts));
+        }
+        if (skipped > 0) {
+            text.append(", ").append(skipped);
+            if (this == FRENCH) {
+                text.append(" sautée").append(skipped > 1 ? "s" : "")
+                        .append(" (non actionnables)");
+            } else {
+                text.append(" skipped (non-actionable)");
+            }
+        }
+        return text.toString();
+    }
+
+    // ------------------------------------------------------------------
+    // Serveur (BuildEngineServer) — messages du build et du canal.
+    // ------------------------------------------------------------------
+
+    /** L'annonce d'un build (INFO). */
+    public String building(String root) {
+        return this == FRENCH ? "build de " + root : "building " + root;
+    }
+
+    /** L'annonce d'un sync (INFO). */
+    public String syncing(String root) {
+        return this == FRENCH ? "sync de " + root : "syncing " + root;
+    }
+
+    /** Le préfixe des avertissements d'import du modèle (WARN). */
+    public String modelImport(String warning) {
+        return this == FRENCH ? "import du modèle : " + warning
+                : "model import: " + warning;
+    }
+
+    /** L'annonce du nombre de modules d'un sync (INFO). */
+    public String syncModules(int count) {
+        return this == FRENCH
+                ? "sync : " + count + " module(s) à résoudre"
+                : "sync: " + count + " module(s) to resolve";
+    }
+
+    /** L'annonce de la cible demandée et de sa clôture (INFO). */
+    public String requestedTargets(List<String> targets, int closure) {
+        return this == FRENCH
+                ? "cible demandée : " + targets + " — " + closure
+                        + " tâche(s) dans la clôture"
+                : "requested target: " + targets + " — " + closure
+                        + " task(s) in the closure";
+    }
+
+    /** Le préfixe des avertissements du magasin d'empreintes (WARN). */
+    public String fingerprintStore(String warning) {
+        return this == FRENCH ? "magasin d'empreintes : " + warning
+                : "fingerprint store: " + warning;
+    }
+
+    /** L'échec interne du moteur (message de fin propre, jamais un écroulement). */
+    public String engineInternalError(String type, String message) {
+        return this == FRENCH
+                ? "erreur interne du moteur : " + type + " — " + message
+                : "engine internal error: " + type + " — " + message;
+    }
+
+    /** Le projet est illisible (répertoire des tâches). */
+    public String projectUnreadable(String message) {
+        return this == FRENCH ? "Projet illisible : " + message
+                : "Unreadable project: " + message;
+    }
+
+    /** L'échec du répertoire des tâches (répertoire impossible). */
+    public String tasksListingImpossible(String type, String message) {
+        return this == FRENCH
+                ? "répertoire de tâches impossible : " + type
+                        + (message == null || message.isEmpty() ? "" : " — " + message)
+                : "task listing impossible: " + type
+                        + (message == null || message.isEmpty() ? "" : " — " + message);
+    }
+
+    /** Le stderr d'écroulement du canal de contrôle (EngineMain). */
+    public String channelCrash(String message) {
+        return this == FRENCH
+                ? "Écroulement du canal de contrôle : " + message
+                : "Control channel crash: " + message;
+    }
+
+    /** Le stderr d'erreur de protocole (EngineMain). */
+    public String protocolErrorCrash(String message) {
+        return this == FRENCH
+                ? "Erreur de protocole : " + message
+                : "Protocol error: " + message;
+    }
+
+    // ------------------------------------------------------------------
+    // Tâches — compilation Java et Kotlin, tests, résolution, jar.
+    // ------------------------------------------------------------------
+
+    /** Aucune source Java à compiler. */
+    public String noJavaSources() {
+        return this == FRENCH ? "aucune source Java — rien à compiler"
+                : "no Java sources — nothing to compile";
+    }
+
+    /** Le compte des sources Java à compiler. */
+    public String javaSourcesCount(int count) {
+        return this == FRENCH
+                ? count + " fichiers à compiler"
+                : count + " file(s) to compile";
+    }
+
+    /** L'échec de compilation Java du module. */
+    public String javaCompileFailed(String module, int errors) {
+        return this == FRENCH
+                ? "échec de compilation de " + module + " : "
+                        + (errors > 0 ? errors + " erreur(s)" : "erreurs")
+                        + " — voir les diagnostics"
+                : module + " compilation failed: "
+                        + (errors > 0 ? errors + " error(s)" : "errors")
+                        + " — see the diagnostics";
+    }
+
+    /** Aucune source Kotlin à compiler. */
+    public String noKotlinSources() {
+        return this == FRENCH ? "aucune source Kotlin — rien à compiler"
+                : "no Kotlin sources — nothing to compile";
+    }
+
+    /** Le compte des sources Kotlin, avec compilation jointe. */
+    public String kotlinSourcesCount(int count, int javaJoint) {
+        return this == FRENCH
+                ? count + " fichiers Kotlin à compiler"
+                        + (javaJoint == 0 ? "" : " + " + javaJoint
+                                + " Java (compilation jointe)")
+                : count + " Kotlin file(s) to compile"
+                        + (javaJoint == 0 ? "" : " + " + javaJoint
+                                + " Java (joint compilation)");
+    }
+
+    /** L'échec de compilation Kotlin du module. */
+    public String kotlinCompileFailed(String module, int errors) {
+        return this == FRENCH
+                ? "échec de compilation Kotlin de " + module + " : "
+                        + (errors > 0 ? errors + " erreur(s)" : "erreurs")
+                        + " — voir les diagnostics"
+                : module + " Kotlin compilation failed: "
+                        + (errors > 0 ? errors + " error(s)" : "errors")
+                        + " — see the diagnostics";
+    }
+
+    /** L'échec de compilation Kotlin du module, message actionnable cité. */
+    public String kotlinCompileFailedWith(String module, String message) {
+        return this == FRENCH
+                ? "échec de compilation Kotlin de " + module + " : " + message
+                : module + " Kotlin compilation failed: " + message;
+    }
+
+    /** Le module Compose sans plugin compilateur (erreur actionnable). */
+    public String composePluginMissing(boolean test) {
+        return this == FRENCH
+                ? (test ? "classpath de test Compose (runtime androidx.compose.runtime"
+                        + " détecté) mais plugin compilateur Compose introuvable — sur"
+                        + " l'appareil, réparez l'installation du moteur ; sur la JVM"
+                        + " de développement, la configuration kotlinCompiler doit"
+                        + " porter kotlin-compose-compiler-plugin-embeddable"
+                        : "module Compose (runtime androidx.compose.runtime détecté"
+                        + " au classpath) mais plugin compilateur Compose introuvable"
+                        + " — sur l'appareil, réparez l'installation du moteur"
+                        + " (bouton Réparer : composant kotlin-compiler,"
+                        + " lib/compose-compiler.jar attendu) ; sur la JVM de"
+                        + " développement, la configuration kotlinCompiler doit"
+                        + " porter kotlin-compose-compiler-plugin-embeddable")
+                : (test ? "Compose test classpath (androidx.compose.runtime detected)"
+                        + " but Compose compiler plugin not found — on the device,"
+                        + " repair the engine installation; on the development JVM,"
+                        + " the kotlinCompiler configuration must carry"
+                        + " kotlin-compose-compiler-plugin-embeddable"
+                        : "Compose module (androidx.compose.runtime detected on the"
+                        + " classpath) but Compose compiler plugin not found — on the"
+                        + " device, repair the engine installation (Repair button:"
+                        + " kotlin-compiler component, lib/compose-compiler.jar"
+                        + " expected); on the development JVM, the kotlinCompiler"
+                        + " configuration must carry"
+                        + " kotlin-compose-compiler-plugin-embeddable");
+    }
+
+    /** Le module Compose détecté, plugin appliqué (INFO). */
+    public String composePluginApplied(String plugin) {
+        return this == FRENCH
+                ? "module Compose détecté — plugin compilateur appliqué (" + plugin + ")"
+                : "Compose module detected — compiler plugin applied (" + plugin + ")";
+    }
+
+    /** Le classpath de test Compose détecté, plugin appliqué (INFO). */
+    public String composePluginAppliedTest(String plugin) {
+        return this == FRENCH
+                ? "classpath de test Compose détecté — plugin compilateur appliqué ("
+                        + plugin + ")"
+                : "Compose test classpath detected — compiler plugin applied ("
+                        + plugin + ")";
+    }
+
+    /** Aucune source de test Java. */
+    public String noTestJavaSources() {
+        return this == FRENCH ? "aucune source de test Java — rien à compiler"
+                : "no Java test sources — nothing to compile";
+    }
+
+    /** Le compte des sources de test Java. */
+    public String testJavaSourcesCount(int count) {
+        return this == FRENCH
+                ? count + " fichiers de test à compiler"
+                : count + " test file(s) to compile";
+    }
+
+    /** L'échec de compilation des tests. */
+    public String testCompileFailed(String module) {
+        return this == FRENCH
+                ? "échec de compilation des tests de " + module
+                        + " : voir les diagnostics"
+                : module + " test compilation failed: see the diagnostics";
+    }
+
+    /** Aucune source Kotlin de test. */
+    public String noKotlinTestSources() {
+        return this == FRENCH ? "aucune source Kotlin de test — rien à compiler"
+                : "no Kotlin test sources — nothing to compile";
+    }
+
+    /** Le compte des sources Kotlin de test. */
+    public String kotlinTestSourcesCount(int count, int javaJoint) {
+        return this == FRENCH
+                ? count + " fichiers Kotlin de test à compiler"
+                        + (javaJoint == 0 ? "" : " + " + javaJoint
+                                + " Java (compilation jointe)")
+                : count + " Kotlin test file(s) to compile"
+                        + (javaJoint == 0 ? "" : " + " + javaJoint
+                                + " Java (joint compilation)");
+    }
+
+    /** L'échec de compilation Kotlin des tests. */
+    public String kotlinTestCompileFailed(String module, int errors) {
+        return this == FRENCH
+                ? "échec de compilation Kotlin des tests de " + module + " : "
+                        + (errors > 0 ? errors + " erreur(s)" : "erreurs")
+                        + " — voir les diagnostics"
+                : module + " Kotlin test compilation failed: "
+                        + (errors > 0 ? errors + " error(s)" : "errors")
+                        + " — see the diagnostics";
+    }
+
+    /** L'échec de compilation Kotlin des tests, message actionnable cité. */
+    public String kotlinTestCompileFailedWith(String module, String message) {
+        return this == FRENCH
+                ? "échec de compilation Kotlin des tests de " + module + " : " + message
+                : module + " Kotlin test compilation failed: " + message;
+    }
+
+    /** Aucun test à exécuter. */
+    public String noTests() {
+        return this == FRENCH ? "aucun test — rien à exécuter"
+                : "no tests — nothing to run";
+    }
+
+    /** Des classes de test, aucun framework détecté. */
+    public String noTestClass() {
+        return this == FRENCH
+                ? "aucune classe de test (ni @Test JUnit 4 ni Jupiter) — rien à exécuter"
+                : "no test class (neither JUnit 4 @Test nor Jupiter) — nothing to run";
+    }
+
+    /** Le compte des tests exécutés. */
+    public String testsRun(int executed, int failures) {
+        return this == FRENCH
+                ? executed + " test(s) exécuté(s), " + failures + " échec(s)"
+                : executed + " test(s) run, " + failures + " failed";
+    }
+
+    /** L'échec de la tâche de tests. */
+    public String testsFailed(int failures) {
+        return this == FRENCH
+                ? failures + " test(s) en échec — voir les diagnostics"
+                : failures + " test(s) failed — see the diagnostics";
+    }
+
+    /** Tests compilés mais non exécutés sur ART (périmètre documenté). */
+    public String testsNotRunOnArt(String cause) {
+        return this == FRENCH
+                ? "tests compilés mais NON exécutés sur l'appareil (ART : dexage du"
+                        + " classpath de test à venir, feuille de route) — " + cause
+                : "tests compiled but NOT run on the device (ART: test classpath"
+                        + " dexing to come, roadmap) — " + cause;
+    }
+
+    /** Classes Jupiter sans lanceur sur le classpath de test. */
+    public String jupiterLauncherMissing(int classes) {
+        return this == FRENCH
+                ? classes + " classe(s) Jupiter mais junit-platform-launcher"
+                        + " absent du classpath de test — ajoutez-le (testRuntimeOnly)"
+                : classes + " Jupiter class(es) but junit-platform-launcher"
+                        + " missing from the test classpath — add it (testRuntimeOnly)";
+    }
+
+    /** Aucun framework de test sur le classpath. */
+    public String noTestFramework() {
+        return this == FRENCH
+                ? "aucun framework de test sur le classpath (JUnit 4 ou Jupiter)"
+                        + " — tests non exécutés"
+                : "no test framework on the classpath (JUnit 4 or Jupiter)"
+                        + " — tests not run";
+    }
+
+    /** Aucune dépendance Maven à résoudre. */
+    public String noMavenDependencies() {
+        return this == FRENCH ? "aucune dépendance Maven à résoudre"
+                : "no Maven dependencies to resolve";
+    }
+
+    /** Dépendances relues du cache de résolution. */
+    public String dependenciesFromCache(int count) {
+        return this == FRENCH
+                ? count + " dépendance(s) relue(s) du cache de résolution — aucune"
+                        + " requête réseau"
+                : count + " dependency(ies) read back from the resolution cache —"
+                        + " no network request";
+    }
+
+    /** Le décompte des dépendances résolues. */
+    public String dependenciesResolved(int compile, int runtime, long aars,
+                                       long downloaded) {
+        return this == FRENCH
+                ? compile + " dépendance(s) au classpath de compilation, "
+                        + runtime + " à l'exécution"
+                        + (aars > 0 ? " (dont " + aars + " AAR)" : "")
+                        + (downloaded > 0 ? ", " + downloaded + " téléchargée(s)"
+                                : ", cache complet")
+                : compile + " dependency(ies) on the compile classpath, "
+                        + runtime + " at runtime"
+                        + (aars > 0 ? " (" + aars + " AAR)" : "")
+                        + (downloaded > 0 ? ", " + downloaded + " downloaded"
+                                : ", cache complete");
+    }
+
+    /** Le décompte des dépendances de test. */
+    public String testDependencies(int count) {
+        return this == FRENCH
+                ? count + " dépendance(s) de test au classpath de test"
+                : count + " test dependency(ies) on the test classpath";
+    }
+
+    /** L'échec de résolution des dépendances de test. */
+    public String testResolutionFailed(String module, String cause) {
+        return this == FRENCH
+                ? "échec de résolution des dépendances de test de " + module + " : " + cause
+                : module + " test dependency resolution failed: " + cause;
+    }
+
+    /** Le jar assemblé, entrées comptées. */
+    public String jarAssembled(int entries, String jar) {
+        return this == FRENCH
+                ? entries + " entrées -> " + jar
+                : entries + " entries -> " + jar;
+    }
+
+    /** Le conflit d'entrées dans le jar du module. */
+    public String jarEntryConflict(String module, String entry) {
+        return this == FRENCH
+                ? "conflit d'entrées dans le jar de " + module + " : " + entry
+                : "entry conflict in the jar of " + module + ": " + entry;
+    }
+
+    // ------------------------------------------------------------------
+    // Tâches Android — dex, packaging, signature, ressources, génération.
+    // ------------------------------------------------------------------
+
+    /** La progression du dexage. */
+    public String dexProgress(int index, int total, String program) {
+        return this == FRENCH
+                ? "dexage : " + index + "/" + total + " — " + program
+                : "dexing: " + index + "/" + total + " — " + program;
+    }
+
+    /** Le décompte des seaux de dex, avec les reprises du cache. */
+    public String dexBuckets(int count, boolean wayFinal, int resumes) {
+        if (this == FRENCH) {
+            return count + (wayFinal ? " bibliothèque(s) à assembler ("
+                    : " bibliothèque(s) à fusionner (")
+                    + resumes + " reprise(s) du cache de dex)";
+        }
+        return count + " librar" + (count > 1 ? "ies" : "y")
+                + (wayFinal ? " to assemble (" : " to merge (")
+                + resumes + " resume(s) from the dex cache)";
+    }
+
+    /** Le dex produit. */
+    public String dexProduced(String directory) {
+        return this == FRENCH ? "dex produit : " + directory
+                : "dex produced: " + directory;
+    }
+
+    /** Les classes emballées pour d8 (DEBUG). */
+    public String classesPackagedForD8(String jar) {
+        return this == FRENCH ? "classes emballées pour d8 : " + jar
+                : "classes packaged for d8: " + jar;
+    }
+
+    /** L'échec de dex d'une bibliothèque. */
+    public String libraryDexFailed(String jar) {
+        return this == FRENCH
+                ? "échec du dex de " + jar + " — voir les diagnostics"
+                : "dexing " + jar + " failed — see the diagnostics";
+    }
+
+    /** L'échec du dex final d'une bibliothèque. */
+    public String libraryDexFinalFailed(String jar) {
+        return this == FRENCH
+                ? "échec du dex final de " + jar + " — voir les diagnostics"
+                : "final dexing of " + jar + " failed — see the diagnostics";
+    }
+
+    /** d8 a écarté des classes silencieusement. */
+    public String d8DroppedClasses(String jar, int missing, String first) {
+        return this == FRENCH
+                ? "d8 a silencieusement écarté " + missing + " classe(s) de " + jar
+                        + " — première : " + first
+                : "d8 silently dropped " + missing + " class(es) from " + jar
+                        + " — first: " + first;
+    }
+
+    /** L'assemblage multidex. */
+    public String multiDexAssembly(int libraries, int dexes) {
+        return this == FRENCH
+                ? "assemblage multidex : " + libraries + " bibliothèque(s), "
+                        + dexes + " dex"
+                : "multidex assembly: " + libraries + " librar"
+                        + (libraries > 1 ? "ies" : "y") + ", " + dexes + " dex";
+    }
+
+    /** aapt2 introuvable pour l'ABI. */
+    public String aapt2Missing(String abi) {
+        return this == FRENCH
+                ? "aapt2 (" + abi + ") introuvable — installez le composant aapt2-"
+                        + abi + " (assistant du moteur) ou définissez forge.aapt2"
+                        + " / ANDROID_HOME"
+                : "aapt2 (" + abi + ") not found — install the aapt2-" + abi
+                        + " component (engine assistant) or set forge.aapt2"
+                        + " / ANDROID_HOME";
+    }
+
+    /** android.jar introuvable pour un niveau d'API. */
+    public String androidJarMissing(int api) {
+        return this == FRENCH
+                ? "android.jar (API " + api + ") introuvable — installez le composant"
+                        + " platform-" + api + " ou définissez forge.androidJar"
+                        + " / ANDROID_HOME"
+                : "android.jar (API " + api + ") not found — install the platform-"
+                        + api + " component or set forge.androidJar / ANDROID_HOME";
+    }
+
+    /** Une propriété d'outil pointe un fichier absent. */
+    public String toolPropertyMissing(String property, String value) {
+        return this == FRENCH
+                ? "La propriété " + property + " pointe un fichier absent : " + value
+                : "The " + property + " property points to a missing file: " + value;
+    }
+
+    /** L'APK non signé assemblé. */
+    public String apkAssembled(String name) {
+        return this == FRENCH ? "APK non signé assemblé : " + name
+                : "unsigned APK assembled: " + name;
+    }
+
+    /** L'APK signé. */
+    public String apkSigned(String name) {
+        return this == FRENCH ? "APK signé (v1+v2) : " + name
+                : "APK signed (v1+v2): " + name;
+    }
+
+    /** L'échec de signature de l'APK. */
+    public String apkSigningFailed(String module, String cause) {
+        return this == FRENCH
+                ? "échec de la signature de " + module + " : " + cause
+                : module + " signing failed: " + cause;
+    }
+
+    /** Le classes.dex manquant au packaging. */
+    public String dexMissingAtPackaging(String directory) {
+        return this == FRENCH
+                ? "aucun classes.dex dans " + directory + " — la tâche de dex a-t-elle"
+                        + " réussi ?"
+                : "no classes.dex in " + directory + " — did the dex task succeed?";
+    }
+
+    /** Nom d'entrée interdit dans l'APK. */
+    public String apkEntryForbidden(String name) {
+        return this == FRENCH
+                ? "nom d'entrée interdit dans l'APK de base : " + name
+                : "forbidden entry name in the base APK: " + name;
+    }
+
+    /** Les ressources compilées (DEBUG). */
+    public String resourcesCompiled(String directory) {
+        return this == FRENCH ? "ressources compilées : " + directory
+                : "resources compiled: " + directory;
+    }
+
+    /** Les entrées de manifeste ajoutées par les AAR. */
+    public String manifestAdditions(int additions, int libraries) {
+        return this == FRENCH
+                ? additions + " entrée(s) de manifeste ajoutée(s) par " + libraries
+                        + " bibliothèque(s) AAR"
+                : additions + " manifest entr" + (additions > 1 ? "ies" : "y")
+                        + " added by " + libraries + " AAR librar"
+                        + (libraries > 1 ? "ies" : "y");
+    }
+
+    /** Les répertoires de ressources liés à l'APK de base. */
+    public String resourcesLinked(int archives, String base, int packages) {
+        return this == FRENCH
+                ? archives + " répertoire(s) de ressources liés -> " + base
+                        + (packages == 0 ? "" : " (+" + packages
+                                + " paquet(s) de bibliothèque)")
+                : archives + " resource director" + (archives > 1 ? "ies" : "y")
+                        + " linked -> " + base
+                        + (packages == 0 ? "" : " (+" + packages + " librar"
+                                + (packages > 1 ? "ies" : "y") + " package)");
+    }
+
+    /** Le BuildConfig généré. */
+    public String buildConfigGenerated(String namespace, int fields) {
+        return this == FRENCH
+                ? "BuildConfig généré -> " + namespace + ".BuildConfig (" + fields
+                        + " champ(s))"
+                : "BuildConfig generated -> " + namespace + ".BuildConfig (" + fields
+                        + " field(s))";
+    }
+
+    /** Aucun layout à lier. */
+    public String noLayoutsToBind() {
+        return this == FRENCH ? "aucun layout à lier — ViewBinding inactif"
+                : "no layout to bind — ViewBinding inactive";
+    }
+
+    /** Les classes de liaison générées. */
+    public String bindingsGenerated(int count, String namespace) {
+        return this == FRENCH
+                ? count + " classe(s) de liaison générée(s) -> " + namespace
+                : count + " binding class(es) generated -> " + namespace;
+    }
+
+    // ------------------------------------------------------------------
+    // Graphe, cycle de vie, empreintes.
+    // ------------------------------------------------------------------
+
+    /** Tâche sans nom (graphe). */
+    public String taskWithoutName() {
+        return this == FRENCH ? "Tâche sans nom" : "Task without a name";
+    }
+
+    /** Nom de tâche dupliqué (graphe). */
+    public String taskNameDuplicated(String name) {
+        return this == FRENCH ? "Nom de tâche dupliqué : " + name
+                : "Duplicated task name: " + name;
+    }
+
+    /** Dépendance inconnue d'une tâche (graphe). */
+    public String taskDependencyUnknown(String task, String dependency) {
+        return this == FRENCH
+                ? "La tâche " + task + " dépend de l'inconnue " + dependency
+                : "Task " + task + " depends on the unknown " + dependency;
+    }
+
+    /** Tâche inconnue (graphe). */
+    public String taskUnknown(String name) {
+        return this == FRENCH ? "Tâche inconnue : " + name : "Unknown task: " + name;
+    }
+
+    /** Cycle de dépendances (graphe). */
+    public String dependencyCycle(String cycle) {
+        return this == FRENCH ? "Cycle de dépendances : " + cycle
+                : "Dependency cycle: " + cycle;
+    }
+
+    /** Module demandé inconnu (répertoire par sous-ensembles). */
+    public String moduleUnknown(String module, List<String> known) {
+        return this == FRENCH
+                ? "Module demandé inconnu : " + module + " — modules disponibles : "
+                        + known
+                : "Unknown requested module: " + module + " — available modules: "
+                        + known;
+    }
+
+    /** Tâche demandée inconnue (cible du build). */
+    public String taskRequestedUnknown(String asked, List<String> known) {
+        return this == FRENCH
+                ? "Tâche demandée inconnue : " + asked + " — tâches disponibles : "
+                        + known
+                : "Unknown requested task: " + asked + " — available tasks: " + known;
+    }
+
+    // ------------------------------------------------------------------
+    // Répertoire des tâches (descripteurs) et cycle de vie.
+    // ------------------------------------------------------------------
+
+    /** Le groupe d'affichage du cycle de vie. */
+    public String lifecycleGroup() {
+        return this == FRENCH ? "cycle de vie" : "lifecycle";
+    }
+
+    /** Le groupe d'affichage d'une tâche concrète, dérivé du vocabulaire du pipeline. */
+    public String groupOfTask(String suffix) {
+        if (this == FRENCH) {
+            return switch (suffix) {
+                case "resolveDependencies" -> "dépendances";
+                case "processResources" -> "ressources";
+                case "generateBuildConfig", "generateViewBinding" -> "génération";
+                case "compileJava", "compileKotlin" -> "compilation";
+                case "dex", "packageApk", "signApk", "jar" -> "assemblage";
+                case "lint", "test" -> "vérification";
+                default -> "autre";
+            };
+        }
+        return switch (suffix) {
+            case "resolveDependencies" -> "dependencies";
+            case "processResources" -> "resources";
+            case "generateBuildConfig", "generateViewBinding" -> "generation";
+            case "compileJava", "compileKotlin" -> "compilation";
+            case "dex", "packageApk", "signApk", "jar" -> "assembly";
+            case "lint", "test" -> "verification";
+            default -> "other";
+        };
+    }
+
+    /** La description humaine d'une tâche concrète. */
+    public String descriptionOfTask(String suffix) {
+        return this == FRENCH ? switch (suffix) {
+            case "resolveDependencies" -> "Résout et télécharge les dépendances Maven"
+                    + " du module";
+            case "processResources" -> "Compile et fusionne les ressources du module"
+                    + " (aapt2)";
+            case "generateBuildConfig" -> "Génère la classe BuildConfig du module";
+            case "generateViewBinding" -> "Génère les classes de liaison de vues"
+                    + " du module";
+            case "compileJava" -> "Compile les sources Java du module";
+            case "compileKotlin" -> "Compile les sources Kotlin du module";
+            case "dex" -> "Convertit les classes et bibliothèques en dex";
+            case "packageApk" -> "Assemble et aligne l'APK du module";
+            case "signApk" -> "Signe l'APK du module (clé de débogage, v1 + v2)";
+            case "jar" -> "Assemble le jar du module";
+            case "lint" -> "Vérifie le code du module (lint)";
+            case "test" -> "Exécute les tests du module";
+            default -> "Tâche du pipeline Forge";
+        } : switch (suffix) {
+            case "resolveDependencies" -> "Resolves and downloads the module's"
+                    + " Maven dependencies";
+            case "processResources" -> "Compiles and merges the module's resources"
+                    + " (aapt2)";
+            case "generateBuildConfig" -> "Generates the module's BuildConfig class";
+            case "generateViewBinding" -> "Generates the module's view binding classes";
+            case "compileJava" -> "Compiles the module's Java sources";
+            case "compileKotlin" -> "Compiles the module's Kotlin sources";
+            case "dex" -> "Converts classes and libraries to dex";
+            case "packageApk" -> "Assembles and aligns the module's APK";
+            case "signApk" -> "Signs the module's APK (debug key, v1 + v2)";
+            case "jar" -> "Assembles the module's jar";
+            case "lint" -> "Lints the module's code";
+            case "test" -> "Runs the module's tests";
+            default -> "Forge pipeline task";
+        };
+    }
+
+    /** La description de l'agrégat {@code assemble} global. */
+    public String assembleDescription() {
+        return this == FRENCH
+                ? "Assemble les sorties de tous les modules du projet"
+                : "Assembles the outputs of every module of the project";
+    }
+
+    /** La description de l'agrégat {@code clean} global. */
+    public String cleanDescription() {
+        return this == FRENCH
+                ? "Supprime le répertoire build/ du projet (les sorties, jamais"
+                        + " les sources)"
+                : "Deletes the project's build/ directory (outputs, never sources)";
+    }
+
+    /** La description de l'agrégat {@code module:assemble}. */
+    public String moduleAssembleDescription(String module, List<String> terminals) {
+        return this == FRENCH
+                ? "Assemble les sorties du module " + module + " ("
+                        + String.join(", ", terminals) + ")"
+                : "Assembles the outputs of module " + module + " ("
+                        + String.join(", ", terminals) + ")";
+    }
+
+    /** La description de l'agrégat {@code module:clean}. */
+    public String moduleCleanDescription(String module) {
+        return this == FRENCH
+                ? "Supprime build/" + module + "/ (les sorties du module, jamais"
+                        + " les sources)"
+                : "Deletes build/" + module + "/ (the module's outputs, never"
+                        + " sources)";
+    }
+
+    /** La description de {@code build}, sans tâche de vérification. */
+    public String buildDescriptionAssembleOnly() {
+        return this == FRENCH
+                ? "Assemble les sorties du projet — aucune tâche de vérification"
+                        + " n'existe aujourd'hui : assemble seul"
+                : "Assembles the project's outputs — no verification task exists"
+                        + " today: assemble alone";
+    }
+
+    /** La description de {@code build}, avec vérifications. */
+    public String buildDescriptionWithChecks(int count) {
+        return this == FRENCH
+                ? "Assemble les sorties et exécute les " + count
+                        + " tâche(s) de vérification du projet (assemble + check)"
+                : "Assembles the outputs and runs the project's " + count
+                        + " verification task(s) (assemble + check)";
+    }
+
+    /** La description de l'agrégat {@code check}. */
+    public String checkDescription(int count) {
+        return this == FRENCH
+                ? "Exécute toutes les tâches de vérification du projet (" + count + ")"
+                : "Runs every verification task of the project (" + count + ")";
+    }
+
+    /** La description de l'agrégat {@code lint}. */
+    public String lintDescription(int count) {
+        return this == FRENCH
+                ? "Exécute toutes les tâches de lint du projet (" + count + ")"
+                : "Runs every lint task of the project (" + count + ")";
+    }
+
+    /** La description de l'agrégat {@code test}. */
+    public String testDescription(int count) {
+        return this == FRENCH
+                ? "Exécute toutes les tâches de test du projet (" + count + ")"
+                : "Runs every test task of the project (" + count + ")";
+    }
+
+    /** La progression d'une tâche d'agrégat. */
+    public String aggregateProgress(String name, int count) {
+        return this == FRENCH
+                ? name + " : " + count + " tâche(s) demandée(s)"
+                : name + ": " + count + " task(s) requested";
+    }
+
+    /** La progression d'un clean sans rien à nettoyer. */
+    public String nothingToClean(String directory) {
+        return this == FRENCH
+                ? "rien à nettoyer : " + directory + " est absent"
+                : "nothing to clean: " + directory + " is absent";
+    }
+
+    /** La progression d'un clean effectué. */
+    public String cleaned(String directory) {
+        return this == FRENCH ? "supprimé : " + directory : "deleted: " + directory;
+    }
+
+    /** Entrée d'empreinte illisible. */
+    public String fingerprintUnreadable(String task, String cause) {
+        return this == FRENCH
+                ? "Entrée illisible pour " + task + " : " + cause
+                        + " — la tâche sera ré-exécutée"
+                : "Unreadable entry for " + task + ": " + cause
+                        + " — the task will run again";
+    }
+
+    /** Sorties d'une tâche absentes. */
+    public String fingerprintOutputsMissing(String task) {
+        return this == FRENCH
+                ? "Sorties de " + task + " absentes — la tâche sera ré-exécutée"
+                : "Outputs of " + task + " missing — the task will run again";
+    }
+
+    /** Empreinte impossible. */
+    public String fingerprintImpossible(String task, String cause) {
+        return this == FRENCH
+                ? "Empreinte impossible pour " + task + " : " + cause
+                : "Fingerprinting " + task + " impossible: " + cause;
+    }
+
+    /** Enregistrement d'état corrompu (magie invalide). */
+    public String fingerprintCorrupted(String task) {
+        return this == FRENCH
+                ? "Enregistrement de " + task + " corrompu (magie invalide)"
+                        + " — ré-exécution"
+                : "State record of " + task + " corrupted (invalid magic)"
+                        + " — running again";
+    }
+
+    /** Enregistrement corrompu (longueur invalide). */
+    public String fingerprintCorruptedLength(String task) {
+        return this == FRENCH
+                ? "Enregistrement de " + task + " corrompu (longueur invalide)"
+                        + " — ré-exécution"
+                : "State record of " + task + " corrupted (invalid length)"
+                        + " — running again";
+    }
+
+    /** Enregistrement corrompu (somme invalide). */
+    public String fingerprintCorruptedDigest(String task) {
+        return this == FRENCH
+                ? "Enregistrement de " + task + " corrompu (somme invalide)"
+                        + " — ré-exécution"
+                : "State record of " + task + " corrupted (invalid digest)"
+                        + " — running again";
+    }
+
+    /** Enregistrement illisible (exception citée). */
+    public String fingerprintUnreadableRecord(String task, String type) {
+        return this == FRENCH
+                ? "Enregistrement de " + task + " illisible (" + type + ") — ré-exécution"
+                : "State record of " + task + " unreadable (" + type + ") — running again";
+    }
+
+    /** Écriture de l'état impossible. */
+    public String fingerprintUnwritable(String cause) {
+        return this == FRENCH
+                ? "Écriture de l'état de tâche impossible (" + cause
+                        + ") — le prochain build ré-exécutera"
+                : "Task state write impossible (" + cause + ") — the next build"
+                        + " will run again";
+    }
+
+    /** Enregistrement d'état d'un format inconnu. */
+    public String fingerprintUnknownFormat(String task) {
+        return this == FRENCH
+                ? "Enregistrement de " + task + " d'un format inconnu — ré-exécution"
+                : "State record of " + task + " of an unknown format — running again";
+    }
+
+    /** Aucune dépendance Maven à synchroniser (sync). */
+    public String noDependenciesToSync() {
+        return this == FRENCH
+                ? "Aucune dépendance Maven à synchroniser dans ce projet"
+                : "No Maven dependencies to sync in this project";
+    }
+
+    // ------------------------------------------------------------------
+    // Compilateur Java (ECJ) — lignes de console et échecs d'écriture.
+    // ------------------------------------------------------------------
+
+    /** Le préfixe d'une ligne d'erreur de compilation ECJ (console, DEBUG). */
+    public String ecjError() {
+        return this == FRENCH ? "erreur : " : "error: ";
+    }
+
+    /** L'absence de source, ligne de console ECJ. */
+    public String ecjNoSources() {
+        return this == FRENCH ? "aucune source à compiler" : "no sources to compile";
+    }
+
+    /** L'absence de bibliothèque de plate-forme sur ART (échec actionnable). */
+    public String ecjNoPlatformLibrary() {
+        return this == FRENCH
+                ? "aucune bibliothèque de plate-forme pour la compilation — sur"
+                        + " appareil, installez le composant platform (android.jar)"
+                        + " du moteur ou définissez forge.androidJar"
+                : "no platform library for compilation — on device, install the"
+                        + " engine's platform component (android.jar) or set"
+                        + " forge.androidJar";
+    }
+
+    /** L'échec d'écriture d'une classe compilée. */
+    public String ecjWriteImpossible() {
+        return this == FRENCH ? "écriture impossible : " : "write impossible: ";
+    }
+
+    /** Une bibliothèque du classpath illisible (diagnostic). */
+    public String ecjUnreadableLibrary(String library, String cause) {
+        return this == FRENCH
+                ? "bibliothèque illisible, ignorée : " + library + " (" + cause + ")"
+                : "unreadable library, ignored: " + library + " (" + cause + ")";
+    }
+
+    // ------------------------------------------------------------------
+    // Compilateur Kotlin (kotlinc embarqué) — maisons, plugins, gardes.
+    // ------------------------------------------------------------------
+
+    /** Le compilateur Kotlin absent du moteur (échec actionnable). */
+    public String kotlinCompilerMissing() {
+        return this == FRENCH
+                ? "compilateur Kotlin absent du moteur — installez le composant"
+                        + " kotlin-compiler (assistant du moteur) ; sur la JVM de"
+                        + " développement, il vient du classpath de test"
+                : "Kotlin compiler missing from the engine — install the"
+                        + " kotlin-compiler component (engine assistant); on the"
+                        + " development JVM, it comes from the test classpath";
+    }
+
+    /** Le composant kotlin-compiler introuvable dans le moteur installé (ART). */
+    public String kotlinCompilerComponentMissing() {
+        return this == FRENCH
+                ? "composant kotlin-compiler introuvable dans le moteur installé"
+                        + " (lib/kotlin-compiler.jar attendu) — sur ART le"
+                        + " compilateur ne peut pas s'auto-localiser depuis un jar"
+                        + " dexé ; réparez l'installation du moteur (bouton"
+                        + " Réparer de l'assistant)"
+                : "kotlin-compiler component not found in the installed engine"
+                        + " (lib/kotlin-compiler.jar expected) — on ART the compiler"
+                        + " cannot self-locate from a dexed jar; repair the engine"
+                        + " installation (assistant's Repair button)";
+    }
+
+    /** L'ombre Forge d'Unsafe inactive (garde franche). */
+    public String kotlinUnsafeShadowInactive() {
+        return this == FRENCH
+                ? "l'ombre Forge d'Unsafe (org.jetbrains.kotlin.com.intellij.util"
+                        + ".containers.Unsafe, tolérante aux API cachées d'ART)"
+                        + " n'est pas la classe chargée — engine.jar doit précéder"
+                        + " lib/kotlin-compiler.jar sur le classpath moteur ;"
+                        + " réparez l'installation du moteur (bouton Réparer de"
+                        + " l'assistant)"
+                : "the Forge Unsafe shadow (org.jetbrains.kotlin.com.intellij.util"
+                        + ".containers.Unsafe, tolerant of ART hidden APIs) is not"
+                        + " the loaded class — engine.jar must precede"
+                        + " lib/kotlin-compiler.jar on the engine classpath; repair"
+                        + " the engine installation (assistant's Repair button)";
+    }
+
+    /** La maison Kotlin et la configuration IntelliJ (console, DEBUG). */
+    public String kotlinHome(String home, String jar) {
+        return this == FRENCH
+                ? "maison Kotlin : " + home + " ; configuration IntelliJ : " + jar
+                : "Kotlin home: " + home + "; IntelliJ config: " + jar;
+    }
+
+    /** Un plugin compilateur actif (console, DEBUG). */
+    public String kotlinCompilerPlugin(String plugin) {
+        return this == FRENCH ? "plugin compilateur : " + plugin
+                : "compiler plugin: " + plugin;
+    }
+
+    /** Le compte d'arguments et la sortie de kotlinc (console, DEBUG). */
+    public String kotlincArguments(int count, String exit) {
+        return this == FRENCH
+                ? "kotlinc " + count + " argument(s), sortie : " + exit
+                : "kotlinc " + count + " argument(s), exit: " + exit;
+    }
+
+    // ------------------------------------------------------------------
+    // Erreurs graves (SevereErrorMessages) — famille réelle, conseil adapté.
+    // ------------------------------------------------------------------
+
+    /** L'en-tête d'une erreur grave (tâche, cause citée). */
+    public String severeErrorPreamble(String task, String cause) {
+        return this == FRENCH
+                ? "Erreur grave dans " + task + " (" + cause + ")"
+                : "Severe error in " + task + " (" + cause + ")";
+    }
+
+    /** L'en-tête d'une erreur grave du build entier (cause citée). */
+    public String severeErrorBuildPreamble(String buildId, String cause) {
+        return this == FRENCH
+                ? "Erreur grave dans le build " + buildId + " (" + cause + ")"
+                : "Severe error in build " + buildId + " (" + cause + ")";
+    }
+
+    /** Le conseil d'une erreur grave de mémoire. */
+    public String severeErrorOutOfMemory() {
+        return this == FRENCH
+                ? " — mémoire insuffisante : réessayez en mode basse mémoire"
+                : " — out of memory: retry in low-memory mode";
+    }
+
+    /** Le conseil d'une erreur grave de liaison (classe ou membre manquant). */
+    public String severeErrorLinkage() {
+        return this == FRENCH
+                ? " — classe ou membre manquant sur le classpath du moteur"
+                        + " (ou initialiseur statique en échec) : composant"
+                        + " probablement incomplet (réparation par l'assistant"
+                        + " d'installation) ou API de bureau absente d'ART —"
+                        + " signalez le problème avec le rapport de diagnostic"
+                : " — missing class or member on the engine classpath (or a"
+                        + " failed static initializer): probably an incomplete"
+                        + " component (repair with the installation assistant)"
+                        + " or a desktop API absent from ART — report the"
+                        + " problem with the diagnostic report";
+    }
+
+    /** Le conseil d'une erreur grave de récursion. */
+    public String severeErrorStackOverflow() {
+        return this == FRENCH
+                ? " — pile d'exécution épuisée (récursion), signalez le problème"
+                        + " avec le rapport de diagnostic"
+                : " — stack exhausted (recursion), report the problem with the"
+                        + " diagnostic report";
+    }
+
+    /** Le préfixe de la cause racine dépliée. */
+    public String severeErrorRootCausePrefix() {
+        return this == FRENCH ? " — cause racine " : " — root cause ";
+    }
+
+    /** La trame de la cause racine. */
+    public String severeErrorRaisedAt(String frame) {
+        return this == FRENCH ? " — levée à " + frame : " — raised at " + frame;
+    }
+}

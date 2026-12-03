@@ -1,8 +1,11 @@
 package jo.forge.engine.diag;
 
+import jo.forge.engine.text.Texts;
+
 /**
  * Messages honnêtes pour les erreurs graves ({@code java.lang.Error}) des tâches
- * et du moteur — correctif v0.2.6, causes racines dépliées en v0.2.19.
+ * et du moteur — correctif v0.2.6, causes racines dépliées en v0.2.19, langue
+ * du build suivie depuis le protocole 8 (v0.4.2).
  *
  * <p>Constat à l'origine : le crash d'ECJ sur ART
  * ({@code Failed resolution of: Ljavax/lang/model/SourceVersion;}) était affiché
@@ -33,17 +36,41 @@ public final class SevereErrorMessages {
      * Rédige le message d'une erreur grave pour le contexte donné (tâche ou
      * build), classée par famille réelle, cause racine dépliée.
      *
-     * @param erreur   l'erreur à décrire.
-     * @param contexte où elle s'est produite (ex. {@code core:compileJava}).
+     * @param texts   le catalogue de la langue du build (protocole 8).
+     * @param error   l'erreur à décrire.
+     * @param context où elle s'est produite (ex. {@code core:compileJava}).
      * @return le message honnête, avec le conseil adapté à la famille.
      */
-    public static String pour(Throwable error, String context) {
+    public static String messageFor(Texts texts, Throwable error, String context) {
         String cause = inHead(error);
-        String preamble = "Erreur grave dans " + context + " (" + cause + ")";
-        String root = stringCauses(error);
+        String preamble = texts.severeErrorPreamble(context, cause);
+        return messageForPreamble(texts, error, preamble);
+    }
+
+    /**
+     * Rédige le message d'une erreur grave du BUILD ENTIER (avant les tâches),
+     * classée par famille réelle, cause racine dépliée.
+     *
+     * @param texts   le catalogue de la langue du build (protocole 8).
+     * @param error   l'erreur à décrire.
+     * @param buildId l'identifiant du build en échec.
+     * @return le message honnête, avec le conseil adapté à la famille.
+     */
+    public static String messageForBuild(Texts texts, Throwable error, String buildId) {
+        String cause = inHead(error);
+        String preamble = texts.severeErrorBuildPreamble(buildId, cause);
+        return messageForPreamble(texts, error, preamble);
+    }
+
+    /**
+     * Le message complet pour un préambule déjà composé (familles réelles,
+     * cause racine dépliée).
+     */
+    private static String messageForPreamble(Texts texts, Throwable error,
+                                               String preamble) {
+        String root = stringCauses(texts, error);
         if (error instanceof OutOfMemoryError) {
-            return preamble + root + " — mémoire insuffisante :"
-                    + " réessayez en mode basse mémoire";
+            return preamble + root + texts.severeErrorOutOfMemory();
         }
         if (error instanceof LinkageError) {
             // NoClassDefFoundError, ExceptionInInitializerError,
@@ -56,15 +83,10 @@ public final class SevereErrorMessages {
             // l'explosion d'AAR ; v0.2.18 : regex compilée par ICU qui refuse
             // l'accolade orpheline qu'OpenJDK tolère). Ce n'est PAS un problème
             // de mémoire ; la cause racine dépliée dit laquelle.
-            return preamble + root + " — classe ou membre manquant sur le"
-                    + " classpath du moteur (ou initialiseur statique en échec)"
-                    + " : composant probablement incomplet (réparation par"
-                    + " l'assistant d'installation) ou API de bureau absente"
-                    + " d'ART — signalez le problème avec le rapport de diagnostic";
+            return preamble + root + texts.severeErrorLinkage();
         }
         if (error instanceof StackOverflowError) {
-            return preamble + root + " — pile d'exécution épuisée (récursion),"
-                    + " signalez le problème avec le rapport de diagnostic";
+            return preamble + root + texts.severeErrorStackOverflow();
         }
         return preamble + root;
     }
@@ -89,7 +111,7 @@ public final class SevereErrorMessages {
      * interne de plate-forme. Vide si l'erreur n'a pas de cause (le message
      * reste alors exactement celui d'avant v0.2.19).</p>
      */
-    private static String stringCauses(Throwable error) {
+    private static String stringCauses(Texts texts, Throwable error) {
         Throwable root = error.getCause();
         if (root == null && error instanceof ExceptionInInitializerError) {
             // Le porteur historique de l'exception d'initialisation (souvent
@@ -102,7 +124,7 @@ public final class SevereErrorMessages {
         if (root == null) {
             return "";
         }
-        StringBuilder text = new StringBuilder(" — cause racine ")
+        StringBuilder text = new StringBuilder(texts.severeErrorRootCausePrefix())
                 .append(root.getClass().getName());
         if (root.getMessage() != null) {
             String message = root.getMessage().strip();
@@ -113,7 +135,7 @@ public final class SevereErrorMessages {
         }
         String frame = frameEngine(root);
         if (frame != null) {
-            text.append(" — levée à ").append(frame);
+            text.append(texts.severeErrorRaisedAt(frame));
         }
         return text.toString();
     }

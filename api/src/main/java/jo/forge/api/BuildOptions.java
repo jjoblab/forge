@@ -26,6 +26,14 @@ import java.util.List;
  * ({@code core:assemble}, {@code core:clean}) ; un nom inconnu échoue
  * proprement avec la liste des tâches disponibles.</p>
  *
+ * <p>{@code language} (protocole 8) est la LANGUE des sorties du moteur — le
+ * catalogue des messages vit côté moteur (une seule console, D-21) : la
+ * coquille CHOISIT ({@code "fr"} ou {@code "en"}, comme les préférences
+ * de l'utilisateur), le moteur compose, la coquille affiche sans rien
+ * retoucher. {@code null} (la forme des coquilles anciennes) laisse le
+ * moteur suivre SON défaut de processus ({@code --lang}, {@code FORGE_LANG},
+ * puis le français historique) : aucune sortie ne change sans demande.</p>
+ *
  * @param parallelism  nombre maximal de tâches exécutées en parallèle souhaité ;
  *                     le moteur peut le plafonner selon son propre budget.
  * @param lowMemory    mode basse mémoire : tas et budgets réduits, une seule travailleuse.
@@ -41,14 +49,20 @@ import java.util.List;
  *                     ({@code app:compileJava}) ou de cycle de vie ({@code assemble},
  *                     {@code clean}, {@code build}, {@code core:assemble}) ;
  *                     {@code null} accepté pour le graphe complet.
+ * @param language     langue des sorties du moteur (protocole 8) : {@code "fr"}
+ *                     (défaut historique) ou {@code "en"} ; {@code null} accepté —
+ *                     le moteur suit alors son défaut de processus
+ *                     ({@code --lang}, {@code FORGE_LANG}, français).
  */
 public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
                            boolean verbose, long totalRamMb, String abi,
                            BuildEvent.LogEvent.LogLevel consoleLevel,
-                           List<String> tasks) {
+                           List<String> tasks,
+                           String language) {
 
     /**
-     * Construit les options avec le niveau de console et les tâches explicites.
+     * Construit les options avec le niveau de console, les tâches explicites et
+     * la langue (protocole 8 — la forme courante de la coquille de référence).
      */
     public BuildOptions {
         if (consoleLevel == null) {
@@ -57,6 +71,9 @@ public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
         // Le booléen historique suit le niveau : une seule source de vérité.
         verbose = consoleLevel == BuildEvent.LogEvent.LogLevel.DEBUG;
         tasks = tasks == null ? List.of() : List.copyOf(tasks);
+        // La langue reste TELLE QUELLE quand elle est absente (null) : c'est le
+        // moteur qui suit son défaut de processus dans ce cas — le traduire en
+        // « fr » ici volerait le choix d'un moteur lancé --lang=en.
     }
 
     /**
@@ -74,7 +91,28 @@ public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
     public BuildOptions(int parallelism, boolean lowMemory, boolean offline,
                         boolean verbose, long totalRamMb, String abi,
                         BuildEvent.LogEvent.LogLevel consoleLevel) {
-        this(parallelism, lowMemory, offline, verbose, totalRamMb, abi, consoleLevel, null);
+        this(parallelism, lowMemory, offline, verbose, totalRamMb, abi, consoleLevel,
+                null, null);
+    }
+
+    /**
+     * Construit les options avec le niveau de console et les tâches explicites
+     * (protocole 5 — la langue suit le défaut du moteur).
+     *
+     * @param parallelism parallélisme souhaité.
+     * @param lowMemory   mode basse mémoire.
+     * @param offline     mode hors ligne.
+     * @param verbose     journal détaillé demandé.
+     * @param totalRamMb  mémoire totale de l'appareil en Mo.
+     * @param abi         ABI de l'appareil.
+     * @param consoleLevel niveau de console demandé (null → LIFECYCLE).
+     * @param tasks       tâches demandées (null → graphe complet).
+     */
+    public BuildOptions(int parallelism, boolean lowMemory, boolean offline,
+                        boolean verbose, long totalRamMb, String abi,
+                        BuildEvent.LogEvent.LogLevel consoleLevel, List<String> tasks) {
+        this(parallelism, lowMemory, offline, verbose, totalRamMb, abi, consoleLevel,
+                tasks, null);
     }
 
     /**

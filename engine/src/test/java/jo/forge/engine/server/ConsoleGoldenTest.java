@@ -88,9 +88,9 @@ class ConsoleGoldenTest {
     /** Répertoire des fichiers d'or, relatif au répertoire du module. */
     private static final Path GOLDEN_DIR = Path.of("src", "test", "resources", "console");
 
-    /** La durée lisible des verdicts : elle varie d'un run à l'autre. */
-    private static final Pattern DURATION = Pattern.compile(
-            "en \\d+ ms|en \\d+ s|en \\d+ min \\d\\d s");
+    /** La durée lisible des verdicts : elle varie d'un run à l'autre (« en » français, « in » anglais). */
+    private static final java.util.regex.Pattern DURATION = java.util.regex.Pattern.compile(
+            "(?:en|in) \\d+ ms|(?:en|in) \\d+ s|(?:en|in) \\d+ min \\d\\d s");
 
     /** Le substitut d'une suite de cadres de pile (R2, normalisation). */
     private static final String CADRES = "    à <cadres>";
@@ -299,6 +299,46 @@ class ConsoleGoldenTest {
     // Fabrication des projets et transcription.
     // -----------------------------------------------------------------------
 
+    /**
+     * Réussite en ANGLAIS au niveau par défaut (protocole 8) : la langue des
+     * sorties est un ARGUMENT ({@code BuildOptions.language}) — le moteur
+     * compose sa console en anglais, la coquille n'y change RIEN. La
+     * transcription verrouille la SÉQUENCE entière : les lignes de tâches
+     * ({@code > Task}), le décompte ({@code N tasks:}) et le verdict
+     * ({@code BUILD SUCCESSFUL in …}).
+     */
+    @Test
+    @Timeout(60)
+    void successfulBuildInEnglishAtDefaultLevel() throws Exception {
+        Projects.projectTwoModules(tempDir);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, LIFECYCLE, "en");
+            assertTrue(finished(events).success());
+            assertGolden("success-en-lifecycle", events, tempDir);
+        }
+    }
+
+    /**
+     * Échec de compilation en ANGLAIS au niveau par défaut (protocole 8) :
+     * le bloc d'échec ({@code FAILURE:}, {@code * What went wrong:},
+     * {@code * Try:}) et le verdict ({@code BUILD FAILED at task …}) suivent
+     * la langue demandée, la tâche dite FAILED comprise.
+     */
+    @Test
+    @Timeout(60)
+    void compileFailureInEnglishAtDefaultLevel() throws Exception {
+        faultyProject();
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, LIFECYCLE, "en");
+            BuildEvent.BuildFinished end = finished(events);
+            assertFalse(end.success());
+            assertEquals("core:compileJava", end.failedTask());
+            assertGolden("failure-en-compilation-lifecycle", events, tempDir);
+        }
+    }
+
     /** Le projet de référence avec UNE source fautive : la compilation échoue. */
     private void faultyProject() throws IOException {
         Projects.projectTwoModules(tempDir);
@@ -340,7 +380,11 @@ class ConsoleGoldenTest {
             }
             String message = log.message().replace(root, "<projet>");
             if (message.startsWith("BUILD ")) {
-                message = DURATION.matcher(message).replaceAll("en <durée>");
+                // La durée varie d'un run à l'autre ; le mot qui la porte
+                // (« en », « in ») suit la langue de la console — il est gardé.
+                message = DURATION.matcher(message).replaceAll(match ->
+                        match.group().substring(0, match.group().indexOf(' '))
+                                + " <durée>");
             }
             if (message.startsWith("    à ")) {
                 // Pile (R2) : une suite de cadres devient UNE ligne — le texte
@@ -464,7 +508,17 @@ class ConsoleGoldenTest {
         /** Lance un build complet et lit tous ses événements jusqu'à la fin. */
         List<BuildEvent> build(Path root,
                                BuildEvent.LogEvent.LogLevel consoleLevel) throws IOException {
-            startBuild(root, consoleLevel);
+            return build(root, consoleLevel, null);
+        }
+
+        /**
+         * Lance un build complet, éventuellement dans une LANGUE donnée
+         * (protocole 8 — {@code null} : la requête ne porte pas la langue, le
+         * moteur suit son défaut de processus, français).
+         */
+        List<BuildEvent> build(Path root, BuildEvent.LogEvent.LogLevel consoleLevel,
+                               String language) throws IOException {
+            startBuild(root, consoleLevel, language);
             return drainBuildEvents();
         }
 
@@ -478,10 +532,20 @@ class ConsoleGoldenTest {
          */
         String startBuild(Path root, BuildEvent.LogEvent.LogLevel consoleLevel)
                 throws IOException {
+            return startBuild(root, consoleLevel, null);
+        }
+
+        /**
+         * Écrit {@code START_BUILD} avec la LANGUE demandée (protocole 8 —
+         * {@code null} : la charge ne porte pas le champ, un moteur plus ancien
+         * la lit absente).
+         */
+        String startBuild(Path root, BuildEvent.LogEvent.LogLevel consoleLevel,
+                          String language) throws IOException {
             String buildId = "or-" + (++correlation);
             BuildRequest request = new BuildRequest(buildId, root.toString(),
                     new BuildOptions(1, false, false, false, 4096, "x86_64",
-                            consoleLevel, List.of()));
+                            consoleLevel, List.of(), language));
             write(FrameType.START_BUILD, out ->
                     MessageIO.writeBuildRequest(out, request));
             Frame ack = nextFrame();

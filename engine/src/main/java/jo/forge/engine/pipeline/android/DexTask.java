@@ -155,8 +155,8 @@ public final class DexTask implements Task {
         for (int i = 0; i < order.size(); i++) {
             context.checkCancelled();
             Path program = order.get(i);
-            context.progress("dexage : " + (i + 1) + "/" + order.size()
-                    + " — " + program.getFileName());
+            context.progress(context.texts().dexProgress(i + 1, order.size(),
+                    program.getFileName().toString()));
             Path bucket = dexer.bucketOf(program, androidJar, context);
             if (buckets.contains(bucket)) {
                 continue; // Deux chemins vers le même artefact : un seul seau.
@@ -166,12 +166,10 @@ public final class DexTask implements Task {
                 resumes++;
             }
         }
-        context.logger().info(buckets.size() + (wayFinal
-                ? " bibliothèque(s) à assembler ("
-                : " bibliothèque(s) à fusionner (")
-                + resumes + " reprise(s) du cache de dex)");
+        context.logger().info(context.texts().dexBuckets(buckets.size(), wayFinal,
+                resumes));
         dexer.merge(buckets, directoryDex(), androidJar, context);
-        context.logger().info("dex produit : " + directoryDex());
+        context.logger().info(context.texts().dexProduced(directoryDex().toString()));
     }
 
     /**
@@ -211,7 +209,8 @@ public final class DexTask implements Task {
         } catch (IOException stepAtomic) {
             Files.move(temporary, jar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
-        context.logger().debug("classes emballées pour d8 : " + jar.getFileName());
+        context.logger().debug(context.texts().classesPackagedForD8(
+                jar.getFileName().toString()));
         return jar;
     }
 

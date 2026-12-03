@@ -111,10 +111,10 @@ public final class CompileTestJavaTask implements Task {
         sources.sort(Path::compareTo);
         if (sources.isEmpty()) {
             Files.createDirectories(directoryExited());
-            context.logger().info("aucune source de test Java — rien à compiler");
+            context.logger().info(context.texts().noTestJavaSources());
             return;
         }
-        context.logger().debug(sources.size() + " fichiers de test à compiler");
+        context.logger().debug(context.texts().testJavaSourcesCount(sources.size()));
         List<Path> classpath = new ArrayList<>(classpathDirs);
         classpath.add(layout.classesDir(module.name()));
         // v0.4.2 : le Java de test voit les classes Kotlin de test (même
@@ -126,14 +126,15 @@ public final class CompileTestJavaTask implements Task {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFileTest));
         }
         EcjCompiler.CompileResult result = EcjCompiler.compile(sources, classpath,
-                platform, directoryExited(), module.javaRelease(), context.diagnostics());
+                platform, directoryExited(), module.javaRelease(),
+                context.diagnostics(), context.texts());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }
         context.checkCancelled();
         if (!result.success()) {
-            throw new IllegalStateException("échec de compilation des tests de "
-                    + module.name() + " : voir les diagnostics");
+            throw new IllegalStateException(context.texts()
+                    .testCompileFailed(module.name()));
         }
     }
 

@@ -77,9 +77,8 @@ public final class GenerateBuildConfigTask implements Task {
         Path pkg = exited.resolve(facet.namespace().replace('.', '/'));
         Files.createDirectories(pkg);
         Files.writeString(pkg.resolve("BuildConfig.java"), source());
-        context.logger().info("BuildConfig généré -> "
-                + facet.namespace() + ".BuildConfig ("
-                + (fieldComptage()) + " champ(s))");
+        context.logger().info(context.texts().buildConfigGenerated(facet.namespace(),
+                fieldComptage()));
     }
 
     /** Le nombre de champs de la classe (journal). */
