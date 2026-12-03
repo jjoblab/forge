@@ -96,9 +96,62 @@ public final class ConsoleDeBuild {
     }
 
     /**
+     * Compose la ligne de DÉMARRAGE d'une tâche (R4, écart §7.2) :
+     * {@code > Tâche app:compileJava}.
+     *
+     * <p>Niveau INFO : au niveau par défaut, seule l'issue s'affiche (comme les
+     * consoles classiques — la sortie visible ne change pas) ; le journal de
+     * trace, lui, reçoit le démarrage — un build exporté dit CE QUI TOURNAIT au
+     * moment d'un échec ou d'un blocage, pas seulement ce qui est passé (une
+     * tâche longue ou plantée restait invisible du journal : sa ligne ne
+     * venait qu'à l'issue, jamais atteinte).</p>
+     *
+     * @param tâche l'événement d'état de la tâche (démarrage).
+     * @return la ligne de démarrage.
+     */
+    public String ligneDémarrageTâche(BuildEvent.TaskStateEvent tâche) {
+        return "> Tâche " + tâche.taskName();
+    }
+
+    /**
+     * Compose le bloc d'échec à la Gradle (R4, écart §7.2) : CE QUI S'EST PASSÉ,
+     * puis ESSAYEZ — l'équivalent du « What went wrong / Try » de la console
+     * de référence, composé par le moteur comme le reste de la console. Le
+     * verdict clôt le bloc.
+     *
+     * @param fin l'événement de fin (échec, jamais une réussite ni une annulation).
+     * @param diagnosticsParSévérité nombre de diagnostics par sévérité du build.
+     * @return les lignes du bloc, dans l'ordre d'affichage.
+     */
+    public java.util.List<String> blocÉchec(BuildEvent.BuildFinished fin,
+                                             java.util.Map<String, Long> diagnosticsParSévérité) {
+        java.util.List<String> lignes = new java.util.ArrayList<>();
+        long erreurs = diagnosticsParSévérité.getOrDefault("ERROR", 0L);
+        long avertissements = diagnosticsParSévérité.getOrDefault("WARNING", 0L);
+        if (fin.failedTask() != null) {
+            lignes.add("ÉCHEC : le build a échoué à la tâche " + fin.failedTask() + ".");
+            StringBuilder passé = new StringBuilder("* Ce qui s'est passé : tâche "
+                    + fin.failedTask());
+            if (erreurs > 0 || avertissements > 0) {
+                passé.append(" — ").append(erreurs).append(erreurs > 1 ? " erreurs" : " erreur")
+                        .append(", ").append(avertissements)
+                        .append(avertissements > 1 ? " avertissements" : " avertissement");
+            }
+            lignes.add(passé.toString());
+        } else {
+            lignes.add("ÉCHEC : le build a échoué avant toute tâche.");
+            lignes.add("* Ce qui s'est passé : " + fin.message());
+        }
+        lignes.add("* Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) "
+                + "pour la pile — la trace complète reste dans .forge/traces/");
+        return lignes;
+    }
+
+    /**
      * Compose le verdict final du build (R3, constat L-4) : la nature de la fin
      * vient des champs TYPÉS — jamais d'une recherche de « annulé » dans le
      * message — et le message ne répète plus le verdict qu'il accompagne.
+     * Le bloc d'échec (R4) le précède ; ce verdict reste la DERNIÈRE ligne.
      *
      * @param fin l'événement de fin (toujours le dernier du build).
      * @return la ligne de verdict.

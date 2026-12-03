@@ -19,6 +19,54 @@ class ConsoleDeBuildTest {
         return new BuildEvent.TaskStateEvent("b1", 1, "app:compileJava", état, 120);
     }
 
+    /**
+     * R4 (écart §7.2) : la ligne de DÉMARRAGE existe au niveau INFO — la sortie
+     * visible au niveau par défaut ne change pas (l'issue seule), mais le
+     * journal exporté sait ce qui tournait.
+     */
+    @Test
+    void ligneDeDémarrageDeTâche() {
+        ConsoleDeBuild console = new ConsoleDeBuild(null);
+        assertEquals("> Tâche app:compileJava",
+                console.ligneDémarrageTâche(tâche(BuildEvent.TaskState.STARTED)));
+        assertNull(console.ligneTâche(tâche(BuildEvent.TaskState.STARTED)),
+                "aucune ligne d'issue au démarrage (l'issue seul s'affiche)");
+    }
+
+    /**
+     * R4 (écart §7.2) : l'échec affiche un bloc « ÉCHEC / ce qui s'est passé /
+     * essayez » à la Gradle, composé par le moteur — l'équivalent du
+     * « What went wrong / Try ».
+     */
+    @Test
+    void blocÉchecÀLaGradle() {
+        ConsoleDeBuild console = new ConsoleDeBuild(null);
+        java.util.List<String> bloc = console.blocÉchec(
+                new BuildEvent.BuildFinished("b1", 1, false, "app:compileJava", 740,
+                        "3 tâches : 1 exécutée, 1 à jour, 1 échouée", false),
+                java.util.Map.of("ERROR", 3L, "WARNING", 1L));
+        assertEquals("ÉCHEC : le build a échoué à la tâche app:compileJava.",
+                bloc.get(0));
+        assertEquals("* Ce qui s'est passé : tâche app:compileJava — 3 erreurs, 1 avertissement",
+                bloc.get(1));
+        assertTrue(bloc.get(2).startsWith("* Essayez : relancer en mode détaillé"),
+                "la ligne « essayez » clôt le bloc : " + bloc.get(2));
+        assertEquals(3, bloc.size(), "trois lignes, pas de bavardage : " + bloc);
+    }
+
+    /** R4 : l'échec AVANT toute tâche explique son message dans le bloc. */
+    @Test
+    void blocÉchecAvantTouteTâche() {
+        ConsoleDeBuild console = new ConsoleDeBuild(null);
+        java.util.List<String> bloc = console.blocÉchec(
+                new BuildEvent.BuildFinished("b1", 1, false, null, 300,
+                        "Projet illisible : aucun forge.json", false),
+                java.util.Map.of());
+        assertEquals("ÉCHEC : le build a échoué avant toute tâche.", bloc.get(0));
+        assertEquals("* Ce qui s'est passé : Projet illisible : aucun forge.json",
+                bloc.get(1));
+    }
+
     @Test
     void lignesDeTâchesCommeLesConsolesClassiques() {
         ConsoleDeBuild console = new ConsoleDeBuild(null);
