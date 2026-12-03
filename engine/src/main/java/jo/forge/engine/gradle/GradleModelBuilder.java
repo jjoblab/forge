@@ -1,0 +1,961 @@
+package jo.forge.engine.gradle;
+
+import jo.forge.engine.model.AndroidFacet;
+import jo.forge.engine.model.DependencyScope;
+import jo.forge.engine.model.ForgeModel;
+import jo.forge.engine.model.ForgeModule;
+import jo.forge.engine.model.ModelException;
+import jo.forge.engine.model.ModuleDependency;
+import jo.forge.engine.model.ModuleType;
+import jo.forge.engine.pipeline.ProjectLayout;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Constructeur du modèle Forge depuis les arbres de scripts Gradle (lot L1)
+ * — le remplacement des regex ligne à ligne de l'import d'origine.
+ *
+ * <p>Politique d'erreur (rapport §6.4) — TROIS périmètres, jamais une perte
+ * silencieuse :</p>
+ * <ul>
+ *   <li><b>Lu</b> : {@code include}, blocs {@code plugins} ({@code id},
+ *       {@code kotlin("android")}), {@code repositories} ({@code google()},
+ *       {@code mavenCentral()}), {@code dependencies} (coordonnées
+ *       {@code 'g:a:v'}, {@code ("g:a:v")}, {@code group:/name:/version:},
+ *       {@code project(':x')}), bloc {@code android} (namespace, defaultConfig,
+ *       buildFeatures, buildConfigField, manifestPlaceholders, compileOptions,
+ *       java), dépôts de {@code dependencyResolutionManagement} ;</li>
+ *   <li><b>Hors périmètre documenté</b> (silencieux, jamais un avertissement —
+ *       la matrice de support du rapport dit pourquoi) : {@code group},
+ *       {@code version}, {@code publishing}, {@code tasks.*},
+ *       {@code configurations}, {@code buildscript}, {@code subprojects},
+ *       {@code buildTypes}, {@code productFlavors}, {@code signingConfigs}
+ *       (au lot L3), {@code ext}/{@code val} (au lot L2),
+ *       {@code pluginManagement}, les mots-clés du langage ({@code as},
+ *       {@code if} évalué jamais — signalés, eux)… ;</li>
+ *   <li><b>Signalé</b> : tout le reste — chaque entrée du rapport porte
+ *       {@code fichier:ligne:colonne} (ImportReport) : dépendances de test
+ *       (source set {@code test} au lot L3), alias et catalogue de versions
+ *       (lot L2), BOM, versions interpolées, dépôts personnalisés, conditions
+ *       et boucles (jamais évaluées, décision D-24).</li>
+ * </ul>
+ */
+public final class GradleModelBuilder {
+
+    /** Dépôt Maven Central (URL stable). */
+    private static final String MAVEN_CENTRAL = "https://repo.maven.apache.org/maven2";
+
+    /** Dépôt Google Maven. */
+    private static final String GOOGLE_MAVEN = "https://dl.google.com/dl/android/maven2";
+
+    /** Noms des scripts de réglages, par ordre de préférence. */
+    private static final String[] SETTINGS_FILES = {"settings.gradle", "settings.gradle.kts"};
+
+    /** Portées de dépendance comprises (les mêmes que le modèle Forge). */
+    private static final Set<String> SCOPES = Set.of("implementation", "api",
+            "compileOnly", "runtimeOnly");
+
+    /** Blocs du script de MODULE hors périmètre documenté (silencieux). */
+    private static final Set<String> MODULE_BLOCKS_OUT_OF_SCOPE = Set.of(
+            "group", "version", "publishing", "tasks", "configurations", "buildscript",
+            "allprojects", "subprojects", "repositoriesMode", "wrapper",
+            "useDependencyLocking", "dependencyLocking", "beforeEvaluate",
+            "afterEvaluate", "evaluationDependsOn", "apply", "description",
+            "println", "print", "ext", "extra", "java", "plugins");
+
+    /** Préfixes hors périmètre documenté (tâches, ensembles de sources…). */
+    private static final List<String> OUT_OF_SCOPE_PREFIXES = List.of(
+            "tasks.", "rootProject.", "sourceSets.", "ext.", "project.");
+
+    /** Blocs du bloc ANDROID hors périmètre documenté (silencieux, L3 pour la plupart). */
+    private static final Set<String> ANDROID_BLOCKS_OUT_OF_SCOPE = Set.of(
+            "buildTypes", "productFlavors", "signingConfigs", "sourceSets", "splits",
+            "externalNativeBuild", "testOptions", "lint", "lintOptions", "dexOptions",
+            "packaging", "packagingOptions", "installationOptions", "adbOptions",
+            "androidResources", "buildOutputs", "composeOptions", "viewBinding");
+
+    /** Mots-clés du langage : bruit d'expression, jamais des constructions Gradle. */
+    private static final Set<String> LANGUAGE_KEYWORDS = Set.of(
+            "as", "is", "in", "new", "instanceof", "assert", "return", "throw",
+            "import", "package", "static", "final", "public", "private", "protected",
+            "override", "open", "lateinit", "by", "get", "set", "else", "try",
+            "catch", "finally");
+
+    /** Constructions de contrôle : JAMAIS évaluées (D-24) — signalées localisées. */
+    private static final Set<String> CONTROL_CONSTRUCTS = Set.of(
+            "if", "for", "while", "switch", "when", "try");
+
+    private final Path root;
+    private final ImportReport report = new ImportReport();
+    private final Set<String> repositories = new LinkedHashSet<>();
+
+    private GradleModelBuilder(Path root) {
+        this.root = root;
+    }
+
+    /**
+     * Prépare le constructeur pour une racine de projet Gradle.
+     *
+     * @param projectRoot la racine (contient {@code settings.gradle[.kts]}).
+     * @return le constructeur.
+     */
+    public static GradleModelBuilder on(Path projectRoot) {
+        return new GradleModelBuilder(projectRoot);
+    }
+
+    /**
+     * Le rapport d'import (entrées localisées).
+     *
+     * @return le rapport.
+     */
+    public ImportReport report() {
+        return report;
+    }
+
+    /**
+     * Construit le modèle : réglages, build racine, scripts des modules.
+     *
+     * @return le modèle validé.
+     * @throws ModelException sans réglages, sans module inclus, ou modèle invalide.
+     */
+    public ForgeModel build() {
+        Path settings = firstExisting(root, SETTINGS_FILES);
+        if (settings == null) {
+            throw new ModelException("Aucun settings.gradle dans " + root
+                    + " : ce n'est pas un projet Gradle");
+        }
+        List<GradleScriptParser.Node> settingsNodes = parseScript(settings, null);
+        Set<String> moduleNames = new LinkedHashSet<>();
+        for (GradleScriptParser.Node node : settingsNodes) {
+            if (node instanceof GradleScriptParser.Call call && call.name().equals("include")) {
+                for (GradleScriptParser.Arg arg : call.args()) {
+                    if (arg instanceof GradleScriptParser.StringArg inclusion) {
+                        moduleNames.add(stripColon(inclusion.value()));
+                    } else {
+                        report.warn(settingsName(settings), call.line(), call.column(),
+                                "include non compris, ignoré : " + render(arg));
+                    }
+                }
+                continue;
+            }
+            visitSettingsStatement(settings, settingsName(settings), node);
+        }
+        if (moduleNames.isEmpty()) {
+            throw new ModelException("settings.gradle n'inclut aucun module");
+        }
+
+        // Dépôts du build racine (réplique de la sémantique de repli de Gradle).
+        Path rootBuild = firstExisting(root, "build.gradle", "build.gradle.kts");
+        if (rootBuild != null) {
+            String rootName = scriptName(rootBuild);
+            for (GradleScriptParser.Node node : parseScript(rootBuild, null)) {
+                if (node instanceof GradleScriptParser.Block block
+                        && block.name().equals("repositories")) {
+                    readRepositories(block, rootName);
+                } else {
+                    visitOutOfScopeStatement(node, rootName);
+                }
+            }
+        }
+
+        List<ForgeModule> modules = new ArrayList<>();
+        for (String name : moduleNames) {
+            modules.add(readModule(name));
+        }
+        return new ForgeModel(ForgeModel.CURRENT_MODEL_VERSION,
+                new ArrayList<>(repositories), modules);
+    }
+
+    // ---- Réglages -------------------------------------------------------------
+
+    /** Un statement du settings : include est traité ailleurs, le reste est trié. */
+    private void visitSettingsStatement(Path settings, String fileName,
+                                        GradleScriptParser.Node node) {
+        if (node instanceof GradleScriptParser.Block block) {
+            if (block.name().equals("dependencyResolutionManagement")) {
+                // F-4 : les dépôts de la forme Gradle 7+ ; repositoriesMode et le
+                // reste restent hors périmètre (documentés).
+                for (GradleScriptParser.Node child : block.children()) {
+                    if (child instanceof GradleScriptParser.Block repositories
+                            && repositories.name().equals("repositories")) {
+                        readRepositories(repositories, fileName);
+                    } else {
+                        visitOutOfScopeStatement(child, fileName);
+                    }
+                }
+                return;
+            }
+            if (block.name().equals("pluginManagement")) {
+                // Dépôts de PLUGINS, jamais résolus par Forge : hors périmètre.
+                report.info(fileName, block.line(), block.column(),
+                        "pluginManagement ignoré (dépôts de plugins hors périmètre)");
+                return;
+            }
+        }
+        visitOutOfScopeStatement(node, fileName);
+    }
+
+    // ---- Modules ---------------------------------------------------------------
+
+    /** Lit le script d'un module (répertoire traduit du nom Gradle, F-5). */
+    private ForgeModule readModule(String name) {
+        Path script = firstExisting(root.resolve(ProjectLayout.toModuleDirectory(name)),
+                "build.gradle", "build.gradle.kts");
+        if (script == null) {
+            report.warn(name, 0, 0,
+                    "module " + name + " : aucun build.gradle, module java-library "
+                            + "vide supposé");
+            return new ForgeModule(name, ModuleType.JAVA_LIBRARY,
+                    ForgeModule.DEFAULT_JAVA_RELEASE,
+                    List.of("src/main/java"), List.of("src/main/resources"),
+                    List.of(), java.util.Optional.empty());
+        }
+        String fileName = scriptName(script);
+        List<GradleScriptParser.Node> nodes = parseScript(script, name);
+        Set<String> plugins = new LinkedHashSet<>();
+        List<ModuleDependency> dependencies = new ArrayList<>();
+        // Plusieurs blocs android { } dans un même script (réels : le dépôt
+        // Forge en a trois) : Gradle les FUSIONNE — l'import fait pareil.
+        List<GradleScriptParser.Block> androidBlocks = new ArrayList<>();
+        int javaRelease = ForgeModule.DEFAULT_JAVA_RELEASE;
+        for (GradleScriptParser.Node node : nodes) {
+            if (node instanceof GradleScriptParser.Block block) {
+                switch (block.name()) {
+                    case "plugins" -> plugins.addAll(readPlugins(block, fileName));
+                    case "repositories" -> readRepositories(block, fileName);
+                    case "dependencies" -> dependencies.addAll(readDependencies(block,
+                            fileName));
+                    case "android" -> androidBlocks.add(block);
+                    case "java", "compileOptions" -> javaRelease = readCompatibilityBlock(
+                            javaRelease, block, fileName);
+                    default -> visitOutOfScopeStatement(node, fileName);
+                }
+                continue;
+            }
+            if (node instanceof GradleScriptParser.Call call
+                    && call.name().equals("repositories")) {
+                readRepositoriesCall(call, fileName);
+                continue;
+            }
+            visitOutOfScopeStatement(node, fileName);
+        }
+        String language = ForgeModule.LANGUAGE_JAVA;
+        for (String plugin : plugins) {
+            if (plugin.startsWith("org.jetbrains.kotlin.multiplatform")) {
+                report.warn(fileName, 0, 0,
+                        "module " + name + " : Kotlin Multiplatform non livré — import "
+                                + "best-effort comme un module Kotlin (ensembles de "
+                                + "sources non reconnus)");
+                language = ForgeModule.LANGUAGE_KOTLIN;
+            } else if (plugin.startsWith("org.jetbrains.kotlin.")) {
+                language = ForgeModule.LANGUAGE_KOTLIN;
+            }
+        }
+        if (plugins.contains("com.android.application")
+                || plugins.contains("com.android.library")) {
+            AndroidFacet android = androidBlocks.isEmpty() ? null
+                    : readAndroidFacet(androidBlocks, fileName, name);
+            return androidModule(name, plugins.contains("com.android.application"),
+                    language, javaRelease, dependencies, android, script, fileName);
+        }
+        return new ForgeModule(name, ModuleType.JAVA_LIBRARY, javaRelease,
+                List.of("src/main/java"), List.of("src/main/resources"),
+                dependencies, java.util.Optional.empty(), language);
+    }
+
+    /** Les plugins déclarés : id('x'), id("x"), alias(libs.plugins.x), kotlin("android"). */
+    private Set<String> readPlugins(GradleScriptParser.Block block, String fileName) {
+        Set<String> plugins = new LinkedHashSet<>();
+        for (GradleScriptParser.Node child : block.children()) {
+            if (child instanceof GradleScriptParser.Call call) {
+                if (call.name().equals("id") && !call.args().isEmpty()
+                        && call.args().get(0) instanceof GradleScriptParser.StringArg id) {
+                    plugins.add(id.value());
+                    continue;
+                }
+                // kotlin("android") ≡ id("org.jetbrains.kotlin.android").
+                if (call.name().equals("kotlin") && !call.args().isEmpty()
+                        && call.args().get(0) instanceof GradleScriptParser.StringArg cible) {
+                    plugins.add("org.jetbrains.kotlin." + cible.value());
+                    continue;
+                }
+                if (call.name().equals("alias")) {
+                    report.warn(fileName, call.line(), call.column(),
+                            "alias non résolu (catalogue de versions au lot L2) : "
+                                    + render(child));
+                    continue;
+                }
+            }
+            report.warn(fileName, childLine(child), childColumn(child),
+                    "plugin non reconnu, ignoré : " + render(child));
+        }
+        return plugins;
+    }
+
+    /** Les dépôts : google() et mavenCentral() sont importés, le reste signalé. */
+    private void readRepositories(GradleScriptParser.Block block, String fileName) {
+        for (GradleScriptParser.Node child : block.children()) {
+            if (child instanceof GradleScriptParser.Call call) {
+                if (call.name().equals("google") && call.args().isEmpty()) {
+                    repositories.add(GOOGLE_MAVEN);
+                    continue;
+                }
+                if (call.name().equals("mavenCentral") && call.args().isEmpty()) {
+                    repositories.add(MAVEN_CENTRAL);
+                    continue;
+                }
+                if (call.name().equals("mavenLocal")) {
+                    report.warn(fileName, call.line(), call.column(),
+                            "mavenLocal non importé (le moteur a sa réplique locale)");
+                    continue;
+                }
+            }
+            if (child instanceof GradleScriptParser.Block blockMaven
+                    && (blockMaven.name().equals("maven") || blockMaven.name().equals("ivy"))) {
+                String url = findUrl(blockMaven);
+                report.warn(fileName, blockMaven.line(), blockMaven.column(),
+                        "dépôt " + blockMaven.name() + " non reconnu, ignoré"
+                                + (url == null ? "" : " (URL " + url + ")")
+                                + " : dépôts personnalisés hors périmètre");
+                continue;
+            }
+            report.warn(fileName, childLine(child), childColumn(child),
+                    "dépôt non reconnu, ignoré : " + render(child));
+        }
+    }
+
+    /** Dépôts sans bloc : repositories google() d'une seule ligne. */
+    private void readRepositoriesCall(GradleScriptParser.Call call, String fileName) {
+        report.warn(fileName, call.line(), call.column(),
+                "dépôt non reconnu, ignoré : " + render(call));
+    }
+
+    /** Cherche un {@code url '…'} dans un bloc de dépôt (pour le message). */
+    private static String findUrl(GradleScriptParser.Block block) {
+        for (GradleScriptParser.Node child : block.children()) {
+            if (child instanceof GradleScriptParser.Assign assign
+                    && assign.key().equals("url")
+                    && assign.value() instanceof GradleScriptParser.StringArg url) {
+                return url.value();
+            }
+            if (child instanceof GradleScriptParser.Call call && call.name().equals("url")
+                    && !call.args().isEmpty()
+                    && call.args().get(0) instanceof GradleScriptParser.StringArg url) {
+                return url.value();
+            }
+        }
+        return null;
+    }
+
+    /** Les dépendances d'un module : enfants DIRECTS du bloc dependencies. */
+    private List<ModuleDependency> readDependencies(GradleScriptParser.Block block,
+                                                    String fileName) {
+        List<ModuleDependency> dependencies = new ArrayList<>();
+        for (GradleScriptParser.Node child : block.children()) {
+            if (child instanceof GradleScriptParser.Call call) {
+                if (SCOPES.contains(call.name())) {
+                    ModuleDependency dependency = readDependency(call, fileName);
+                    if (dependency != null) {
+                        dependencies.add(dependency);
+                    }
+                    continue;
+                }
+                // testImplementation, testApi, testCompileOnly, testRuntimeOnly,
+                // kapt*, ksp*, annotationProcessor, configurations propres…
+                report.warn(fileName, call.line(), call.column(),
+                        "dépendance non reconnue, ignorée : " + render(child));
+                continue;
+            }
+            if (child instanceof GradleScriptParser.Block sousBloc) {
+                report.warn(fileName, sousBloc.line(), sousBloc.column(),
+                        "sous-bloc non importé : " + sousBloc.name());
+                continue;
+            }
+            if (child instanceof GradleScriptParser.Unknown) {
+                continue; // déjà signalé par l'analyseur, localisé
+            }
+            report.warn(fileName, childLine(child), childColumn(child),
+                    "dépendance non reconnue, ignorée : " + render(child));
+        }
+        return dependencies;
+    }
+
+    /** Une dépendance : 'g:a:v', ("g:a:v"), group:/name:/version:, project(':x'), cartes. */
+    private ModuleDependency readDependency(GradleScriptParser.Call call, String fileName) {
+        DependencyScope scope = switch (call.name()) {
+            case "api" -> DependencyScope.API;
+            case "compileOnly" -> DependencyScope.COMPILE_ONLY;
+            case "runtimeOnly" -> DependencyScope.RUNTIME_ONLY;
+            default -> DependencyScope.IMPLEMENTATION;
+        };
+        if (call.args().isEmpty()) {
+            report.warn(fileName, call.line(), call.column(),
+                    "dépendance sans argument, ignorée : " + render(call));
+            return null;
+        }
+        GradleScriptParser.Arg arg = call.args().get(0);
+        if (arg instanceof GradleScriptParser.StringArg coordonnée) {
+            return mavenOrWarn(coordonnée.value(), scope, call, fileName);
+        }
+        if (arg instanceof GradleScriptParser.CallArg nested) {
+            if (nested.name().equals("project") && !nested.args().isEmpty()
+                    && nested.args().get(0) instanceof GradleScriptParser.StringArg cible) {
+                return new ModuleDependency.ProjectDependency(stripColon(cible.value()),
+                        scope);
+            }
+            if (nested.name().equals("platform") || nested.name().equals("enforcedPlatform")) {
+                report.warn(fileName, call.line(), call.column(),
+                        "BOM non importé (contraintes d'alignement à venir) : "
+                                + render(call));
+                return null;
+            }
+        }
+        if (arg instanceof GradleScriptParser.MapArg named) {
+            String group = stringValue(named.entries().get("group"));
+            String name = stringValue(named.entries().get("name"));
+            String version = stringValue(named.entries().get("version"));
+            if (group != null && name != null && version != null) {
+                return mavenOrWarn(group + ":" + name + ":" + version, scope, call, fileName);
+            }
+        }
+        if (arg instanceof GradleScriptParser.IdentArg ident
+                && ident.name().startsWith("libs.")) {
+            report.warn(fileName, call.line(), call.column(),
+                    "dépendance par catalogue non résolue (lot L2) : " + render(call));
+            return null;
+        }
+        report.warn(fileName, call.line(), call.column(),
+                "dépendance non reconnue, ignorée : " + render(call));
+        return null;
+    }
+
+    /** Une coordonnée 'g:a:v' : importée ; interpolée, elle passe AVEC un avertissement. */
+    private ModuleDependency mavenOrWarn(String coordinate, DependencyScope scope,
+                                         GradleScriptParser.Call call, String fileName) {
+        String[] parts = coordinate.split(":");
+        if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank()
+                || parts[2].isBlank()) {
+            report.warn(fileName, call.line(), call.column(),
+                    "dépendance non reconnue, ignorée : " + render(call));
+            return null;
+        }
+        if (parts[2].contains("$")) {
+            report.warn(fileName, call.line(), call.column(),
+                    "version interpolée non résolue (" + parts[2] + ") — déclarez la"
+                            + " valeur dans gradle.properties, ext ou le catalogue de"
+                            + " versions ; la coordonnée passe telle quelle");
+        }
+        return new ModuleDependency.MavenDependency(parts[0], parts[1], parts[2], scope);
+    }
+
+    // ---- Android ---------------------------------------------------------------
+
+    /**
+     * Lit la facette Android des blocs android (plusieurs blocs = fusion,
+     * comme Gradle ; sous-blocs connus lus à plat).
+     */
+    private AndroidFacet readAndroidFacet(List<GradleScriptParser.Block> blocks,
+                                          String fileName, String moduleName) {
+        Map<String, String> strings = new LinkedHashMap<>();
+        Map<String, Integer> numbers = new LinkedHashMap<>();
+        Map<String, Boolean> features = new LinkedHashMap<>();
+        List<AndroidFacet.BuildConfigField> fields = new ArrayList<>();
+        Map<String, String> placeholders = new LinkedHashMap<>();
+        int javaRelease = ForgeModule.DEFAULT_JAVA_RELEASE;
+        for (GradleScriptParser.Block block : blocks) {
+            for (GradleScriptParser.Node child : block.children()) {
+                javaRelease = readAndroidStatement(child, fileName, moduleName, strings,
+                        numbers, features, fields, placeholders, javaRelease);
+            }
+        }
+        int minSdk = firstNumber(numbers, 28, "minSdk", "minSdkVersion");
+        int targetSdk = firstNumber(numbers,
+                firstNumber(numbers, 34, "compileSdk", "compileSdkVersion"),
+                "targetSdk", "targetSdkVersion");
+        String namespace = strings.get("namespace");
+        if (namespace == null) {
+            namespace = strings.get("applicationId");
+        }
+        if (namespace == null) {
+            namespace = "import." + moduleName.replace(':', '.');
+        }
+        int versionCode = firstNumber(numbers, AndroidFacet.VERSION_CODE_DÉFAUT,
+                "versionCode");
+        String versionName = strings.getOrDefault("versionName",
+                AndroidFacet.VERSION_NOM_DÉFAUT);
+        return new AndroidFacet("src/main/AndroidManifest.xml",
+                List.of("src/main/res"), List.of("src/main/assets"), minSdk,
+                targetSdk, strings.get("applicationId"), namespace, versionCode,
+                versionName,
+                new AndroidFacet.BuildFeatures(
+                        features.getOrDefault("buildConfig", false),
+                        features.getOrDefault("viewBinding", false)),
+                fields, placeholders);
+    }
+
+    /**
+     * Un statement du bloc android (récursif pour les sous-blocs lus :
+     * defaultConfig, buildFeatures, compileOptions) — les autres sous-blocs
+     * sont hors périmètre documenté, silencieux.
+     */
+    private int readAndroidStatement(GradleScriptParser.Node node, String fileName,
+                                     String moduleName, Map<String, String> strings,
+                                     Map<String, Integer> numbers,
+                                     Map<String, Boolean> features,
+                                     List<AndroidFacet.BuildConfigField> fields,
+                                     Map<String, String> placeholders, int javaRelease) {
+        if (node instanceof GradleScriptParser.Block block) {
+            switch (block.name()) {
+                case "defaultConfig", "buildFeatures" -> {
+                    for (GradleScriptParser.Node child : block.children()) {
+                        readAndroidStatement(child, fileName, moduleName, strings,
+                                numbers, features, fields, placeholders, javaRelease);
+                    }
+                    return javaRelease;
+                }
+                case "compileOptions" -> {
+                    for (GradleScriptParser.Node child : block.children()) {
+                        javaRelease = readCompatibility(child, javaRelease);
+                    }
+                    return javaRelease;
+                }
+                default -> {
+                    if (ANDROID_BLOCKS_OUT_OF_SCOPE.contains(block.name())
+                            || LANGUAGE_KEYWORDS.contains(block.name())) {
+                        report.info(fileName, block.line(), block.column(),
+                                "bloc android « " + block.name() + " » hors périmètre"
+                                        + " (documenté), ignoré");
+                        return javaRelease;
+                    }
+                    if (CONTROL_CONSTRUCTS.contains(block.name())) {
+                        report.warn(fileName, block.line(), block.column(),
+                                "condition jamais évaluée (import statique, D-24) : "
+                                        + block.name());
+                        return javaRelease;
+                    }
+                    report.warn(fileName, block.line(), block.column(),
+                            "construction non comprise dans android, ignorée : "
+                                    + block.name());
+                    return javaRelease;
+                }
+            }
+        }
+        String name = statementName(node);
+        if (name == null) {
+            if (node instanceof GradleScriptParser.Unknown) {
+                return javaRelease; // déjà localisé par l'analyseur
+            }
+            return javaRelease;
+        }
+        if (LANGUAGE_KEYWORDS.contains(name) || CONTROL_CONSTRUCTS.contains(name)) {
+            report.info(fileName, statementLine(node), statementColumn(node),
+                    "expression du langage ignorée : " + name);
+            return javaRelease;
+        }
+        List<GradleScriptParser.Arg> args = statementArgs(node);
+        switch (name) {
+            case "namespace", "applicationId", "versionName", "applicationIdSuffix" -> {
+                String value = firstString(args);
+                if (value != null) {
+                    strings.putIfAbsent(name, value);
+                }
+                return javaRelease;
+            }
+            case "minSdk", "minSdkVersion", "targetSdk", "targetSdkVersion", "compileSdk",
+                    "compileSdkVersion", "versionCode" -> {
+                Integer value = firstNumber(args);
+                if (value != null) {
+                    numbers.putIfAbsent(name, value);
+                }
+                return javaRelease;
+            }
+            case "viewBinding", "buildConfig" -> {
+                Boolean value = firstBoolean(args);
+                if (value != null) {
+                    features.putIfAbsent(name, value);
+                }
+                return javaRelease;
+            }
+            case "buildConfigField" -> {
+                if (args.size() >= 3) {
+                    String type = stringValue(args.get(0));
+                    String fieldName = stringValue(args.get(1));
+                    String value = stringValue(args.get(2));
+                    if (type != null && fieldName != null && value != null) {
+                        fields.add(new AndroidFacet.BuildConfigField(type, fieldName,
+                                value));
+                    } else {
+                        report.warn(fileName, statementLine(node), statementColumn(node),
+                                "buildConfigField non reconnu : " + render(node));
+                    }
+                }
+                return javaRelease;
+            }
+            case "manifestPlaceholders" -> {
+                if (args.size() == 1
+                        && args.get(0) instanceof GradleScriptParser.MapArg map) {
+                    for (Map.Entry<String, GradleScriptParser.Arg> entry
+                            : map.entries().entrySet()) {
+                        String value = stringValue(entry.getValue());
+                        if (value != null) {
+                            placeholders.putIfAbsent(entry.getKey(), value);
+                        } else {
+                            report.warn(fileName, statementLine(node),
+                                    statementColumn(node),
+                                    "entrée manifestPlaceholders non reconnue : "
+                                            + entry.getKey());
+                        }
+                    }
+                } else {
+                    report.warn(fileName, statementLine(node), statementColumn(node),
+                            "manifestPlaceholders multi-lignes non reconnu — "
+                                    + "déclarez-les dans forge.json");
+                }
+                return javaRelease;
+            }
+            default -> {
+                report.warn(fileName, statementLine(node), statementColumn(node),
+                        "construction non comprise dans android, ignorée : "
+                                + render(node));
+                return javaRelease;
+            }
+        }
+    }
+
+    /** compileOptions/java : sourceCompatibility — JavaVersion.VERSION_17, "17", '1.8'. */
+    private int readCompatibility(GradleScriptParser.Node node, int current) {
+        String name = statementName(node);
+        if (!"sourceCompatibility".equals(name)) {
+            return current;
+        }
+        List<GradleScriptParser.Arg> args = statementArgs(node);
+        if (args.isEmpty()) {
+            return current;
+        }
+        GradleScriptParser.Arg arg = args.get(0);
+        String raw = null;
+        if (arg instanceof GradleScriptParser.IdentArg ident) {
+            raw = ident.name();
+            if (raw.startsWith("JavaVersion.")) {
+                raw = raw.substring("JavaVersion.".length());
+            }
+            if (raw.startsWith("VERSION_")) {
+                raw = raw.substring("VERSION_".length());
+            }
+        } else if (arg instanceof GradleScriptParser.StringArg chaîne) {
+            raw = chaîne.value();
+        }
+        if (raw == null) {
+            return current;
+        }
+        raw = raw.replace('.', '_');
+        if (raw.startsWith("1_")) {
+            raw = raw.substring(2);
+        }
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException pasUnNiveau) {
+            return current;
+        }
+    }
+
+    /**
+     * Le niveau Java d'un bloc compileOptions/java de module
+     * (sourceCompatibility, comme les deux DSL l'écrivent, imbriqué ou pas).
+     */
+    private int readCompatibilityBlock(int current, GradleScriptParser.Block block,
+                                       String fileName) {
+        int release = current;
+        for (GradleScriptParser.Node child : block.children()) {
+            release = readCompatibility(child, release);
+        }
+        report.info(fileName, block.line(), block.column(),
+                "bloc " + block.name() + "{} lu pour sourceCompatibility, le reste"
+                        + " hors périmètre");
+        return release;
+    }
+
+    /** Le module Android : facette obligatoire, message clair si absente. */
+    private ForgeModule androidModule(String name, boolean application, String language,
+                                      int javaRelease, List<ModuleDependency> dependencies,
+                                      AndroidFacet android, Path script, String fileName) {
+        if (android == null) {
+            throw new ModelException("module " + name + " : ni namespace ni "
+                    + "applicationId dans le bloc android — précisez-en un pour "
+                    + "l'import (le modèle Forge l'exige)");
+        }
+        if (android.namespace().startsWith("import.") && application
+                && android.namespace().equals("import." + name.replace(':', '.'))) {
+            // Un namespace par défaut ne suffit pas à une application : le message
+            // reste honnête (le modèle exige un namespace réel).
+            throw new ModelException("module " + name + " : ni namespace ni "
+                    + "applicationId dans le bloc android — précisez-en un pour "
+                    + "l'import (le modèle Forge l'exige)");
+        }
+        List<String> sources = ForgeModule.LANGUAGE_KOTLIN.equals(language)
+                ? List.of("src/main/kotlin", "src/main/java")
+                : List.of("src/main/java");
+        return new ForgeModule(name,
+                application ? ModuleType.APPLICATION : ModuleType.ANDROID_LIBRARY,
+                javaRelease, sources, List.of("src/main/resources"),
+                dependencies, java.util.Optional.of(android), language);
+    }
+
+    // ---- Tri des statements hors périmètre ------------------------------------
+
+    /**
+     * Un statement de haut niveau : connu-hors-périmètre (silencieux, documenté),
+     * mot-clé du langage (silencieux), contrôle (jamais évalué, signalé),
+     * sinon signalé localisé.
+     */
+    private void visitOutOfScopeStatement(GradleScriptParser.Node node, String fileName) {
+        String name = statementName(node);
+        if (name != null) {
+            if (MODULE_BLOCKS_OUT_OF_SCOPE.contains(name)
+                    || OUT_OF_SCOPE_PREFIXES.stream().anyMatch(name::startsWith)) {
+                report.info(fileName, statementLine(node), statementColumn(node),
+                        "construction hors périmètre (documentée), ignorée : " + name);
+                return;
+            }
+            if (LANGUAGE_KEYWORDS.contains(name)) {
+                report.info(fileName, statementLine(node), statementColumn(node),
+                        "expression du langage ignorée : " + name);
+                return;
+            }
+            if (CONTROL_CONSTRUCTS.contains(name)) {
+                report.warn(fileName, statementLine(node), statementColumn(node),
+                        "condition ou boucle jamais évaluée (import statique, D-24) : "
+                                + name);
+                return;
+            }
+        }
+        if (node instanceof GradleScriptParser.Assign assign
+                && assign.declaration() != null) {
+            // def/val/var : une valeur locale — le lot L2 les résoud.
+            report.info(fileName, assign.line(), assign.column(),
+                    "valeur locale « " + assign.key() + " » lue au lot L2 (ext/val)");
+            return;
+        }
+        if (node instanceof GradleScriptParser.Unknown) {
+            return; // déjà signalé par l'analyseur, localisé
+        }
+        report.warn(fileName, statementLine(node), statementColumn(node),
+                "construction non comprise, ignorée : " + render(node));
+    }
+
+    // ---- Utilitaires -----------------------------------------------------------
+
+    /** Analyse un script (tolérant) ; les erreurs lexicales partent au rapport. */
+    private List<GradleScriptParser.Node> parseScript(Path script, String moduleName) {
+        String source;
+        try {
+            source = Files.readString(script);
+        } catch (IOException e) {
+            throw new ModelException("Lecture impossible de " + script + " : "
+                    + e.getMessage(), e);
+        }
+        return GradleScriptParser.parse(source, scriptName(script), report);
+    }
+
+    /** Nom de fichier relatif à la racine du projet (messages actionnables). */
+    private String scriptName(Path script) {
+        return moduleNameAwareName(root, script);
+    }
+
+    private String settingsName(Path settings) {
+        return settings.getFileName().toString();
+    }
+
+    private static String moduleNameAwareName(Path root, Path script) {
+        try {
+            return root.relativize(script).toString().replace('\\', '/');
+        } catch (IllegalArgumentException horsRacine) {
+            return script.getFileName().toString();
+        }
+    }
+
+    private static Path firstExisting(Path directory, String... names) {
+        for (String name : names) {
+            Path candidate = directory.resolve(name);
+            if (Files.isRegularFile(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /** Ôte les deux-points de tête d'un chemin Gradle (:app → app). */
+    private static String stripColon(String name) {
+        return name.startsWith(":") ? name.substring(1) : name;
+    }
+
+    private static int childLine(GradleScriptParser.Node node) {
+        return node instanceof GradleScriptParser.Block b ? b.line()
+                : node instanceof GradleScriptParser.Call c ? c.line()
+                : node instanceof GradleScriptParser.Assign a ? a.line()
+                : node instanceof GradleScriptParser.Unknown u ? u.line() : 0;
+    }
+
+    private static int childColumn(GradleScriptParser.Node node) {
+        return node instanceof GradleScriptParser.Block b ? b.column()
+                : node instanceof GradleScriptParser.Call c ? c.column()
+                : node instanceof GradleScriptParser.Assign a ? a.column()
+                : node instanceof GradleScriptParser.Unknown u ? u.column() : 0;
+    }
+
+    private static int statementLine(GradleScriptParser.Node node) {
+        return childLine(node);
+    }
+
+    private static int statementColumn(GradleScriptParser.Node node) {
+        return childColumn(node);
+    }
+
+    /** Le nom d'un statement (appel, bloc, affectation), sinon null. */
+    private static String statementName(GradleScriptParser.Node node) {
+        if (node instanceof GradleScriptParser.Call call) {
+            return call.name();
+        }
+        if (node instanceof GradleScriptParser.Block block) {
+            return block.name();
+        }
+        if (node instanceof GradleScriptParser.Assign assign) {
+            return assign.key();
+        }
+        return null;
+    }
+
+    /** Les arguments d'un statement — une affectation porte sa valeur unique. */
+    private static List<GradleScriptParser.Arg> statementArgs(GradleScriptParser.Node node) {
+        if (node instanceof GradleScriptParser.Call call) {
+            return call.args();
+        }
+        if (node instanceof GradleScriptParser.Block block) {
+            return block.args();
+        }
+        if (node instanceof GradleScriptParser.Assign assign) {
+            return List.of(assign.value());
+        }
+        return List.of();
+    }
+
+    private static String stringValue(GradleScriptParser.Arg arg) {
+        return arg instanceof GradleScriptParser.StringArg s ? s.value() : null;
+    }
+
+    private static String firstString(List<GradleScriptParser.Arg> args) {
+        for (GradleScriptParser.Arg arg : args) {
+            String value = stringValue(arg);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static Integer firstNumber(List<GradleScriptParser.Arg> args) {
+        for (GradleScriptParser.Arg arg : args) {
+            if (arg instanceof GradleScriptParser.NumberArg nombre) {
+                try {
+                    return (int) Double.parseDouble(nombre.raw());
+                } catch (NumberFormatException pasUnNiveau) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Boolean firstBoolean(List<GradleScriptParser.Arg> args) {
+        for (GradleScriptParser.Arg arg : args) {
+            if (arg instanceof GradleScriptParser.IdentArg ident) {
+                if (ident.name().equals("true")) {
+                    return true;
+                }
+                if (ident.name().equals("false")) {
+                    return false;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int firstNumber(Map<String, Integer> numbers, int défaut,
+                                   String... keys) {
+        for (String key : keys) {
+            Integer value = numbers.get(key);
+            if (value != null) {
+                return value;
+            }
+        }
+        return défaut;
+    }
+
+    /** Rendu compact d'un nœud pour les messages (jamais le JSON, juste lisible). */
+    private static String render(GradleScriptParser.Node node) {
+        if (node instanceof GradleScriptParser.Call call) {
+            return call.name() + renderArgs(call.args());
+        }
+        if (node instanceof GradleScriptParser.Block block) {
+            return block.name() + renderArgs(block.args()) + " { … }";
+        }
+        if (node instanceof GradleScriptParser.Assign assign) {
+            return assign.key() + " = " + renderArg(assign.value());
+        }
+        return node.toString();
+    }
+
+    private static String render(GradleScriptParser.Arg arg) {
+        return renderArg(arg);
+    }
+
+    private static String renderArg(GradleScriptParser.Arg arg) {
+        if (arg instanceof GradleScriptParser.StringArg s) {
+            return "'" + s.value() + "'";
+        }
+        if (arg instanceof GradleScriptParser.NumberArg n) {
+            return n.raw();
+        }
+        if (arg instanceof GradleScriptParser.IdentArg i) {
+            return i.name();
+        }
+        if (arg instanceof GradleScriptParser.CallArg c) {
+            return c.name() + renderArgs(c.args());
+        }
+        if (arg instanceof GradleScriptParser.ListArg l) {
+            return renderArgs(l.items());
+        }
+        if (arg instanceof GradleScriptParser.MapArg m) {
+            StringBuilder texte = new StringBuilder("[");
+            boolean premier = true;
+            for (Map.Entry<String, GradleScriptParser.Arg> entry : m.entries().entrySet()) {
+                if (!premier) {
+                    texte.append(", ");
+                }
+                premier = false;
+                texte.append(entry.getKey()).append(": ").append(renderArg(entry.getValue()));
+            }
+            return texte.append("]").toString();
+        }
+        return arg.toString();
+    }
+
+    private static String renderArgs(List<GradleScriptParser.Arg> args) {
+        StringBuilder texte = new StringBuilder("(");
+        for (int i = 0; i < args.size(); i++) {
+            if (i > 0) {
+                texte.append(", ");
+            }
+            texte.append(renderArg(args.get(i)));
+        }
+        return texte.append(")").toString();
+    }
+}

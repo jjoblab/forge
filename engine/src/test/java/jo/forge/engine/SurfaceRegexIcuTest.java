@@ -54,7 +54,13 @@ class SurfaceRegexIcuTest {
             "engine", "api", "json", "client");
 
     /** Plancher de sites audités : si le scanneur ne trouve plus rien, la garde doit crier. */
-    private static final int SITES_MINIMAUX = 15;
+    /**
+     * Lot L1 : l'import Gradle a perdu ses regex (l'analyseur lexical et
+     * syntaxique les remplacent) — le plancher suit le nombre de sites
+     * RÉELS, il n'est qu'une garde contre un remaniement qui casserait le
+     * scanneur (plus bas que 8 : inquiétant, plus haut : rien à corriger).
+     */
+    private static final int SITES_MINIMAUX = 8;
 
     @Test
     void lesRegexDuMoteurSontCompatiblesIcu() throws IOException {
