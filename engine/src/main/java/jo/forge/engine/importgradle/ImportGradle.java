@@ -7,6 +7,7 @@ import jo.forge.engine.model.ForgeModule;
 import jo.forge.engine.model.ModelException;
 import jo.forge.engine.model.ModuleDependency;
 import jo.forge.engine.model.ModuleType;
+import jo.forge.engine.pipeline.ProjectLayout;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -21,13 +22,34 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Import STATIQUE de scripts Gradle (Groovy DSL) vers le modèle déclaratif
- * {@code forge.json} (étape 13, optionnelle).
+ * Import STATIQUE de scripts Gradle (Groovy DSL et KTS) vers le modèle déclaratif
+ * {@code forge.json} (étape 13, branche L0 : branchée au moteur via
+ * {@code ProjectModelLoader}).
  *
  * <p>Principe : aucun code Gradle n'est évalué — les constructions usuelles sont
  * reconnues par motif, tout le reste est ignoré avec un avertissement. C'est la
  * limite assumée de l'import statique (le moteur de référence fait pareil, et
  * exécuter du Groovy arbitraire serait un risque d'exécution de code).</p>
+ *
+ * <p>Correctifs L0 (constats F-1, F-2, F-4, F-5, F-8 du rapport d'analyse) :</p>
+ * <ul>
+ *   <li><b>F-1</b> — les formes parenthésées du KTS sont reconnues :
+ *       {@code id("com.android.application")}, {@code implementation("g:a:v")},
+ *       {@code implementation(project(":x"))} comme leurs formes Groovy ;</li>
+ *   <li><b>F-2</b> — le découpage en segments suit l'état des chaînes et des
+ *       commentaires : une accolade DANS une interpolation {@code "${v}"} ne ferme
+ *       plus le bloc {@code dependencies} (les dépendances suivantes ne
+ *       disparaissent plus) ;</li>
+ *   <li><b>F-4</b> — les dépôts de {@code dependencyResolutionManagement} du
+ *       {@code settings.gradle} sont lus (la forme Gradle 7+) ; {@code pluginManagement}
+ *       reste hors périmètre (dépôts de PLUGINS, jamais résolus par Forge) ;</li>
+ *   <li><b>F-5</b> — un {@code include} multi-lignes (parenthèses ou virgules en
+ *       continuation) est réuni en un segment, et un module imbriqué
+ *       {@code :libs:core} vit dans le répertoire {@code libs/core} (le nom Gradle
+ *       reste la clé du modèle, {@code ProjectLayout} traduit) ;</li>
+ *   <li><b>F-8</b> — les commentaires {@code //} et {@code /* *&#47;} sont retirés
+ *       AVANT l'analyse : plus aucun avertissement parasite sur du commentaire.</li>
+ * </ul>
  *
  * <p>Reconnu : {@code include} du {@code settings.gradle} ; blocs
  * <code>plugins</code> ({@code java-library}, {@code com.android.application},
@@ -42,11 +64,13 @@ import java.util.regex.Pattern;
  * {@code buildConfigField}, {@code manifestPlaceholders} sur une ligne) ;
  * {@code buildFeatures} ({@code viewBinding}/{@code buildConfig}, v0.2.18) ;
  * {@code compileOptions.sourceCompatibility} (→ niveau Java du module, v0.2.18).
- * Les propriétés de projet ({@code VERSION_XX}) et l'interpolation ne sont PAS
- * résolues : un identifiant à la place d'une chaîne littérale est ignoré avec
- * avertissement.</p>
+ * Les interpolations {@code ${v}} ne sont pas résolues (lot L2) : la dépendance
+ * reste dans le modèle AVEC un avertissement — jamais une disparation silencieuse.</p>
  */
 public final class ImportGradle {
+
+    /** Segments structurels d'un bloc (accolades) : jamais du contenu. */
+    private static final Set<String> STRUCTURAL = Set.of("{", "}");
 
     /** Dépôt Maven Central (URL stable). */
     private static final String MAVEN_CENTRAL = "https://repo.maven.apache.org/maven2";
@@ -58,21 +82,22 @@ public final class ImportGradle {
     private static final Pattern INCLUSION = Pattern.compile(
             "['\"]:([^'\"]+)['\"]");
 
-    /** Dépendance en notation chaîne : implementation 'g:a:v'. */
+    /** Dépendance en notation chaîne : implementation 'g:a:v' / implementation("g:a:v"). */
     private static final Pattern DÉPENDANCE_CHAÎNE = Pattern.compile(
-            "^\\s*(implementation|api|compileOnly|runtimeOnly)\\s+['\"]([^'\"]+)['\"].*$");
+            "^\\s*(implementation|api|compileOnly|runtimeOnly)\\s*\\(?\\s*['\"]([^'\"]+)['\"].*$");
 
-    /** Dépendance de projet : implementation project(':x'). */
+    /** Dépendance de projet : implementation project(':x') / implementation(project(":x")). */
     private static final Pattern DÉPENDANCE_PROJET = Pattern.compile(
-            "^\\s*(implementation|api|compileOnly|runtimeOnly)\\s+project\\(['\"]?:?([^'\"\\s]+)['\"]\\).*$");
+            "^\\s*(implementation|api|compileOnly|runtimeOnly)\\s*\\(?\\s*project\\s*\\("
+            + "\\s*['\"]?:?([^'\"\\s]+)['\"]\\s*\\).*$");
 
     /** Appel de dépôt : google() / mavenCentral(). */
     private static final Pattern DÉPÔT = Pattern.compile(
             "^\\s*(google|mavenCentral)\\s*\\(\\s*\\)\\s*$");
 
-    /** Plugin : id 'x' / id "x" (ligne). */
+    /** Plugin : id 'x' / id "x" / id("x") version "1.0" (Groovy et KTS). */
     private static final Pattern PLUGIN = Pattern.compile(
-            "^\\s*id\\s+['\"]([^'\"]+)['\"].*$");
+            "^\\s*id\\s*\\(?\\s*['\"]([^'\"]+)['\"].*$");
 
     /** Affectation simple : clef 'valeur' / clef "valeur" (sans typage). */
     private static final Pattern AFFECTATION_CHAÎNE = Pattern.compile(
@@ -107,6 +132,10 @@ public final class ImportGradle {
     private static final Pattern COMPATIBILITÉ_SOURCE_QUOTÉE = Pattern.compile(
             "^\\s*sourceCompatibility\\s*[=]?\\s*['\"]([0-9._]+)['\"]\\s*$");
 
+    /** Marque d'interpolation dans une coordonnée : ${v} ou $v (résolution au lot L2). */
+    private static final Pattern INTERPOLATION = Pattern.compile(
+            "\\$\\{[^\\}]*\\}|\\$[A-Za-z][A-Za-z0-9_]*");
+
     private final List<String> avertissements = new ArrayList<>();
 
     private ImportGradle() {
@@ -122,17 +151,6 @@ public final class ImportGradle {
     public static ForgeModel importer(Path racineGradle) {
         ImportGradle importateur = new ImportGradle();
         return importateur.lire(racineGradle);
-    }
-
-    /**
-     * Avertissements du dernier import (constructions ignorées).
-     *
-     * @return les avertissements, éventuellement vide.
-     */
-    public static List<String> derniersAvertissements() {
-        // Les avertissements vivent avec l'instance d'import : l'appelant les obtient
-        // via importerAverti ; cette méthode documente l'existence du canal.
-        return List.of();
     }
 
     /**
@@ -157,10 +175,11 @@ public final class ImportGradle {
             throw new ModelException("Aucun settings.gradle dans " + racine
                     + " : ce n'est pas un projet Gradle");
         }
+        List<String> segmentsRéglages = segments(réglages);
         Set<String> nomsModules = new LinkedHashSet<>();
-        for (String ligne : lignes(réglages)) {
-            if (ligne.trim().startsWith("include")) {
-                Matcher inclusion = INCLUSION.matcher(ligne);
+        for (String segment : segmentsRéglages) {
+            if (segment.startsWith("include")) {
+                Matcher inclusion = INCLUSION.matcher(segment);
                 while (inclusion.find()) {
                     nomsModules.add(inclusion.group(1));
                 }
@@ -170,12 +189,17 @@ public final class ImportGradle {
             throw new ModelException("settings.gradle n'inclut aucun module");
         }
 
-        // Dépôts : ceux du build racine s'appliquent à tous (réplique de la
-        // sémantique Gradle par défaut des projets non configurés autrement).
+        // Dépôts (F-4) : dependencyResolutionManagement du settings.gradle (la
+        // forme Gradle 7+), puis ceux du build racine, puis ceux des modules —
+        // chacun complète la sémantique de repli de Gradle. pluginManagement
+        // reste hors périmètre : ses dépôts servent aux PLUGINS, jamais résolus
+        // par le moteur.
         Set<String> dépôts = new LinkedHashSet<>();
+        dépôts.addAll(dépôtsDe(blockSegments(segmentsRéglages,
+                "dependencyResolutionManagement", false)));
         Path buildRacine = premierExistant(racine, "build.gradle", "build.gradle.kts");
         if (buildRacine != null) {
-            dépôts.addAll(dépôtsDe(lignes(buildRacine)));
+            dépôts.addAll(dépôtsDe(segments(buildRacine)));
         }
 
         List<ForgeModule> modules = new ArrayList<>();
@@ -187,8 +211,10 @@ public final class ImportGradle {
     }
 
     private ForgeModule lireModule(Path racine, String nom, Set<String> dépôts) {
-        Path script = premierExistant(racine.resolve(nom), "build.gradle",
-                "build.gradle.kts");
+        // F-5 : le nom Gradle d'un module imbriqué (« :libs:core ») désigne le
+        // répertoire traduit (« libs/core ») — le nom reste la clé du modèle.
+        Path répertoire = racine.resolve(ProjectLayout.toModuleDirectory(nom));
+        Path script = premierExistant(répertoire, "build.gradle", "build.gradle.kts");
         if (script == null) {
             avertissements.add("module " + nom + " : aucun build.gradle, module "
                     + "java-library vide supposé");
@@ -198,10 +224,10 @@ public final class ImportGradle {
                     java.util.List.of("src/main/resources"),
                     List.of(), java.util.Optional.empty());
         }
-        List<String> lignes = lignes(script);
-        Set<String> plugins = pluginsDe(lignes);
-        dépôts.addAll(dépôtsDe(lignes));
-        List<ModuleDependency> dépendances = dépendancesDe(nom, lignes);
+        List<String> segments = segments(script);
+        Set<String> plugins = pluginsDe(segments);
+        dépôts.addAll(dépôtsDe(segments));
+        List<ModuleDependency> dépendances = dépendancesDe(nom, segments);
         // Langage : un plugin Kotlin importe le module comme Kotlin (le plugin
         // multiplateforme reste une évolution — import best-effort avec
         // avertissement).
@@ -216,11 +242,11 @@ public final class ImportGradle {
                 langage = ForgeModule.LANGUAGE_KOTLIN;
             }
         }
-        int niveauJava = niveauJavaDe(nom, lignes);
+        int niveauJava = niveauJavaDe(segments);
 
         if (plugins.contains("com.android.application")
                 || plugins.contains("com.android.library")) {
-            return moduleAndroid(nom, lignes, dépendances,
+            return moduleAndroid(nom, segments, dépendances,
                     plugins.contains("com.android.application"), langage, niveauJava);
         }
         return new ForgeModule(nom, ModuleType.JAVA_LIBRARY, niveauJava,
@@ -229,21 +255,28 @@ public final class ImportGradle {
                 dépendances, java.util.Optional.empty(), langage);
     }
 
-    private ForgeModule moduleAndroid(String nom, List<String> lignes,
+    private ForgeModule moduleAndroid(String nom, List<String> segments,
             List<ModuleDependency> dépendances, boolean application, String langage,
             int niveauJava) {
+        // Le bloc android (y compris ses sous-blocs defaultConfig, buildFeatures,
+        // compileOptions…) est extrait par profondeur — les affectations reconnues
+        // s'y lisent, imbriquées ou pas.
+        List<String> blocAndroid = blockSegments(segments, "android", false);
         Map<String, String> chaînes = new LinkedHashMap<>();
         Map<String, Integer> nombres = new LinkedHashMap<>();
-        for (String ligne : lignes) {
-            Matcher chaîne = AFFECTATION_CHAÎNE.matcher(ligne);
+        for (String segment : blocAndroid) {
+            if (STRUCTURAL.contains(segment)) {
+                continue;
+            }
+            Matcher chaîne = AFFECTATION_CHAÎNE.matcher(segment);
             if (chaîne.matches()) {
                 chaînes.putIfAbsent(chaîne.group(1), chaîne.group(2));
             }
-            Matcher chaîneVersion = AFFECTATION_VERSION_NOM.matcher(ligne);
+            Matcher chaîneVersion = AFFECTATION_VERSION_NOM.matcher(segment);
             if (chaîneVersion.matches()) {
                 chaînes.putIfAbsent(chaîneVersion.group(1), chaîneVersion.group(2));
             }
-            Matcher nombre = AFFECTATION_NOMBRE.matcher(ligne);
+            Matcher nombre = AFFECTATION_NOMBRE.matcher(segment);
             if (nombre.matches()) {
                 nombres.putIfAbsent(nombre.group(1), Integer.parseInt(nombre.group(2)));
             }
@@ -262,15 +295,18 @@ public final class ImportGradle {
                     + "l'import (le modèle Forge l'exige)");
         }
         if (namespace == null) {
-            namespace = "import." + nom;
+            namespace = "import." + nom.replace(':', '.');
         }
         // Génération de code et constantes de build (v0.2.18 — sémantique AGP).
         boolean buildConfig = false;
         boolean viewBinding = false;
         List<AndroidFacet.BuildConfigField> champs = new ArrayList<>();
         Map<String, String> marqueurs = new LinkedHashMap<>();
-        for (String ligne : lignes) {
-            Matcher fonctionnalité = FONCTIONNALITÉ_BUILD.matcher(ligne);
+        for (String segment : blocAndroid) {
+            if (STRUCTURAL.contains(segment)) {
+                continue;
+            }
+            Matcher fonctionnalité = FONCTIONNALITÉ_BUILD.matcher(segment);
             if (fonctionnalité.matches()) {
                 boolean valeur = "true".equals(fonctionnalité.group(2));
                 if ("viewBinding".equals(fonctionnalité.group(1))) {
@@ -280,7 +316,7 @@ public final class ImportGradle {
                 }
                 continue;
             }
-            Matcher champ = CHAMP_BUILD_CONFIG.matcher(ligne);
+            Matcher champ = CHAMP_BUILD_CONFIG.matcher(segment);
             if (champ.matches()) {
                 try {
                     champs.add(new AndroidFacet.BuildConfigField(champ.group(1),
@@ -291,13 +327,12 @@ public final class ImportGradle {
                 }
                 continue;
             }
-            Matcher marqueursLigne = MARQUEURS_MANIFESTE.matcher(ligne);
+            Matcher marqueursLigne = MARQUEURS_MANIFESTE.matcher(segment);
             if (marqueursLigne.matches()) {
                 marqueurs.putAll(cartographieSimple(marqueursLigne.group(1)));
                 continue;
             }
-            if (ligne.contains("manifestPlaceholders")
-                    && !ligne.trim().startsWith("//")) {
+            if (segment.contains("manifestPlaceholders")) {
                 avertissements.add("module " + nom + " : manifestPlaceholders "
                         + "multi-lignes non reconnu — déclarez-les dans forge.json");
             }
@@ -349,13 +384,13 @@ public final class ImportGradle {
      * Le niveau Java du module : {@code compileOptions.sourceCompatibility}
      * ({@code JavaVersion.VERSION_17} ou "1.8" quotée) — défaut 17 sinon.
      */
-    private int niveauJavaDe(String nom, List<String> lignes) {
-        for (String ligne : lignes) {
-            Matcher version = COMPATIBILITÉ_SOURCE.matcher(ligne);
+    private int niveauJavaDe(List<String> segments) {
+        for (String segment : segments) {
+            Matcher version = COMPATIBILITÉ_SOURCE.matcher(segment);
             if (version.matches()) {
                 return niveauDepuisVersion(version.group(1));
             }
-            Matcher quotée = COMPATIBILITÉ_SOURCE_QUOTÉE.matcher(ligne);
+            Matcher quotée = COMPATIBILITÉ_SOURCE_QUOTÉE.matcher(segment);
             if (quotée.matches()) {
                 return niveauDepuisVersion(quotée.group(1).replace('.', '_'));
             }
@@ -386,7 +421,7 @@ public final class ImportGradle {
                 continue;
             }
             Matcher entrée = java.util.regex.Pattern.compile(
-                    "^\\s*([^:,]+?)\\s*:\\s*['\"]([^'\"]*)['\"]\\s*$")
+                            "^\\s*([^:,]+?)\\s*:\\s*['\"]([^'\"]*)['\"]\\s*$")
                     .matcher(paire);
             if (entrée.matches()) {
                 carte.put(entrée.group(1), entrée.group(2));
@@ -398,82 +433,75 @@ public final class ImportGradle {
         return carte;
     }
 
-    private Set<String> dépôtsDe(List<String> lignes) {
+    private Set<String> dépôtsDe(List<String> segments) {
         Set<String> dépôts = new LinkedHashSet<>();
-        boolean dansDépôts = false;
-        for (String ligne : lignes) {
-            String nettoyée = ligne.trim();
-            if (nettoyée.startsWith("repositories")) {
-                dansDépôts = true;
-            } else if (dansDépôts && nettoyée.equals("}")) {
-                dansDépôts = false;
-            } else if (dansDépôts) {
-                Matcher dépôt = DÉPÔT.matcher(ligne);
-                if (dépôt.matches()) {
-                    if ("google".equals(dépôt.group(1))) {
-                        dépôts.add(GOOGLE_MAVEN);
-                    } else {
-                        dépôts.add(MAVEN_CENTRAL);
-                    }
-                } else if (!nettoyée.isEmpty() && !nettoyée.equals("{")) {
-                    avertissements.add("dépôt non reconnu, ignoré : " + nettoyée);
+        for (String segment : blockSegments(segments, "repositories", false)) {
+            if (STRUCTURAL.contains(segment)) {
+                continue;
+            }
+            Matcher dépôt = DÉPÔT.matcher(segment);
+            if (dépôt.matches()) {
+                if ("google".equals(dépôt.group(1))) {
+                    dépôts.add(GOOGLE_MAVEN);
+                } else {
+                    dépôts.add(MAVEN_CENTRAL);
                 }
+            } else {
+                avertissements.add("dépôt non reconnu, ignoré : " + segment);
             }
         }
         return dépôts;
     }
 
-    private Set<String> pluginsDe(List<String> lignes) {
+    private Set<String> pluginsDe(List<String> segments) {
         Set<String> plugins = new LinkedHashSet<>();
-        boolean dansPlugins = false;
-        for (String ligne : lignes) {
-            String nettoyée = ligne.trim();
-            if (nettoyée.startsWith("plugins")) {
-                dansPlugins = true;
-            } else if (dansPlugins && nettoyée.equals("}")) {
-                dansPlugins = false;
-            } else if (dansPlugins) {
-                Matcher plugin = PLUGIN.matcher(ligne);
-                if (plugin.matches()) {
-                    plugins.add(plugin.group(1));
-                } else if (!nettoyée.isEmpty() && !nettoyée.equals("{")
-                        && !nettoyée.startsWith("id(")) {
-                    avertissements.add("plugin non reconnu, ignoré : " + nettoyée);
-                }
+        for (String segment : blockSegments(segments, "plugins", false)) {
+            if (STRUCTURAL.contains(segment)) {
+                continue;
+            }
+            Matcher plugin = PLUGIN.matcher(segment);
+            if (plugin.matches()) {
+                plugins.add(plugin.group(1));
+            } else {
+                avertissements.add("plugin non reconnu, ignoré : " + segment);
             }
         }
         return plugins;
     }
 
-    private List<ModuleDependency> dépendancesDe(String nom, List<String> lignes) {
+    private List<ModuleDependency> dépendancesDe(String nom, List<String> segments) {
         List<ModuleDependency> dépendances = new ArrayList<>();
-        boolean dansDépendances = false;
-        for (String ligne : lignes) {
-            String nettoyée = ligne.trim();
-            if (nettoyée.startsWith("dependencies")) {
-                dansDépendances = true;
-            } else if (dansDépendances && nettoyée.equals("}")) {
-                dansDépendances = false;
-            } else if (dansDépendances && !nettoyée.isEmpty() && !nettoyée.equals("{")) {
-                ModuleDependency dépendance = lireDépendance(ligne);
-                if (dépendance != null) {
-                    dépendances.add(dépendance);
-                } else if (!nettoyée.startsWith("//")) {
-                    avertissements.add("module " + nom + " : dépendance non reconnue, "
-                            + "ignorée : " + nettoyée);
+        // Enfants DIRECTS seulement : les dépendances d'un sous-bloc (constraints,
+        // …) ne deviennent pas des dépendances du module — elles sont signalées.
+        for (String segment : blockSegments(segments, "dependencies", true)) {
+            if (STRUCTURAL.contains(segment)) {
+                continue;
+            }
+            ModuleDependency dépendance = lireDépendance(segment);
+            if (dépendance != null) {
+                if (dépendance instanceof ModuleDependency.MavenDependency maven
+                        && INTERPOLATION.matcher(maven.version()).find()) {
+                    avertissements.add("module " + nom + " : version interpolée non"
+                            + " résolue (" + maven.version() + ") — déclarez la valeur"
+                            + " dans gradle.properties, ext ou le catalogue de"
+                            + " versions ; la coordonnée passe telle quelle");
                 }
+                dépendances.add(dépendance);
+            } else {
+                avertissements.add("module " + nom + " : dépendance non reconnue, "
+                        + "ignorée : " + segment);
             }
         }
         return dépendances;
     }
 
-    private ModuleDependency lireDépendance(String ligne) {
-        Matcher projet = DÉPENDANCE_PROJET.matcher(ligne);
+    private ModuleDependency lireDépendance(String segment) {
+        Matcher projet = DÉPENDANCE_PROJET.matcher(segment);
         if (projet.matches()) {
             return new ModuleDependency.ProjectDependency(projet.group(2),
                     portée(projet.group(1)));
         }
-        Matcher chaîne = DÉPENDANCE_CHAÎNE.matcher(ligne);
+        Matcher chaîne = DÉPENDANCE_CHAÎNE.matcher(segment);
         if (chaîne.matches()) {
             String[] parties = chaîne.group(2).split(":");
             if (parties.length == 3) {
@@ -514,23 +542,206 @@ public final class ImportGradle {
         return null;
     }
 
-    private static List<String> lignes(Path fichier) {
+    /**
+     * Normalise un script en SEGMENTS analysables (correctifs F-2, F-5, F-8) :
+     * une instruction par segment, les blocs ouvrant une accolade à eux seuls.
+     *
+     * <p>L'état suit les chaînes (simples, doubles, triples, avec échappements) :
+     * une accolade DANS une chaîne — une interpolation {@code "${v}"} — n'ouvre
+     * ni ne ferme rien, les dépendances qui suivent ne disparaissent plus (F-2).
+     * Les commentaires {@code //} et bloc sont retirés avant analyse : aucun
+     * avertissement parasite sur du commentaire (F-8). Une instruction continue
+     * sur la ligne suivante quand ses parenthèses sont ouvertes ou qu'elle
+     * s'achève sur une virgule ou un opérateur : un {@code include} multi-lignes
+     * devient UN segment (F-5).</p>
+     *
+     * @param fichier le script Groovy ou KTS.
+     * @return les segments, dans l'ordre du script.
+     * @throws ModelException si la lecture échoue.
+     */
+    private static List<String> segments(Path fichier) {
+        String texte;
         try {
-            // Normalisation : les blocs Groovy sur une ligne (« dependencies { x } »)
-            // deviennent des lignes séparées aux accolades — l'analyseur est
-            // purement ligne-par-ligne.
-            List<String> normalisées = new ArrayList<>();
-            for (String ligne : Files.readAllLines(fichier)) {
-                for (String segment : ligne.split("(?=[{}])|(?<=[{}])")) {
-                    if (!segment.isBlank()) {
-                        normalisées.add(segment);
-                    }
-                }
-            }
-            return normalisées;
+            texte = Files.readString(fichier);
         } catch (IOException e) {
             throw new ModelException("Lecture impossible de " + fichier
                     + " : " + e.getMessage(), e);
         }
+        List<String> segments = new ArrayList<>();
+        StringBuilder courant = new StringBuilder();
+        int parenthèses = 0;
+        char quote = 0;
+        boolean triple = false;
+        boolean échappement = false;
+        boolean commentaireLigne = false;
+        boolean commentaireBloc = false;
+        for (int i = 0; i < texte.length(); i++) {
+            char caractère = texte.charAt(i);
+            if (quote == 0 && !commentaireBloc) {
+                if (commentaireLigne) {
+                    if (caractère == '\n') {
+                        commentaireLigne = false;
+                    }
+                    continue;
+                }
+                if (caractère == '/' && i + 1 < texte.length()
+                        && texte.charAt(i + 1) == '/') {
+                    commentaireLigne = true;
+                    i++;
+                    continue;
+                }
+                if (caractère == '/' && i + 1 < texte.length()
+                        && texte.charAt(i + 1) == '*') {
+                    commentaireBloc = true;
+                    i++;
+                    continue;
+                }
+            }
+            if (commentaireBloc) {
+                if (caractère == '*' && i + 1 < texte.length()
+                        && texte.charAt(i + 1) == '/') {
+                    commentaireBloc = false;
+                    i++;
+                }
+                continue;
+            }
+            // Chaînes (ouvertes puis fermées) : une accolade DANS une chaîne
+            // (interpolation "${v}") n'ouvre ni ne ferme rien (F-2).
+            if (quote != 0) {
+                if (échappement) {
+                    échappement = false;
+                } else if (caractère == '\\') {
+                    échappement = true;
+                } else if (caractère == quote) {
+                    if (!triple) {
+                        quote = 0;
+                    } else if (i + 2 < texte.length() && texte.charAt(i + 1) == quote
+                            && texte.charAt(i + 2) == quote) {
+                        courant.append(caractère)
+                                .append(texte.charAt(i + 1))
+                                .append(texte.charAt(i + 2));
+                        i += 2;
+                        quote = 0;
+                        triple = false;
+                        continue;
+                    }
+                }
+                if (caractère != '\r') {
+                    courant.append(caractère);
+                }
+                continue;
+            }
+            if (caractère == '\'' || caractère == '"') {
+                triple = i + 2 < texte.length() && texte.charAt(i + 1) == caractère
+                        && texte.charAt(i + 2) == caractère;
+                courant.append(caractère);
+                if (triple) {
+                    courant.append(texte.charAt(i + 1)).append(texte.charAt(i + 2));
+                    i += 2;
+                }
+                quote = caractère;
+                continue;
+            }
+            switch (caractère) {
+                case '{', '}' -> {
+                    flushSegment(segments, courant);
+                    segments.add(String.valueOf(caractère));
+                    parenthèses = 0;
+                }
+                case ';' -> {
+                    flushSegment(segments, courant);
+                    parenthèses = 0;
+                }
+                case '(' -> {
+                    parenthèses++;
+                    courant.append(caractère);
+                }
+                case ')' -> {
+                    parenthèses = Math.max(0, parenthèses - 1);
+                    courant.append(caractère);
+                }
+                case '\r' -> {
+                    // avalé : le saut de ligne qui suit porte la décision
+                }
+                case '\n' -> {
+                    String amorce = courant.toString().trim();
+                    if (parenthèses > 0 || amorce.endsWith(",")
+                            || amorce.endsWith(".") || amorce.endsWith("+")) {
+                        courant.append(' ');
+                    } else {
+                        flushSegment(segments, courant);
+                    }
+                }
+                default -> courant.append(caractère);
+            }
+        }
+        flushSegment(segments, courant);
+        return segments;
+    }
+
+    /** Termine le segment courant (vide : aucun segment émis). */
+    private static void flushSegment(List<String> segments, StringBuilder courant) {
+        String segment = courant.toString().trim();
+        courant.setLength(0);
+        if (!segment.isEmpty()) {
+            segments.add(segment);
+        }
+    }
+
+    /**
+     * Les segments enfants d'un bloc nommé : après chaque ouverture
+     * {@code nom {}}, jusqu'à l'accolade correspondante.
+     *
+     * @param segments   les segments du script (ou d'un bloc parent).
+     * @param nom        nom du bloc ({@code plugins}, {@code repositories},
+     *                   {@code dependencies}, {@code android},
+     *                   {@code dependencyResolutionManagement}…).
+     * @param directOnly {@code true} : enfants directs uniquement (les
+     *                   dépendances d'un sous-bloc ne deviennent pas des
+     *                   dépendances du module) ; {@code false} : tous les
+     *                   descendants à plat (les affectations de defaultConfig
+     *                   ou de compileOptions se lisent dans le bloc android).
+     *                   Les accolades structurelles des sous-blocs restent
+     *                   dans le résultat : une extraction imbriquée peut
+     *                   redemander un bloc par nom dans la liste.
+     * @return les enfants, dans l'ordre du script ; vide si le bloc est absent.
+     */
+    private static List<String> blockSegments(List<String> segments, String nom,
+                                              boolean directOnly) {
+        List<String> enfants = new ArrayList<>();
+        for (int i = 0; i < segments.size() - 1; i++) {
+            if (!matchesOpener(segments.get(i), nom)
+                    || !segments.get(i + 1).equals("{")) {
+                continue;
+            }
+            int profondeur = 1;
+            for (int j = i + 2; j < segments.size(); j++) {
+                String enfant = segments.get(j);
+                if (enfant.equals("}")) {
+                    if (--profondeur == 0) {
+                        break;
+                    }
+                    enfants.add(enfant);
+                    continue;
+                }
+                if (enfant.equals("{")) {
+                    profondeur++;
+                    enfants.add(enfant);
+                    continue;
+                }
+                if (!directOnly || profondeur == 1) {
+                    enfants.add(enfant);
+                }
+            }
+        }
+        return enfants;
+    }
+
+    /**
+     * Un segment ouvre-t-il le bloc nommé : {@code nom} exact, ou
+     * {@code nom(…)} (forme KTS avec parenthèses d'appel).
+     */
+    private static boolean matchesOpener(String segment, String nom) {
+        return segment.equals(nom) || segment.startsWith(nom + "(");
     }
 }

@@ -26,7 +26,7 @@ import jo.forge.engine.exec.TaskExecutor;
 import jo.forge.engine.graph.GraphException;
 import jo.forge.engine.graph.TaskGraph;
 import jo.forge.engine.model.ForgeModel;
-import jo.forge.engine.model.ModelCodec;
+import jo.forge.engine.model.ProjectModelLoader;
 import jo.forge.engine.model.ModelException;
 import jo.forge.engine.pipeline.LifecycleTasks;
 import jo.forge.engine.pipeline.ProjectLayout;
@@ -57,8 +57,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * Serveur du vrai moteur de build : remplace le moteur factice de l'étape 2 au même
  * point d'entrée, sans changer une ligne du protocole.
  *
- * <p>Un {@code START_BUILD} déclenche sur un exécuteur dédié : lecture de
- * {@code forge.json} à la racine reçue, construction des tâches par le pipeline,
+ * <p>Un {@code START_BUILD} déclenche sur un exécuteur dédié : lecture du modèle à
+ * la racine reçue (scripts Gradle s'ils existent, sinon {@code forge.json} — lot
+ * L0), construction des tâches par le pipeline,
  * graphe validé, exécuteur borné avec empreintes persistantes, événements et
  * diagnostics convertis en trames au fil de l'eau. Les erreurs de modèle (fichier
  * absent, module exigeant une étape non livrée, cycle) sont des échecs de build
@@ -243,7 +244,13 @@ public final class BuildEngineServer {
     private void répondreTâches(Frame frame, TasksRequest demande) {
         java.nio.file.Path racine = Path.of(demande.projectRoot());
         try {
-            ForgeModel model = ModelCodec.read(racine);
+            ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(racine);
+            // Avertissements d'import (constructions Gradle non comprises) : le
+            // répertoire de tâches n'a pas de journal de build — le journal du
+            // moteur les garde (diagnostics, stderr côté client).
+            loaded.warnings().forEach(avertissement ->
+                    diagnostics.println("import du modèle : " + avertissement));
+            ForgeModel model = loaded.model();
             // L'ABI ne change PAS les noms de tâches : la valeur dominante sert
             // d'instance pour l'assemblage (les descripteurs sont indifférents).
             List<jo.forge.engine.tasks.Task> tâches = JavaPipeline.tasksFor(model,
@@ -317,7 +324,15 @@ public final class BuildEngineServer {
             events.log(BuildEvent.LogEvent.LogLevel.INFO,
                     (sync ? "sync de " : "build de ") + request.projectRoot());
 
-            ForgeModel model = ModelCodec.read(root);
+            ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(root);
+            // Avertissements d'import (lot L0) : journalisés en WARN — une
+            // construction Gradle non comprise n'est JAMAIS une disparition
+            // silencieuse ; le rédacteur de secrets (R1) passe avant le canal.
+            for (String avertissement : loaded.warnings()) {
+                events.log(BuildEvent.LogEvent.LogLevel.WARN,
+                        "import du modèle : " + avertissement);
+            }
+            ForgeModel model = loaded.model();
             List<jo.forge.engine.tasks.Task> tasks = JavaPipeline.tasksFor(model, root,
                     request.options().offline(), request.options().abi(), engineHome,
                     cachesPartagés());
