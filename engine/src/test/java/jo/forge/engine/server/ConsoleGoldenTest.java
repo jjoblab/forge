@@ -1,0 +1,602 @@
+package jo.forge.engine.server;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import jo.forge.api.BuildEvent;
+import jo.forge.api.BuildOptions;
+import jo.forge.api.BuildRequest;
+import jo.forge.api.BuildStarted;
+import jo.forge.api.CancelRequest;
+import jo.forge.api.Cancelled;
+import jo.forge.api.ClientHello;
+import jo.forge.api.Frame;
+import jo.forge.api.FrameReader;
+import jo.forge.api.FrameType;
+import jo.forge.api.FrameWriter;
+import jo.forge.api.MessageIO;
+import jo.forge.api.ProtocolVersions;
+import jo.forge.engine.testutil.Projets;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+
+import static jo.forge.api.BuildEvent.LogLevel.DEBUG;
+import static jo.forge.api.BuildEvent.LogLevel.ERROR;
+import static jo.forge.api.BuildEvent.LogLevel.INFO;
+import static jo.forge.api.BuildEvent.LogLevel.LIFECYCLE;
+import static jo.forge.api.BuildEvent.LogLevel.WARN;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+/**
+ * Tests d'or de la console du moteur (R8, rapport §7.4) : des builds RÉELS sur le
+ * vrai serveur, transcriptions COMPLÈTES comparées à des fichiers de référence.
+ *
+ * <p>Là où les tests unitaires verrouillent chaque format ligne à ligne
+ * ({@code ConsoleDeBuildTest}), ces transcriptions verrouillent la SÉQUENCE
+ * ENTIÈRE : ce qu'un utilisateur voit de la première à la dernière ligne, dans
+ * l'ordre exact, pour les scénarios du rapport — réussite, échec de
+ * compilation, annulation, build à jour — et pour chaque niveau de console
+ * (ERROR, WARN, LIFECYCLE, INFO, DEBUG). Le bloc d'échec (R4), les piles à
+ * DEBUG (R2) et le tri par niveau s'y lisent d'un coup d'œil.</p>
+ *
+ * <p><b>Déterminisme</b> : parallélisme 1 (les lignes suivent la file FIFO d'un
+ * seul exécuteur), projet jetable par scénario (aucune empreinte parasite), et
+ * trois normalisations appliquées à la transcription AVANT comparaison :</p>
+ * <ul>
+ *   <li>le chemin absolu du projet devient {@code <projet>} ;</li>
+ *   <li>la durée du verdict devient {@code en <durée>} (elle varie d'un run à
+ *       l'autre) ;</li>
+ *   <li>une pile d'exception (R2, visible à DEBUG) voit ses cadres réduits à
+ *       une seule ligne {@code à <cadres>} — le texte des cadres bouge à chaque
+ *       refactor du moteur, leur PRÉSENCE et l'exception restent verrouillées.</li>
+ * </ul>
+ *
+ * <p><b>Fichiers de référence</b> : {@code engine/src/test/resources/console/},
+ * un fichier par scénario, une ligne de console par ligne de fichier, chaque
+ * ligne préfixée de son niveau ({@code [LIFECYCLE] …}) — le tri par argument
+ * ({@code consoleLevel}) se LIT dans le fichier : ce qu'un niveau tait y est
+ * absent.</p>
+ *
+ * <p><b>Régénération</b> : quand un changement de console est délibéré,
+ * régénérer puis RELIRE le diff avant de committer :</p>
+ * <pre>  ./gradlew :engine:test --tests 'jo.forge.engine.server.ConsoleGoldenTest' \
+ *    -Dforge.golden.regenerate=true</pre>
+ * <p>(la propriété est relayée au banc par {@code engine/build.gradle}). Un
+ * fichier d'or modifié sans intention est une régression : le test est là
+ * pour l'exiger.</p>
+ */
+class ConsoleGoldenTest {
+
+    /** Régénération des fichiers d'or (relais : {@code engine/build.gradle}). */
+    private static final boolean REGENERATE =
+            Boolean.getBoolean("forge.golden.regenerate");
+
+    /** Répertoire des fichiers d'or, relatif au répertoire du module. */
+    private static final Path GOLDEN_DIR = Path.of("src", "test", "resources", "console");
+
+    /** La durée lisible des verdicts : elle varie d'un run à l'autre. */
+    private static final Pattern DURÉE = Pattern.compile(
+            "en \\d+ ms|en \\d+ s|en \\d+ min \\d\\d s");
+
+    /** Le substitut d'une suite de cadres de pile (R2, normalisation). */
+    private static final String CADRES = "    à <cadres>";
+
+    @TempDir
+    Path tempDir;
+
+    /** Réussite au niveau par défaut : l'avertissement de dépréciation, les lignes de tâches, le verdict. */
+    @Test
+    @Timeout(60)
+    void successfulBuildAtDefaultLevel() throws Exception {
+        Projets.projetDeuxModules(tempDir);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, LIFECYCLE);
+            assertTrue(finished(events).success());
+            assertGolden("reussite-lifecycle", events, tempDir);
+        }
+    }
+
+    /** Build à jour au niveau par défaut : que l'issue compte — dix « À JOUR ». */
+    @Test
+    @Timeout(60)
+    void upToDateBuildAtDefaultLevel() throws Exception {
+        Projets.projetDeuxModules(tempDir);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            assertTrue(finished(engine.build(tempDir, LIFECYCLE)).success());
+            List<BuildEvent> second = engine.build(tempDir, LIFECYCLE);
+            assertTrue(finished(second).success());
+            assertGolden("a-jour-lifecycle", second, tempDir);
+        }
+    }
+
+    /** Échec de compilation au niveau par défaut : diagnostic, tâche dite ÉCHOUÉE, bloc d'échec (R4), verdict. */
+    @Test
+    @Timeout(60)
+    void compileFailureAtDefaultLevel() throws Exception {
+        faultyProject();
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, LIFECYCLE);
+            BuildEvent.BuildFinished fin = finished(events);
+            assertFalse(fin.success());
+            assertEquals("core:compileJava", fin.failedTask());
+            assertGolden("echec-compilation-lifecycle", events, tempDir);
+        }
+    }
+
+    /** Échec au niveau ERROR : les erreurs passent, le reste se tait (l'équivalent du niveau le plus silencieux). */
+    @Test
+    @Timeout(60)
+    void compileFailureAtErrorLevel() throws Exception {
+        faultyProject();
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, ERROR);
+            assertFalse(finished(events).success());
+            assertGolden("echec-compilation-error", events, tempDir);
+        }
+    }
+
+    /**
+     * Échec au niveau DEBUG : tout ce qui précède, PLUS la pile de la tâche
+     * échouée (R2, l'équivalent du {@code --stacktrace}) et le texte de secours
+     * d'ECJ — l'exception reste verrouillée, les cadres sont normalisés.
+     */
+    @Test
+    @Timeout(60)
+    void compileFailureAtDebugLevel() throws Exception {
+        faultyProject();
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, DEBUG);
+            assertFalse(finished(events).success());
+            assertGolden("echec-compilation-debug", events, tempDir);
+        }
+    }
+
+    /** Réussite au niveau INFO : l'annonce, les lignes de démarrage (R4) et les récits des tâches. */
+    @Test
+    @Timeout(60)
+    void successfulBuildAtInfoLevel() throws Exception {
+        Projets.projetDeuxModules(tempDir);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, INFO);
+            assertTrue(finished(events).success());
+            assertGolden("reussite-info", events, tempDir);
+        }
+    }
+
+    /** Réussite au niveau DEBUG : tout, jusqu'au compte des fichiers compilés. */
+    @Test
+    @Timeout(60)
+    void successfulBuildAtDebugLevel() throws Exception {
+        Projets.projetDeuxModules(tempDir);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, DEBUG);
+            assertTrue(finished(events).success());
+            assertGolden("reussite-debug", events, tempDir);
+        }
+    }
+
+    /**
+     * Niveau WARN : l'avertissement de dépréciation seul — les lignes de tâches
+     * et le verdict (LIFECYCLE) se taisent, rien d'important ne passe inaperçu.
+     */
+    @Test
+    @Timeout(60)
+    void deprecationWarningAtWarnLevel() throws Exception {
+        Projets.projetDeuxModules(tempDir);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, WARN);
+            assertTrue(finished(events).success());
+            assertGolden("avertissement-warn", events, tempDir);
+        }
+    }
+
+    /**
+     * Annulation au niveau par défaut : la résolution se suspend sur un dépôt
+     * local qui retient sa première réponse (le point d'arrêt déterministe),
+     * l'annulation arrive PENDANT la tâche, puis le loquet s'ouvre — le
+     * transport voit le drapeau et lève son annulation, jamais une erreur
+     * réseau. La transcription verrouille : la tâche dite ÉCHOUÉE, la cascade
+     * SAUTÉE, le verdict BUILD ANNULÉ typé, et l'ABSENCE de bloc d'échec (une
+     * annulation n'est pas un échec).
+     */
+    @Test
+    @Timeout(90)
+    void cancelledDuringResolutionAtDefaultLevel() throws Exception {
+        try (BlockedRepo repo = BlockedRepo.start()) {
+            Path project = tempDir.resolve("projet");
+            Projets.fichier(project, "forge.json", """
+                    { "modelVersion": 1,
+                      "repositories": ["%s"],
+                      "modules": [ { "name": "core", "type": "java-library",
+                        "dependencies": [ { "maven": "demo:outil:1.0" } ] } ] }
+                    """.formatted(repo.url()));
+            Projets.fichier(project, "core/src/main/java/demo/core/Textes.java", """
+                    package demo.core;
+
+                    public final class Textes {
+                        private Textes() { }
+
+                        public static String joindre(String sep, String... mots) {
+                            return String.join(sep, mots);
+                        }
+                    }
+                    """);
+            try (EngineClient engine = EngineClient.start()) {
+                engine.handshake();
+                String buildId = engine.startBuild(project, LIFECYCLE);
+                // Transcription complète : les événements lus en cherchant le
+                // point d'arrêt font PARTIE du fichier d'or — la résolution
+                // DÉMARRE (sa ligne de démarrage est comptée à INFO, invisible
+                // au niveau par défaut — l'état structuré l'annonce), puis se
+                // suspend sur le dépôt, et l'annulation arrive PENDANT.
+                List<BuildEvent> events = new ArrayList<>();
+                while (true) {
+                    BuildEvent event = engine.nextEvent();
+                    events.add(event);
+                    if (event instanceof BuildEvent.TaskStateEvent task
+                            && task.state() == BuildEvent.TaskState.STARTED
+                            && task.taskName().equals("core:resolveDependencies")) {
+                        break;
+                    }
+                }
+                engine.cancel(buildId);
+                repo.release();
+                events.addAll(engine.drainBuildEvents());
+                BuildEvent.BuildFinished fin = finished(events);
+                assertTrue(fin.cancelled(), "la fin doit être une annulation typée");
+                // L'accusé suit la fin du build annulé (D-08 : aucun worker ne
+                // survit à l'accusé) — le build ÉTAIT en cours, suspendu sur le dépôt.
+                Frame cancelled = engine.nextFrame();
+                assertEquals(FrameType.CANCELLED, cancelled.type(),
+                        "l'accusé d'annulation suit la fin du build");
+                assertTrue(MessageIO.readCancelled(new DataInputStream(
+                        new ByteArrayInputStream(cancelled.payload()))).wasRunning(),
+                        "le build annulé était en cours (suspendu sur le dépôt)");
+                assertGolden("annulation-lifecycle", events, project);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Fabrication des projets et transcription.
+    // -----------------------------------------------------------------------
+
+    /** Le projet de référence avec UNE source fautive : la compilation échoue. */
+    private void faultyProject() throws IOException {
+        Projets.projetDeuxModules(tempDir);
+        Projets.fichier(tempDir, "core/src/main/java/demo/core/Fautif.java", """
+                package demo.core;
+
+                public class Fautif {
+                    int calcul() { return inconnu; }
+                }
+                """);
+    }
+
+    /** Le verdict du build (toujours le dernier événement reçu). */
+    private static BuildEvent.BuildFinished finished(List<BuildEvent> events) {
+        for (BuildEvent event : events) {
+            if (event instanceof BuildEvent.BuildFinished fin) {
+                return fin;
+            }
+        }
+        return fail("aucun BuildFinished reçu");
+    }
+
+    /**
+     * Transcrit les événements en lignes de console : une ligne par
+     * {@code LogEvent}, préfixée de son niveau, avec les trois normalisations
+     * du fichier d'or (voir la javadoc de la classe).
+     *
+     * @param events      les événements du build, dans l'ordre du canal.
+     * @param projectRoot la racine du projet (remplacée par {@code <projet>}).
+     * @return les lignes normalisées.
+     */
+    private static List<String> transcribe(List<BuildEvent> events, Path projectRoot) {
+        String root = projectRoot.toAbsolutePath().toString();
+        List<String> lines = new ArrayList<>();
+        String previous = null;
+        for (BuildEvent event : events) {
+            if (!(event instanceof BuildEvent.LogEvent log)) {
+                continue;
+            }
+            String message = log.message().replace(root, "<projet>");
+            if (message.startsWith("BUILD ")) {
+                message = DURÉE.matcher(message).replaceAll("en <durée>");
+            }
+            if (message.startsWith("    à ")) {
+                // Pile (R2) : une suite de cadres devient UNE ligne — le texte
+                // des cadres bouge à chaque refactor, pas leur présence.
+                if (CADRES.equals(previous)) {
+                    continue;
+                }
+                message = CADRES;
+            }
+            lines.add("[" + log.level() + "] " + message);
+            previous = message;
+        }
+        return lines;
+    }
+
+    /**
+     * Compare la transcription au fichier d'or — ou le régénère sur demande
+     * ({@code -Dforge.golden.regenerate=true}). Le diff complet accompagne
+     * l'échec : un fichier d'or ne se réécrit jamais par accident.
+     *
+     * @param scenario    le nom du scénario (fichier {@code console/<scénario>.txt}).
+     * @param events      les événements du build.
+     * @param projectRoot la racine du projet transcrit.
+     * @throws IOException si le fichier d'or ne se lit ni ne s'écrit.
+     */
+    private static void assertGolden(String scenario, List<BuildEvent> events,
+                                      Path projectRoot) throws IOException {
+        List<String> actual = transcribe(events, projectRoot);
+        Path goldenFile = GOLDEN_DIR.resolve(scenario + ".txt");
+        if (REGENERATE) {
+            Files.createDirectories(goldenFile.getParent());
+            Files.write(goldenFile,
+                    (String.join("\n", actual) + "\n").getBytes(StandardCharsets.UTF_8));
+            assertTrue(Files.isRegularFile(goldenFile),
+                    "le fichier d'or doit exister après régénération : " + goldenFile);
+            return;
+        }
+        List<String> expected = readGolden(scenario);
+        if (!expected.equals(actual)) {
+            fail("la transcription console diverge du fichier d'or « console/"
+                    + scenario + ".txt »\n--- attendu ---\n"
+                    + String.join("\n", expected)
+                    + "\n--- reçu ---\n" + String.join("\n", actual)
+                    + "\n--- fin (régénération délibérée : ./gradlew :engine:test --tests"
+                    + " 'jo.forge.engine.server.ConsoleGoldenTest'"
+                    + " -Dforge.golden.regenerate=true, puis RELIRE le diff) ---");
+        }
+    }
+
+    /** Lit un fichier d'or depuis le banc (classpath), ligne vide de fin exclue. */
+    private static List<String> readGolden(String scenario) throws IOException {
+        String resource = "/console/" + scenario + ".txt";
+        try (var in = ConsoleGoldenTest.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                return fail("fichier d'or absent du banc : " + resource
+                        + " (régénérer : -Dforge.golden.regenerate=true, puis relire le diff)");
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .replaceFirst("\n$", "").lines().toList();
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Banc client : le serveur réel sur des tuyaux en mémoire.
+    // -----------------------------------------------------------------------
+
+    /**
+     * Banc client : le serveur réel sur des tuyaux en mémoire, le test joue la
+     * coquille (poignée de main, build, annulation) — les mêmes canaux que sur
+     * appareil, sans processus séparé. Poignée de main au protocole maximal :
+     * c'est la console la plus récente qui est sous test.
+     */
+    private static final class EngineClient implements AutoCloseable {
+
+        private final BuildEngineServer server;
+        private final Thread thread;
+        private final FrameWriter writer;
+        private final FrameReader reader;
+        private final PipedOutputStream engineInput;
+        private long correlation;
+
+        private EngineClient(BuildEngineServer server, Thread thread, FrameWriter writer,
+                             FrameReader reader, PipedOutputStream engineInput) {
+            this.server = server;
+            this.thread = thread;
+            this.writer = writer;
+            this.reader = reader;
+            this.engineInput = engineInput;
+        }
+
+        /** Démarre le serveur sur des tuyaux et lit son annonce {@code HELLO}. */
+        static EngineClient start() throws IOException {
+            PipedOutputStream toEngine = new PipedOutputStream();
+            PipedInputStream engineIn = new PipedInputStream(toEngine, 1 << 16);
+            PipedOutputStream engineOut = new PipedOutputStream();
+            PipedInputStream fromEngine = new PipedInputStream(engineOut, 1 << 16);
+            BuildEngineServer server = new BuildEngineServer(engineOut, System.err);
+            Thread thread = new Thread(() -> {
+                try {
+                    server.serve(engineIn);
+                } catch (IOException expectedOnClose) {
+                    // Fermeture du tuyau en fin de banc : normale.
+                }
+            }, "golden-engine");
+            thread.setDaemon(true);
+            thread.start();
+            EngineClient client = new EngineClient(server, thread,
+                    new FrameWriter(toEngine), new FrameReader(fromEngine), toEngine);
+            assertEquals(FrameType.HELLO, client.nextFrame().type(),
+                    "le moteur s'annonce d'abord");
+            return client;
+        }
+
+        /** Poignée de main complète au protocole maximal. */
+        void handshake() throws IOException {
+            write(FrameType.CLIENT_HELLO, out -> MessageIO.writeClientHello(out,
+                    new ClientHello("golden-test", ProtocolVersions.PROTOCOL_MAX)));
+            assertEquals(FrameType.CLIENT_HELLO, nextFrame().type());
+        }
+
+        /** Lance un build complet et lit tous ses événements jusqu'à la fin. */
+        List<BuildEvent> build(Path root,
+                               BuildEvent.LogEvent.LogLevel consoleLevel) throws IOException {
+            startBuild(root, consoleLevel);
+            return drainBuildEvents();
+        }
+
+        /**
+         * Écrit {@code START_BUILD} (parallélisme 1 : l'ordre des lignes est la
+         * file d'un seul exécuteur) et lit l'accusé.
+         *
+         * @param root         la racine du projet à construire.
+         * @param consoleLevel le niveau de console demandé (l'argument de tri).
+         * @return l'identifiant du build (pour l'annulation).
+         */
+        String startBuild(Path root, BuildEvent.LogEvent.LogLevel consoleLevel)
+                throws IOException {
+            String buildId = "or-" + (++correlation);
+            BuildRequest request = new BuildRequest(buildId, root.toString(),
+                    new BuildOptions(1, false, false, false, 4096, "x86_64",
+                            consoleLevel, List.of()));
+            write(FrameType.START_BUILD, out ->
+                    MessageIO.writeBuildRequest(out, request));
+            Frame ack = nextFrame();
+            assertEquals(FrameType.BUILD_STARTED, ack.type());
+            BuildStarted started = MessageIO.readBuildStarted(new DataInputStream(
+                    new ByteArrayInputStream(ack.payload())));
+            assertEquals(buildId, started.buildId());
+            return buildId;
+        }
+
+        /** Demande l'annulation — l'accusé suivra la fin du build annulé. */
+        void cancel(String buildId) throws IOException {
+            write(FrameType.CANCEL_BUILD, out ->
+                    MessageIO.writeCancelRequest(out, new CancelRequest(buildId)));
+        }
+
+        /** Lit le prochain événement de build sur le canal. */
+        BuildEvent nextEvent() throws IOException {
+            Frame frame = nextFrame();
+            assertEquals(FrameType.BUILD_EVENT, frame.type(),
+                    "seuls des événements de build sont attendus ici : " + frame.type());
+            return MessageIO.readBuildEvent(new DataInputStream(
+                    new ByteArrayInputStream(frame.payload())));
+        }
+
+        /** Lit les événements jusqu'à la fin du build (incluse). */
+        List<BuildEvent> drainBuildEvents() throws IOException {
+            List<BuildEvent> events = new ArrayList<>();
+            while (true) {
+                BuildEvent event = nextEvent();
+                events.add(event);
+                if (event instanceof BuildEvent.BuildFinished) {
+                    return events;
+                }
+            }
+        }
+
+        /** Arrêt propre du moteur. */
+        void shutdown() throws IOException, InterruptedException {
+            write(FrameType.SHUTDOWN, out -> { });
+            assertEquals(FrameType.SHUTDOWN, nextFrame().type());
+            engineInput.close();
+            thread.join(TimeUnit.SECONDS.toMillis(10));
+        }
+
+        /** Lit la prochaine trame du canal (jamais nulle : le banc attend). */
+        Frame nextFrame() throws IOException {
+            Frame frame = reader.readFrame();
+            return Objects.requireNonNull(frame, "canal fermé avant la trame attendue");
+        }
+
+        /** Écrit une trame sur le canal. */
+        private void write(FrameType type, FrameWriter.PayloadWriter payload)
+                throws IOException {
+            writer.write(type, ++correlation, payload);
+            writer.flush();
+        }
+
+        @Override
+        public void close() {
+            try {
+                engineInput.close();
+            } catch (IOException alreadyClosed) {
+                // Déjà fermé.
+            }
+            try {
+                thread.join(TimeUnit.SECONDS.toMillis(10));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Dépôt bloquant : le point d'arrêt déterministe de l'annulation.
+    // -----------------------------------------------------------------------
+
+    /**
+     * Dépôt Maven local de l'annulation : chaque requête attend le loquet
+     * avant de répondre 404. La résolution du build se suspend
+     * DÉTERMINISTEMENT sur la première requête ; le loquet ouvert (après
+     * l'annulation), le transport voit le drapeau et lève son annulation —
+     * jamais une erreur réseau dans la transcription.
+     */
+    private static final class BlockedRepo implements AutoCloseable {
+
+        private final HttpServer server;
+        private final CountDownLatch latch = new CountDownLatch(1);
+
+        private BlockedRepo(HttpServer server) {
+            this.server = server;
+        }
+
+        /** Démarre le dépôt sur un port libre de la boucle locale. */
+        static BlockedRepo start() throws IOException {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            BlockedRepo repo = new BlockedRepo(server);
+            server.createContext("/", repo::serve);
+            server.start();
+            return repo;
+        }
+
+        /** L'URL racine du dépôt (HTTP toléré en boucle locale). */
+        String url() {
+            return "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+        }
+
+        /** Ouvre le loquet : les requêtes suspendues reçoivent leur réponse. */
+        void release() {
+            latch.countDown();
+        }
+
+        private void serve(HttpExchange exchange) throws IOException {
+            try {
+                latch.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        }
+
+        @Override
+        public void close() {
+            release(); // Ne jamais laisser un handler suspendu derrière le banc.
+            server.stop(0);
+        }
+    }
+}

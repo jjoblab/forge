@@ -1,0 +1,2 @@
+[ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
+[ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur(s) — voir les diagnostics
