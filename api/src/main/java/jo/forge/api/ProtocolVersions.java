@@ -71,8 +71,19 @@ public final class ProtocolVersions {
      * apparaissent dans le répertoire SI ET SEULEMENT SI des tâches de vérification
      * ({@code :lint}/{@code :test}) existent dans le graphe — aucun alias
      * prometteur ; un module inconnu est refusé avec les modules disponibles.</p>
+     *
+     * <p>Version 7 (additive, R3) : la fin d'un build porte son annulation en
+     * champ TYPÉ. {@code BuildFinished} gagne {@code cancelled} (booléen en fin de
+     * charge — un moteur plus ancien ne l'écrit pas, le lecteur tolère la fin de
+     * charge : {@code available()} garde la compatibilité) : la nature de la fin
+     * ne dépend plus du TEXTE du message (constat L-4 : un échec dont le message
+     * contenait « annulé » était affiché comme une annulation). Même version, le
+     * verdict et les lignes de diagnostics se composent sans redondance, la
+     * durée sous la seconde s'affiche en millisecondes, et la ligne de
+     * diagnostic porte sa sévérité ({@code error:}/{@code warning:}) et sa
+     * colonne (constats L-3, L-4).</p>
      */
-    public static final int PROTOCOL_MAX = 6;
+    public static final int PROTOCOL_MAX = 7;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

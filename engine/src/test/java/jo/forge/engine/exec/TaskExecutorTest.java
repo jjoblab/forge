@@ -476,8 +476,10 @@ class TaskExecutorTest {
                 "le résumé compte les à jour : " + journal.fin.message());
         assertTrue(journal.fin.message().contains("1 du cache"),
                 "le résumé compte les relues du cache : " + journal.fin.message());
-        assertTrue(journal.fin.message().contains("— 3 tâches"),
-                "les sautées n'entrent pas dans les actionnables : "
+        assertTrue(journal.fin.message().startsWith("3 tâches : ")
+                        && !journal.fin.message().contains("sautée"),
+                "les sautées n'entrent pas dans les actionnables, le message est le"
+                        + " décompte seul (R3, sans préfixe de verdict) : "
                         + journal.fin.message());
     }
 

@@ -333,9 +333,10 @@ class BuildEngineServerTest {
             assertTrue(!dernier(événements, BuildEvent.BuildFinished.class).success());
             assertTrue(événements.stream().anyMatch(e -> e instanceof BuildEvent.LogEvent l
                             && l.level() == BuildEvent.LogEvent.LogLevel.ERROR
-                            && l.message().startsWith("⚠ ")
+                            && l.message().startsWith("error: ")
                             && l.message().contains("Fautif.java")),
-                    "la ligne de diagnostic est composée par le moteur, même au niveau ERROR");
+                    "la ligne de diagnostic est composée par le moteur (R3 : sévérité"
+                            + " dans la ligne), même au niveau ERROR");
             assertTrue(événements.stream().anyMatch(e ->
                             e instanceof BuildEvent.TaskStateEvent t
                                     && t.state() == BuildEvent.TaskState.FAILED
