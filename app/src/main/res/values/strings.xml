@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Forge</string>
+
+    <!-- État du moteur (tant qu'aucun moteur n'est installé, les fonctions de build
+         sont désactivées avec un message clair — cahier des charges §2.2). -->
+    <string name="status_engine_missing">Aucun moteur installé</string>
+    <string name="status_engine_missing_hint">Forge est une coquille : le moteur de
+        construction (compilateur, dexeur, outil de ressources) s\'installe séparément.
+        Les fonctions de build sont désactivées jusqu\'à son installation.</string>
+    <string name="status_engine_installed">Moteur %1$s installé</string>
+    <string name="section_engine">Moteur</string>
+    <string name="action_test_engine">Tester le moteur installé</string>
+
+    <!-- Assistant d'installation du moteur (canal, composants, progression). -->
+    <string name="section_install">Installation du moteur</string>
+    <string name="install_channel_hint">URL du canal (manifeste signé)</string>
+    <string name="install_channel_default">https://github.com/jjoblab/forge/releases/latest/download/manifest.json</string>
+    <string name="action_load_manifest">Charger le manifeste</string>
+    <string name="action_install_engine">Installer le moteur</string>
+    <string name="action_install_engine_repair">Réinstaller (mise à jour ou réparation)</string>
+    <string name="action_cancel_install">Annuler</string>
+    <string name="action_uninstall_engine">Désinstaller le moteur</string>
+    <string name="install_fetching">Récupération du manifeste et vérification de la signature…</string>
+    <string name="install_components_header">Moteur %1$s — %2$d composants (%3$s) :</string>
+    <string name="install_component_line">• %1$s %2$s — %3$s</string>
+    <string name="install_component_line_cached">• %1$s %2$s — déjà téléchargé (aucun octet)</string>
+    <string name="install_components_savings">Téléchargement réel : %1$s — %2$s déjà sur l\'appareil, repris du cache.</string>
+    <string name="install_mobile_data_warning">Le téléchargement consomme des données
+        mobiles si le Wi-Fi est absent. Une installation interrompue reprend là où
+        elle s\'est arrêtée.</string>
+    <string name="install_download_started">Téléchargement et installation…</string>
+    <string name="install_progress_line">%1$s sur %2$s</string>
+    <string name="install_finished">Moteur %1$s installé.</string>
+    <string name="install_finished_savings">Moteur %1$s installé — %2$s évités : %3$d composant(s) identique(s) repris du cache, aucun octet re-téléchargé.</string>
+    <string name="install_cancelled">Installation annulée — les octets déjà téléchargés
+        sont conservés pour la reprise.</string>
+    <string name="install_engine_error">Installation impossible : %1$s</string>
+    <string name="install_recovered_after_interrupt">Une installation interrompue a
+        été réparée au démarrage : le moteur précédent a repris sa place. Si un build
+        échouait à l’instant, relancez-le.</string>
+    <string name="install_error_no_manifest">Chargez d\'abord le manifeste du canal.</string>
+    <string name="install_error_shell_too_old">Ce moteur exige une coquille plus récente
+        (version minimale %1$d, installée : %2$d) — mettez la coquille à jour.</string>
+    <string name="install_error_build_running">Un build est en cours : annulez-le avant
+        de toucher au moteur.</string>
+    <string name="install_manifest_error">Canal refusé : %1$s</string>
+    <string name="install_manifest_rollback_refused">Manifeste refusé (anti-recul) :
+        %1$s</string>
+    <string name="uninstall_confirm_title">Désinstaller le moteur ?</string>
+    <string name="uninstall_confirm_message">Le moteur installé et ses composants
+        seront supprimés du stockage privé. Les projets ne sont pas touchés.</string>
+    <string name="uninstall_confirm_ok">Désinstaller</string>
+    <string name="uninstall_done">Moteur désinstallé.</string>
+    <string name="uninstall_error">Désinstallation impossible : %1$s</string>
+
+    <!-- Écran de build (étape 11). -->
+    <string name="section_build">Construire un projet</string>
+    <string name="build_project_path_hint">Chemin du projet (contient forge.json)</string>
+    <string name="action_build">Construire</string>
+    <string name="action_sync">Synchroniser</string>
+    <string name="sync_started">Sync %1$s lancé (résolution des dépendances, sans compilation)</string>
+    <string name="sync_error">Sync impossible : %1$s</string>
+    <string name="action_cancel_build">Annuler</string>
+    <string name="action_install_apk">Installer l\'APK</string>
+    <string name="action_log_verbosity">Journal : %1$s</string>
+    <string name="verbosity_essential">essentiel</string>
+    <string name="verbosity_detailed">détaillé</string>
+    <string name="verbosity_everything">tout</string>
+    <string name="build_starting">Démarrage du moteur…</string>
+    <string name="build_started">Build %1$s lancé</string>
+    <string name="build_finished_ok">BUILD RÉUSSI en %1$d s</string>
+    <string name="build_finished_ko">BUILD ÉCHOUÉ à la tâche %1$s : %2$s</string>
+    <string name="build_error_no_path">Indiquez le chemin du projet (répertoire
+        contenant forge.json).</string>
+    <string name="build_error">Échec : %1$s</string>
+    <string name="build_auto_resume">— reprise automatique du build (tentative %1$d
+        sur %2$d) : le moteur a été arrêté par le système, il est relancé et le
+        build reprend depuis les caches</string>
+    <string name="build_diagnostic_line">⚠ %1$s:%2$d — %3$s</string>
+    <string name="build_task_line">&gt; Tâche %1$s%2$s</string>
+    <string name="download_finished_line">↓ %1$s (%2$s)</string>
+    <string name="download_progress_line">Téléchargement : %1$s (%2$s / %3$s)</string>
+    <string name="download_progress_line_unknown">Téléchargement : %1$s (%2$s)</string>
+    <string name="heartbeat_line">%1$s en cours — %2$s</string>
+    <string name="heartbeat_line_with_progress">%1$s — %2$s (%3$s)</string>
+    <string name="elapsed_seconds">%1$d s</string>
+    <string name="elapsed_minutes">%1$d min %2$d s</string>
+    <string name="build_in_progress">Build en cours…</string>
+    <string name="task_state_failed">ÉCHOUÉE</string>
+    <string name="task_state_skipped">SAUTÉE</string>
+    <string name="task_state_up_to_date">À JOUR</string>
+    <string name="task_state_from_cache">DU CACHE</string>
+    <string name="install_started">Installation proposée : %1$s (confirmez dans la
+        boîte système)</string>
+    <string name="install_error_no_apk">Aucun APK construit à installer — construisez
+        d\'abord un projet avec un module application.</string>
+    <string name="install_error">Installation impossible : %1$s</string>
+
+    <string name="action_import_examples">Importer les projets d\'exemple</string>
+    <string name="import_running">Import des exemples embarqués…</string>
+    <string name="import_done">Exemples importés dans le stockage privé (%1$s) —
+        chemin de l\'exemple Java prérempli.</string>
+    <string name="import_error">Import impossible : %1$s</string>
+
+    <!-- Diagnostic : copie et partage des journaux (build, moteur, trace). -->
+    <string name="action_copy_logs">Copier les journaux</string>
+    <string name="action_share_logs">Partager</string>
+    <string name="logs_clip_label">Journaux Forge</string>
+    <string name="logs_share_title">Journaux Forge</string>
+    <string name="logs_copied">Journaux copiés (%1$d caractères)</string>
+    <string name="logs_engine_exit_line">— processus du moteur arrêté (code de sortie :
+        %1$s)</string>
+    <string name="logs_engine_channel_closed">— canal du moteur fermé, processus encore
+        vivant (code non publié — arrêt demandé)</string>
+    <string name="logs_engine_stderr_tail_header">— dernières lignes du journal du
+        moteur :</string>
+
+    <!-- Service hôte. -->
+    <string name="host_notification_channel">Supervision du moteur</string>
+    <string name="host_notification_title">Forge</string>
+    <string name="host_notification_starting">Démarrage du moteur…</string>
+    <string name="host_engine_ready">Moteur %1$s prêt</string>
+    <string name="host_engine_dead">Le processus du moteur s\'est arrêté</string>
+</resources>
