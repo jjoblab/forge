@@ -32,7 +32,7 @@ import java.util.function.Consumer;
  *
  * <p>Diagnostics du moteur : stderr est drainé en continu (tube jamais saturé — un
  * moteur bavard qui écrirait dans un tube plein finirait bloqué) vers un journal borné
- * ({@link JournalMoteur}) et, si fourni, vers un consommateur en flux. Une sentinelle
+ * ({@link EngineLog}) et, si fourni, vers un consommateur en flux. Une sentinelle
  * publie le code de sortie dès qu'il est connu : c'est l'indice décisif d'une mort par
  * signal (négatif ou 128+n) face à un arrêt propre (0).</p>
  *
@@ -218,7 +218,7 @@ public final class EngineConnection {
 
     /**
      * Journal d'erreurs du moteur : lignes de stderr capturées, bornées aux dernières
-     * {@link JournalMoteur#CAPACITÉ_PAR_DÉFAUT}.
+     * {@link EngineLog#DEFAULT_CAPACITY}.
      *
      * @return la copie des lignes (vide si le moteur n'a rien écrit).
      */

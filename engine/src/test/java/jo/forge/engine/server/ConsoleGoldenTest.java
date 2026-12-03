@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * vrai serveur, transcriptions COMPLÈTES comparées à des fichiers de référence.
  *
  * <p>Là où les tests unitaires verrouillent chaque format ligne à ligne
- * ({@code ConsoleDeBuildTest}), ces transcriptions verrouillent la SÉQUENCE
+ * ({@code BuildConsoleTest}), ces transcriptions verrouillent la SÉQUENCE
  * ENTIÈRE : ce qu'un utilisateur voit de la première à la dernière ligne, dans
  * l'ordre exact, pour les scénarios du rapport — réussite, échec de
  * compilation, annulation, build à jour — et pour chaque niveau de console

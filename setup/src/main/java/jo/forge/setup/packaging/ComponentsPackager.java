@@ -98,7 +98,7 @@ import java.util.zip.ZipOutputStream;
  *
  * <p>Usage :</p>
  * <pre>
- *   java jo.forge.setup.packaging.PackagerComposants
+ *   java jo.forge.setup.packaging.ComponentsPackager
  *       --output &lt;répertoire&gt; --version &lt;x.y.z&gt;
  *       --d8 &lt;r8.jar&gt; --android-jar &lt;android.jar&gt; [--min-api 28]
  *       [--engine jar1 jar2 …] [--compiler ecj.jar]
@@ -448,7 +448,7 @@ public final class ComponentsPackager {
             System.out.println("Manifeste SIGNÉ : " + fileSignature);
         } else {
             System.out.println("Manifeste non signé (aucune clé privée fournie) — "
-                    + "signez-le avec OutilManifeste avant publication");
+                    + "signez-le avec ManifestTool avant publication");
         }
     }
 

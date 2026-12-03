@@ -119,7 +119,7 @@ tasks.named('test') {
     // EngineVersion.CURRENT doit être bumpée en même temps que gradle.properties.
     systemProperty 'forge.expected.version', project.version
     // Les tests réseau opt-in (ex. ExempleApplicationAndroidRéseauTest) se
-    // déclenchent depuis la ligne de commande : -Dforge.exempleRéseau=1.
+    // déclenchent depuis la ligne de commande : -Dforge.network.example=1.
     systemProperty 'forge.network.example', System.getProperty('forge.network.example', '')
     // Régénération délibérée des fichiers d'or de la console (R8, tests
     // ConsoleGoldenTest) : -Dforge.golden.regenerate=true — relire le diff

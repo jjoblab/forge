@@ -237,7 +237,7 @@ class SimulatedArtStaxTest {
     /**
      * Emballe les octets compilés d'une classe de test en jar (le garde-fou
      * lit des jars, pas des classes isolées) — même motif que
-     * {@code PackagerComposantsTest}.
+     * {@code ComponentsPackagerTest}.
      */
     private Path jarOfClazzCompiled(Class<?> clazz) throws IOException {
         byte[] bytes;
