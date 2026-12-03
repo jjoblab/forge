@@ -315,13 +315,33 @@
             <LinearLayout style="@style/ForgeCard"
                 android:orientation="vertical">
 
-                <!-- Niveau de journal : silencieux (le -w), essentiel (le défaut),
-                     détaillé (le -i), tout (le -d) — le tri se fait côté MOTEUR. -->
-                <Button
-                    android:id="@+id/action_log_verbosity"
-                    style="@style/ForgeButtonSecondary"
-                    android:minHeight="38dp"
-                    android:textColor="@color/forge_text_secondary" />
+                <!-- Niveau de journal (silencieux, essentiel, détaillé, tout — le
+                     tri se fait côté MOTEUR) et langue des sorties (français ou
+                     anglais — le moteur COMPOSE dans la langue choisie, la
+                     coquille affiche sans rien retoucher : protocole 8) :
+                     deux arguments de la requête, côte à côte. -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/action_log_verbosity"
+                        style="@style/ForgeButtonSecondary"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:minHeight="38dp"
+                        android:textColor="@color/forge_text_secondary" />
+
+                    <Button
+                        android:id="@+id/action_log_language"
+                        style="@style/ForgeButtonSecondary"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:minHeight="38dp"
+                        android:textColor="@color/forge_text_secondary" />
+                </LinearLayout>
 
                 <!-- Tâches demandées : l'équivalent des arguments de gradlew
                      (assemble, core:assemble) — vide : tout le graphe. -->
