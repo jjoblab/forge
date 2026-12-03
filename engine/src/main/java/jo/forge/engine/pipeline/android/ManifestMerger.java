@@ -85,7 +85,7 @@ import java.util.regex.Pattern;
  * Xerces — la première mouture posait {@code disallow-doctype-decl} en dur et
  * tuait {@code processResources} sur l'appareil (« manifeste illisible :
  * …disallow-doctype-decl », récidive exacte du crash POM de v0.2.9).
- * L'analyse passe désormais par {@link DomSûr} (DOCTYPE refusé par scan du
+ * L'analyse passe désormais par {@link SafeDom} (DOCTYPE refusé par scan du
  * prologue, garde-fous au mieux, résolveur d'entités vide) et la
  * sérialisation par un ÉCRIVEUR MAISON : {@code javax.xml.transform} n'est
  * pas fiable sur ART — le moteur de référence écrit lui aussi son manifeste
@@ -395,7 +395,7 @@ public final class ManifestMerger {
     }
 
     /**
-     * Analyse un manifeste par le DOM durci de {@link DomSûr} : le DOCTYPE est
+     * Analyse un manifeste par le DOM durci de {@link SafeDom} : le DOCTYPE est
      * refusé par SCAN DU PROLOGUE avant tout parseur (absolu et portable — la
      * fonctionnalité Xerces qui portait cette garde n'existe pas sur ART, le
      * rapport appareil v0.2.16 en a fait les frais), puis le DOM conscient des
