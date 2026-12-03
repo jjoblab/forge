@@ -214,7 +214,7 @@ jobs:
           # jamais se mélanger à l'extraction.
           declaration = source.split('MANIFEST_PUBLIC_KEY =')[1].split(';')[0]
           morceaux = re.findall(r'"([^"]+)"', declaration)
-          open('/tmp/cle-publique.b64', 'w').write(''.join(morceaux))
+          open('/tmp/public-key.b64', 'w').write(''.join(morceaux))
           PY
           ./gradlew --no-daemon :setup:jar :json:jar :api:jar -q
           # La version des jars est dérivée d'EngineVersion.java (la même constante
@@ -231,8 +231,8 @@ jobs:
           done
           java -cp "setup/build/libs/setup-$VERSION_JARS.jar:json/build/libs/json-$VERSION_JARS.jar:api/build/libs/api-$VERSION_JARS.jar" \
             jo.forge.setup.manifest.ManifestTool verify \
-            engine/build/composants/manifest.json /tmp/cle-publique.b64 \
-            engine/build/composants/manifest.sig
+            engine/build/components/manifest.json /tmp/public-key.b64 \
+            engine/build/components/manifest.sig
 
       - name: Décoder la clé d'essai de signature APK
         env:
@@ -257,8 +257,8 @@ jobs:
           # signé pointe ces URLs, elles doivent être servies AVANT lui. Le
           # --clobber ré-écrit une archive de contenu identique sans conséquence
           # (même somme, l'appareil ne re-télécharge pas).
-          OUTILS=$(ls engine/build/composants/platform-*.zip \
-                  engine/build/composants/aapt2-*.zip 2>/dev/null || true)
+          OUTILS=$(ls engine/build/components/platform-*.zip \
+                  engine/build/components/aapt2-*.zip 2>/dev/null || true)
           if [ -n "$OUTILS" ]; then
             gh release view outils >/dev/null 2>&1 \
               || gh release create outils --title "Composants d'outils (pérenne)" \
@@ -266,9 +266,9 @@ jobs:
             gh release upload outils $OUTILS --clobber
           fi
           gh release create "$GITHUB_REF_NAME" \
-            engine/build/composants/*.zip \
-            engine/build/composants/manifest.json \
-            engine/build/composants/manifest.sig \
+            engine/build/components/*.zip \
+            engine/build/components/manifest.json \
+            engine/build/components/manifest.sig \
             app/build/outputs/apk/debug/app-debug.apk \
             --title "Forge $GITHUB_REF_NAME" \
             --notes "Composants du moteur (dexés pour ART ; platform-34 embarque android.jar, aapt2-arm64-v8a embarque le prébuilt Android de ReVanced/aapt2, kotlin-compiler embarque le compilateur Kotlin — expérimental sur ART), manifeste signé (ECDSA P-256) et coquille (APK de débogage, installable). Les composants d'outils résident sur la release « outils » pérenne : une mise à jour du moteur ne re-télécharge que ce qui a changé (cache local par empreinte de contenu). Vérifiez le manifeste avec la clé publique épinglée dans la coquille (ClesForge) avant toute installation."

@@ -221,7 +221,7 @@ tasks.register('assembleComponents', JavaExec) {
     classpath = project(':setup').sourceSets.main.runtimeClasspath
     mainClass = 'jo.forge.setup.packaging.ComponentsPackager'
 
-    def arguments = ['--output', layout.buildDirectory.dir('composants').get().asFile.absolutePath,
+    def arguments = ['--output', layout.buildDirectory.dir('components').get().asFile.absolutePath,
                      '--version', componentsVersion,
                      '--d8', r8Jar?.absolutePath,
                      '--engine',
