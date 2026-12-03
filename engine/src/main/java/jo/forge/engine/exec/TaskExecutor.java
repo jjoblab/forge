@@ -302,9 +302,11 @@ public final class TaskExecutor {
                               Map<String, TâchePulsée> tâchesEnCours) {
         String cause = fuite.getMessage() == null
                 ? fuite.getClass().getSimpleName() : fuite.getMessage();
+        List<String> pile = stackOf(fuite);
         issues.compter(BuildEvent.TaskState.FAILED);
         try {
             events.tacheEchouee(task.name());
+            events.failureStack(task.name(), pile);
             events.taskState(new BuildEvent.TaskStateEvent(events.buildId(),
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, 0));
@@ -391,8 +393,10 @@ public final class TaskExecutor {
         } catch (Exception echec) {
             String cause = echec.getMessage() == null
                     ? echec.getClass().getSimpleName() : echec.getMessage();
+            List<String> pile = stackOf(echec);
             issues.compter(BuildEvent.TaskState.FAILED);
             events.tacheEchouee(task.name());
+            events.failureStack(task.name(), pile);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - debut));
@@ -408,8 +412,10 @@ public final class TaskExecutor {
             // mémoire ; le crash ECJ sur ART s'affichait sous un faux diagnostic et
             // le rapport n'avait aucun diagnostic structuré).
             String message = MessagesErreursGraves.pour(erreurGrave, task.name());
+            List<String> pile = stackOf(erreurGrave);
             issues.compter(BuildEvent.TaskState.FAILED);
             events.tacheEchouee(task.name());
+            events.failureStack(task.name(), pile);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - debut));
@@ -508,6 +514,33 @@ public final class TaskExecutor {
                               boolean cancelled) {
     }
 
+    /**
+     * Lignes de pile d'une défaillance (R2) : l'exception, ses cadres, puis ses
+     * causes chaînées — l'équivalent textuel du {@code --stacktrace}. La boucle
+     * des causes est bornée par un garde d'identité (une cause circulaire ne
+     * boucle pas).
+     *
+     * @param échec l'exception échappée.
+     * @return les lignes, de la première à la cause racine.
+     */
+    private static List<String> stackOf(Throwable échec) {
+        List<String> lignes = new ArrayList<>();
+        java.util.Set<Throwable> vues = java.util.Collections.newSetFromMap(
+                new java.util.IdentityHashMap<>());
+        boolean première = true;
+        for (Throwable courant = échec; courant != null && vues.add(courant);
+                courant = courant.getCause()) {
+            lignes.add((première ? "" : "Causé par : ")
+                    + courant.getClass().getName()
+                    + (courant.getMessage() == null ? "" : " : " + courant.getMessage()));
+            première = false;
+            for (StackTraceElement cadre : courant.getStackTrace()) {
+                lignes.add("    à " + cadre);
+            }
+        }
+        return lignes;
+    }
+
     /** Puits des événements d'un build (tamponnés au nom de la tâche courante). */
     public interface BuildEvents {
 
@@ -590,6 +623,19 @@ public final class TaskExecutor {
          * @param elapsedMs temps écoulé depuis le début de la tâche.
          */
         default void pulsation(String taskName, String message, long elapsedMs) {
+        }
+
+        /**
+         * Pile d'exception d'une tâche échouée (R2, constat L-2) : l'équivalent du
+         * {@code --stacktrace} de Gradle — chaque ligne part au niveau DEBUG
+         * (console détaillée) et la pile entière rejoint la trace JSON (post-mortem
+         * complet, même sur une console silencieuse). Implémentation par défaut :
+         * ignore (tests sans canal de pile).
+         *
+         * @param taskName nom de la tâche échouée.
+         * @param stack    les lignes de la pile (exception, cadres, causes chaînées).
+         */
+        default void failureStack(String taskName, List<String> stack) {
         }
     }
 

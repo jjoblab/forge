@@ -13,8 +13,9 @@ import java.util.Map;
 
 /**
  * Trace de build exportable (amélioration A-13) : un fichier JSON par build, sous
- * {@code .forge/traces/<identifiant>.json} — tâches avec états et durées, diagnostics
- * par sévérité, versions du moteur, journal borné.
+ * {@code .forge/traces/<identifiant>.json} — tâches avec états, durées et piles
+ * d'exception des tâches échouées (R2), diagnostics par sévérité, versions du
+ * moteur, journal borné (tête et queue).
  *
  * <p>Écriture atomique (temporaire + renommage) : une trace ne peut jamais être à
  * moitié écrite, même sur un arrêt brutal.</p>
@@ -24,8 +25,18 @@ public final class BuildTrace {
     /** Version du format de trace. */
     private static final long VERSION_FORMAT = 1;
 
-    /** État final d'une tâche dans la trace. */
-    public record Tâche(String nom, String état, long duréeMs) {
+    /** État final d'une tâche dans la trace (pile d'exception si échec, R2). */
+    public record Tâche(String nom, String état, long duréeMs, List<String> pile) {
+
+        /** Forme sans pile (tâche réussie, ou trace d'avant R2). */
+        public Tâche(String nom, String état, long duréeMs) {
+            this(nom, état, duréeMs, List.of());
+        }
+
+        /** Fige la pile (jamais nulle). */
+        public Tâche {
+            pile = pile == null ? List.of() : List.copyOf(pile);
+        }
     }
 
     private final String buildId;
@@ -80,6 +91,9 @@ public final class BuildTrace {
             carte.put("nom", tâche.nom());
             carte.put("état", tâche.état());
             carte.put("duréeMs", tâche.duréeMs());
+            if (!tâche.pile().isEmpty()) {
+                carte.put("pile", tâche.pile());
+            }
             tâchesJson.add(carte);
         }
         racine.put("tâches", tâchesJson);

@@ -87,6 +87,14 @@ class TaskExecutorTest {
             }
         }
 
+        final java.util.Map<String, List<String>> piles =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        @Override
+        public void failureStack(String taskName, List<String> stack) {
+            piles.put(taskName, List.copyOf(stack));
+        }
+
         @Override
         public void pulsation(String taskName, String message, long elapsedMs) {
             pulsations.add(taskName + "|" + message + "|" + elapsedMs);
@@ -303,6 +311,15 @@ class TaskExecutorTest {
                 "le blocage est transitif");
         assertTrue(journal.journaux.stream().anyMatch(l -> l.contains("boom")),
                 "la cause de l'échec doit être journalisée");
+        // R2 (constat L-2) : la pile de l'exception part avec l'échec —
+        // l'équivalent du --stacktrace, plus une cause réduite à son message.
+        List<String> pile = journal.piles.get("a");
+        assertTrue(pile != null && !pile.isEmpty(),
+                "la pile de la tâche échouée est émise : " + journal.piles);
+        assertTrue(pile.get(0).contains("IllegalStateException"),
+                "la première ligne cite l'exception : " + pile.get(0));
+        assertTrue(pile.stream().anyMatch(l -> l.startsWith("    à ")),
+                "les cadres sont dans la pile : " + pile);
     }
 
     @Test

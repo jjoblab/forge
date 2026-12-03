@@ -452,6 +452,8 @@ public final class BuildEngineServer {
         private final JournalBorné journal = new JournalBorné(JournalBorné.CAPACITÉ_PAR_DÉFAUT);
         private final Map<String, BuildEvent.TaskStateEvent> étatsTâches =
                 new java.util.concurrent.ConcurrentHashMap<>();
+        private final Map<String, List<String>> pilesParTâche =
+                new java.util.concurrent.ConcurrentHashMap<>();
         private final Map<String, Long> diagnosticsParSévérité =
                 new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -587,7 +589,8 @@ public final class BuildEngineServer {
                         .sorted(java.util.Comparator.comparing(
                                 BuildEvent.TaskStateEvent::taskName))
                         .forEach(état -> tâches.add(new BuildTrace.Tâche(
-                                état.taskName(), état.state().name(), état.durationMs())));
+                                état.taskName(), état.state().name(), état.durationMs(),
+                                pilesParTâche.getOrDefault(état.taskName(), List.of()))));
                 new BuildTrace(buildId, racineProjet.toString(), EngineVersion.CURRENT,
                         tâches, new java.util.LinkedHashMap<>(diagnosticsParSévérité),
                         journal.copie())
@@ -630,6 +633,20 @@ public final class BuildEngineServer {
         @Override
         public void tacheEchouee(String taskName) {
             premierEchec.compareAndSet(null, taskName);
+        }
+
+        /**
+         * Pile d'exception d'une tâche échouée (R2, constat L-2) : chaque ligne
+         * part au niveau DEBUG sur le canal (l'équivalent du {@code --stacktrace},
+         * invisible au niveau par défaut) et rejoint TOUJOURS le journal — donc
+         * la trace JSON — pour le post-mortem.
+         */
+        @Override
+        public void failureStack(String taskName, List<String> stack) {
+            pilesParTâche.put(taskName, List.copyOf(stack));
+            for (String ligne : stack) {
+                consoleLigne(BuildEvent.LogEvent.LogLevel.DEBUG, ligne);
+            }
         }
 
         /** Émet un événement sur le canal (toujours dans l'ordre d'appel). */
