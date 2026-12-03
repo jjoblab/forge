@@ -20,7 +20,7 @@ class VersionConsistencyTest {
      */
     @Test
     void engineVersionIsVersionOfProject() {
-        String expected = System.getProperty("forge.version.attendue");
+        String expected = System.getProperty("forge.expected.version");
         assumeTrue(expected != null && !expected.isBlank(),
                 "hors Gradle (IDE sans la propriété injectée) : rien à vérifier");
         assertEquals(expected, EngineVersion.CURRENT,
