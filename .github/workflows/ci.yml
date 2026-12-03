@@ -194,12 +194,12 @@ jobs:
           # pointe l'archive publiée en v0.2.9 sans la re-téléverser, et
           # l'appareil ne re-télécharge jamais un contenu identique (cache local
           # par empreinte de contenu).
-          FORGE_URL_OUTILS: https://github.com/jjoblab/forge/releases/download/outils
+          FORGE_TOOLS_URL: https://github.com/jjoblab/forge/releases/download/outils
           FORGE_VERSION_AAPT2: "1.1.0"
         run: |
-          echo "$FORGE_MANIFEST_KEY" > /tmp/cle-privee.b64
-          FORGE_CLE_PRIVEE=/tmp/cle-privee.b64 ./gradlew --no-daemon :engine:composants
-          rm -f /tmp/cle-privee.b64
+          echo "$FORGE_MANIFEST_KEY" > /tmp/private-key.b64
+          FORGE_PRIVATE_KEY=/tmp/private-key.b64 ./gradlew --no-daemon :engine:assembleComponents
+          rm -f /tmp/private-key.b64
 
       - name: Vérifier le manifeste contre la clé publique épinglée
         run: |
@@ -208,11 +208,11 @@ jobs:
           # de la même paire de clés.
           python3 - <<'PY'
           import re
-          source = open('app/src/main/java/jo/forge/app/ClesForge.java').read()
+          source = open('app/src/main/java/jo/forge/app/ForgeKeys.java').read()
           # Seule la déclaration de la clé COURANTE est lue : la constante de
           # rotation (CLÉ_PUBLIQUE_MANIFESTE_SUIVANTE, vide par défaut) ne doit
           # jamais se mélanger à l'extraction.
-          declaration = source.split('CLÉ_PUBLIQUE_MANIFESTE =')[1].split(';')[0]
+          declaration = source.split('MANIFEST_PUBLIC_KEY =')[1].split(';')[0]
           morceaux = re.findall(r'"([^"]+)"', declaration)
           open('/tmp/cle-publique.b64', 'w').write(''.join(morceaux))
           PY
@@ -230,7 +230,7 @@ jobs:
             test -f "$j" || { echo "Jar absent : $j"; exit 1; }
           done
           java -cp "setup/build/libs/setup-$VERSION_JARS.jar:json/build/libs/json-$VERSION_JARS.jar:api/build/libs/api-$VERSION_JARS.jar" \
-            jo.forge.setup.manifest.OutilManifeste verifier \
+            jo.forge.setup.manifest.ManifestTool verify \
             engine/build/composants/manifest.json /tmp/cle-publique.b64 \
             engine/build/composants/manifest.sig
 

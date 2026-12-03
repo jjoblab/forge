@@ -16,7 +16,7 @@ import jo.forge.api.Status;
 import jo.forge.api.TaskDescription;
 import jo.forge.api.TasksRequest;
 import jo.forge.api.TasksResponse;
-import jo.forge.engine.testutil.Projets;
+import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -44,34 +44,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BuildEngineServerTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
     @Timeout(60)
-    void buildCompletPuisIncrémentalSurLeCanal() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain();
+    void buildCompleteThenIncrementalOnChannel() throws Exception {
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain();
 
-            List<BuildEvent> événements = session.build(temporaire);
-            BuildEvent.BuildFinished fin = dernier(événements, BuildEvent.BuildFinished.class);
-            assertTrue(fin.success(), "le build réel doit réussir : " + fin.message());
-            assertTrue(événements.stream().anyMatch(e ->
+            List<BuildEvent> events = session.build(temporary);
+            BuildEvent.BuildFinished end = last(events, BuildEvent.BuildFinished.class);
+            assertTrue(end.success(), "le build réel doit réussir : " + end.message());
+            assertTrue(events.stream().anyMatch(e ->
                             e instanceof BuildEvent.TaskStateEvent t
                                     && t.state() == BuildEvent.TaskState.SUCCEEDED
                                     && t.taskName().equals("core:compileJava")),
                     "la compilation de core doit réussir");
             // Trace exportable (A-13) : écrite à la racine du projet, atomique.
-            assertTrue(Files.isRegularFile(temporaire.resolve(".forge/traces/b2.json")),
+            assertTrue(Files.isRegularFile(temporary.resolve(".forge/traces/b2.json")),
                     "la trace du premier build doit exister");
-            assertTrue(Files.readString(temporaire.resolve(".forge/traces/b2.json"))
+            assertTrue(Files.readString(temporary.resolve(".forge/traces/b2.json"))
                             .contains("core:compileJava"),
                     "la trace contient les tâches");
 
             // Second build sans changement : tout à jour, toujours par le canal.
-            List<BuildEvent> second = session.build(temporaire);
-            BuildEvent.BuildFinished fin2 = dernier(second, BuildEvent.BuildFinished.class);
-            assertTrue(fin2.success());
+            List<BuildEvent> second = session.build(temporary);
+            BuildEvent.BuildFinished end2 = last(second, BuildEvent.BuildFinished.class);
+            assertTrue(end2.success());
             assertTrue(second.stream().filter(e ->
                             e instanceof BuildEvent.TaskStateEvent t
                                     && t.state() == BuildEvent.TaskState.UP_TO_DATE)
@@ -79,7 +79,7 @@ class BuildEngineServerTest {
                     "les quatre tâches doivent être à jour");
 
             // Modifier une source : seule sa branche relance.
-            Projets.fichier(temporaire, "app/src/main/java/demo/app/App.java", """
+            Projects.file(temporary, "app/src/main/java/demo/app/App.java", """
                     package demo.app;
 
                     import demo.core.Textes;
@@ -92,283 +92,283 @@ class BuildEngineServerTest {
                         }
                     }
                     """);
-            List<BuildEvent> troisième = session.build(temporaire);
-            assertTrue(dernier(troisième, BuildEvent.BuildFinished.class).success());
-            assertTrue(troisième.stream().noneMatch(e ->
+            List<BuildEvent> third = session.build(temporary);
+            assertTrue(last(third, BuildEvent.BuildFinished.class).success());
+            assertTrue(third.stream().noneMatch(e ->
                             e instanceof BuildEvent.TaskStateEvent t
                                     && t.state() == BuildEvent.TaskState.STARTED
                                     && t.taskName().startsWith("core:")),
                     "le module amont ne doit pas se relancer");
 
             // État puis arrêt propre.
-            Status état = session.status();
-            assertEquals(EngineState.IDLE, état.state());
-            assertTrue(état.capabilities().contains("build"));
-            session.arrêt();
+            Status state = session.status();
+            assertEquals(EngineState.IDLE, state.state());
+            assertTrue(state.capabilities().contains("build"));
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void projetSansModèleÉchecPropreSansCasserLeCanal() throws Exception {
-        Path vide = temporaire.resolve("projet-vide");
-        java.nio.file.Files.createDirectories(vide);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain();
-            List<BuildEvent> événements = session.build(vide);
-            BuildEvent.BuildFinished fin = dernier(événements,
+    void projectWithoutModelFailureCleanWithoutBreakChannel() throws Exception {
+        Path empty = temporary.resolve("projet-vide");
+        java.nio.file.Files.createDirectories(empty);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain();
+            List<BuildEvent> events = session.build(empty);
+            BuildEvent.BuildFinished end = last(events,
                     BuildEvent.BuildFinished.class);
-            assertTrue(!fin.success(), "le build doit échouer proprement");
-            assertTrue(fin.message().contains("forge.json"),
-                    "le message doit citer le fichier manquant : " + fin.message());
+            assertTrue(!end.success(), "le build doit échouer proprement");
+            assertTrue(end.message().contains("forge.json"),
+                    "le message doit citer le fichier manquant : " + end.message());
             // Le canal survit : un second build sur un vrai projet fonctionne.
-            Path projet = temporaire.resolve("projet-ok");
-            Projets.projetDeuxModules(projet);
-            BuildEvent.BuildFinished fin2 = dernier(session.build(projet),
+            Path project = temporary.resolve("projet-ok");
+            Projects.projectTwoModules(project);
+            BuildEvent.BuildFinished end2 = last(session.build(project),
                     BuildEvent.BuildFinished.class);
-            assertTrue(fin2.success(), "le moteur doit rester utilisable après l'échec");
-            session.arrêt();
+            assertTrue(end2.success(), "le moteur doit rester utilisable après l'échec");
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void diagnosticDeCompilationTraverseLeCanal() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        Projets.fichier(temporaire, "core/src/main/java/demo/core/Fautif.java", """
+    void diagnosticOfCompilationCrossesChannel() throws Exception {
+        Projects.projectTwoModules(temporary);
+        Projects.file(temporary, "core/src/main/java/demo/core/Fautif.java", """
                 package demo.core;
 
                 public class Fautif {
                     int calcul() { return inconnu; }
                 }
                 """);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain();
-            List<BuildEvent> événements = session.build(temporaire);
-            BuildEvent.BuildFinished fin = dernier(événements,
+        try (Session session = Session.start()) {
+            session.handshakeOfMain();
+            List<BuildEvent> events = session.build(temporary);
+            BuildEvent.BuildFinished end = last(events,
                     BuildEvent.BuildFinished.class);
-            assertTrue(!fin.success());
-            assertEquals("core:compileJava", fin.failedTask());
-            BuildEvent.DiagnosticEvent diagnostic = événements.stream()
+            assertTrue(!end.success());
+            assertEquals("core:compileJava", end.failedTask());
+            BuildEvent.DiagnosticEvent diagnostic = events.stream()
                     .filter(e -> e instanceof BuildEvent.DiagnosticEvent)
                     .map(e -> (BuildEvent.DiagnosticEvent) e)
-                    .filter(d -> d.file().endsWith("Fautif.java"))
+                    .filter(of -> of.file().endsWith("Fautif.java"))
                     .findFirst().orElseThrow();
             assertEquals(4, diagnostic.line(), "l'erreur est ligne 4 (return fautif)");
             assertTrue(diagnostic.column() > 0);
             assertEquals("java-compiler", diagnostic.tool());
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void syncNeCompileJamaisEtAnnonceLaCapacité() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(2);
-            Status état = session.status();
-            assertTrue(état.capabilities().contains("sync"),
-                    "le moteur annonce la capacité sync : " + état.capabilities());
+    void syncNeCompileNeverAndAnnouncedCapacity() throws Exception {
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(2);
+            Status state = session.status();
+            assertTrue(state.capabilities().contains("sync"),
+                    "le moteur annonce la capacité sync : " + state.capabilities());
 
-            List<BuildEvent> événements = session.sync(temporaire);
-            BuildEvent.BuildFinished fin = dernier(événements,
+            List<BuildEvent> events = session.sync(temporary);
+            BuildEvent.BuildFinished end = last(events,
                     BuildEvent.BuildFinished.class);
-            assertTrue(fin.success(), "le sync doit réussir : " + fin.message());
+            assertTrue(end.success(), "le sync doit réussir : " + end.message());
 
-            List<String> tâchesExécutées = événements.stream()
+            List<String> tasksExecuted = events.stream()
                     .filter(e -> e instanceof BuildEvent.TaskStateEvent t
                             && t.state() == BuildEvent.TaskState.SUCCEEDED)
                     .map(e -> ((BuildEvent.TaskStateEvent) e).taskName())
                     .toList();
             assertEquals(List.of("app:resolveDependencies", "core:resolveDependencies")
                     .stream().sorted().toList(),
-                    tâchesExécutées.stream().sorted().toList(),
+                    tasksExecuted.stream().sorted().toList(),
                     "un sync n'exécute QUE la résolution des dépendances");
-            assertTrue(événements.stream().noneMatch(e ->
+            assertTrue(events.stream().noneMatch(e ->
                             e instanceof BuildEvent.TaskStateEvent t
                                     && t.taskName().contains("compile")),
                     "aucune tâche de compilation dans un sync");
-            assertTrue(événements.stream().anyMatch(e ->
+            assertTrue(events.stream().anyMatch(e ->
                             e instanceof BuildEvent.LogEvent l && l.message()
                                     .startsWith("sync")),
                     "le journal annonce le sync");
 
             // Un build complet APRÈS un sync : la résolution est à jour, la
             // compilation reste à faire — les deux mondes coexistent.
-            List<BuildEvent> build = session.build(temporaire);
-            assertTrue(dernier(build, BuildEvent.BuildFinished.class).success());
+            List<BuildEvent> build = session.build(temporary);
+            assertTrue(last(build, BuildEvent.BuildFinished.class).success());
             assertTrue(build.stream().anyMatch(e ->
                             e instanceof BuildEvent.TaskStateEvent t
                                     && t.state() == BuildEvent.TaskState.UP_TO_DATE
                                     && t.taskName().endsWith(":resolveDependencies")),
                     "le build voit la résolution faite par le sync comme à jour");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void laConsoleDuMoteurComposeTâchesEtVerdict() throws Exception {
+    void ConsoleOfEngineComposedTasksAndVerdict() throws Exception {
         // Protocole 4 (D-21) : les lignes de console partent COMPOSÉES par le moteur —
         // une ligne de journal par tâche à son issue, un verdict final décompté, et
         // RIEN de plus au niveau par défaut (l'annonce « build de … » en INFO est
         // triée côté moteur, comme un -q de Gradle tait le superflu).
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(4);
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(4);
 
-            List<BuildEvent> événements = session.build(temporaire,
+            List<BuildEvent> events = session.build(temporary,
                     BuildEvent.LogEvent.LogLevel.LIFECYCLE);
-            assertTrue(dernier(événements, BuildEvent.BuildFinished.class).success());
+            assertTrue(last(events, BuildEvent.BuildFinished.class).success());
 
-            List<String> lignesConsole = événements.stream()
+            List<String> linesConsole = events.stream()
                     .filter(e -> e instanceof BuildEvent.LogEvent l
                             && l.level() == BuildEvent.LogEvent.LogLevel.LIFECYCLE)
                     .map(e -> ((BuildEvent.LogEvent) e).message())
                     .toList();
-            long tâchesÀLIssue = événements.stream()
+            long tasksAtTheEnd = events.stream()
                     .filter(e -> e instanceof BuildEvent.TaskStateEvent t
                             && t.state() != BuildEvent.TaskState.STARTED)
                     .count();
-            assertEquals(tâchesÀLIssue,
-                    lignesConsole.stream().filter(l -> l.startsWith("> Tâche ")).count(),
+            assertEquals(tasksAtTheEnd,
+                    linesConsole.stream().filter(l -> l.startsWith("> Tâche ")).count(),
                     "une ligne de console par tâche à son issue");
-            assertTrue(lignesConsole.stream().anyMatch(l -> l.startsWith("BUILD RÉUSSI en")),
-                    "le verdict clôt la console : " + lignesConsole);
-            assertTrue(événements.stream().noneMatch(e -> e instanceof BuildEvent.LogEvent l
+            assertTrue(linesConsole.stream().anyMatch(l -> l.startsWith("BUILD RÉUSSI en")),
+                    "le verdict clôt la console : " + linesConsole);
+            assertTrue(events.stream().noneMatch(e -> e instanceof BuildEvent.LogEvent l
                             && l.message().startsWith("build de ")),
                     "au niveau par défaut, l'annonce INFO est triée côté moteur");
             // Le verdict est la DERNIÈRE ligne : rien ne suit le BuildFinished.
             assertEquals(BuildEvent.BuildFinished.class,
-                    événements.get(événements.size() - 1).getClass());
-            session.arrêt();
+                    events.get(events.size() - 1).getClass());
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void niveauInfoDuMoteurRésoutLesLignesInformations() throws Exception {
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(4);
-            List<BuildEvent> événements = session.build(temporaire,
+    void levelInfoOfEngineResolvesLinesInformation() throws Exception {
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(4);
+            List<BuildEvent> events = session.build(temporary,
                     BuildEvent.LogEvent.LogLevel.INFO);
-            assertTrue(dernier(événements, BuildEvent.BuildFinished.class).success());
-            assertTrue(événements.stream().anyMatch(e -> e instanceof BuildEvent.LogEvent l
+            assertTrue(last(events, BuildEvent.BuildFinished.class).success());
+            assertTrue(events.stream().anyMatch(e -> e instanceof BuildEvent.LogEvent l
                             && l.message().startsWith("build de ")),
                     "au niveau INFO, l'annonce de build revient (l'équivalent du -i)");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void niveauErreurTaitLaConsoleMaisPasLaStructure() throws Exception {
+    void levelErrorTaitConsoleButStepStructure() throws Exception {
         // Console silencieuse (l'équivalent du -q de Gradle) : plus AUCUNE ligne de
         // tâche ni de verdict — mais le flux STRUCTURÉ reste entier (états de tâches,
         // progression, fin) : c'est lui qui nourrit barre et verdict d'interface.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(4);
-            List<BuildEvent> événements = session.build(temporaire,
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(4);
+            List<BuildEvent> events = session.build(temporary,
                     BuildEvent.LogEvent.LogLevel.ERROR);
-            assertTrue(dernier(événements, BuildEvent.BuildFinished.class).success());
-            assertTrue(événements.stream().anyMatch(e ->
+            assertTrue(last(events, BuildEvent.BuildFinished.class).success());
+            assertTrue(events.stream().anyMatch(e ->
                             e instanceof BuildEvent.TaskStateEvent t
                                     && t.state() == BuildEvent.TaskState.SUCCEEDED),
                     "les états de tâches restent émis (flux structuré)");
-            assertTrue(événements.stream().noneMatch(e -> e instanceof BuildEvent.LogEvent),
+            assertTrue(events.stream().noneMatch(e -> e instanceof BuildEvent.LogEvent),
                     "aucune ligne de journal au niveau ERROR sur un build réussi — reçues : "
-                            + événements.stream()
+                            + events.stream()
                             .filter(e -> e instanceof BuildEvent.LogEvent)
                             .map(e -> e.toString())
                             .toList());
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void coquilleDAvantLeProtocole4NeReçoitAucuneLigneComposée() throws Exception {
+    void shellOfBeforeProtocol4NeReceivesNoneLineComposed() throws Exception {
         // Une coquille qui négocie la version 3 compose ENCORE ses lignes depuis les
         // événements structurés : le moteur ne doit RIEN lui envoyer de composé —
         // sinon sa console afficherait chaque tâche deux fois.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(3);
-            List<BuildEvent> événements = session.build(temporaire);
-            assertTrue(dernier(événements, BuildEvent.BuildFinished.class).success());
-            assertTrue(événements.stream().noneMatch(e -> e instanceof BuildEvent.LogEvent l
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(3);
+            List<BuildEvent> events = session.build(temporary);
+            assertTrue(last(events, BuildEvent.BuildFinished.class).success());
+            assertTrue(events.stream().noneMatch(e -> e instanceof BuildEvent.LogEvent l
                             && l.message().startsWith("> Tâche")),
                     "aucune ligne de tâche composée vers une coquille ancienne");
-            assertTrue(événements.stream().noneMatch(e -> e instanceof BuildEvent.LogEvent l
+            assertTrue(events.stream().noneMatch(e -> e instanceof BuildEvent.LogEvent l
                             && l.message().startsWith("BUILD ")),
                     "aucun verdict composé vers une coquille ancienne");
-            assertTrue(événements.stream().anyMatch(e -> e instanceof BuildEvent.LogEvent l
+            assertTrue(events.stream().anyMatch(e -> e instanceof BuildEvent.LogEvent l
                             && l.message().startsWith("build de ")),
                     "le comportement d'avant tient : l'INFO n'est pas trié pour elle");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void diagnosticDeCompilationComposeSaLigneAuNiveauÉcho() throws Exception {
+    void diagnosticOfCompilationComposedLineAtLevelEcho() throws Exception {
         // Protocole 4 : l'erreur de compilation garde son événement structuré (pour
         // l'éditeur) ET arrive en ligne de console composée par le moteur, au niveau
         // de sévérité correspondant (ERROR — jamais trié).
-        Projets.projetDeuxModules(temporaire);
-        Projets.fichier(temporaire, "core/src/main/java/demo/core/Fautif.java", """
+        Projects.projectTwoModules(temporary);
+        Projects.file(temporary, "core/src/main/java/demo/core/Fautif.java", """
                 package demo.core;
 
                 public class Fautif {
                     int calcul() { return inconnu; }
                 }
                 """);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(4);
-            List<BuildEvent> événements = session.build(temporaire,
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(4);
+            List<BuildEvent> events = session.build(temporary,
                     BuildEvent.LogEvent.LogLevel.ERROR);
-            assertTrue(!dernier(événements, BuildEvent.BuildFinished.class).success());
-            assertTrue(événements.stream().anyMatch(e -> e instanceof BuildEvent.LogEvent l
+            assertTrue(!last(events, BuildEvent.BuildFinished.class).success());
+            assertTrue(events.stream().anyMatch(e -> e instanceof BuildEvent.LogEvent l
                             && l.level() == BuildEvent.LogEvent.LogLevel.ERROR
                             && l.message().startsWith("error: ")
                             && l.message().contains("Fautif.java")),
                     "la ligne de diagnostic est composée par le moteur (R3 : sévérité"
                             + " dans la ligne), même au niveau ERROR");
-            assertTrue(événements.stream().anyMatch(e ->
+            assertTrue(events.stream().anyMatch(e ->
                             e instanceof BuildEvent.TaskStateEvent t
                                     && t.state() == BuildEvent.TaskState.FAILED
                                     && t.taskName().equals("core:compileJava")),
                     "l'état structuré de la tâche fautive reste émis");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void répertoireDeTâchesSurLeCanal() throws Exception {
+    void directoryOfTasksOnChannel() throws Exception {
         // Protocole 5-6 (D-22/D-23) : TASKS_REQUEST → TASKS en une trame. Le
         // moteur énumère CE QUI PEUT TOURNER — concrets (groupés, décrits) +
         // cycle de vie (assemble, build honnête, clean) — la coquille affiche
         // sans deviner.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(6);
-            TasksResponse répertoire = session.répertoire(temporaire);
-            assertEquals(temporaire.toString(), répertoire.projectRoot());
-            List<String> noms = répertoire.tasks().stream()
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(6);
+            TasksResponse directory = session.directory(temporary);
+            assertEquals(temporary.toString(), directory.projectRoot());
+            List<String> names = directory.tasks().stream()
                     .map(TaskDescription::name).toList();
             assertEquals(List.of("app:jar", "core:jar", "app:compileTestJava",
                             "core:compileTestJava", "app:compileJava",
                             "core:compileJava", "app:resolveDependencies",
                             "core:resolveDependencies", "app:test", "core:test",
-                            "assemble", "build", "check", "test", "clean"), noms,
+                            "assemble", "build", "check", "test", "clean"), names,
                     "dix tâches concrètes (source set de test, lot L3) + cycle de vie "
                             + "en fin (assemble, build, check, test, clean — l'agrégat"
                             + " test existe désormais, une vraie tâche le porte)");
-            TaskDescription compile = répertoire.tasks().stream()
+            TaskDescription compile = directory.tasks().stream()
                     .filter(t -> t.name().equals("app:compileJava")).findFirst().orElseThrow();
             assertEquals("compilation", compile.group());
             assertTrue(compile.description().contains("Java"),
@@ -376,14 +376,14 @@ class BuildEngineServerTest {
             assertTrue(compile.dependencies().contains("app:resolveDependencies"));
             assertTrue(compile.dependencies().contains("core:compileJava"),
                     "les dépendances de projet sont citées");
-            TaskDescription assemble = répertoire.tasks().stream()
+            TaskDescription assemble = directory.tasks().stream()
                     .filter(t -> t.name().equals("assemble")).findFirst().orElseThrow();
             assertTrue(assemble.lifecycle());
             assertEquals(List.of("app:jar", "core:jar"), assemble.dependencies(),
                     "assemble agrège les sorties terminales des deux modules");
             // build (protocole 6, D-23) : l'alias HONNÊTE — sans vérification il
             // vaut assemble, ses dépendances le MONTRENT et sa description le DIT.
-            TaskDescription build = répertoire.tasks().stream()
+            TaskDescription build = directory.tasks().stream()
                     .filter(t -> t.name().equals("build")).findFirst().orElseThrow();
             assertTrue(build.lifecycle());
             assertEquals(List.of("app:jar", "core:jar", "app:test", "core:test"),
@@ -397,224 +397,224 @@ class BuildEngineServerTest {
             // Lot L3 : test et check EXISTENT désormais (une vraie tâche :test
             // les porte) — lint reste promis seulement quand une tâche :lint
             // existera. Aucun alias sans tâche.
-            assertTrue(répertoire.tasks().stream().noneMatch(t ->
+            assertTrue(directory.tasks().stream().noneMatch(t ->
                             t.name().equals("lint")),
                     "lint n'est pas promis sans tâche de lint");
-            assertTrue(répertoire.tasks().stream().anyMatch(t ->
+            assertTrue(directory.tasks().stream().anyMatch(t ->
                             t.name().equals("test")),
                     "l'agrégat test existe : une vraie tâche :test le porte (F-6 fermé)");
-            TaskDescription clean = répertoire.tasks().stream()
+            TaskDescription clean = directory.tasks().stream()
                     .filter(t -> t.name().equals("clean")).findFirst().orElseThrow();
             assertTrue(clean.lifecycle());
             assertEquals(List.of(), clean.dependencies());
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void répertoireParSousEnsembleDeModules() throws Exception {
+    void directoryPerUnderTogetherOfModules() throws Exception {
         // Protocole 6 (D-23) : TASKS_REQUEST porte des modules — la vue de core
         // (l'équivalent de gradlew :core:tasks) expose ses concrets + SES
         // agrégats (core:assemble, core:clean) ; jamais l'assemble global
         // redéfini en silence.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(6);
-            TasksResponse vue = session.répertoire(temporaire, List.of("core"));
-            List<String> noms = vue.tasks().stream()
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(6);
+            TasksResponse view = session.directory(temporary, List.of("core"));
+            List<String> names = view.tasks().stream()
                     .map(TaskDescription::name).toList();
             assertEquals(List.of("core:jar", "core:compileTestJava",
                     "core:compileJava", "core:resolveDependencies", "core:test",
-                    "core:assemble", "core:clean"), noms,
+                    "core:assemble", "core:clean"), names,
                     "la vue sous-ensemble : les concrets du module + SES agrégats");
-            TaskDescription assembleCore = vue.tasks().stream()
+            TaskDescription assembleCore = view.tasks().stream()
                     .filter(t -> t.name().equals("core:assemble")).findFirst().orElseThrow();
             assertTrue(assembleCore.lifecycle());
             assertEquals(List.of("core:jar"), assembleCore.dependencies(),
                     "core:assemble agrège les sorties de core SEULEMENT");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void moduleInconnuDansLeRépertoireRefuséSurLeCanal() throws Exception {
+    void moduleUnknownInDirectoryRefusedOnChannel() throws Exception {
         // Un module inconnu est une erreur de la DEMANDE : INTERNAL_ERROR honnête
         // (modules disponibles cités), le moteur reste vivant.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(6);
-            session.écrirePublique(FrameType.TASKS_REQUEST, out ->
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(6);
+            session.writePublic(FrameType.TASKS_REQUEST, out ->
                     MessageIO.writeTasksRequest(out,
-                            new TasksRequest(temporaire.toString(), List.of("zork"))));
-            Frame réponse = session.lireTramePublique();
-            assertEquals(FrameType.INTERNAL_ERROR, réponse.type(),
+                            new TasksRequest(temporary.toString(), List.of("zork"))));
+            Frame response = session.readFramePublic();
+            assertEquals(FrameType.INTERNAL_ERROR, response.type(),
                     "le refus d'un module inconnu est une erreur de demande");
             String message = MessageIO.readErrorMessage(new DataInputStream(
-                    new ByteArrayInputStream(réponse.payload())));
+                    new ByteArrayInputStream(response.payload())));
             assertTrue(message.contains("zork") && message.contains("core"),
                     "le refus cite le fautif et les modules disponibles : " + message);
             // Le moteur reste vivant : le répertoire complet répond encore.
-            assertEquals(15, session.répertoire(temporaire).tasks().size(),
+            assertEquals(15, session.directory(temporary).tasks().size(),
                     "le canal a survécu à la mauvaise question");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void buildCommeAliasConstruitToutSurLeCanal() throws Exception {
+    void buildAsAliasBuiltAllOnChannel() throws Exception {
         // build (protocole 6, D-23) : l'alias honnête — sans vérification il
         // exécute la clôture d'assemble, l'agrégat réussit comme une tâche.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(6);
-            List<BuildEvent> événements = session.build(temporaire,
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(6);
+            List<BuildEvent> events = session.build(temporary,
                     List.of("build"));
-            assertTrue(dernier(événements, BuildEvent.BuildFinished.class).success());
-            List<String> exécutées = tâchesRéussies(événements);
+            assertTrue(last(events, BuildEvent.BuildFinished.class).success());
+            List<String> executed = tasksSucceeded(events);
             assertEquals(List.of("app:compileJava", "app:compileTestJava",
                     "app:jar", "app:resolveDependencies", "app:test", "build",
                     "core:compileJava", "core:compileTestJava", "core:jar",
-                    "core:resolveDependencies", "core:test"), exécutées,
+                    "core:resolveDependencies", "core:test"), executed,
                     "build exécute tout le graphe + l'agrégat — assemble ET"
                             + " vérifications, l'alias honnête a grandi (lot L3)");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void buildDUnModuleSeulNeConstruitQueCeModule() throws Exception {
+    void buildOfModuleSingleNeBuiltThatModule() throws Exception {
         // core:assemble (protocole 6) : le nom EST le périmètre — la clôture de
         // core, jamais app.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(6);
-            List<BuildEvent> événements = session.build(temporaire,
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(6);
+            List<BuildEvent> events = session.build(temporary,
                     List.of("core:assemble"));
-            assertTrue(dernier(événements, BuildEvent.BuildFinished.class).success());
+            assertTrue(last(events, BuildEvent.BuildFinished.class).success());
             assertEquals(List.of("core:assemble", "core:compileJava", "core:jar",
-                    "core:resolveDependencies"), tâchesRéussies(événements),
+                    "core:resolveDependencies"), tasksSucceeded(events),
                     "core:assemble construit core, rien d'autre");
-            assertTrue(Files.isDirectory(temporaire.resolve("build").resolve("core")
+            assertTrue(Files.isDirectory(temporary.resolve("build").resolve("core")
                     .resolve("classes")), "les sorties de core existent");
-            assertFalse(Files.exists(temporaire.resolve("build").resolve("app")),
+            assertFalse(Files.exists(temporary.resolve("build").resolve("app")),
                     "les sorties de app n'existent PAS");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void tâcheRefuséeHorsProtocoleCinq() throws Exception {
+    void taskRefusedOutsideProtocolCinq() throws Exception {
         // Une coquille qui n'a pas négocié le protocole 5 n'a pas à parler
         // TASKS_REQUEST ; si elle le fait quand même, le canal est désordonné :
         // PROTOCOL_ERROR puis fermeture (le contrat des trames inattendues).
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(4);
-            session.écrirePublique(FrameType.TASKS_REQUEST, out ->
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(4);
+            session.writePublic(FrameType.TASKS_REQUEST, out ->
                     MessageIO.writeTasksRequest(out,
-                            new TasksRequest(temporaire.toString())));
-            Frame réponse = session.lireTramePublique();
-            assertEquals(FrameType.PROTOCOL_ERROR, réponse.type());
+                            new TasksRequest(temporary.toString())));
+            Frame response = session.readFramePublic();
+            assertEquals(FrameType.PROTOCOL_ERROR, response.type());
         }
     }
 
     @Test
     @Timeout(60)
-    void buildCibléSurUneTâcheNExécuteQueSaClôture() throws Exception {
+    void buildTargetedOnTaskNExecutesThatClosure() throws Exception {
         // La cible du build est un ARGUMENT (protocole 5) : demander
         // core:compileJava exécute resolveDependencies + compileJava — jamais le
         // jar, jamais app. La clôture se calcule côté moteur.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(5);
-            List<BuildEvent> événements = session.build(temporaire,
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(5);
+            List<BuildEvent> events = session.build(temporary,
                     List.of("core:compileJava"));
-            BuildEvent.BuildFinished fin = dernier(événements, BuildEvent.BuildFinished.class);
-            assertTrue(fin.success(), "le build ciblé doit réussir : " + fin.message());
-            List<String> exécutées = événements.stream()
+            BuildEvent.BuildFinished end = last(events, BuildEvent.BuildFinished.class);
+            assertTrue(end.success(), "le build ciblé doit réussir : " + end.message());
+            List<String> executed = events.stream()
                     .filter(e -> e instanceof BuildEvent.TaskStateEvent t
                             && t.state() == BuildEvent.TaskState.SUCCEEDED)
                     .map(e -> ((BuildEvent.TaskStateEvent) e).taskName()).sorted().toList();
-            assertEquals(List.of("core:compileJava", "core:resolveDependencies"), exécutées,
+            assertEquals(List.of("core:compileJava", "core:resolveDependencies"), executed,
                     "seule la clôture demandée s'exécute");
-            assertTrue(Files.isDirectory(temporaire.resolve("build").resolve("core")
+            assertTrue(Files.isDirectory(temporary.resolve("build").resolve("core")
                             .resolve("classes")),
                     "les sorties de la cible existent");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void buildAssembleConstruitToutesLesSorties() throws Exception {
+    void buildAssembleBuiltAllOutputs() throws Exception {
         // assemble = la clôture des terminales + l'agrégat : tout le graphe concret
         // s'exécute et la tâche de cycle de vie elle-même réussit (elle ne fait
         // rien : son travail est ses dépendances).
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(5);
-            List<BuildEvent> événements = session.build(temporaire,
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(5);
+            List<BuildEvent> events = session.build(temporary,
                     List.of("assemble"));
-            assertTrue(dernier(événements, BuildEvent.BuildFinished.class).success());
-            List<String> réussies = événements.stream()
+            assertTrue(last(events, BuildEvent.BuildFinished.class).success());
+            List<String> succeeded = events.stream()
                     .filter(e -> e instanceof BuildEvent.TaskStateEvent t
                             && t.state() == BuildEvent.TaskState.SUCCEEDED)
                     .map(e -> ((BuildEvent.TaskStateEvent) e).taskName()).sorted().toList();
             assertEquals(List.of("app:compileJava", "app:jar", "app:resolveDependencies",
                             "assemble", "core:compileJava", "core:jar",
-                            "core:resolveDependencies"), réussies,
+                            "core:resolveDependencies"), succeeded,
                     "toutes les tâches + l'agrégat ont tourné");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void buildCleanSupprimeLesSortiesPasLesSources() throws Exception {
+    void buildCleanRemovedOutputsStepSources() throws Exception {
         // clean demandé seul : le build/ du projet disparaît, les sources et
         // l'état .forge/ (empreintes) restent — le modèle du clean de Gradle.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(5);
-            assertTrue(dernier(session.build(temporaire),
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(5);
+            assertTrue(last(session.build(temporary),
                     BuildEvent.BuildFinished.class).success());
-            assertTrue(Files.isDirectory(temporaire.resolve("build")),
+            assertTrue(Files.isDirectory(temporary.resolve("build")),
                     "le premier build a produit des sorties");
-            List<BuildEvent> nettoyage = session.build(temporaire, List.of("clean"));
-            assertTrue(dernier(nettoyage, BuildEvent.BuildFinished.class).success());
-            assertFalse(Files.exists(temporaire.resolve("build")),
+            List<BuildEvent> cleanup = session.build(temporary, List.of("clean"));
+            assertTrue(last(cleanup, BuildEvent.BuildFinished.class).success());
+            assertFalse(Files.exists(temporary.resolve("build")),
                     "le répertoire build/ doit disparaître");
-            assertTrue(Files.exists(temporaire.resolve("core").resolve("src")
+            assertTrue(Files.exists(temporary.resolve("core").resolve("src")
                             .resolve("main").resolve("java").resolve("demo")
                             .resolve("core").resolve("Textes.java")),
                     "les sources ne sont jamais touchées");
-            assertTrue(Files.isDirectory(temporaire.resolve(".forge")),
+            assertTrue(Files.isDirectory(temporary.resolve(".forge")),
                     "l'état .forge/ (empreintes) survit au clean");
-            session.arrêt();
+            session.stop();
         }
     }
 
     @Test
     @Timeout(60)
-    void tâcheInconnueÉchoueProprementAvecLesCandidats() throws Exception {
+    void taskUnknownFailsCleanlyWithCandidates() throws Exception {
         // Le refus de Gradle : le nom fautif est cité, les candidats suivent —
         // jamais un écroulement du canal.
-        Projets.projetDeuxModules(temporaire);
-        try (Session session = Session.démarrer()) {
-            session.poignéeDeMain(5);
-            List<BuildEvent> événements = session.build(temporaire,
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(5);
+            List<BuildEvent> events = session.build(temporary,
                     List.of("app:dex"));
-            BuildEvent.BuildFinished fin = dernier(événements, BuildEvent.BuildFinished.class);
-            assertFalse(fin.success(), "une cible inconnue échoue");
-            assertTrue(fin.message().contains("app:dex"),
-                    "le nom fautif est cité : " + fin.message());
-            assertTrue(fin.message().contains("app:jar"),
+            BuildEvent.BuildFinished end = last(events, BuildEvent.BuildFinished.class);
+            assertFalse(end.success(), "une cible inconnue échoue");
+            assertTrue(end.message().contains("app:dex"),
+                    "le nom fautif est cité : " + end.message());
+            assertTrue(end.message().contains("app:jar"),
                     "les candidats disponibles accompagnent le refus");
-            session.arrêt();
+            session.stop();
         }
     }
 
@@ -622,26 +622,26 @@ class BuildEngineServerTest {
      * Récupère le dernier événement du type demandé.
      */
     /** Les noms des tâches réussies d'un build, triés — le décompte réel. */
-    private static List<String> tâchesRéussies(List<BuildEvent> événements) {
-        return événements.stream()
+    private static List<String> tasksSucceeded(List<BuildEvent> events) {
+        return events.stream()
                 .filter(e -> e instanceof BuildEvent.TaskStateEvent t
                         && t.state() == BuildEvent.TaskState.SUCCEEDED)
                 .map(e -> ((BuildEvent.TaskStateEvent) e).taskName()).sorted().toList();
     }
 
-    private static <T extends BuildEvent> T dernier(List<BuildEvent> événements,
+    private static <T extends BuildEvent> T last(List<BuildEvent> events,
                                                     Class<T> type) {
-        T trouvé = null;
-        for (BuildEvent événement : événements) {
-            if (type.isInstance(événement)) {
-                trouvé = type.cast(événement);
+        T found = null;
+        for (BuildEvent event : events) {
+            if (type.isInstance(event)) {
+                found = type.cast(event);
             }
         }
-        if (trouvé == null) {
+        if (found == null) {
             throw new AssertionError("aucun événement " + type.getSimpleName()
                     + " reçu");
         }
-        return trouvé;
+        return found;
     }
 
     /**
@@ -649,194 +649,194 @@ class BuildEngineServerTest {
      */
     private static final class Session implements AutoCloseable {
 
-        private final BuildEngineServer serveur;
-        private final Thread fil;
-        private final FrameWriter versMoteur;
-        private final FrameReader duMoteur;
-        private final PipedOutputStream sortieVersMoteur;
-        private long corrélation;
+        private final BuildEngineServer server;
+        private final Thread thread;
+        private final FrameWriter toEngine;
+        private final FrameReader ofEngine;
+        private final PipedOutputStream exitedToEngine;
+        private long correlation;
 
-        private Session(BuildEngineServer serveur, Thread fil, FrameWriter versMoteur,
-                        FrameReader duMoteur, PipedOutputStream sortieVersMoteur) {
-            this.serveur = serveur;
-            this.fil = fil;
-            this.versMoteur = versMoteur;
-            this.duMoteur = duMoteur;
-            this.sortieVersMoteur = sortieVersMoteur;
+        private Session(BuildEngineServer server, Thread thread, FrameWriter toEngine,
+                        FrameReader ofEngine, PipedOutputStream exitedToEngine) {
+            this.server = server;
+            this.thread = thread;
+            this.toEngine = toEngine;
+            this.ofEngine = ofEngine;
+            this.exitedToEngine = exitedToEngine;
         }
 
-        static Session démarrer() throws IOException {
-            PipedOutputStream versMoteurOut = new PipedOutputStream();
-            PipedInputStream moteurIn = new PipedInputStream(versMoteurOut, 1 << 16);
-            PipedOutputStream moteurOut = new PipedOutputStream();
-            PipedInputStream depuisMoteur = new PipedInputStream(moteurOut, 1 << 16);
+        static Session start() throws IOException {
+            PipedOutputStream toEngineOut = new PipedOutputStream();
+            PipedInputStream engineIn = new PipedInputStream(toEngineOut, 1 << 16);
+            PipedOutputStream engineOut = new PipedOutputStream();
+            PipedInputStream sinceEngine = new PipedInputStream(engineOut, 1 << 16);
 
-            BuildEngineServer serveur = new BuildEngineServer(moteurOut, System.err);
-            Thread fil = new Thread(() -> {
+            BuildEngineServer server = new BuildEngineServer(engineOut, System.err);
+            Thread thread = new Thread(() -> {
                 try {
-                    serveur.serve(moteurIn);
+                    server.serve(engineIn);
                 } catch (IOException e) {
                     // Fermeture du tuyau en fin de test : normale.
                 }
             }, "serveur-moteur-test");
-            fil.setDaemon(true);
-            fil.start();
+            thread.setDaemon(true);
+            thread.start();
 
-            Session session = new Session(serveur, fil,
-                    new FrameWriter(versMoteurOut), new FrameReader(depuisMoteur),
-                    versMoteurOut);
+            Session session = new Session(server, thread,
+                    new FrameWriter(toEngineOut), new FrameReader(sinceEngine),
+                    toEngineOut);
             // Poignée de main initiale du moteur.
-            Frame hello = session.lireTrame();
+            Frame hello = session.readFrame();
             assertEquals(FrameType.HELLO, hello.type());
             return session;
         }
 
         /** Poignée de main complète : CLIENT_HELLO et accusé. */
-        void poignéeDeMain() throws IOException {
-            poignéeDeMain(1);
+        void handshakeOfMain() throws IOException {
+            handshakeOfMain(1);
         }
 
         /** Poignée de main complète à une version de protocole donnée. */
-        void poignéeDeMain(int version) throws IOException {
-            écrire(FrameType.CLIENT_HELLO, out -> MessageIO.writeClientHello(out,
+        void handshakeOfMain(int version) throws IOException {
+            write(FrameType.CLIENT_HELLO, out -> MessageIO.writeClientHello(out,
                     new ClientHello("0.1.0-test", version)));
-            assertEquals(FrameType.CLIENT_HELLO, lireTrame().type());
+            assertEquals(FrameType.CLIENT_HELLO, readFrame().type());
         }
 
         /** Lance un build et collecte tous les événements jusqu'à la fin. */
-        List<BuildEvent> build(Path racine) throws IOException {
-            return build(racine, (BuildEvent.LogEvent.LogLevel) null);
+        List<BuildEvent> build(Path root) throws IOException {
+            return build(root, (BuildEvent.LogEvent.LogLevel) null);
         }
 
         /** Lance un build au niveau de console demandé et collecte les événements. */
-        List<BuildEvent> build(Path racine, BuildEvent.LogEvent.LogLevel consoleLevel)
+        List<BuildEvent> build(Path root, BuildEvent.LogEvent.LogLevel consoleLevel)
                 throws IOException {
-            return requête(FrameType.START_BUILD, racine, consoleLevel);
+            return request(FrameType.START_BUILD, root, consoleLevel);
         }
 
         /** Lance un build CIBLÉ (protocole 5) : la liste des tâches demandées
          *  part avec la requête — la clôture se calcule côté moteur. */
-        List<BuildEvent> build(Path racine, List<String> tâches) throws IOException {
-            return requêteCiblée(FrameType.START_BUILD, racine, tâches);
+        List<BuildEvent> build(Path root, List<String> tasks) throws IOException {
+            return requestTargeted(FrameType.START_BUILD, root, tasks);
         }
 
         /** Lance un sync (protocole 2) et collecte les événements jusqu'à la fin. */
-        List<BuildEvent> sync(Path racine) throws IOException {
-            return requête(FrameType.SYNC_BUILD, racine, null);
+        List<BuildEvent> sync(Path root) throws IOException {
+            return request(FrameType.SYNC_BUILD, root, null);
         }
 
         /** Envoie START_BUILD ou SYNC_BUILD au niveau de console donné (null : défaut). */
-        List<BuildEvent> requête(FrameType type, Path racine,
+        List<BuildEvent> request(FrameType type, Path root,
                                  BuildEvent.LogEvent.LogLevel consoleLevel) throws IOException {
-            return requêteCiblée(type, racine, null, consoleLevel);
+            return requestTargeted(type, root, null, consoleLevel);
         }
 
         /** Envoie une requête de build avec une cible (protocole 5, null : graphe
          *  complet) au niveau de console défaut. */
-        List<BuildEvent> requêteCiblée(FrameType type, Path racine, List<String> tâches)
+        List<BuildEvent> requestTargeted(FrameType type, Path root, List<String> tasks)
                 throws IOException {
-            return requêteCiblée(type, racine, tâches, null);
+            return requestTargeted(type, root, tasks, null);
         }
 
         /** Requête complète : cible + niveau de console. */
-        List<BuildEvent> requêteCiblée(FrameType type, Path racine, List<String> tâches,
+        List<BuildEvent> requestTargeted(FrameType type, Path root, List<String> tasks,
                                        BuildEvent.LogEvent.LogLevel consoleLevel)
                 throws IOException {
-            BuildRequest requête = new BuildRequest("b" + (++corrélation),
-                    racine.toString(),
+            BuildRequest request = new BuildRequest("b" + (++correlation),
+                    root.toString(),
                     new BuildOptions(2, false, false, false, 4096, "x86_64",
-                            consoleLevel, tâches));
-            écrire(type,
-                    out -> MessageIO.writeBuildRequest(out, requête));
-            Frame accusé = lireTrame();
-            assertEquals(FrameType.BUILD_STARTED, accusé.type());
-            assertEquals(requête.buildId(),
+                            consoleLevel, tasks));
+            write(type,
+                    out -> MessageIO.writeBuildRequest(out, request));
+            Frame acked = readFrame();
+            assertEquals(FrameType.BUILD_STARTED, acked.type());
+            assertEquals(request.buildId(),
                     MessageIO.readBuildStarted(new DataInputStream(
-                            new ByteArrayInputStream(accusé.payload()))).buildId());
+                            new ByteArrayInputStream(acked.payload()))).buildId());
 
-            List<BuildEvent> événements = new ArrayList<>();
+            List<BuildEvent> events = new ArrayList<>();
             while (true) {
-                Frame trame = lireTrame();
-                if (trame.type() != FrameType.BUILD_EVENT) {
-                    throw new AssertionError("trame inattendue : " + trame.type());
+                Frame frame = readFrame();
+                if (frame.type() != FrameType.BUILD_EVENT) {
+                    throw new AssertionError("trame inattendue : " + frame.type());
                 }
-                BuildEvent événement = MessageIO.readBuildEvent(new DataInputStream(
-                        new ByteArrayInputStream(trame.payload())));
-                événements.add(événement);
-                if (événement instanceof BuildEvent.BuildFinished) {
-                    return événements;
+                BuildEvent event = MessageIO.readBuildEvent(new DataInputStream(
+                        new ByteArrayInputStream(frame.payload())));
+                events.add(event);
+                if (event instanceof BuildEvent.BuildFinished) {
+                    return events;
                 }
             }
         }
 
         /** Demande le répertoire des tâches (protocole 5). */
-        TasksResponse répertoire(Path racine) throws IOException {
-            return répertoire(racine, null);
+        TasksResponse directory(Path root) throws IOException {
+            return directory(root, null);
         }
 
         /** Demande le répertoire PAR SOUS-ENSEMBLE de modules (protocole 6,
          *  null ou vide : tout le projet). */
-        TasksResponse répertoire(Path racine, List<String> modules) throws IOException {
-            écrire(FrameType.TASKS_REQUEST, out ->
+        TasksResponse directory(Path root, List<String> modules) throws IOException {
+            write(FrameType.TASKS_REQUEST, out ->
                     MessageIO.writeTasksRequest(out,
-                            new TasksRequest(racine.toString(), modules)));
-            Frame réponse = lireTrame();
-            assertEquals(FrameType.TASKS, réponse.type());
+                            new TasksRequest(root.toString(), modules)));
+            Frame response = readFrame();
+            assertEquals(FrameType.TASKS, response.type());
             return MessageIO.readTasksResponse(new DataInputStream(
-                    new ByteArrayInputStream(réponse.payload())));
+                    new ByteArrayInputStream(response.payload())));
         }
 
         /** Écrit une trame brute (tests de contrat, hors helpers dédiés). */
-        void écrirePublique(FrameType type, FrameWriter.PayloadWriter charge)
+        void writePublic(FrameType type, FrameWriter.PayloadWriter load)
                 throws IOException {
-            écrire(type, charge);
+            write(type, load);
         }
 
         /** Lit une trame brute (tests de contrat, hors helpers dédiés). */
-        Frame lireTramePublique() throws IOException {
-            return lireTrame();
+        Frame readFramePublic() throws IOException {
+            return readFrame();
         }
 
         /** Demande l'état du moteur. */
         Status status() throws IOException {
-            écrire(FrameType.STATUS_REQUEST, out -> { });
-            Frame réponse = lireTrame();
-            assertEquals(FrameType.STATUS, réponse.type());
+            write(FrameType.STATUS_REQUEST, out -> { });
+            Frame response = readFrame();
+            assertEquals(FrameType.STATUS, response.type());
             return MessageIO.readStatus(new DataInputStream(
-                    new ByteArrayInputStream(réponse.payload())));
+                    new ByteArrayInputStream(response.payload())));
         }
 
         /** Arrêt propre du moteur. */
-        void arrêt() throws IOException, InterruptedException {
-            écrire(FrameType.SHUTDOWN, out -> { });
-            assertEquals(FrameType.SHUTDOWN, lireTrame().type());
-            sortieVersMoteur.close();
-            fil.join(TimeUnit.SECONDS.toMillis(10));
+        void stop() throws IOException, InterruptedException {
+            write(FrameType.SHUTDOWN, out -> { });
+            assertEquals(FrameType.SHUTDOWN, readFrame().type());
+            exitedToEngine.close();
+            thread.join(TimeUnit.SECONDS.toMillis(10));
         }
 
-        private Frame lireTrame() throws IOException {
-            Frame trame = duMoteur.readFrame();
-            if (trame == null) {
+        private Frame readFrame() throws IOException {
+            Frame frame = ofEngine.readFrame();
+            if (frame == null) {
                 throw new AssertionError("canal fermé avant la trame attendue");
             }
-            return trame;
+            return frame;
         }
 
-        private void écrire(FrameType type, FrameWriter.PayloadWriter charge)
+        private void write(FrameType type, FrameWriter.PayloadWriter load)
                 throws IOException {
-            versMoteur.write(type, ++corrélation, charge);
-            versMoteur.flush();
+            toEngine.write(type, ++correlation, load);
+            toEngine.flush();
         }
 
         @Override
         public void close() {
             try {
-                sortieVersMoteur.close();
+                exitedToEngine.close();
             } catch (IOException ignored) {
                 // Déjà fermé.
             }
             try {
-                fil.join(TimeUnit.SECONDS.toMillis(10));
+                thread.join(TimeUnit.SECONDS.toMillis(10));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

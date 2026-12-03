@@ -18,7 +18,7 @@ import java.util.List;
  */
 public record EngineManifest(int manifestVersion, String engineVersion, int minAppVersion,
                              String publishedAt, List<ComponentManifest> components,
-                             long séquence) {
+                             long sequence) {
 
     /**
      * Construit un manifeste SANS séquence (compatibilité des appelants antérieurs
@@ -48,23 +48,23 @@ public record EngineManifest(int manifestVersion, String engineVersion, int minA
         if (engineVersion == null || engineVersion.isBlank()) {
             throw new ManifestException("Version du moteur manquante");
         }
-        if (séquence < 0) {
-            throw new ManifestException("Séquence de manifeste négative : " + séquence);
+        if (sequence < 0) {
+            throw new ManifestException("Séquence de manifeste négative : " + sequence);
         }
         if (components == null || components.isEmpty()) {
             throw new ManifestException("Manifeste sans composant");
         }
         components = List.copyOf(components);
-        long uniques = components.stream().map(ComponentManifest::id).distinct().count();
-        if (uniques != components.size()) {
+        long unique = components.stream().map(ComponentManifest::id).distinct().count();
+        if (unique != components.size()) {
             throw new ManifestException("Identifiants de composants en double");
         }
         // Dépendances : chaque référence doit désigner un composant présent.
-        for (ComponentManifest composant : components) {
-            for (String dependance : composant.depends()) {
-                if (components.stream().noneMatch(c -> c.id().equals(dependance))) {
-                    throw new ManifestException("Composant " + composant.id()
-                            + " dépend de l'inconnu " + dependance);
+        for (ComponentManifest component : components) {
+            for (String dependency : component.depends()) {
+                if (components.stream().noneMatch(c -> c.id().equals(dependency))) {
+                    throw new ManifestException("Composant " + component.id()
+                            + " dépend de l'inconnu " + dependency);
                 }
             }
         }
@@ -79,7 +79,7 @@ public record EngineManifest(int manifestVersion, String engineVersion, int minA
      */
     public ComponentManifest component(String id) {
         return components.stream()
-                .filter(composant -> composant.id().equals(id))
+                .filter(component -> component.id().equals(id))
                 .findFirst()
                 .orElseThrow(() -> new ManifestException("Composant inconnu : " + id));
     }
@@ -91,6 +91,6 @@ public record EngineManifest(int manifestVersion, String engineVersion, int minA
      * @return les composants applicables, dans l'ordre du manifeste.
      */
     public List<ComponentManifest> forAbi(String abi) {
-        return components.stream().filter(composant -> composant.matchesAbi(abi)).toList();
+        return components.stream().filter(component -> component.matchesAbi(abi)).toList();
     }
 }

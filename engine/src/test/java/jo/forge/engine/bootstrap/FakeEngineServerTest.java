@@ -38,171 +38,171 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class FakeEngineServerTest {
 
-    private FakeEngineServer serveur;
-    private FrameWriter versServeur;
-    private PipedOutputStream versServeurFlux;
-    private FrameReader depuisServeur;
-    private Thread threadServeur;
+    private FakeEngineServer server;
+    private FrameWriter toServer;
+    private PipedOutputStream toServerStream;
+    private FrameReader sinceServer;
+    private Thread threadServer;
 
     @BeforeEach
-    void demarrer() throws IOException {
+    void start() throws IOException {
         // Câblage : la coquille (test) écrit vers le serveur, le serveur écrit vers la coquille.
-        versServeurFlux = new PipedOutputStream();
-        PipedInputStream entreeServeur = new PipedInputStream(versServeurFlux, 1 << 16);
-        PipedOutputStream sortieServeur = new PipedOutputStream();
-        PipedInputStream versCoquille = new PipedInputStream(sortieServeur, 1 << 16);
+        toServerStream = new PipedOutputStream();
+        PipedInputStream entryServer = new PipedInputStream(toServerStream, 1 << 16);
+        PipedOutputStream exitedServer = new PipedOutputStream();
+        PipedInputStream toShell = new PipedInputStream(exitedServer, 1 << 16);
 
-        serveur = new FakeEngineServer(sortieServeur,
+        server = new FakeEngineServer(exitedServer,
                 new PrintStream(new ByteArrayOutputStream(), true));
-        versServeur = new FrameWriter(versServeurFlux);
-        depuisServeur = new FrameReader(versCoquille);
+        toServer = new FrameWriter(toServerStream);
+        sinceServer = new FrameReader(toShell);
 
-        threadServeur = new Thread(() -> {
+        threadServer = new Thread(() -> {
             try {
-                serveur.serve(entreeServeur);
+                server.serve(entryServer);
             } catch (IOException ignored) {
                 // Fin de test : le tube est fermé, le serveur s'arrête.
             }
         }, "serveur-factice-test");
-        threadServeur.setDaemon(true);
-        threadServeur.start();
+        threadServer.setDaemon(true);
+        threadServer.start();
     }
 
     @AfterEach
-    void arreter() throws IOException, InterruptedException {
+    void stop() throws IOException, InterruptedException {
         // Fermer le tube d'entrée débloque la lecture bloquante du serveur.
-        versServeurFlux.close();
-        threadServeur.join(TimeUnit.SECONDS.toMillis(2));
+        toServerStream.close();
+        threadServer.join(TimeUnit.SECONDS.toMillis(2));
     }
 
-    private Frame lire() throws IOException {
-        Frame frame = depuisServeur.readFrame();
+    private Frame read() throws IOException {
+        Frame frame = sinceServer.readFrame();
         assertTrue(frame != null, "trame attendue, pas de fin de canal");
         return frame;
     }
 
-    private <T> T charge(Frame frame, Lecteur<T> lecteur) throws IOException {
-        return lecteur.lire(new DataInputStream(
+    private <T> T load(Frame frame, Reader<T> reader) throws IOException {
+        return reader.read(new DataInputStream(
                 new ByteArrayInputStream(frame.payload())));
     }
 
     @Test
-    void poigneeDeMainEtPing() throws IOException {
-        Frame hello = lire();
-        assertEquals(FrameType.HELLO, hello.type());
-        Hello salut = charge(hello, MessageIO::readHello);
-        assertEquals(FakeEngineServer.ENGINE_VERSION, salut.engineVersion());
-        assertEquals(ProtocolVersions.PROTOCOL_MIN, salut.protocolMin());
-        assertEquals(ProtocolVersions.PROTOCOL_MAX, salut.protocolMax());
+    void handshakeOfMainAndPing() throws IOException {
+        Frame helloFrame = read();
+        assertEquals(FrameType.HELLO, helloFrame.type());
+        Hello hello = load(helloFrame, MessageIO::readHello);
+        assertEquals(FakeEngineServer.ENGINE_VERSION, hello.engineVersion());
+        assertEquals(ProtocolVersions.PROTOCOL_MIN, hello.protocolMin());
+        assertEquals(ProtocolVersions.PROTOCOL_MAX, hello.protocolMax());
 
-        versServeur.write(FrameType.CLIENT_HELLO, 1, out ->
+        toServer.write(FrameType.CLIENT_HELLO, 1, out ->
                 MessageIO.writeClientHello(out, new ClientHello("test-shell", 1)));
-        assertEquals(FrameType.CLIENT_HELLO, lire().type());
+        assertEquals(FrameType.CLIENT_HELLO, read().type());
 
-        versServeur.write(Frame.empty(FrameType.PING, 2));
-        Frame pong = lire();
+        toServer.write(Frame.empty(FrameType.PING, 2));
+        Frame pong = read();
         assertEquals(FrameType.PONG, pong.type());
         assertEquals(2, pong.correlationId());
     }
 
     @Test
-    void versionIncompatibleRefusee() throws IOException {
-        lire(); // HELLO
-        versServeur.write(FrameType.CLIENT_HELLO, 1, out ->
+    void versionIncompatibleRefused() throws IOException {
+        read(); // HELLO
+        toServer.write(FrameType.CLIENT_HELLO, 1, out ->
                 MessageIO.writeClientHello(out, new ClientHello("test-shell", 99)));
-        Frame erreur = lire();
-        assertEquals(FrameType.PROTOCOL_ERROR, erreur.type());
-        String message = charge(erreur, MessageIO::readErrorMessage);
+        Frame error = read();
+        assertEquals(FrameType.PROTOCOL_ERROR, error.type());
+        String message = load(error, MessageIO::readErrorMessage);
         assertTrue(message.contains("99"), "le message doit citer la version refusée");
     }
 
     @Test
-    void etatPuisBuildReussi() throws IOException {
-        saluer();
+    void stateThenBuildSucceeded() throws IOException {
+        greet();
 
-        versServeur.write(Frame.empty(FrameType.STATUS_REQUEST, 5));
-        Status etat = charge(lire(), MessageIO::readStatus);
-        assertEquals(EngineState.IDLE, etat.state());
+        toServer.write(Frame.empty(FrameType.STATUS_REQUEST, 5));
+        Status state = load(read(), MessageIO::readStatus);
+        assertEquals(EngineState.IDLE, state.state());
 
-        versServeur.write(FrameType.START_BUILD, 6, out -> MessageIO.writeBuildRequest(out,
+        toServer.write(FrameType.START_BUILD, 6, out -> MessageIO.writeBuildRequest(out,
                 new BuildRequest("build-ok", "/projets/demo",
                         new BuildOptions(2, false, false, false, 4096, "arm64-v8a"))));
-        Frame demarrage = lire();
-        assertEquals(FrameType.BUILD_STARTED, demarrage.type());
-        assertEquals("build-ok", charge(demarrage, MessageIO::readBuildStarted).buildId());
+        Frame startup = read();
+        assertEquals(FrameType.BUILD_STARTED, startup.type());
+        assertEquals("build-ok", load(startup, MessageIO::readBuildStarted).buildId());
 
-        boolean finVue = false;
-        while (!finVue) {
-            Frame trame = lire();
-            assertEquals(FrameType.BUILD_EVENT, trame.type());
-            BuildEvent evenement = charge(trame, MessageIO::readBuildEvent);
-            assertEquals("build-ok", evenement.buildId());
-            finVue = evenement instanceof BuildEvent.BuildFinished fin && fin.success();
+        boolean endView = false;
+        while (!endView) {
+            Frame frame = read();
+            assertEquals(FrameType.BUILD_EVENT, frame.type());
+            BuildEvent event = load(frame, MessageIO::readBuildEvent);
+            assertEquals("build-ok", event.buildId());
+            endView = event instanceof BuildEvent.BuildFinished end && end.success();
         }
     }
 
     @Test
-    void buildEchoueAvecDiagnostic() throws IOException {
-        saluer();
-        versServeur.write(FrameType.START_BUILD, 6, out -> MessageIO.writeBuildRequest(out,
+    void buildFailsWithDiagnostic() throws IOException {
+        greet();
+        toServer.write(FrameType.START_BUILD, 6, out -> MessageIO.writeBuildRequest(out,
                 new BuildRequest("fail-1", "/projets/demo",
                         new BuildOptions(2, false, false, false, 4096, "arm64-v8a"))));
-        lire(); // BUILD_STARTED
+        read(); // BUILD_STARTED
 
-        boolean echecVu = false;
-        boolean diagnosticVu = false;
-        while (!echecVu) {
-            BuildEvent evenement = charge(lire(), MessageIO::readBuildEvent);
-            if (evenement instanceof BuildEvent.DiagnosticEvent diag) {
+        boolean failureSeen = false;
+        boolean diagnosticSeen = false;
+        while (!failureSeen) {
+            BuildEvent event = load(read(), MessageIO::readBuildEvent);
+            if (event instanceof BuildEvent.DiagnosticEvent diag) {
                 assertEquals(BuildEvent.Severity.ERROR, diag.severity());
-                diagnosticVu = true;
+                diagnosticSeen = true;
             }
-            if (evenement instanceof BuildEvent.BuildFinished fin) {
-                echecVu = true;
-                assertTrue(!fin.success());
-                assertEquals("demo:compile", fin.failedTask());
+            if (event instanceof BuildEvent.BuildFinished end) {
+                failureSeen = true;
+                assertTrue(!end.success());
+                assertEquals("demo:compile", end.failedTask());
             }
         }
-        assertTrue(diagnosticVu, "un diagnostic d'erreur doit précéder l'échec");
+        assertTrue(diagnosticSeen, "un diagnostic d'erreur doit précéder l'échec");
     }
 
     @Test
-    void annulationBuildLong() throws IOException {
-        saluer();
-        versServeur.write(FrameType.START_BUILD, 6, out -> MessageIO.writeBuildRequest(out,
+    void cancellationBuildLong() throws IOException {
+        greet();
+        toServer.write(FrameType.START_BUILD, 6, out -> MessageIO.writeBuildRequest(out,
                 new BuildRequest("slow-1", "/projets/demo",
                         new BuildOptions(2, false, false, false, 4096, "arm64-v8a"))));
-        lire(); // BUILD_STARTED
+        read(); // BUILD_STARTED
 
-        versServeur.write(FrameType.CANCEL_BUILD, 7, out ->
+        toServer.write(FrameType.CANCEL_BUILD, 7, out ->
                 MessageIO.writeCancelRequest(out, new CancelRequest("slow-1")));
         // Les événements du build scripté peuvent précéder l'accusé (threads
         // distincts, ordre non garanti) : on draine jusqu'à l'accusé.
-        Frame accuse = null;
-        for (int i = 0; i < 10 && accuse == null; i++) {
-            Frame trame = lire();
-            if (trame.type() == FrameType.CANCELLED) {
-                accuse = trame;
+        Frame acked = null;
+        for (int i = 0; i < 10 && acked == null; i++) {
+            Frame frame = read();
+            if (frame.type() == FrameType.CANCELLED) {
+                acked = frame;
             }
         }
-        org.junit.jupiter.api.Assertions.assertNotNull(accuse,
+        org.junit.jupiter.api.Assertions.assertNotNull(acked,
                 "l'accusé d'annulation doit arriver (après les événements en vol)");
-        Cancelled annulation = charge(accuse, MessageIO::readCancelled);
-        assertEquals("slow-1", annulation.buildId());
-        assertTrue(annulation.wasRunning(), "le build était en cours");
+        Cancelled cancellation = load(acked, MessageIO::readCancelled);
+        assertEquals("slow-1", cancellation.buildId());
+        assertTrue(cancellation.wasRunning(), "le build était en cours");
     }
 
-    private void saluer() throws IOException {
-        lire(); // HELLO
-        versServeur.write(FrameType.CLIENT_HELLO, 1, out ->
+    private void greet() throws IOException {
+        read(); // HELLO
+        toServer.write(FrameType.CLIENT_HELLO, 1, out ->
                 MessageIO.writeClientHello(out, new ClientHello("test-shell", 1)));
-        lire(); // accusé CLIENT_HELLO
+        read(); // accusé CLIENT_HELLO
     }
 
     /** Lecteur typé de charge utile. */
     @FunctionalInterface
-    private interface Lecteur<T> {
+    private interface Reader<T> {
 
-        T lire(DataInputStream in) throws IOException;
+        T read(DataInputStream in) throws IOException;
     }
 }

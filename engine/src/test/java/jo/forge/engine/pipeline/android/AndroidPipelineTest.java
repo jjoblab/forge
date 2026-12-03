@@ -8,8 +8,8 @@ import jo.forge.engine.model.ModelCodec;
 import jo.forge.engine.pipeline.ProjectLayout;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.Task;
-import jo.forge.engine.testutil.OutilsAndroidDeTest;
-import jo.forge.engine.testutil.Projets;
+import jo.forge.engine.testutil.AndroidTestTools;
+import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -41,15 +41,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AndroidPipelineTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     private static Path aapt2;
     private static Path androidJar;
 
     @BeforeAll
-    static void outils() throws IOException {
-        aapt2 = OutilsAndroidDeTest.extraireAapt2();
-        androidJar = OutilsAndroidDeTest.androidJar();
+    static void tools() throws IOException {
+        aapt2 = AndroidTestTools.extractAapt2();
+        androidJar = AndroidTestTools.androidJar();
         Assumptions.assumeTrue(aapt2 != null && androidJar != null,
                 "aapt2 ou android.jar indisponible sur cette machine — test ignoré "
                         + "(la CI l'exécute avec le SDK)");
@@ -57,8 +57,8 @@ class AndroidPipelineTest {
         System.setProperty("forge.androidJar", androidJar.toString());
     }
 
-    private void projetAndroid(Path racine) throws IOException {
-        Projets.fichier(racine, "forge.json", """
+    private void projectAndroid(Path root) throws IOException {
+        Projects.file(root, "forge.json", """
                 { "modelVersion": 1,
                   "repositories": [],
                   "modules": [
@@ -71,7 +71,7 @@ class AndroidPipelineTest {
                                    "namespace": "demo.app" } }
                   ] }
                 """);
-        Projets.fichier(racine, "core/src/main/java/demo/core/Salutations.java", """
+        Projects.file(root, "core/src/main/java/demo/core/Salutations.java", """
                 package demo.core;
 
                 public final class Salutations {
@@ -80,7 +80,7 @@ class AndroidPipelineTest {
                     public static String app() { return "Salutations !"; }
                 }
                 """);
-        Projets.fichier(racine, "app/src/main/AndroidManifest.xml", """
+        Projects.file(root, "app/src/main/AndroidManifest.xml", """
                 <?xml version="1.0" encoding="utf-8"?>
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
                         package="demo.app">
@@ -94,13 +94,13 @@ class AndroidPipelineTest {
                     </application>
                 </manifest>
                 """);
-        Projets.fichier(racine, "app/src/main/res/values/strings.xml", """
+        Projects.file(root, "app/src/main/res/values/strings.xml", """
                 <?xml version="1.0" encoding="utf-8"?>
                 <resources>
                     <string name="app_name">Démo Forge</string>
                 </resources>
                 """);
-        Projets.fichier(racine, "app/src/main/res/layout/main.xml", """
+        Projects.file(root, "app/src/main/res/layout/main.xml", """
                 <?xml version="1.0" encoding="utf-8"?>
                 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
                         android:layout_width="match_parent"
@@ -112,7 +112,7 @@ class AndroidPipelineTest {
                             android:text="@string/app_name"/>
                 </LinearLayout>
                 """);
-        Projets.fichier(racine, "app/src/main/java/demo/app/MainActivity.java", """
+        Projects.file(root, "app/src/main/java/demo/app/MainActivity.java", """
                 package demo.app;
 
                 import android.app.Activity;
@@ -133,18 +133,18 @@ public final class MainActivity extends Activity {
     }
 
     @Test
-    void chaîneComplèteJusquÀLApkSigné() throws Exception {
-        Path racine = temporaire.resolve("projet");
-        projetAndroid(racine);
+    void stringCompleteUpToTheApkSigned() throws Exception {
+        Path root = temporary.resolve("projet");
+        projectAndroid(root);
 
-        Enregistreur journal = new Enregistreur();
-        TaskExecutor.BuildResult premier = exécuter(racine, journal);
-        assertTrue(premier.success(), "le build Android complet doit réussir : "
-                + journal.erreurs + journal.diagnostics + " états=" + journal.états
-                + " journal=" + journal.toutesLignes
-                + " échec=" + premier.failedTask());
+        Recorder log = new Recorder();
+        TaskExecutor.BuildResult first = execute(root, log);
+        assertTrue(first.success(), "le build Android complet doit réussir : "
+                + log.errors + log.diagnostics + " états=" + log.states
+                + " journal=" + log.allLines
+                + " échec=" + first.failedTask());
 
-        Path apk = racine.resolve("build/app/outputs/app-debug.apk");
+        Path apk = root.resolve("build/app/outputs/app-debug.apk");
         assertTrue(Files.isRegularFile(apk), "l'APK signé doit exister : " + apk);
 
         // Contenu : dex, table de ressources, manifeste.
@@ -157,35 +157,35 @@ public final class MainActivity extends Activity {
 
         // Signature : vérifiée par apksig (v1 ET v2 — plateforme 1 pour forcer
         // l'évaluation de v1, que le manifeste rendrait sinon facultative).
-        ApkVerifier.Result vérification = new ApkVerifier.Builder(apk.toFile())
+        ApkVerifier.Result verification = new ApkVerifier.Builder(apk.toFile())
                 .setMinCheckedPlatformVersion(1)
                 .build().verify();
-        assertTrue(vérification.isVerified(), "signature vérifiée : "
-                + vérification.getErrors());
-        assertTrue(vérification.isVerifiedUsingV1Scheme(), "schéma v1 vérifié : "
-                + vérification.getErrors());
-        assertTrue(vérification.isVerifiedUsingV2Scheme(), "schéma v2 vérifié : "
-                + vérification.getErrors());
+        assertTrue(verification.isVerified(), "signature vérifiée : "
+                + verification.getErrors());
+        assertTrue(verification.isVerifiedUsingV1Scheme(), "schéma v1 vérifié : "
+                + verification.getErrors());
+        assertTrue(verification.isVerifiedUsingV2Scheme(), "schéma v2 vérifié : "
+                + verification.getErrors());
 
         // Les sources R ont bien été générées et compilées.
-        assertTrue(Files.isRegularFile(racine.resolve(
+        assertTrue(Files.isRegularFile(root.resolve(
                 "build/app/generated/r/demo/app/R.java")));
-        assertTrue(Files.isRegularFile(racine.resolve(
+        assertTrue(Files.isRegularFile(root.resolve(
                 "build/app/classes/demo/app/MainActivity.class")));
 
         // Second build : tout à jour.
-        Enregistreur second = new Enregistreur();
-        assertTrue(exécuter(racine, second).success());
-        assertTrue(second.tâches(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE).size()
-                        >= second.tâches(jo.forge.api.BuildEvent.TaskState.STARTED).size()
+        Recorder second = new Recorder();
+        assertTrue(execute(root, second).success());
+        assertTrue(second.tasks(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE).size()
+                        >= second.tasks(jo.forge.api.BuildEvent.TaskState.STARTED).size()
                         + 4,
                 "au second passage, tout est à jour : "
-                        + second.tâches(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE)
+                        + second.tasks(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE)
                         + " vs relancées "
-                        + second.tâches(jo.forge.api.BuildEvent.TaskState.STARTED));
+                        + second.tasks(jo.forge.api.BuildEvent.TaskState.STARTED));
 
         // Une SOURCE modifiée : les ressources restent à jour, la chaîne aval relance.
-        Projets.fichier(racine, "app/src/main/java/demo/app/MainActivity.java", """
+        Projects.file(root, "app/src/main/java/demo/app/MainActivity.java", """
                 package demo.app;
 
                 import android.app.Activity;
@@ -203,42 +203,42 @@ public final class MainActivity extends Activity {
                     }
                 }
                 """);
-        Enregistreur aprèsSource = new Enregistreur();
-        assertTrue(exécuter(racine, aprèsSource).success());
-        assertTrue(aprèsSource.tâches(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE)
+        Recorder afterSource = new Recorder();
+        assertTrue(execute(root, afterSource).success());
+        assertTrue(afterSource.tasks(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE)
                         .contains("app:processResources"),
                 "les ressources restent à jour quand seule une source change : "
-                        + aprèsSource.tâches(jo.forge.api.BuildEvent.TaskState.STARTED));
-        assertTrue(aprèsSource.tâches(jo.forge.api.BuildEvent.TaskState.STARTED)
+                        + afterSource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED));
+        assertTrue(afterSource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED)
                         .contains("app:compileJava"));
 
         // Une RESSOURCE modifiée : la chaîne aval relance, les sources ne relancent
         // que la compilation (R régénéré).
-        Projets.fichier(racine, "app/src/main/res/values/strings.xml", """
+        Projects.file(root, "app/src/main/res/values/strings.xml", """
                 <?xml version="1.0" encoding="utf-8"?>
                 <resources>
                     <string name="app_name">Démo Forge (modifiée)</string>
                 </resources>
                 """);
-        Enregistreur aprèsRessource = new Enregistreur();
-        assertTrue(exécuter(racine, aprèsRessource).success());
-        assertTrue(aprèsRessource.tâches(jo.forge.api.BuildEvent.TaskState.STARTED)
+        Recorder afterResource = new Recorder();
+        assertTrue(execute(root, afterResource).success());
+        assertTrue(afterResource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED)
                         .contains("app:processResources"),
                 "les ressources relancent après modification : "
-                        + aprèsRessource.tâches(jo.forge.api.BuildEvent.TaskState.STARTED));
+                        + afterResource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED));
     }
 
     @Test
-    void chaîneKotlinJusquÀLApkSigné() throws Exception {
+    void stringKotlinUpToTheApkSigned() throws Exception {
         Assumptions.assumeTrue(
-                jo.forge.engine.pipeline.java.KotlinCompiler.disponible(),
+                jo.forge.engine.pipeline.java.KotlinCompiler.available(),
                 "kotlin-compiler-embeddable requis sur le classpath de test");
-        Path racine = temporaire.resolve("projet-kotlin");
-        projetAndroid(racine);
+        Path root = temporary.resolve("projet-kotlin");
+        projectAndroid(root);
         // Le module app passe en KOTLIN : l'activité en Kotlin (elle référence
         // le R.java généré — compilation jointe — et un utilitaire Kotlin), une
         // classe Java du module l'appelle (mixte, comme sur l'appareil).
-        Projets.fichier(racine, "forge.json", """
+        Projects.file(root, "forge.json", """
                 { "modelVersion": 1,
                   "repositories": [],
                   "modules": [
@@ -251,9 +251,9 @@ public final class MainActivity extends Activity {
                                    "namespace": "demo.app" } }
                   ] }
                 """);
-        java.nio.file.Files.delete(racine.resolve(
+        java.nio.file.Files.delete(root.resolve(
                 "app/src/main/java/demo/app/MainActivity.java"));
-        Projets.fichier(racine, "app/src/main/kotlin/demo/app/Outils.kt", """
+        Projects.file(root, "app/src/main/kotlin/demo/app/Outils.kt", """
                 package demo.app
 
                 object Outils {
@@ -261,7 +261,7 @@ public final class MainActivity extends Activity {
                             "${salutation} $nom"
                 }
                 """);
-        Projets.fichier(racine, "app/src/main/kotlin/demo/app/MainActivity.kt", """
+        Projects.file(root, "app/src/main/kotlin/demo/app/MainActivity.kt", """
                 package demo.app
 
                 import android.app.Activity
@@ -279,7 +279,7 @@ public final class MainActivity extends Activity {
                     }
                 }
                 """);
-        Projets.fichier(racine, "app/src/main/java/demo/app/Vérificateur.java", """
+        Projects.file(root, "app/src/main/java/demo/app/Vérificateur.java", """
                 package demo.app;
 
                 /** Java du module KOTLIN : compile CONTRE les classes Kotlin. */
@@ -292,46 +292,46 @@ public final class MainActivity extends Activity {
                 }
                 """);
 
-        Enregistreur journal = new Enregistreur();
-        TaskExecutor.BuildResult résultat = exécuter(racine, journal);
-        assertTrue(résultat.success(), "le build Android KOTLIN complet doit "
-                + "réussir : " + journal.erreurs + journal.diagnostics
-                + " états=" + journal.états + " journal=" + journal.toutesLignes
-                + " échec=" + résultat.failedTask());
+        Recorder log = new Recorder();
+        TaskExecutor.BuildResult result = execute(root, log);
+        assertTrue(result.success(), "le build Android KOTLIN complet doit "
+                + "réussir : " + log.errors + log.diagnostics
+                + " états=" + log.states + " journal=" + log.allLines
+                + " échec=" + result.failedTask());
 
         // L'APK signé existe ET sa signature est vérifiée (v1+v2, comme la
         // chaîne Java) ; les classes des DEUX langages sont émises.
-        Path apk = racine.resolve("build/app/outputs/app-debug.apk");
+        Path apk = root.resolve("build/app/outputs/app-debug.apk");
         assertTrue(Files.isRegularFile(apk), "l'APK signé doit exister : " + apk);
-        ApkVerifier.Result vérification = new ApkVerifier.Builder(apk.toFile())
+        ApkVerifier.Result verification = new ApkVerifier.Builder(apk.toFile())
                 .setMinCheckedPlatformVersion(1)
                 .build().verify();
-        assertTrue(vérification.isVerified(), "signature vérifiée : "
-                + vérification.getErrors());
-        assertTrue(Files.isRegularFile(racine.resolve(
+        assertTrue(verification.isVerified(), "signature vérifiée : "
+                + verification.getErrors());
+        assertTrue(Files.isRegularFile(root.resolve(
                         "build/app/classes/demo/app/MainActivity.class")),
                 "la classe Kotlin de l'activité est émise");
-        assertTrue(Files.isRegularFile(racine.resolve(
+        assertTrue(Files.isRegularFile(root.resolve(
                         "build/app/classes/demo/app/Outils.class")),
                 "l'objet Kotlin est émis");
-        assertTrue(Files.isRegularFile(racine.resolve(
+        assertTrue(Files.isRegularFile(root.resolve(
                         "build/app/classes/demo/app/Vérificateur.class")),
                 "la classe Java du module Kotlin est émise (par ECJ)");
 
         // Ordre : compileKotlin suit processResources (R joint) et précède
         // compileJava.
-        assertTrue(journal.tâches(jo.forge.api.BuildEvent.TaskState.SUCCEEDED)
+        assertTrue(log.tasks(jo.forge.api.BuildEvent.TaskState.SUCCEEDED)
                         .containsAll(List.of("app:processResources",
                                 "app:compileKotlin", "app:compileJava")),
-                "la chaîne complète est passée : " + journal.états);
+                "la chaîne complète est passée : " + log.states);
     }
 
     @Test
-    void diagnosticDeRessourceLocaliséRemonte() throws Exception {
-        Path racine = temporaire.resolve("projet-fautif");
-        projetAndroid(racine);
+    void diagnosticOfResourceLocalizedGoes() throws Exception {
+        Path root = temporary.resolve("projet-fautif");
+        projectAndroid(root);
         // Sabotage : attribut inconnu dans le layout.
-        Projets.fichier(racine, "app/src/main/res/layout/main.xml", """
+        Projects.file(root, "app/src/main/res/layout/main.xml", """
                 <?xml version="1.0" encoding="utf-8"?>
                 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
                         android:layout_width="match_parent"
@@ -344,49 +344,49 @@ public final class MainActivity extends Activity {
                 </LinearLayout>
                 """);
 
-        Enregistreur journal = new Enregistreur();
-        TaskExecutor.BuildResult échec = exécuter(racine, journal);
-        assertTrue(!échec.success(), "le build doit échouer sur la ressource fautive");
-        assertEquals("app:processResources", échec.failedTask());
-        assertTrue(journal.diagnostics.stream().anyMatch(d ->
-                        d.severity() == jo.forge.api.BuildEvent.Severity.ERROR
-                                && d.tool().equals("aapt2")
-                                && d.file().contains("main.xml")
-                                && d.line() > 0),
-                "un diagnostic aapt2 localisé doit remonter : " + journal.diagnostics);
+        Recorder log = new Recorder();
+        TaskExecutor.BuildResult failure = execute(root, log);
+        assertTrue(!failure.success(), "le build doit échouer sur la ressource fautive");
+        assertEquals("app:processResources", failure.failedTask());
+        assertTrue(log.diagnostics.stream().anyMatch(of ->
+                        of.severity() == jo.forge.api.BuildEvent.Severity.ERROR
+                                && of.tool().equals("aapt2")
+                                && of.file().contains("main.xml")
+                                && of.line() > 0),
+                "un diagnostic aapt2 localisé doit remonter : " + log.diagnostics);
     }
 
-    private TaskExecutor.BuildResult exécuter(Path racine, Enregistreur journal)
+    private TaskExecutor.BuildResult execute(Path root, Recorder log)
             throws IOException {
-        ForgeModel modèle = ModelCodec.read(racine);
-        List<Task> tâches = jo.forge.engine.pipeline.java.JavaPipeline.tasksFor(
-                modèle, racine, false, "x86_64");
-        TaskGraph graphe = TaskGraph.of(tâches);
-        ProjectLayout disposition = new ProjectLayout(racine);
-        FingerprintStore magasin = new FingerprintStore(disposition.stateDir(),
-                racine, avertissement -> { });
-        return new TaskExecutor(graphe, journal,
-                new jo.forge.engine.tasks.CancellationFlag(), magasin, 2,
-                racine).execute();
+        ForgeModel model = ModelCodec.read(root);
+        List<Task> tasks = jo.forge.engine.pipeline.java.JavaPipeline.tasksFor(
+                model, root, false, "x86_64");
+        TaskGraph graph = TaskGraph.of(tasks);
+        ProjectLayout layout = new ProjectLayout(root);
+        FingerprintStore store = new FingerprintStore(layout.stateDir(),
+                root, warning -> { });
+        return new TaskExecutor(graph, log,
+                new jo.forge.engine.tasks.CancellationFlag(), store, 2,
+                root).execute();
     }
 
     /** Enregistreur d'événements pour les assertions — collections CONCURRENTES : le
      * puits est appelé depuis les threads du pool (des collections partagées non
      * synchronisées perdent des événements sous charge — flocon constaté en CI). */
-    private static final class Enregistreur implements TaskExecutor.BuildEvents {
+    private static final class Recorder implements TaskExecutor.BuildEvents {
 
-        final Map<jo.forge.api.BuildEvent.TaskState, List<String>> états =
+        final Map<jo.forge.api.BuildEvent.TaskState, List<String>> states =
                 new java.util.concurrent.ConcurrentHashMap<>();
         final List<jo.forge.engine.diag.Diagnostic> diagnostics =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
-        final List<String> toutesLignes =
+        final List<String> allLines =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
-        final StringBuffer erreurs = new StringBuffer();
-        private final java.util.concurrent.atomic.AtomicReference<String> premierÉchec =
+        final StringBuffer errors = new StringBuffer();
+        private final java.util.concurrent.atomic.AtomicReference<String> firstFailure =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
-        List<String> tâches(jo.forge.api.BuildEvent.TaskState état) {
-            return états.getOrDefault(état, List.of());
+        List<String> tasks(jo.forge.api.BuildEvent.TaskState state) {
+            return states.getOrDefault(state, List.of());
         }
 
         @Override
@@ -396,16 +396,16 @@ public final class MainActivity extends Activity {
 
         @Override
         public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
-            états.computeIfAbsent(event.state(),
+            states.computeIfAbsent(event.state(),
                             k -> new java.util.concurrent.CopyOnWriteArrayList<>())
                     .add(event.taskName());
         }
 
         @Override
         public void log(jo.forge.api.BuildEvent.LogEvent.LogLevel level, String message) {
-            toutesLignes.add(level + " " + message);
+            allLines.add(level + " " + message);
             if (level == jo.forge.api.BuildEvent.LogEvent.LogLevel.ERROR) {
-                erreurs.append(message).append('\n');
+                errors.append(message).append('\n');
             }
         }
 
@@ -423,13 +423,13 @@ public final class MainActivity extends Activity {
         }
 
         @Override
-        public String dernierEchec() {
-            return premierÉchec.get();
+        public String lastFailure() {
+            return firstFailure.get();
         }
 
         @Override
-        public void tacheEchouee(String taskName) {
-            premierÉchec.compareAndSet(null, taskName);
+        public void taskFailed(String taskName) {
+            firstFailure.compareAndSet(null, taskName);
         }
     }
 }

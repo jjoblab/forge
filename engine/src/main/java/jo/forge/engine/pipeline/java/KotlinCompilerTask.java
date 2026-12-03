@@ -54,11 +54,11 @@ public final class KotlinCompilerTask implements Task {
     private final ProjectLayout layout;
     private final List<String> compileDependencies;
     private final List<Path> classpathDirs;
-    private final List<Path> plateforme;
+    private final List<Path> platform;
     private final Path classpathFile;
-    private final List<Path> racinesJavaAdditionnelles;
-    private final Path jarCompilateur;
-    private final Path jarComposePlugin;
+    private final List<Path> rootsJavaAdditional;
+    private final Path jarCompiler;
+    private final Path jarComposedPlugin;
 
     /**
      * Crée la tâche.
@@ -87,18 +87,18 @@ public final class KotlinCompilerTask implements Task {
      */
     public KotlinCompilerTask(ForgeModule module, ProjectLayout layout,
                               List<String> compileDependencies, List<Path> classpathDirs,
-                              List<Path> plateforme, Path classpathFile,
-                              List<Path> racinesJavaAdditionnelles,
-                              Path jarCompilateur, Path jarComposePlugin) {
+                              List<Path> platform, Path classpathFile,
+                              List<Path> rootsJavaAdditional,
+                              Path jarCompiler, Path jarComposedPlugin) {
         this.module = module;
         this.layout = layout;
         this.compileDependencies = List.copyOf(compileDependencies);
         this.classpathDirs = List.copyOf(classpathDirs);
-        this.plateforme = List.copyOf(plateforme);
+        this.platform = List.copyOf(platform);
         this.classpathFile = classpathFile;
-        this.racinesJavaAdditionnelles = List.copyOf(racinesJavaAdditionnelles);
-        this.jarCompilateur = jarCompilateur;
-        this.jarComposePlugin = jarComposePlugin;
+        this.rootsJavaAdditional = List.copyOf(rootsJavaAdditional);
+        this.jarCompiler = jarCompiler;
+        this.jarComposedPlugin = jarComposedPlugin;
     }
 
     @Override
@@ -108,38 +108,38 @@ public final class KotlinCompilerTask implements Task {
 
     @Override
     public List<String> dependencies() {
-        List<String> dépendances = new ArrayList<>(compileDependencies);
-        dépendances.add(module.name() + ":resolveDependencies");
-        return dépendances;
+        List<String> dependencies = new ArrayList<>(compileDependencies);
+        dependencies.add(module.name() + ":resolveDependencies");
+        return dependencies;
     }
 
     @Override
     public TaskIO io() {
-        List<Path> entrees = new ArrayList<>(layout.existingSourceDirs(module));
-        entrees.addAll(classpathDirs);
-        entrees.addAll(racinesJavaAdditionnelles);
-        List<Path> fichiers = new ArrayList<>(List.of(classpathFile));
-        fichiers.addAll(plateforme);
-        Map<String, String> propriétés = new java.util.TreeMap<>(
+        List<Path> entries = new ArrayList<>(layout.existingSourceDirs(module));
+        entries.addAll(classpathDirs);
+        entries.addAll(rootsJavaAdditional);
+        List<Path> files = new ArrayList<>(List.of(classpathFile));
+        files.addAll(platform);
+        Map<String, String> properties = new java.util.TreeMap<>(
                 Map.of("jvmTarget", Integer.toString(module.javaRelease()),
                         "compilateur", "kotlinc:" + KotlinCompiler.compilerVersion()));
-        if (jarCompilateur != null) {
+        if (jarCompiler != null) {
             // Le jar dexé n'a plus de manifeste : compilerVersion() vaut
             // « inconnue » sur l'appareil — c'est le fichier qui invalide
             // l'up-to-date quand le composant change.
-            fichiers.add(jarCompilateur);
+            files.add(jarCompiler);
         }
-        if (jarComposePlugin != null && Files.isRegularFile(jarComposePlugin)) {
+        if (jarComposedPlugin != null && Files.isRegularFile(jarComposedPlugin)) {
             // Le plugin rejoint l'oracle : un composant mis à jour doit
             // recompiler les composables qui en dépendent.
-            fichiers.add(jarComposePlugin);
+            files.add(jarComposedPlugin);
         }
         try {
-            propriétés.put("compose", Boolean.toString(moduleCompose()));
-        } catch (IOException illisible) {
-            propriétés.put("compose", "illisible");
+            properties.put("compose", Boolean.toString(moduleComposed()));
+        } catch (IOException unreadable) {
+            properties.put("compose", "illisible");
         }
-        return new TaskIO(fichiers, entrees, propriétés,
+        return new TaskIO(files, entries, properties,
                 List.of(layout.classesDir(module.name())), TASK_VERSION);
     }
 
@@ -147,35 +147,35 @@ public final class KotlinCompilerTask implements Task {
      * La sonde Compose du module : classpath de compilation (dossiers frères +
  *     jars Maven résolus) parcouru à la recherche du runtime.
      */
-    private boolean moduleCompose() throws IOException {
+    private boolean moduleComposed() throws IOException {
         List<Path> classpath = new ArrayList<>(classpathDirs);
         if (Files.isRegularFile(classpathFile)) {
-            classpath.addAll(ClasspathFile.lireJarsCompilation(classpathFile));
+            classpath.addAll(ClasspathFile.readJarsCompilation(classpathFile));
         }
-        return KotlinCompiler.moduleCompose(classpath);
+        return KotlinCompiler.moduleComposed(classpath);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
-        List<Path> sources = collecteSources();
+        List<Path> sources = collectionSources();
         if (sources.isEmpty()) {
             Files.createDirectories(layout.classesDir(module.name()));
             context.logger().info("aucune source Kotlin — rien à compiler");
             return;
         }
-        List<Path> sourcesJava = collecteSourcesJava();
+        List<Path> sourcesJava = collectionSourcesJava();
         context.logger().debug(sources.size() + " fichiers Kotlin à compiler"
                 + (sourcesJava.isEmpty() ? ""
                         : " + " + sourcesJava.size() + " Java (compilation jointe)"));
         List<Path> classpath = new ArrayList<>(classpathDirs);
         if (Files.isRegularFile(classpathFile)) {
-            classpath.addAll(ClasspathFile.lireJarsCompilation(classpathFile));
+            classpath.addAll(ClasspathFile.readJarsCompilation(classpathFile));
         }
         List<Path> plugins = List.of();
-        if (KotlinCompiler.moduleCompose(classpath)) {
+        if (KotlinCompiler.moduleComposed(classpath)) {
             // Sonde positive : le plugin compilateur Compose est requis.
-            if (jarComposePlugin == null || !Files.isRegularFile(jarComposePlugin)) {
+            if (jarComposedPlugin == null || !Files.isRegularFile(jarComposedPlugin)) {
                 String message = "module Compose (runtime androidx.compose.runtime "
                         + "détecté au classpath) mais plugin compilateur Compose "
                         + "introuvable — sur l'appareil, réparez l'installation du "
@@ -189,22 +189,22 @@ public final class KotlinCompilerTask implements Task {
                 throw new IllegalStateException("échec de compilation Kotlin de "
                         + module.name() + " : " + message);
             }
-            plugins = List.of(jarComposePlugin);
+            plugins = List.of(jarComposedPlugin);
             context.logger().info("module Compose détecté — plugin compilateur "
-                    + "appliqué (" + jarComposePlugin.getFileName() + ")");
+                    + "appliqué (" + jarComposedPlugin.getFileName() + ")");
         }
-        KotlinCompiler.CompileResult resultat = KotlinCompiler.compiler(sources,
-                sourcesJava, classpath, plateforme, jarCompilateur, plugins,
+        KotlinCompiler.CompileResult result = KotlinCompiler.compiler(sources,
+                sourcesJava, classpath, platform, jarCompiler, plugins,
                 layout.classesDir(module.name()),
                 module.javaRelease(), context.diagnostics());
-        for (String ligne : resultat.consoleLines()) {
-            context.logger().debug(ligne);
+        for (String line : result.consoleLines()) {
+            context.logger().debug(line);
         }
         context.checkCancelled();
-        if (!resultat.success()) {
+        if (!result.success()) {
             throw new IllegalStateException("échec de compilation Kotlin de "
                     + module.name() + " : "
-                    + (resultat.errorCount() > 0 ? resultat.errorCount() + " erreur(s)"
+                    + (result.errorCount() > 0 ? result.errorCount() + " erreur(s)"
                     : "erreurs") + " — voir les diagnostics");
         }
     }
@@ -213,8 +213,8 @@ public final class KotlinCompilerTask implements Task {
      * Collecte les fichiers {@code .kt} des répertoires sources, triés (déterminisme
      * des diagnostics et de l'ordre de compilation).
      */
-    private List<Path> collecteSources() throws IOException {
-        return collecte(KotlinCompiler::estSourceKotlin, layout.existingSourceDirs(module));
+    private List<Path> collectionSources() throws IOException {
+        return collection(KotlinCompiler::isSourceKotlin, layout.existingSourceDirs(module));
     }
 
     /**
@@ -223,24 +223,24 @@ public final class KotlinCompilerTask implements Task {
      * résolution de symboles — le {@code R.java} d'une application Android
      * compris — jamais émis).
      */
-    private List<Path> collecteSourcesJava() throws IOException {
-        List<Path> racines = new ArrayList<>(layout.existingSourceDirs(module));
-        racines.addAll(racinesJavaAdditionnelles);
-        return collecte(KotlinCompiler::estSourceJava, racines);
+    private List<Path> collectionSourcesJava() throws IOException {
+        List<Path> roots = new ArrayList<>(layout.existingSourceDirs(module));
+        roots.addAll(rootsJavaAdditional);
+        return collection(KotlinCompiler::isSourceJava, roots);
     }
 
     /** Collecte triée et déterministe des fichiers d'un filtre sur des racines. */
-    private static List<Path> collecte(java.util.function.Predicate<Path> filtre,
-                                       List<Path> racines) throws IOException {
-        List<Path> fichiers = new ArrayList<>();
-        for (Path dir : racines) {
-            try (Stream<Path> parcours = Files.walk(dir)) {
-                parcours.filter(Files::isRegularFile)
-                        .filter(filtre)
-                        .forEach(fichiers::add);
+    private static List<Path> collection(java.util.function.Predicate<Path> filter,
+                                       List<Path> roots) throws IOException {
+        List<Path> files = new ArrayList<>();
+        for (Path dir : roots) {
+            try (Stream<Path> walk = Files.walk(dir)) {
+                walk.filter(Files::isRegularFile)
+                        .filter(filter)
+                        .forEach(files::add);
             }
         }
-        fichiers.sort(Path::compareTo);
-        return fichiers;
+        files.sort(Path::compareTo);
+        return files;
     }
 }

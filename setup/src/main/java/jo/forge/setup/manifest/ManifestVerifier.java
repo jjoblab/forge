@@ -16,7 +16,7 @@ import java.util.Base64;
  */
 public final class ManifestVerifier {
 
-    private final PublicKey clePublique;
+    private final PublicKey keyPublic;
 
     /**
      * Crée le vérificateur avec la clé publique épinglée.
@@ -24,8 +24,8 @@ public final class ManifestVerifier {
      * @param clePubliqueBase64 clé publique X.509 encodée en base64 (une seule ligne).
      * @throws ManifestException si la clé est illisible ou d'un type inattendu.
      */
-    public ManifestVerifier(String clePubliqueBase64) {
-        this.clePublique = lireCle(clePubliqueBase64);
+    public ManifestVerifier(String keyPublicBase64) {
+        this.keyPublic = readKey(keyPublicBase64);
     }
 
     /**
@@ -36,39 +36,39 @@ public final class ManifestVerifier {
      * @return {@code true} si la signature est valide pour ces octets.
      * @throws ManifestException si la signature est illisible.
      */
-    public boolean verify(byte[] manifesteOctets, String signatureDer) {
+    public boolean verify(byte[] manifestBytes, String signatureDerived) {
         byte[] signature;
         try {
-            signature = Base64.getDecoder().decode(signatureDer.trim());
-        } catch (IllegalArgumentException illisible) {
+            signature = Base64.getDecoder().decode(signatureDerived.trim());
+        } catch (IllegalArgumentException unreadable) {
             throw new ManifestException("Signature illisible (base64 invalide)");
         }
         try {
-            Signature verificateur = Signature.getInstance("SHA256withECDSA");
-            verificateur.initVerify(clePublique);
-            verificateur.update(manifesteOctets);
-            return verificateur.verify(signature);
-        } catch (Exception echec) {
+            Signature verifier = Signature.getInstance("SHA256withECDSA");
+            verifier.initVerify(keyPublic);
+            verifier.update(manifestBytes);
+            return verifier.verify(signature);
+        } catch (Exception failure) {
             throw new ManifestException(
-                    "Vérification impossible : " + echec.getMessage(), echec);
+                    "Vérification impossible : " + failure.getMessage(), failure);
         }
     }
 
     /**
      * Décode la clé publique épinglée.
      */
-    private static PublicKey lireCle(String base64) {
-        byte[] octets;
+    private static PublicKey readKey(String base64) {
+        byte[] bytes;
         try {
-            octets = Base64.getDecoder().decode(base64.trim());
-        } catch (IllegalArgumentException illisible) {
+            bytes = Base64.getDecoder().decode(base64.trim());
+        } catch (IllegalArgumentException unreadable) {
             throw new ManifestException("Clé publique illisible (base64 invalide)");
         }
         try {
-            KeyFactory fabrique = KeyFactory.getInstance("EC");
-            return fabrique.generatePublic(new X509EncodedKeySpec(octets));
-        } catch (Exception echec) {
-            throw new ManifestException("Clé publique invalide : " + echec.getMessage(), echec);
+            KeyFactory factory = KeyFactory.getInstance("EC");
+            return factory.generatePublic(new X509EncodedKeySpec(bytes));
+        } catch (Exception failure) {
+            throw new ManifestException("Clé publique invalide : " + failure.getMessage(), failure);
         }
     }
 }

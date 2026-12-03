@@ -28,13 +28,13 @@ import java.security.MessageDigest;
 public final class Downloader {
 
     /** Délai de connexion en millisecondes. */
-    private static final int CONNECT_TIMEOUT_MS = 10_000;
+    private static final int CONNECT_TIMEOUT_MS = 10000;
 
     /** Délai de lecture en millisecondes. */
-    private static final int READ_TIMEOUT_MS = 30_000;
+    private static final int READ_TIMEOUT_MS = 30000;
 
     /** Schémas acceptés par le constructeur public : HTTPS obligatoire (constat S-2). */
-    private static final java.util.Set<String> HTTPS_SEUL = java.util.Set.of("https");
+    private static final java.util.Set<String> HTTPS_SINGLE = java.util.Set.of("https");
 
     private final Path downloadsDir;
     private final java.util.Set<String> allowedSchemes;
@@ -45,7 +45,7 @@ public final class Downloader {
      * @param downloadsDir répertoire des {@code .part} et archives complètes.
      */
     public Downloader(Path downloadsDir) {
-        this(downloadsDir, HTTPS_SEUL);
+        this(downloadsDir, HTTPS_SINGLE);
     }
 
     /**
@@ -79,125 +79,125 @@ public final class Downloader {
             throw new InstallException("Répertoire de téléchargement inaccessible : "
                     + ioError.getMessage());
         }
-        Path cible = downloadsDir.resolve(archiveName(component));
-        Path partiel = cible.resolveSibling(cible.getFileName() + ".part");
+        Path target = downloadsDir.resolve(archiveName(component));
+        Path partial = target.resolveSibling(target.getFileName() + ".part");
 
         // Archive déjà complète et valide : réutilisation (reprise après coupure globale).
-        if (Files.exists(cible)) {
-            verifier(cible, component);
-            return cible;
+        if (Files.exists(target)) {
+            verify(target, component);
+            return target;
         }
 
-        long dejaRecu = Files.exists(partiel) ? tailleDe(partiel) : 0;
-        if (dejaRecu > component.size()) {
+        long alreadyReceived = Files.exists(partial) ? sizeOf(partial) : 0;
+        if (alreadyReceived > component.size()) {
             // Partiel incohérent (manifeste changé) : on repart de zéro.
-            supprimer(partiel);
-            dejaRecu = 0;
+            remove(partial);
+            alreadyReceived = 0;
         }
 
-        Exception derniereErreur = null;
+        Exception lastError = null;
         for (String url : component.urls()) {
             cancel.check();
             try {
-                telechargerDepuis(url, partiel, dejaRecu, component, progress, cancel);
-                verifier(cible, component);
-                return cible;
-            } catch (InstallCancelledException annulation) {
-                throw annulation;
-            } catch (Exception erreurMiroir) {
-                derniereErreur = erreurMiroir;
+                downloadSince(url, partial, alreadyReceived, component, progress, cancel);
+                verify(target, component);
+                return target;
+            } catch (InstallCancelledException cancellation) {
+                throw cancellation;
+            } catch (Exception errorMirror) {
+                lastError = errorMirror;
                 // Miroir suivant ; le partiel sert de point de reprise.
             }
         }
         throw new InstallException("Téléchargement de " + component.id()
                 + " impossible après tous les miroirs : "
-                + (derniereErreur == null ? "aucune URL" : dernereMessage(derniereErreur)),
-                derniereErreur);
+                + (lastError == null ? "aucune URL" : dernereMessage(lastError)),
+                lastError);
     }
 
     /**
      * Télécharge depuis une URL, en reprenant si le serveur le permet.
      */
-    private void telechargerDepuis(String urlTexte, Path partiel, long dejaRecu,
+    private void downloadSince(String urlText, Path partial, long alreadyReceived,
                                    ComponentManifest component, ProgressListener progress,
                                    CancellationToken cancel) throws IOException {
-        URL url = new URL(urlTexte);
+        URL url = new URL(urlText);
         if (!allowedSchemes.contains(url.getProtocol())) {
             throw new InstallException("Schéma d'URL refusé pour " + component.id()
                     + " : " + url.getProtocol());
         }
-        HttpURLConnection connexion = (HttpURLConnection) url.openConnection();
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         try {
-            connexion.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connexion.setReadTimeout(READ_TIMEOUT_MS);
-            if (dejaRecu > 0) {
-                connexion.setRequestProperty("Range", "bytes=" + dejaRecu + "-");
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            if (alreadyReceived > 0) {
+                connection.setRequestProperty("Range", "bytes=" + alreadyReceived + "-");
             }
-            boolean repriseDemandee = dejaRecu > 0;
-            int code = connexion.getResponseCode();
+            boolean resumeRequested = alreadyReceived > 0;
+            int code = connection.getResponseCode();
             // Reprise acceptée seulement si on l'a demandée ET que le partiel existe
             // encore (un serveur fautif peut répondre 206 sans demande : téléchargement
             // complet déguisé, à traiter comme tel).
-            boolean reprise = code == HttpURLConnection.HTTP_PARTIAL
-                    && repriseDemandee && Files.exists(partiel);
+            boolean resume = code == HttpURLConnection.HTTP_PARTIAL
+                    && resumeRequested && Files.exists(partial);
             if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                throw new IOException("HTTP " + code + " pour " + urlTexte);
+                throw new IOException("HTTP " + code + " pour " + urlText);
             }
-            long totalAttendu = reprise ? dejaRecu + connexion.getContentLengthLong()
-                    : connexion.getContentLengthLong();
-            if (!reprise && dejaRecu > 0) {
+            long totalExpected = resume ? alreadyReceived + connection.getContentLengthLong()
+                    : connection.getContentLengthLong();
+            if (!resume && alreadyReceived > 0) {
                 // Le serveur ignore Range (ou le partiel a disparu) : repart de zéro.
-                supprimer(partiel);
+                remove(partial);
             }
 
             // CREATE avec APPEND : crée le partiel s'il a disparu, sinon ajoute à la suite.
-            StandardOpenOption[] options = reprise
+            StandardOpenOption[] options = resume
                     ? new StandardOpenOption[]{StandardOpenOption.APPEND,
                             StandardOpenOption.WRITE, StandardOpenOption.CREATE}
                     : new StandardOpenOption[]{StandardOpenOption.CREATE,
                             StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING};
-            try (InputStream entree = connexion.getInputStream();
-                 OutputStream sortie = Files.newOutputStream(partiel, options)) {
-                byte[] tampon = new byte[64 * 1024];
-                long recus = reprise ? dejaRecu : 0;
-                int lus;
-                while ((lus = entree.read(tampon)) >= 0) {
+            try (InputStream entry = connection.getInputStream();
+                 OutputStream exited = Files.newOutputStream(partial, options)) {
+                byte[] buffer = new byte[64 * 1024];
+                long received = resume ? alreadyReceived : 0;
+                int read;
+                while ((read = entry.read(buffer)) >= 0) {
                     cancel.check();
-                    sortie.write(tampon, 0, lus);
-                    recus += lus;
-                    if (recus > component.size()) {
+                    exited.write(buffer, 0, read);
+                    received += read;
+                    if (received > component.size()) {
                         throw new IOException("Archive plus grande que la taille annoncée");
                     }
                     if (progress != null) {
-                        progress.onProgress(recus, totalAttendu > 0 ? totalAttendu
+                        progress.onProgress(received, totalExpected > 0 ? totalExpected
                                 : component.size());
                     }
                 }
-                sortie.flush();
+                exited.flush();
             }
 
-            long tailleFinale = tailleDe(partiel);
-            if (tailleFinale != component.size()) {
-                throw new IOException("Taille reçue " + tailleFinale
+            long sizeFinal = sizeOf(partial);
+            if (sizeFinal != component.size()) {
+                throw new IOException("Taille reçue " + sizeFinal
                         + " différente de l'annoncée " + component.size());
             }
             // Somme vérifiée sur le fichier complet (une reprise n'a lu que la fin).
-            String somme = Files2.sha256(partiel);
-            if (!somme.equals(component.sha256())) {
-                supprimer(partiel);
+            String sum = Files2.sha256(partial);
+            if (!sum.equals(component.sha256())) {
+                remove(partial);
                 throw new IOException("SHA-256 invalide pour " + component.id());
             }
-            Files.move(partiel, partiel.resolveSibling(
+            Files.move(partial, partial.resolveSibling(
                     archiveName(component)), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } finally {
-            connexion.disconnect();
+            connection.disconnect();
         }
     }
 
     /**
      * Vérifie somme et taille d'une archive déjà présente.
      */
-    private void verifier(Path archive, ComponentManifest component) {
+    private void verify(Path archive, ComponentManifest component) {
         try {
             if (Files.size(archive) != component.size()) {
                 throw new InstallException("Archive " + component.id()
@@ -221,25 +221,25 @@ public final class Downloader {
         return component.id() + "-" + component.version() + ".zip";
     }
 
-    private static long tailleDe(Path fichier) {
+    private static long sizeOf(Path file) {
         try {
-            return Files.size(fichier);
+            return Files.size(file);
         } catch (IOException absent) {
             return 0;
         }
     }
 
-    private static void supprimer(Path fichier) {
+    private static void remove(Path file) {
         try {
-            Files.deleteIfExists(fichier);
+            Files.deleteIfExists(file);
         } catch (IOException ignored) {
             // Si la suppression échoue, l'écrasement TRUNCATE s'en chargera.
         }
     }
 
-    private static String dernereMessage(Exception erreur) {
-        return erreur.getMessage() == null ? erreur.getClass().getSimpleName()
-                : erreur.getMessage();
+    private static String dernereMessage(Exception error) {
+        return error.getMessage() == null ? error.getClass().getSimpleName()
+                : error.getMessage();
     }
 
     /** Rapporteur de progression de téléchargement. */

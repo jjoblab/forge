@@ -9,13 +9,13 @@ package jo.forge.setup.download;
  */
 public final class CancellationToken {
 
-    private volatile boolean annule;
+    private volatile boolean cancelled;
 
     /**
      * Pose l'annulation. Les opérations en cours s'arrêteront à leur prochain point sûr.
      */
     public void cancel() {
-        annule = true;
+        cancelled = true;
     }
 
     /**
@@ -24,7 +24,7 @@ public final class CancellationToken {
      * @return {@code true} si annulé.
      */
     public boolean isCancelled() {
-        return annule;
+        return cancelled;
     }
 
     /**
@@ -33,7 +33,7 @@ public final class CancellationToken {
      * @throws InstallCancelledException si annulé.
      */
     public void check() {
-        if (annule) {
+        if (cancelled) {
             throw new InstallCancelledException("Annulation demandée");
         }
     }

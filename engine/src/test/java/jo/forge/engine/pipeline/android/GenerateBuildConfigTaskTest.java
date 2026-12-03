@@ -33,18 +33,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GenerateBuildConfigTaskTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     /** Un contexte minimal : journal collecté, annulation jamais posée. */
-    private record Contexte(Path racine, List<String> journal) implements TaskContext {
+    private record Context(Path root, List<String> log) implements TaskContext {
 
-        Contexte(Path racine) {
-            this(racine, new ArrayList<>());
+        Context(Path root) {
+            this(root, new ArrayList<>());
         }
 
         @Override
         public Path projectRoot() {
-            return racine;
+            return root;
         }
 
         @Override
@@ -52,22 +52,22 @@ class GenerateBuildConfigTaskTest {
             return new TaskLogger() {
                 @Override
                 public void debug(String message) {
-                    journal.add(message);
+                    log.add(message);
                 }
 
                 @Override
                 public void info(String message) {
-                    journal.add(message);
+                    log.add(message);
                 }
 
                 @Override
                 public void warn(String message) {
-                    journal.add(message);
+                    log.add(message);
                 }
 
                 @Override
                 public void error(String message) {
-                    journal.add(message);
+                    log.add(message);
                 }
             };
         }
@@ -78,18 +78,18 @@ class GenerateBuildConfigTaskTest {
         }
     }
 
-    private ForgeModule moduleApplication(Path racine, String forgeJson)
+    private ForgeModule moduleApplication(Path root, String forgeJson)
             throws Exception {
-        Files.createDirectories(racine);
-        Files.writeString(racine.resolve("forge.json"), forgeJson);
-        ForgeModel modèle = ModelCodec.read(racine);
-        return modèle.modules().get(0);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("forge.json"), forgeJson);
+        ForgeModel model = ModelCodec.read(root);
+        return model.modules().get(0);
     }
 
     @Test
-    void applicationPorteLesConstantesAgpEtLesChamps() throws Exception {
-        Path racine = temporaire.resolve("projet");
-        ForgeModule module = moduleApplication(racine, """
+    void applicationDoorConstantsAgpAndFields() throws Exception {
+        Path root = temporary.resolve("projet");
+        ForgeModule module = moduleApplication(root, """
                 { "modelVersion": 1, "repositories": [],
                   "modules": [ { "name": "app", "type": "application",
                     "android": { "manifest": "src/main/AndroidManifest.xml",
@@ -105,12 +105,12 @@ class GenerateBuildConfigTaskTest {
                                      "value": "false" } ] } } ] }
                 """);
 
-        GenerateBuildConfigTask tâche = new GenerateBuildConfigTask(module,
-                new ProjectLayout(racine));
-        assertEquals("app:generateBuildConfig", tâche.name());
-        tâche.execute(new Contexte(racine));
+        GenerateBuildConfigTask task = new GenerateBuildConfigTask(module,
+                new ProjectLayout(root));
+        assertEquals("app:generateBuildConfig", task.name());
+        task.execute(new Context(root));
 
-        Path source = racine.resolve("build/app/generated/buildConfig/demo/app/BuildConfig.java");
+        Path source = root.resolve("build/app/generated/buildConfig/demo/app/BuildConfig.java");
         assertTrue(Files.isRegularFile(source), "la source est écrite : " + source);
         String java = Files.readString(source);
         // L'en-tête « généré automatiquement » précède le package (commentaire
@@ -135,9 +135,9 @@ class GenerateBuildConfigTaskTest {
     }
 
     @Test
-    void bibliothèquePorteLibrariePackageNameSansVersions() throws Exception {
-        Path racine = temporaire.resolve("projet");
-        ForgeModule module = moduleApplication(racine, """
+    void libraryDoorLibrariePackageNameWithoutVersions() throws Exception {
+        Path root = temporary.resolve("projet");
+        ForgeModule module = moduleApplication(root, """
                 { "modelVersion": 1, "repositories": [],
                   "modules": [ { "name": "core", "type": "android-library",
                     "android": { "manifest": "src/main/AndroidManifest.xml",
@@ -146,10 +146,10 @@ class GenerateBuildConfigTaskTest {
                                  "buildFeatures": { "buildConfig": true } } } ] }
                 """);
 
-        new GenerateBuildConfigTask(module, new ProjectLayout(racine))
-                .execute(new Contexte(racine));
+        new GenerateBuildConfigTask(module, new ProjectLayout(root))
+                .execute(new Context(root));
 
-        String java = Files.readString(racine.resolve(
+        String java = Files.readString(root.resolve(
                 "build/core/generated/buildConfig/demo/core/BuildConfig.java"));
         assertTrue(java.contains("public static final String LIBRARY_PACKAGE_NAME = "
                 + "\"demo.core\";"));
@@ -160,9 +160,9 @@ class GenerateBuildConfigTaskTest {
     }
 
     @Test
-    void laSourceEstLEmpreinteEtUnChampRetiréDisparaît() throws Exception {
-        Path racine = temporaire.resolve("projet");
-        ForgeModule module = moduleApplication(racine, """
+    void SourceIsFingerprintAndFieldRemovedDisappears() throws Exception {
+        Path root = temporary.resolve("projet");
+        ForgeModule module = moduleApplication(root, """
                 { "modelVersion": 1, "repositories": [],
                   "modules": [ { "name": "app", "type": "application",
                     "android": { "manifest": "src/main/AndroidManifest.xml",
@@ -173,42 +173,42 @@ class GenerateBuildConfigTaskTest {
                                    { "type": "int", "name": "ANCIEN_CHAMP",
                                      "value": "1" } ] } } ] }
                 """);
-        GenerateBuildConfigTask tâche = new GenerateBuildConfigTask(module,
-                new ProjectLayout(racine));
-        tâche.execute(new Contexte(racine));
-        assertTrue(Files.readString(racine.resolve(
+        GenerateBuildConfigTask task = new GenerateBuildConfigTask(module,
+                new ProjectLayout(root));
+        task.execute(new Context(root));
+        assertTrue(Files.readString(root.resolve(
                 "build/app/generated/buildConfig/demo/app/BuildConfig.java"))
                 .contains("ANCIEN_CHAMP"));
 
         // Le champ est retiré du modèle : la régénération PROPRE efface la
         // source périmée (un champ retiré ne survit pas sur le classpath).
-        ForgeModule sansChamp = new ForgeModule(module.name(), module.type(),
+        ForgeModule withoutField = new ForgeModule(module.name(), module.type(),
                 module.javaRelease(), module.sources(), module.resources(),
                 module.dependencies(), Optional.of(new AndroidFacet(
                         module.android().orElseThrow().manifest(),
                         List.of(), List.of(), 28, 34, null, "demo.app",
-                        AndroidFacet.VERSION_CODE_DÉFAUT,
-                        AndroidFacet.VERSION_NOM_DÉFAUT,
+                        AndroidFacet.DEFAULT_VERSION_CODE,
+                        AndroidFacet.DEFAULT_VERSION_NAME,
                         new AndroidFacet.BuildFeatures(true, false),
                         List.of(), java.util.Map.of())),
                 ForgeModule.LANGUAGE_JAVA);
-        Path racine2 = temporaire.resolve("projet2");
-        Files.createDirectories(racine2);
-        new GenerateBuildConfigTask(sansChamp, new ProjectLayout(racine2))
-                .execute(new Contexte(racine2));
-        assertFalse(Files.readString(racine2.resolve(
+        Path root2 = temporary.resolve("projet2");
+        Files.createDirectories(root2);
+        new GenerateBuildConfigTask(withoutField, new ProjectLayout(root2))
+                .execute(new Context(root2));
+        assertFalse(Files.readString(root2.resolve(
                 "build/app/generated/buildConfig/demo/app/BuildConfig.java"))
                 .contains("ANCIEN_CHAMP"), "le champ retiré disparaît");
     }
 
     @Test
-    void typeDeModuleInconnuRefuséÀLaConstruction() throws Exception {
+    void typeOfModuleUnknownRefusedAtConstruction() throws Exception {
         // Le type application est exigé par la tâche au sens large (elle
         // diverge application/bibliothèque) — un module java-library sans
         // facette n'a simplement pas sa tâche dans le pipeline ; ici on pousse
         // le modèle de bout en bout : pipeline = application.
-        Path racine = temporaire.resolve("projet");
-        ForgeModule module = moduleApplication(racine, """
+        Path root = temporary.resolve("projet");
+        ForgeModule module = moduleApplication(root, """
                 { "modelVersion": 1, "repositories": [],
                   "modules": [ { "name": "app", "type": "application",
                     "android": { "manifest": "src/main/AndroidManifest.xml",

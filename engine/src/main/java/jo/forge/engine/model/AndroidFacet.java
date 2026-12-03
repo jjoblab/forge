@@ -67,7 +67,7 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
     public record BuildFeatures(boolean buildConfig, boolean viewBinding) {
 
         /** L'instance « rien de demandé ». */
-        public static final BuildFeatures AUCUNE = new BuildFeatures(false, false);
+        public static final BuildFeatures NONE = new BuildFeatures(false, false);
     }
 
     /**
@@ -100,10 +100,10 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
     }
 
     /** Code de version par défaut. */
-    public static final int VERSION_CODE_DÉFAUT = 1;
+    public static final int DEFAULT_VERSION_CODE = 1;
 
     /** Nom de version par défaut. */
-    public static final String VERSION_NOM_DÉFAUT = "1.0";
+    public static final String DEFAULT_VERSION_NAME = "1.0";
 
     /**
      * Constructeur historique à sept champs (v0.2.15) : ni génération de code,
@@ -122,8 +122,8 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
                         List<String> assetDirs, int minSdk, int targetSdk,
                         String applicationId, String namespace) {
         this(manifest, resourceDirs, assetDirs, minSdk, targetSdk,
-                applicationId, namespace, VERSION_CODE_DÉFAUT,
-                VERSION_NOM_DÉFAUT, BuildFeatures.AUCUNE, List.of(), Map.of());
+                applicationId, namespace, DEFAULT_VERSION_CODE,
+                DEFAULT_VERSION_NAME, BuildFeatures.NONE, List.of(), Map.of());
     }
 
     /**
@@ -142,12 +142,12 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
             throw new ModelException("minSdk invalide : " + minSdk);
         }
         if (versionCode <= 0) {
-            versionCode = VERSION_CODE_DÉFAUT;
+            versionCode = DEFAULT_VERSION_CODE;
         }
         if (versionName == null || versionName.isBlank()) {
-            versionName = VERSION_NOM_DÉFAUT;
+            versionName = DEFAULT_VERSION_NAME;
         }
-        buildFeatures = buildFeatures == null ? BuildFeatures.AUCUNE : buildFeatures;
+        buildFeatures = buildFeatures == null ? BuildFeatures.NONE : buildFeatures;
         buildConfigFields = buildConfigFields == null
                 ? List.of() : List.copyOf(buildConfigFields);
         manifestPlaceholders = manifestPlaceholders == null
@@ -162,7 +162,7 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
      *
      * @return l'identifiant d'application.
      */
-    public String applicationIdEffectif() {
+    public String applicationIdEffective() {
         return applicationId != null && !applicationId.isBlank()
                 ? applicationId : namespace;
     }
@@ -174,13 +174,13 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
      *
      * @return la table de substitution des {@code ${clef}}.
      */
-    public Map<String, String> marqueursDeManifeste() {
+    public Map<String, String> markersOfManifest() {
         if (manifestPlaceholders.isEmpty()) {
-            return Map.of("applicationId", applicationIdEffectif());
+            return Map.of("applicationId", applicationIdEffective());
         }
-        Map<String, String> marqueurs = new java.util.LinkedHashMap<>();
-        marqueurs.putAll(manifestPlaceholders);
-        marqueurs.put("applicationId", applicationIdEffectif());
-        return marqueurs;
+        Map<String, String> markers = new java.util.LinkedHashMap<>();
+        markers.putAll(manifestPlaceholders);
+        markers.put("applicationId", applicationIdEffective());
+        return markers;
     }
 }

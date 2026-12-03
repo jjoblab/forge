@@ -1,0 +1,359 @@
+package jo.forge.engine.pipeline.java;
+
+import jo.forge.engine.diag.Diagnostic;
+import jo.forge.engine.diag.DiagnosticSink;
+import org.eclipse.jdt.core.compiler.CategorizedProblem;
+import org.eclipse.jdt.internal.compiler.ClassFile;
+import org.eclipse.jdt.internal.compiler.CompilationResult;
+import org.eclipse.jdt.internal.compiler.Compiler;
+import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
+import org.eclipse.jdt.internal.compiler.ICompilerRequestor;
+import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileReader;
+import org.eclipse.jdt.internal.compiler.env.INameEnvironment;
+import org.eclipse.jdt.internal.compiler.env.NameEnvironmentAnswer;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Compilation Java SANS image JVM : le compilateur interne d'ECJ piloté sur un
+ * environnement de noms CLASSIQUE (non modulaire), la plate-forme Android
+ * ({@code android.jar}) posée comme simple bibliothèque.
+ *
+ * <p><b>Pourquoi ce chemin existe</b> (constat du build appareil v0.2.6,
+ * {@code multi-modules-java} — 11 erreurs « The type java.lang.Object cannot
+ * be resolved ») : sur ART, le frontal par lots d'ECJ ne trouve aucune classe
+ * de plate-forme — la plate-forme vit dans les images {@code .oat}/dex que le
+ * compilateur ne sait pas lire, là où une JVM de bureau lui prête
+ * {@code rt.jar} ou l'image {@code jrt}. Pire, {@code android.jar} ne peut pas
+ * réparer ça par les options habituelles : à un niveau de conformité
+ * {@code >= 9} le frontal le refuse sur {@code -bootclasspath}, et un jar non
+ * modulaire n'est pas un {@code --system} valable (ART n'a pas d'image
+ * {@code jrt}). La seule sortie est de contourner le frontal : le compilateur
+ * interne accepte n'importe quel environnement de noms, et un environnement
+ * CLASSIQUE garde ECJ en mode non modulaire à tout niveau —
+ * {@code java.lang.Object} et ses frères se lient alors directement aux octets
+ * d'{@code android.jar}, sans image et sans plafond de niveau.</p>
+ *
+ * <p><b>Bibliothèques</b> : répertoires (sorties des modules frères, classes R
+ * générées) AVANT jars (android.jar, jars Maven) — une classe fraîchement
+ * compilée gagne sur une copie périmée d'un jar. Les tranches lambda
+ * embarquées ({@link StubsLambda}) servent en tout dernier recours : elles
+ * comblent les {@code java.lang.invoke} qu'{@code android.jar} omet et qu'un
+ * compilateur 9+ exige pour la concaténation et les lambdas ; D8 désucre
+ * l'invokedynamic au dexage, la fabrique réelle vit dans le runtime.</p>
+ *
+ * <p><b>Sûr sur ART (API 28)</b> : aucune API récente — {@code readAllBytes}
+ * (26+) et jamais {@code Files.readString} (33+). Les diagnostics partent par
+ * l'API du compilateur ({@link CategorizedProblem}), comme le frontal par
+ * lots ; la console texte n'est qu'un journal de secours.</p>
+ */
+final class HeadlessCompiler {
+
+    private HeadlessCompiler() {
+    }
+
+    /**
+     * Compile des sources vers un répertoire de classes, sans frontal par lots.
+     *
+     * @param sources      fichiers {@code .java} (au moins un).
+     * @param bibliothèques jars et répertoires de classes (plate-forme et
+     *                      classpath confondus — les répertoires gagnent).
+     * @param sortie       répertoire des {@code .class}.
+     * @param release      niveau Java cible.
+     * @param sink         puits des diagnostics structurés.
+     * @return le résultat (succès, lignes de console, nombre d'erreurs).
+     * @throws IOException si la lecture d'une source ou d'une bibliothèque échoue.
+     */
+    static EcjCompiler.CompileResult compiler(List<Path> sources, List<Path> libraries,
+                                              Path exited, int release,
+                                              DiagnosticSink sink) throws IOException {
+        Files.createDirectories(exited);
+
+        List<Path> directories = new ArrayList<>();
+        List<ZipFile> jars = new ArrayList<>();
+        for (Path library : libraries) {
+            if (Files.isDirectory(library)) {
+                directories.add(library);
+            } else if (Files.isRegularFile(library)) {
+                try {
+                    jars.add(new ZipFile(library.toFile()));
+                } catch (IOException unreadable) {
+                    sink.report(Diagnostic.error(EcjCompiler.TOOL,
+                            "bibliothèque illisible, ignorée : " + library
+                                    + " (" + unreadable.getMessage() + ")"));
+                }
+            }
+        }
+        try {
+            Set<String> packages = new HashSet<>();
+            for (ZipFile jar : jars) {
+                for (ZipEntry entered : jar.stream()
+                        .filter(e -> !e.isDirectory())
+                        .collect(Collectors.toList())) {
+                    notePkg(packages, entered.getName());
+                }
+            }
+            for (Path directory : directories) {
+                try (Stream<Path> walk = Files.walk(directory)) {
+                    walk.filter(Files::isRegularFile)
+                            .filter(p -> p.toString().endsWith(".class"))
+                            .forEach(p -> notePkg(packages,
+                                    directory.relativize(p).toString()
+                                            .replace('\\', '/')));
+                }
+            }
+            packages.addAll(LambdaStubs.packages());
+
+            EnvironmentNames environment = new EnvironmentNames(directories,
+                    jars, packages);
+            List<String> console = new ArrayList<>();
+            int errors = compilerInternal(sources, environment, levelJdk(release),
+                    exited, sink, console);
+            return new EcjCompiler.CompileResult(errors == 0, console, errors);
+        } finally {
+            for (ZipFile jar : jars) {
+                try {
+                    jar.close();
+                } catch (IOException ignored) {
+                    // Fermeture au mieux : le jar est déjà consommé.
+                }
+            }
+        }
+    }
+
+    /**
+     * Le passage du compilateur interne : chaque résultat de compilation est
+     * observé (problèmes vers le puits, {@code .class} écrits pour les unités
+     * sans erreur).
+     *
+     * @return le nombre d'erreurs rencontrées.
+     */
+    private static int compilerInternal(List<Path> sources,
+                                       INameEnvironment environment, long level,
+                                       Path exited, DiagnosticSink sink,
+                                       List<String> console) throws IOException {
+        CompilerOptions options = new CompilerOptions();
+        options.complianceLevel = level;
+        options.sourceLevel = level;
+        options.targetJDK = level;
+        // Correctif décisif : les liaisons des méthodes BINAIRES lisent
+        // originalSourceLevel (BinaryTypeBinding.createMethod) — par défaut
+        // JDK1_3, ce qui dépouille TOUTE méthode binaire de son drapeau
+        // varargs (« not applicable for the arguments » sur la moindre
+        // expansion String.format/join). Le frontal par lots tient ce champ à
+        // jour via sa table d'options ; ici il faut le poser à la main.
+        options.originalComplianceLevel = level;
+        options.originalSourceLevel = level;
+        // Miroir du {@code -g} du frontal : attributs de débogage complets.
+        options.produceDebugAttributes = ClassFileConstants.ATTR_SOURCE
+                | ClassFileConstants.ATTR_LINES | ClassFileConstants.ATTR_VARS;
+
+        int[] errors = {0};
+        ICompilerRequestor requester = result -> {
+            if (result == null) {
+                return;
+            }
+            CategorizedProblem[] problems = result.getAllProblems();
+            if (problems != null) {
+                for (CategorizedProblem problem : problems) {
+                    if (problem == null || !problem.isError()) {
+                        // Seules les erreurs remontent, miroir du -nowarn du
+                        // frontal par lots.
+                        continue;
+                    }
+                    errors[0]++;
+                    sink.report(EcjCompiler.toDiagnostic(problem, result));
+                    console.add(Path.of(new String(problem.getOriginatingFileName()))
+                            .getFileName() + ":" + problem.getSourceLineNumber()
+                            + ": erreur : " + problem.getMessage());
+                }
+            }
+            if (!result.hasErrors()) {
+                for (ClassFile clazz : result.getClassFiles()) {
+                    try {
+                        Path destination = exited.resolve(
+                                new String(clazz.fileName()) + ".class");
+                        Files.createDirectories(destination.getParent());
+                        Files.write(destination, clazz.getBytes());
+                    } catch (IOException failureWriting) {
+                        errors[0]++;
+                        sink.report(Diagnostic.error(EcjCompiler.TOOL,
+                                "écriture impossible : " + failureWriting));
+                        console.add("erreur : écriture impossible : "
+                                + failureWriting);
+                    }
+                }
+            }
+        };
+
+        List<CompilationUnit> units = new ArrayList<>();
+        for (Path source : sources) {
+            // readAllBytes (API 26+), jamais readString (API 33+) : le moteur
+            // tourne sur l'ART d'un appareil API 28+.
+            String text = new String(Files.readAllBytes(source),
+                    StandardCharsets.UTF_8);
+            units.add(new CompilationUnit(text.toCharArray(),
+                    source.toString(), "UTF-8"));
+        }
+        Compiler compiler = new Compiler(environment,
+                DefaultErrorHandlingPolicies.proceedWithAllProblems(),
+                options, requester, new DefaultProblemFactory(Locale.getDefault()));
+        compiler.compile(units.toArray(new CompilationUnit[0]));
+        return errors[0];
+    }
+
+    /**
+     * Niveau ECJ d'un numéro de release Java ({@code 17} → {@code JDK17}).
+     * Niveau inconnu (entre deux jalons) : le jalon supérieur connu le plus
+     * proche — le modèle est validé en amont, ce repli ne concerne que les
+     * valeurs futures.
+     */
+    private static long levelJdk(int release) {
+        return switch (release) {
+            case 8 -> ClassFileConstants.JDK1_8;
+            case 9, 10 -> ClassFileConstants.JDK9;
+            case 11, 12, 13, 14, 15, 16 -> ClassFileConstants.JDK11;
+            case 17, 18, 19, 20 -> ClassFileConstants.JDK17;
+            default -> ClassFileConstants.JDK21;
+        };
+    }
+
+    /**
+     * Note un paquet et tous ses préfixes : ECJ interroge {@code isPackage}
+     * hiérarchiquement ({@code java} puis {@code java/lang} puis
+     * {@code java/lang/invoke}) — chaque préfixe doit être présent.
+     */
+    private static void notePkg(Set<String> packages, String nameEntered) {
+        if (!nameEntered.endsWith(".class")) {
+            return;
+        }
+        int bar = nameEntered.lastIndexOf('/');
+        if (bar <= 0) {
+            return;
+        }
+        String pkg = nameEntered.substring(0, bar);
+        packages.add(pkg);
+        int position = pkg.indexOf('/');
+        while (position >= 0) {
+            packages.add(pkg.substring(0, position));
+            position = pkg.indexOf('/', position + 1);
+        }
+    }
+
+    /**
+     * Environnement de noms CLASSIQUE : recherche par nom binaire dans les
+     * répertoires (d'abord), les jars (ensuite), les tranches lambda embarquées
+     * (en dernier). Aucune notion de module — c'est ce qui garde ECJ en mode
+     * non modulaire à tout niveau de conformité.
+     */
+    private static final class EnvironmentNames implements INameEnvironment {
+
+        private final List<Path> directories;
+        private final List<ZipFile> jars;
+        private final Set<String> packages;
+        private final Map<String, byte[]> slices;
+
+        EnvironmentNames(List<Path> directories, List<ZipFile> jars,
+                          Set<String> packages) {
+            this.directories = List.copyOf(directories);
+            this.jars = List.copyOf(jars);
+            this.packages = packages;
+            this.slices = LambdaStubs.classes();
+        }
+
+        @Override
+        public NameEnvironmentAnswer findType(char[][] compoundTypeName) {
+            return find(join(compoundTypeName));
+        }
+
+        @Override
+        public NameEnvironmentAnswer findType(char[] typeName, char[][] packageName) {
+            String binary = packageName.length == 0
+                    ? new String(typeName)
+                    : join(packageName) + "/" + new String(typeName);
+            return find(binary);
+        }
+
+        @Override
+        public boolean isPackage(char[][] parentPackageName, char[] packageName) {
+            String pkg = parentPackageName == null || parentPackageName.length == 0
+                    ? new String(packageName)
+                    : join(parentPackageName) + "/" + new String(packageName);
+            return packages.contains(pkg);
+        }
+
+        @Override
+        public void cleanup() {
+            // Les jars sont fermés par l'appelant (le passage du compilateur
+            // interne peut en demander davantage qu'un nettoyage prudent).
+        }
+
+        private NameEnvironmentAnswer find(String binarySlash) {
+            String entered = binarySlash + ".class";
+            for (Path directory : directories) {
+                Path clazz = directory.resolve(entered);
+                if (!Files.isRegularFile(clazz)) {
+                    continue;
+                }
+                try {
+                    byte[] bytes = Files.readAllBytes(clazz);
+                    return response(bytes, entered);
+                } catch (IOException ignored) {
+                    // Entrée illisible : la recherche continue.
+                }
+            }
+            for (ZipFile jar : jars) {
+                ZipEntry found = jar.getEntry(entered);
+                if (found == null) {
+                    continue;
+                }
+                try {
+                    byte[] bytes = jar.getInputStream(found).readAllBytes();
+                    return response(bytes, entered);
+                } catch (IOException ignored) {
+                    // Entrée illisible : la recherche continue.
+                }
+            }
+            byte[] slice = slices.get(entered);
+            return slice == null ? null : response(slice, entered);
+        }
+
+        private static NameEnvironmentAnswer response(byte[] bytes, String entered) {
+            try {
+                return new NameEnvironmentAnswer(ClassFileReader.read(
+                        new ByteArrayInputStream(bytes), entered), null);
+            } catch (Exception unreadable) {
+                return null;
+            }
+        }
+
+        private static String join(char[][] parties) {
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < parties.length; i++) {
+                if (i > 0) {
+                    text.append('/');
+                }
+                text.append(parties[i]);
+            }
+            return text.toString();
+        }
+    }
+}

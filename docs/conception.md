@@ -406,7 +406,7 @@ requêtes séquentielles ; sans flux visible, « un long silence de plusieurs mi
 comme un plantage », et une annulation pendant une lecture réseau longue ne prenait effet
 qu'au délai de lecture (30 s).
 
-- **Progression** : chaque transfert émet début/avancement/fin (`ProgressionTéléchargement`)
+- **Progression** : chaque transfert émet début/avancement/fin (`DownloadProgress`)
   — avancement borné (un événement au moins tous les 128 Kio, pas de saturation du canal) ;
   côté coquille (protocole 2), un `DownloadEvent` structuré nourrit la ligne vivante du
   résumé (« Téléchargement : ui-android-1.7.1.aar (2,3 / 4,1 Mio) ») et, en journal détaillé,
@@ -533,7 +533,7 @@ réussie, elle COÛTE : 103,8 s sur les 108 s du build de reprise.
   `classes3.dex`…). Le goulot de 104 s devient une copie de fichiers ; le premier build
   n'a plus de longue traîne CPU où le tueur frappe.
 - **Exactitude vérifiée sur les classes DÉFINIES** : le nom de fichier n'a plus de lien
-  avec la classe — les `class_defs` des dex du seau sont LUS (`DexDéfinies`, analyse
+  avec la classe — les `class_defs` des dex du seau sont LUS (`DexDefinedClasses`, analyse
   minimale de l'en-tête : `string_ids`, `type_ids`, `class_defs`, échec nommé sur toute
   incohérence) et chaque classe du jar doit y figurer ; manquante = échec nommé, seau
   détruit — la même politique que D-16, l'instrument en plus.
@@ -587,7 +587,7 @@ sémantique, DICTE ses sorties depuis le moteur et offre leur tri par arguments
 (`-q`, `-i`, `-d`).
 
 - **Le moteur compose, la coquille affiche** : une classe unique du moteur
-  (`ConsoleDeBuild`) rédige les lignes — `> Tâche app:compileJava — À JOUR` (rien au
+  (`BuildConsole`) rédige les lignes — `> Tâche app:compileJava — À JOUR` (rien au
   démarrage, pas de badge = travail fait), verdict final `BUILD RÉUSSI en 12 s — N
   tâches : …` / `BUILD ÉCHOUÉ à la tâche fautive` / `BUILD ANNULÉ`, diagnostics `⚠
   fichier:ligne — message`, téléchargements finis `↓ fichier (taille)`. Les lignes
@@ -675,7 +675,7 @@ seul. Forge n'avait ni l'un ni l'autre : pas d'alias, un répertoire monolithiqu
 - **`check`/`lint`/`test` SOUS-TENDUS, jamais promis** : ces agrégats n'apparaissent
   dans le répertoire — et ne s'exécutent — SI ET SEULEMENT SI des tâches concrètes
   de vérification (`module:lint`, `module:test`) existent dans le graphe. Le
-  vocabulaire des suffixes est LE point unique (`SUFFIXES_VÉRIFICATION` dans
+  vocabulaire des suffixes est LE point unique (`SUFFIXES_VERIFICATION` dans
   `LifecycleTasks`) : ajouter une tâche `app:lint` à un pipeline suffit — `lint` et
   `check` vivent d'eux-mêmes, aucun registre parallèle. Demander un alias sans
   sous-tension est le refus honnête des noms inconnus (candidats cités).
@@ -803,7 +803,7 @@ sequenceDiagram
 
 ## 5. Moteur de tâches (détail)
 
-- **API de tâche** : `Task` = `descripteur` (nom unique, type, dépendances, entrées/sorties
+- **API de tâche** : `Task` = `descriptor` (nom unique, type, dépendances, entrées/sorties
   typées, propriétés) + `execute(TaskContext)` ; `TaskContext` expose journal, jeton
   d'annulation, horloge, système de fichiers enraciné au projet. Les entrées/sorties sont
   déclarées **avant** l'exécution : c'est ce qui rend l'oracle D-12 et l'ordonnancement
@@ -835,7 +835,7 @@ Tout module reçoit donc `android.jar` (composant `platform-<api>` installé) co
 bibliothèque de plate-forme quand le moteur tourne sur ART ; à un niveau ≥ 9, le frontal
 par lots ne sait pas l'employer (refusé sur `-bootclasspath`, pas d'image `jrt`) : la
 compilation passe par le compilateur INTERNE d'ECJ sur un environnement de noms classique
-(`CompilateurSansImage`, REF-155), plate-forme posée comme simple bibliothèque. Sur JVM de
+(`HeadlessCompiler`, REF-155), plate-forme posée comme simple bibliothèque. Sur JVM de
 bureau, la plate-forme reste vide — sémantique JDK historique. Les tranches lambda
 (`StringConcatFactory`, `LambdaMetafactory` — omises d'android.jar, exigées par tout
 compilateur 9+ pour concaténations et lambdas) sont embarquées comme ressource

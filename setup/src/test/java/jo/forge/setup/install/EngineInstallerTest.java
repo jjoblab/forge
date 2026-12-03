@@ -8,7 +8,7 @@ import jo.forge.setup.download.InstallCancelledException;
 import jo.forge.setup.download.InstallException;
 import jo.forge.setup.manifest.ComponentManifest;
 import jo.forge.setup.manifest.EngineManifest;
-import jo.forge.setup.manifest.EmpreinteContenu;
+import jo.forge.setup.manifest.ContentFingerprint;
 import jo.forge.setup.util.Files2;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,21 +45,21 @@ class EngineInstallerTest {
     Path tempDir;
 
     private ForgeHome home;
-    private Path paquetsDir;
-    private HttpServer serveur;
+    private Path packagesDir;
+    private HttpServer server;
 
     @BeforeEach
-    void preparer() throws IOException {
+    void prepare() throws IOException {
         home = new ForgeHome(tempDir.resolve("forge"));
-        paquetsDir = tempDir.resolve("paquets");
-        Files.createDirectories(paquetsDir);
-        serveur = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        serveur.start();
+        packagesDir = tempDir.resolve("paquets");
+        Files.createDirectories(packagesDir);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.start();
     }
 
     @AfterEach
-    void arreter() {
-        serveur.stop(0);
+    void stop() {
+        server.stop(0);
     }
 
     // ---- Fabriques ----------------------------------------------------------
@@ -68,126 +68,126 @@ class EngineInstallerTest {
      * Construit une archive de composant sur disque et retourne sa description
      * (sans empreinte : manifestes antérieurs à v0.2.9).
      */
-    private ComponentManifest composantLocal(String id, String version,
-                                             List<String> depends, String... fichiers)
+    private ComponentManifest componentLocal(String id, String version,
+                                             List<String> depends, String... files)
             throws IOException {
-        return composant(id, version, depends, null, fichiers);
+        return component(id, version, depends, null, files);
     }
 
     /**
      * Construit une archive de composant AVEC empreinte de contenu (manifestes
      * v0.2.9+) — la même archive donne la même empreinte (réutilisation).
      */
-    private ComponentManifest composantAvecEmpreinte(String id, String version,
+    private ComponentManifest componentWithFingerprint(String id, String version,
                                                      List<String> depends,
-                                                     String... fichiers)
+                                                     String... files)
             throws IOException {
-        return composant(id, version, depends, "", fichiers);
+        return component(id, version, depends, "", files);
     }
 
-    private ComponentManifest composant(String id, String version, List<String> depends,
-                                         String empreinteOuNull, String... fichiers)
+    private ComponentManifest component(String id, String version, List<String> depends,
+                                         String fingerprintOrNull, String... files)
             throws IOException {
-        Path archive = paquetsDir.resolve(id + "-" + version + ".zip");
+        Path archive = packagesDir.resolve(id + "-" + version + ".zip");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
-            for (String fichier : fichiers) {
-                zip.putNextEntry(new ZipEntry(fichier));
-                zip.write(("contenu de " + fichier).getBytes(StandardCharsets.UTF_8));
+            for (String file : files) {
+                zip.putNextEntry(new ZipEntry(file));
+                zip.write(("contenu de " + file).getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
             }
         }
         return new ComponentManifest(id, version, Files.size(archive),
                 Files2.sha256(archive),
-                List.of("http://127.0.0.1:" + serveur.getAddress().getPort() + "/" + id),
+                List.of("http://127.0.0.1:" + server.getAddress().getPort() + "/" + id),
                 List.of("all"), 1, depends,
-                empreinteOuNull == null ? null : EmpreinteContenu.deArchive(archive));
+                fingerprintOrNull == null ? null : ContentFingerprint.ofArchive(archive));
     }
 
     /** Source qui compte ses téléchargements (économie de données). */
-    private static final class SourceComptée implements ComponentSource {
-        private final ComponentSource délégué;
-        final List<String> téléchargés = new ArrayList<>();
+    private static final class SourceCounted implements ComponentSource {
+        private final ComponentSource delegate;
+        final List<String> downloaded = new ArrayList<>();
 
-        SourceComptée(ComponentSource délégué) {
-            this.délégué = délégué;
+        SourceCounted(ComponentSource delegate) {
+            this.delegate = delegate;
         }
 
         @Override
         public Path fetch(ComponentManifest component, Downloader.ProgressListener progress,
                          CancellationToken cancel) {
-            téléchargés.add(component.id());
-            return délégué.fetch(component, progress, cancel);
+            downloaded.add(component.id());
+            return delegate.fetch(component, progress, cancel);
         }
     }
 
-    private EngineManifest manifeste(String version, List<ComponentManifest> composants) {
-        return new EngineManifest(1, version, 1, "2026-11-20T00:00:00Z", composants);
+    private EngineManifest manifest(String version, List<ComponentManifest> components) {
+        return new EngineManifest(1, version, 1, "2026-11-20T00:00:00Z", components);
     }
 
-    private EngineInstaller installateurLocal() {
+    private EngineInstaller installerLocal() {
         return new EngineInstaller(home,
-                new ComponentSource.LocalDirectory(paquetsDir), new ArchiveExtractor());
+                new ComponentSource.LocalDirectory(packagesDir), new ArchiveExtractor());
     }
 
     // ---- Scénarios ----------------------------------------------------------
 
     @Test
-    void installationCompleteAvecDependancesDansLOrdre() throws IOException {
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+    void installationCompleteWithDependenciesInOrder() throws IOException {
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar", "lib/ecj.jar");
-        ComponentManifest plateforme = composantLocal("platform-34", "1.0.0",
+        ComponentManifest platform = componentLocal("platform-34", "1.0.0",
                 List.of("engine-core"), "android-34.jar");
-        InstalledState etat = installateurLocal().install(
-                manifeste("0.1.0", List.of(plateforme, coeur)), "arm64-v8a", null,
-                new CancellationToken()).état();
+        InstalledState state = installerLocal().install(
+                manifest("0.1.0", List.of(platform, core)), "arm64-v8a", null,
+                new CancellationToken()).state();
 
-        assertEquals("0.1.0", etat.engineVersion());
+        assertEquals("0.1.0", state.engineVersion());
         // engine-core (dépendance) précède platform-34 dans l'état installé.
-        assertEquals("engine-core", etat.components().get(0).id());
-        assertEquals("platform-34", etat.components().get(1).id());
+        assertEquals("engine-core", state.components().get(0).id());
+        assertEquals("platform-34", state.components().get(1).id());
 
-        Path moteur = home.engineDir("0.1.0");
-        assertTrue(Files.exists(moteur.resolve("engine.jar")));
-        assertTrue(Files.exists(moteur.resolve("android-34.jar")));
+        Path engine = home.engineDir("0.1.0");
+        assertTrue(Files.exists(engine.resolve("engine.jar")));
+        assertTrue(Files.exists(engine.resolve("android-34.jar")));
 
         // Lecture seule posée (exigence ART pour le code chargé).
-        assertFalse(moteur.resolve("engine.jar").toFile().canWrite(),
+        assertFalse(engine.resolve("engine.jar").toFile().canWrite(),
                 "les fichiers du moteur doivent être en lecture seule");
 
         // Vérification d'intégrité : rien d'altéré.
-        assertTrue(installateurLocal().verify().isEmpty());
+        assertTrue(installerLocal().verify().isEmpty());
 
         // Pas d'archive ni de staging résiduel.
         assertFalse(Files.exists(home.downloads()), "les archives sont purgées");
-        try (var chemins = Files.list(home.engines())) {
-            assertTrue(chemins.filter(p -> p.getFileName().toString()
+        try (var paths = Files.list(home.engines())) {
+            assertTrue(paths.filter(p -> p.getFileName().toString()
                             .startsWith(".staging")).findAny().isEmpty(),
                     "aucun staging résiduel");
         }
     }
 
     @Test
-    void echecDuneDependanceLaisseLEtatIntact() throws IOException {
+    void failureOfAeDependencyLeavesStateIntact() throws IOException {
         // engine-core valide, platform corrompue : somme ne correspondra pas.
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
-        ComponentManifest plateforme = composantLocal("platform-34", "1.0.0",
+        ComponentManifest platform = componentLocal("platform-34", "1.0.0",
                 List.of("engine-core"), "android-34.jar");
         // Altération de l'archive locale après calcul de la somme.
-        Path archive = paquetsDir.resolve("platform-34-1.0.0.zip");
+        Path archive = packagesDir.resolve("platform-34-1.0.0.zip");
         Files.write(archive, "contenu falsifié".getBytes(StandardCharsets.UTF_8));
 
-        assertThrows(InstallException.class, () -> installateurLocal().install(
-                manifeste("0.1.0", List.of(plateforme, coeur)), "arm64-v8a", null,
+        assertThrows(InstallException.class, () -> installerLocal().install(
+                manifest("0.1.0", List.of(platform, core)), "arm64-v8a", null,
                 new CancellationToken()));
-        assertNull(installateurLocal().currentState(),
+        assertNull(installerLocal().currentState(),
                 "aucun état ne doit exister après échec");
         assertFalse(Files.exists(home.engineDir("0.1.0")),
                 "aucun moteur ne doit être visible après échec");
     }
 
     @Test
-    void archiveDontLEmpreinteDivergeDuManifesteRefusée() throws IOException {
+    void archiveWhoseFingerprintDivergesOfManifestRefused() throws IOException {
         // Régression v0.2.20 (rapport appareil v0.2.19) : la chaîne de publication
         // signait pour kotlin-compiler une empreinte de contenu SANS le jar du
         // plugin Compose tandis que l'archive publiée le portait. Un appareil sans
@@ -195,7 +195,7 @@ class EngineInstallerTest {
         // silencieusement le contenu périmé — plugin jamais installé, bouton
         // Réparer impuissant. Ici la SOMME est honnête mais l'EMPREINTE ment :
         // l'installateur doit refuser nommément, AVANT extraction, état intact.
-        Path archive = paquetsDir.resolve("kotlin-compiler-0.2.20.zip");
+        Path archive = packagesDir.resolve("kotlin-compiler-0.2.20.zip");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
             zip.putNextEntry(new ZipEntry("lib/kotlin-compiler.jar"));
             zip.write("dex du compilateur".getBytes(StandardCharsets.UTF_8));
@@ -206,88 +206,88 @@ class EngineInstallerTest {
         }
         // Le contenu périmé : l'archive sans le plugin, celle que l'empreinte des
         // manifestes v0.2.15–v0.2.19 décrivait.
-        Path périmée = paquetsDir.resolve("kotlin-compiler-perime.zip");
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(périmée))) {
+        Path expired = packagesDir.resolve("kotlin-compiler-perime.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(expired))) {
             zip.putNextEntry(new ZipEntry("lib/kotlin-compiler.jar"));
             zip.write("dex du compilateur".getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
-        ComponentManifest menteur = new ComponentManifest("kotlin-compiler", "0.2.20",
+        ComponentManifest lying = new ComponentManifest("kotlin-compiler", "0.2.20",
                 Files.size(archive), Files2.sha256(archive),
-                List.of("http://127.0.0.1:" + serveur.getAddress().getPort()
+                List.of("http://127.0.0.1:" + server.getAddress().getPort()
                         + "/kotlin-compiler"),
-                List.of("all"), 1, List.of(), EmpreinteContenu.deArchive(périmée));
+                List.of("all"), 1, List.of(), ContentFingerprint.ofArchive(expired));
 
-        EngineInstaller installateur = installateurLocal();
-        InstallException refus = assertThrows(InstallException.class,
-                () -> installateur.install(manifeste("0.2.20", List.of(menteur)),
+        EngineInstaller installer = installerLocal();
+        InstallException refusal = assertThrows(InstallException.class,
+                () -> installer.install(manifest("0.2.20", List.of(lying)),
                         "arm64-v8a", null, new CancellationToken()));
-        assertTrue(refus.getMessage().contains("empreinte"),
-                "le refus nomme l'empreinte : " + refus.getMessage());
-        assertTrue(refus.getMessage().contains("kotlin-compiler"),
-                "le refus nomme le composant : " + refus.getMessage());
-        assertNull(installateur.currentState(), "aucun état après refus");
+        assertTrue(refusal.getMessage().contains("empreinte"),
+                "le refus nomme l'empreinte : " + refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("kotlin-compiler"),
+                "le refus nomme le composant : " + refusal.getMessage());
+        assertNull(installer.currentState(), "aucun état après refus");
         assertFalse(Files.exists(home.engineDir("0.2.20")),
                 "aucun moteur visible après refus");
     }
 
     @Test
-    void miseAJourRemplaceLancienMoteur() throws IOException {
-        ComponentManifest v1 = composantLocal("engine-core", "0.1.0", List.of(),
+    void updateReplacesLancienEngine() throws IOException {
+        ComponentManifest v1 = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
-        installateurLocal().install(manifeste("0.1.0", List.of(v1)), "arm64-v8a", null,
+        installerLocal().install(manifest("0.1.0", List.of(v1)), "arm64-v8a", null,
                 new CancellationToken());
 
-        ComponentManifest v2 = composantLocal("engine-core", "0.2.0", List.of(),
+        ComponentManifest v2 = componentLocal("engine-core", "0.2.0", List.of(),
                 "engine.jar", "lib/nouveaute.jar");
-        InstalledState etat = installateurLocal().install(
-                manifeste("0.2.0", List.of(v2)), "arm64-v8a", null,
-                new CancellationToken()).état();
+        InstalledState state = installerLocal().install(
+                manifest("0.2.0", List.of(v2)), "arm64-v8a", null,
+                new CancellationToken()).state();
 
-        assertEquals("0.2.0", etat.engineVersion());
+        assertEquals("0.2.0", state.engineVersion());
         assertFalse(Files.exists(home.engineDir("0.1.0")),
                 "l'ancien moteur est supprimé après la mise à jour");
         assertTrue(Files.exists(home.engineDir("0.2.0").resolve("lib/nouveaute.jar")));
     }
 
     @Test
-    void corruptionDetecteePuisReparation() throws IOException {
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+    void corruptionDetectedThenRepair() throws IOException {
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
-        EngineInstaller installateur = installateurLocal();
-        installateur.install(manifeste("0.1.0", List.of(coeur)), "arm64-v8a", null,
+        EngineInstaller installer = installerLocal();
+        installer.install(manifest("0.1.0", List.of(core)), "arm64-v8a", null,
                 new CancellationToken());
 
         // Falsification d'un fichier du moteur installé (droits réactivés pour le test).
-        Path fichier = home.engineDir("0.1.0").resolve("engine.jar");
-        fichier.toFile().setWritable(true);
-        Files.write(fichier, "code falsifié".getBytes(StandardCharsets.UTF_8));
+        Path file = home.engineDir("0.1.0").resolve("engine.jar");
+        file.toFile().setWritable(true);
+        Files.write(file, "code falsifié".getBytes(StandardCharsets.UTF_8));
 
-        List<String> alteres = installateur.verify();
-        assertEquals(1, alteres.size(), "la corruption doit être détectée");
+        List<String> altered = installer.verify();
+        assertEquals(1, altered.size(), "la corruption doit être détectée");
 
         // Réparation : réinstallation complète de la même version.
-        installateur.install(manifeste("0.1.0", List.of(coeur)), "arm64-v8a", null,
+        installer.install(manifest("0.1.0", List.of(core)), "arm64-v8a", null,
                 new CancellationToken());
-        assertTrue(installateur.verify().isEmpty(), "après réparation, tout est sain");
+        assertTrue(installer.verify().isEmpty(), "après réparation, tout est sain");
     }
 
     @Test
-    void desinstallation() throws IOException {
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+    void uninstall() throws IOException {
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
-        EngineInstaller installateur = installateurLocal();
-        installateur.install(manifeste("0.1.0", List.of(coeur)), "arm64-v8a", null,
+        EngineInstaller installer = installerLocal();
+        installer.install(manifest("0.1.0", List.of(core)), "arm64-v8a", null,
                 new CancellationToken());
 
-        assertTrue(installateur.uninstall());
-        assertNull(installateur.currentState());
+        assertTrue(installer.uninstall());
+        assertNull(installer.currentState());
         assertFalse(Files.exists(home.engineDir("0.1.0")));
-        assertFalse(installateur.uninstall(), "une seconde désinstallation ne fait rien");
+        assertFalse(installer.uninstall(), "une seconde désinstallation ne fait rien");
     }
 
     @Test
-    void installationInterrompuePuisReprise() throws IOException {
+    void installationInterruptedThenResume() throws IOException {
         // Le serveur servira exactement les octets de cette archive.
         Path archiveZip = tempDir.resolve("engine.zip");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archiveZip))) {
@@ -299,78 +299,78 @@ class EngineInstallerTest {
 
         // Requête 1 : corps annoncé complet, coupure à 4 096 octets → l'installation
         // échoue proprement ; appel suivant : reprise Range puis installation complète.
-        AtomicInteger etat = new AtomicInteger(0);
-        serveur.createContext("/engine-core", exchange -> {
+        AtomicInteger state = new AtomicInteger(0);
+        server.createContext("/engine-core", exchange -> {
             String range = exchange.getRequestHeaders().getFirst("Range");
-            int appel = etat.getAndIncrement();
+            int call = state.getAndIncrement();
             exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
-            if (range == null && appel == 0) {
+            if (range == null && call == 0) {
                 // Annonce la taille complète puis coupe à mi-corps (vrai arrêt réseau).
                 exchange.sendResponseHeaders(200, contenu.length);
-                try (OutputStream sortie = exchange.getResponseBody()) {
-                    sortie.write(contenu, 0, 4096);
-                    sortie.flush();
+                try (OutputStream exited = exchange.getResponseBody()) {
+                    exited.write(contenu, 0, 4096);
+                    exited.flush();
                 }
                 exchange.close();
                 return;
             }
-            long debut = range == null ? 0
+            long start = range == null ? 0
                     : Long.parseLong(range.substring("bytes=".length()).replace("-", ""));
             if (range != null) {
                 exchange.getResponseHeaders().set("Content-Range",
-                        "bytes " + debut + "-" + (contenu.length - 1) + "/" + contenu.length);
+                        "bytes " + start + "-" + (contenu.length - 1) + "/" + contenu.length);
             }
             exchange.sendResponseHeaders(range == null ? 200 : 206,
-                    contenu.length - debut);
-            try (OutputStream sortie = exchange.getResponseBody()) {
-                sortie.write(contenu, (int) debut, (int) (contenu.length - debut));
+                    contenu.length - start);
+            try (OutputStream exited = exchange.getResponseBody()) {
+                exited.write(contenu, (int) start, (int) (contenu.length - start));
             }
         });
 
-        ComponentManifest composant = new ComponentManifest("engine-core", "0.1.0",
+        ComponentManifest component = new ComponentManifest("engine-core", "0.1.0",
                 contenu.length, Files2.sha256(archiveZip),
-                List.of("http://127.0.0.1:" + serveur.getAddress().getPort()
+                List.of("http://127.0.0.1:" + server.getAddress().getPort()
                         + "/engine-core"), List.of("all"), 1, List.of());
 
-        Downloader telechargeur = new Downloader(home.downloads(),
+        Downloader downloader = new Downloader(home.downloads(),
                 java.util.Set.of("http", "https"));
-        EngineInstaller installateur = new EngineInstaller(home,
-                new ComponentSource.Network(telechargeur), new ArchiveExtractor());
+        EngineInstaller installer = new EngineInstaller(home,
+                new ComponentSource.Network(downloader), new ArchiveExtractor());
 
         // Première tentative : coupure réseau à mi-téléchargement → échec propre,
         // aucun moteur visible, partiel conservé.
-        assertThrows(InstallException.class, () -> installateur.install(
-                manifeste("0.1.0", List.of(composant)), "arm64-v8a", null,
+        assertThrows(InstallException.class, () -> installer.install(
+                manifest("0.1.0", List.of(component)), "arm64-v8a", null,
                 new CancellationToken()));
-        assertNull(installateur.currentState());
+        assertNull(installer.currentState());
         assertTrue(Files.exists(home.downloads().resolve("engine-core-0.1.0.zip.part")),
                 "le partiel est conservé pour la reprise");
 
         // Seconde tentative : reprise (Range bytes=4096-) puis installation complète.
-        installateur.install(manifeste("0.1.0", List.of(composant)), "arm64-v8a", null,
+        installer.install(manifest("0.1.0", List.of(component)), "arm64-v8a", null,
                 new CancellationToken());
-        assertNotNull(installateur.currentState());
-        assertTrue(installateur.verify().isEmpty());
-        assertEquals(2, etat.get(), "la reprise ne repart pas de zéro");
+        assertNotNull(installer.currentState());
+        assertTrue(installer.verify().isEmpty());
+        assertEquals(2, state.get(), "la reprise ne repart pas de zéro");
     }
 
     @Test
-    void annulationPendantLinstallation() throws IOException {
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+    void cancellationDuringLinstallation() throws IOException {
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
-        CancellationToken jeton = new CancellationToken();
-        jeton.cancel();
-        assertThrows(InstallCancelledException.class, () -> installateurLocal().install(
-                manifeste("0.1.0", List.of(coeur)), "arm64-v8a", null, jeton));
-        assertNull(installateurLocal().currentState());
+        CancellationToken token = new CancellationToken();
+        token.cancel();
+        assertThrows(InstallCancelledException.class, () -> installerLocal().install(
+                manifest("0.1.0", List.of(core)), "arm64-v8a", null, token));
+        assertNull(installerLocal().currentState());
     }
 
     @Test
-    void filtreAbiRespecte() throws IOException {
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+    void filterAbiRespects() throws IOException {
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
         // Composant aapt2 pour une autre ABI : ne doit pas être installé.
-        Path archive = paquetsDir.resolve("aapt2-x86_64-1.0.0.zip");
+        Path archive = packagesDir.resolve("aapt2-x86_64-1.0.0.zip");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
             zip.putNextEntry(new ZipEntry("bin/aapt2"));
             zip.write("binaire".getBytes(StandardCharsets.UTF_8));
@@ -380,167 +380,167 @@ class EngineInstallerTest {
                 Files.size(archive), Files2.sha256(archive), List.of("https://x.fr/a"),
                 List.of("x86_64"), 1, List.of());
 
-        InstalledState etat = installateurLocal().install(
-                manifeste("0.1.0", List.of(coeur, aapt2X86)), "arm64-v8a", null,
-                new CancellationToken()).état();
-        assertNull(etat.component("aapt2-x86_64"),
+        InstalledState state = installerLocal().install(
+                manifest("0.1.0", List.of(core, aapt2X86)), "arm64-v8a", null,
+                new CancellationToken()).state();
+        assertNull(state.component("aapt2-x86_64"),
                 "le composant d'une autre ABI n'est pas installé");
         assertFalse(Files.exists(home.engineDir("0.1.0").resolve("bin/aapt2")));
     }
 
     @Test
-    void miseAJourSansRetéléchargerLesComposantsInchangés() throws IOException {
+    void updateWithoutRedownloadComponentsUnchanged() throws IOException {
         // v1 : deux composants AVEC empreinte (manifeste v0.2.9+).
-        ComponentManifest coeurV1 = composantAvecEmpreinte("engine-core", "0.1.0",
+        ComponentManifest coreV1 = componentWithFingerprint("engine-core", "0.1.0",
                 List.of(), "engine.jar");
-        ComponentManifest plateforme = composantAvecEmpreinte("platform-34", "34.0.0",
+        ComponentManifest platform = componentWithFingerprint("platform-34", "34.0.0",
                 List.of("engine-core"), "components/platform-34/android.jar");
-        SourceComptée source = new SourceComptée(
-                new ComponentSource.LocalDirectory(paquetsDir));
-        EngineInstaller installateur = new EngineInstaller(home, source,
+        SourceCounted source = new SourceCounted(
+                new ComponentSource.LocalDirectory(packagesDir));
+        EngineInstaller installer = new EngineInstaller(home, source,
                 new ArchiveExtractor());
-        installateur.install(manifeste("0.1.0", List.of(coeurV1, plateforme)),
+        installer.install(manifest("0.1.0", List.of(coreV1, platform)),
                 "arm64-v8a", null, new CancellationToken());
-        assertEquals(List.of("engine-core", "platform-34"), source.téléchargés,
+        assertEquals(List.of("engine-core", "platform-34"), source.downloaded,
                 "la première installation télécharge tout");
 
         // v2 : le moteur change, la plate-forme est IDENTIQUE (même archive).
-        ComponentManifest coeurV2 = composantAvecEmpreinte("engine-core", "0.2.0",
+        ComponentManifest coreV2 = componentWithFingerprint("engine-core", "0.2.0",
                 List.of(), "engine.jar", "lib/nouveaute.jar");
-        EngineInstaller.RésultatInstallation résultat = installateur.install(
-                manifeste("0.2.0", List.of(coeurV2, plateforme)),
+        EngineInstaller.ResultInstallation result = installer.install(
+                manifest("0.2.0", List.of(coreV2, platform)),
                 "arm64-v8a", null, new CancellationToken());
 
-        assertEquals(List.of("platform-34"), résultat.composantsRéutilisés(),
+        assertEquals(List.of("platform-34"), result.componentsReused(),
                 "la plate-forme inchangée est servie par le cache");
-        assertEquals(3, source.téléchargés.size(),
+        assertEquals(3, source.downloaded.size(),
                 "seul le nouveau moteur est téléchargé");
-        assertEquals(plateforme.size(), résultat.octetsÉvités(),
+        assertEquals(platform.size(), result.bytesAvoided(),
                 "les octets évités valent la taille du composant réutilisé");
-        assertTrue(installateur.verify().isEmpty(),
+        assertTrue(installer.verify().isEmpty(),
                 "le moteur assemblé depuis le cache est intègre");
         assertFalse(Files.exists(home.engineDir("0.1.0")), "l'ancien moteur part");
     }
 
     @Test
-    void amorçageDepuisUnMoteurSansEmpreinte() throws IOException {
+    void bootstrapSinceEngineWithoutFingerprint() throws IOException {
         // Génération v0.2.8 : manifeste SANS empreinte (les composants sont alors
         // toujours téléchargés, même identiques).
-        ComponentManifest coeurVieux = composantLocal("engine-core", "0.2.8",
+        ComponentManifest coreOld = componentLocal("engine-core", "0.2.8",
                 List.of(), "engine.jar");
-        ComponentManifest plateformeVieille = composantLocal("platform-34", "0.2.8",
+        ComponentManifest platformOld = componentLocal("platform-34", "0.2.8",
                 List.of("engine-core"), "components/platform-34/android.jar");
-        SourceComptée source = new SourceComptée(
-                new ComponentSource.LocalDirectory(paquetsDir));
-        EngineInstaller installateur = new EngineInstaller(home, source,
+        SourceCounted source = new SourceCounted(
+                new ComponentSource.LocalDirectory(packagesDir));
+        EngineInstaller installer = new EngineInstaller(home, source,
                 new ArchiveExtractor());
-        installateur.install(
-                manifeste("0.2.8", List.of(coeurVieux, plateformeVieille)),
+        installer.install(
+                manifest("0.2.8", List.of(coreOld, platformOld)),
                 "arm64-v8a", null, new CancellationToken());
 
         // Génération v0.2.9 : empreintes au manifeste, MÊME contenu de plate-forme
         // (fichiers identiques → même empreinte que l'état installé).
-        ComponentManifest coeurNeuf = composantAvecEmpreinte("engine-core", "0.2.9",
+        ComponentManifest coreBrandnew = componentWithFingerprint("engine-core", "0.2.9",
                 List.of(), "engine.jar", "lib/nouveaute.jar");
-        ComponentManifest plateformeNeuve = composantAvecEmpreinte("platform-34",
+        ComponentManifest platformBrandnew = componentWithFingerprint("platform-34",
                 "34.0.0.abcdef01", List.of("engine-core"),
                 "components/platform-34/android.jar");
-        EngineInstaller.RésultatInstallation résultat = installateur.install(
-                manifeste("0.2.9", List.of(coeurNeuf, plateformeNeuve)),
+        EngineInstaller.ResultInstallation result = installer.install(
+                manifest("0.2.9", List.of(coreBrandnew, platformBrandnew)),
                 "arm64-v8a", null, new CancellationToken());
 
         // La plate-forme a été AMORCÉE depuis le moteur 0.2.8 : aucun octet réseau.
-        assertEquals(List.of("platform-34"), résultat.composantsRéutilisés());
-        assertEquals(3, source.téléchargés.size(),
+        assertEquals(List.of("platform-34"), result.componentsReused());
+        assertEquals(3, source.downloaded.size(),
                 "seul engine-core a été re-téléchargé (2 installs + 1 moteur)");
-        assertTrue(installateur.verify().isEmpty());
+        assertTrue(installer.verify().isEmpty());
     }
 
     @Test
-    void cacheAltéréRetéléchargeEtSeRépare() throws IOException {
-        ComponentManifest coeur = composantAvecEmpreinte("engine-core", "0.1.0",
+    void cacheAlteredRedownloadsAndRepairs() throws IOException {
+        ComponentManifest core = componentWithFingerprint("engine-core", "0.1.0",
                 List.of(), "engine.jar");
-        SourceComptée source = new SourceComptée(
-                new ComponentSource.LocalDirectory(paquetsDir));
-        EngineInstaller installateur = new EngineInstaller(home, source,
+        SourceCounted source = new SourceCounted(
+                new ComponentSource.LocalDirectory(packagesDir));
+        EngineInstaller installer = new EngineInstaller(home, source,
                 new ArchiveExtractor());
-        installateur.install(manifeste("0.1.0", List.of(coeur)),
+        installer.install(manifest("0.1.0", List.of(core)),
                 "arm64-v8a", null, new CancellationToken());
 
         // Désinstallation : le moteur part, l'ÉTAT part, le cache RESTE (c'est son
         // but) — l'amorçage ne pourra donc pas masquer l'altération qui suit.
-        installateur.uninstall();
+        installer.uninstall();
 
         // Altération du fichier caché : l'entrée ne doit plus être servie.
-        Path fichierCaché = home.cacheComposants()
-                .resolve(coeur.empreinte()).resolve("contenu").resolve("engine.jar");
-        assertTrue(Files.isRegularFile(fichierCaché), "le composant est en cache");
-        fichierCaché.toFile().setWritable(true, true);
-        Files.write(fichierCaché, "falsifié".getBytes(StandardCharsets.UTF_8));
-        assertFalse(installateur.composantEnCache(coeur),
+        Path fileHidden = home.cacheComponents()
+                .resolve(core.fingerprint()).resolve("contenu").resolve("engine.jar");
+        assertTrue(Files.isRegularFile(fileHidden), "le composant est en cache");
+        fileHidden.toFile().setWritable(true, true);
+        Files.write(fileHidden, "falsifié".getBytes(StandardCharsets.UTF_8));
+        assertFalse(installer.componentInCache(core),
                 "une entrée altérée n'est plus réutilisable");
 
         // L'installation re-télécharge le composant altéré et répare le cache :
         // un cache douteux ne doit JAMAIS contaminer le moteur installé.
-        ComponentManifest mêmeContenu = composantAvecEmpreinte("engine-core", "0.2.0",
+        ComponentManifest sameContenu = componentWithFingerprint("engine-core", "0.2.0",
                 List.of(), "engine.jar");
-        EngineInstaller.RésultatInstallation résultat = installateur.install(
-                manifeste("0.2.0", List.of(mêmeContenu)), "arm64-v8a", null,
+        EngineInstaller.ResultInstallation result = installer.install(
+                manifest("0.2.0", List.of(sameContenu)), "arm64-v8a", null,
                 new CancellationToken());
-        assertTrue(résultat.composantsRéutilisés().isEmpty(),
+        assertTrue(result.componentsReused().isEmpty(),
                 "rien n'est réutilisé depuis une entrée altérée");
-        assertEquals(2, source.téléchargés.size(),
+        assertEquals(2, source.downloaded.size(),
                 "le composant altéré a été re-téléchargé");
-        assertTrue(installateur.composantEnCache(mêmeContenu),
+        assertTrue(installer.componentInCache(sameContenu),
                 "le composant re-téléchargé a repeuplé le cache");
-        assertTrue(installateur.verify().isEmpty());
+        assertTrue(installer.verify().isEmpty());
     }
 
     @Test
-    void réparationComplèteSansRéseau() throws IOException {
+    void repairCompleteWithoutNetwork() throws IOException {
         // Installation initiale (remplit le cache)…
-        ComponentManifest coeur = composantAvecEmpreinte("engine-core", "0.1.0",
+        ComponentManifest core = componentWithFingerprint("engine-core", "0.1.0",
                 List.of(), "engine.jar");
-        ComponentManifest plateforme = composantAvecEmpreinte("platform-34", "34.0.0",
+        ComponentManifest platform = componentWithFingerprint("platform-34", "34.0.0",
                 List.of("engine-core"), "components/platform-34/android.jar");
-        EngineInstaller installateur = installateurLocal();
-        installateur.install(manifeste("0.1.0", List.of(coeur, plateforme)),
+        EngineInstaller installer = installerLocal();
+        installer.install(manifest("0.1.0", List.of(core, platform)),
                 "arm64-v8a", null, new CancellationToken());
 
         // …puis RÉPARATION (même version) avec une source qui échoue toujours :
         // le cache couvre tout, aucun réseau n'est nécessaire.
-        ComponentSource sourceMorte = (composant, progress, cancel) -> {
-            throw new InstallException("réseau coupé : " + composant.id());
+        ComponentSource sourceDead = (component, progress, cancel) -> {
+            throw new InstallException("réseau coupé : " + component.id());
         };
-        EngineInstaller horsLigne = new EngineInstaller(home, sourceMorte,
+        EngineInstaller offline = new EngineInstaller(home, sourceDead,
                 new ArchiveExtractor());
-        EngineInstaller.RésultatInstallation résultat = horsLigne.install(
-                manifeste("0.1.0", List.of(plateforme, coeur)), "arm64-v8a", null,
+        EngineInstaller.ResultInstallation result = offline.install(
+                manifest("0.1.0", List.of(platform, core)), "arm64-v8a", null,
                 new CancellationToken());
 
         assertEquals(List.of("engine-core", "platform-34"),
-                résultat.composantsRéutilisés(), "tout vient du cache");
-        assertEquals(coeur.size() + plateforme.size(), résultat.octetsÉvités());
-        assertTrue(horsLigne.verify().isEmpty(), "le moteur réparé est intègre");
+                result.componentsReused(), "tout vient du cache");
+        assertEquals(core.size() + platform.size(), result.bytesAvoided());
+        assertTrue(offline.verify().isEmpty(), "le moteur réparé est intègre");
     }
 
     @Test
-    void désinstallationConserveLeCacheEtLaPurgeLeSupprime() throws IOException {
-        ComponentManifest coeur = composantAvecEmpreinte("engine-core", "0.1.0",
+    void uninstallKeptCacheAndPurgeRemoved() throws IOException {
+        ComponentManifest core = componentWithFingerprint("engine-core", "0.1.0",
                 List.of(), "engine.jar");
-        EngineInstaller installateur = installateurLocal();
-        installateur.install(manifeste("0.1.0", List.of(coeur)),
+        EngineInstaller installer = installerLocal();
+        installer.install(manifest("0.1.0", List.of(core)),
                 "arm64-v8a", null, new CancellationToken());
 
-        installateur.uninstall();
-        assertTrue(installateur.composantEnCache(coeur),
+        installer.uninstall();
+        assertTrue(installer.componentInCache(core),
                 "la désinstallation ne touche pas au cache (économie conservée)");
-        assertTrue(installateur.tailleCache() > 0);
+        assertTrue(installer.sizeCache() > 0);
 
-        assertTrue(installateur.purgerCache());
-        assertFalse(installateur.composantEnCache(coeur),
+        assertTrue(installer.purgeCache());
+        assertFalse(installer.componentInCache(core),
                 "après purge, le composant n'est plus en cache");
-        assertEquals(0, installateur.tailleCache());
+        assertEquals(0, installer.sizeCache());
     }
 
     /**
@@ -550,24 +550,24 @@ class EngineInstallerTest {
      * rétablit désormais l'ancien automatiquement.
      */
     @Test
-    void réinstallationInterrompueRéparéeAuDémarrage() throws IOException {
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+    void reinstallInterruptedRepairedAtStartup() throws IOException {
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
-        EngineInstaller installateur = installateurLocal();
-        installateur.install(manifeste("0.1.0", List.of(coeur)),
+        EngineInstaller installer = installerLocal();
+        installer.install(manifest("0.1.0", List.of(core)),
                 "all", null, new CancellationToken());
-        Path moteur = home.engineDir("0.1.0");
+        Path engine = home.engineDir("0.1.0");
 
         // Simuler le meurtre : l'ancien moteur mis à l'écart, jamais remplacé.
-        Path écart = home.engines().resolve(".old-simulé");
-        Files.move(moteur, écart);
-        assertFalse(Files.exists(moteur), "précondition : le moteur est absent");
+        Path gap = home.engines().resolve(".old-simulé");
+        Files.move(engine, gap);
+        assertFalse(Files.exists(engine), "précondition : le moteur est absent");
 
-        assertTrue(installateur.rétablirSiInterrompue(),
+        assertTrue(installer.restoreIfInterrupted(),
                 "l'ancien moteur doit être rétabli");
-        assertTrue(Files.exists(moteur), "le moteur est de retour à sa place");
-        assertTrue(installateur.verify().isEmpty(), "le moteur rétabli est sain");
-        assertFalse(Files.exists(écart), "la mise à l'écart est consommée");
+        assertTrue(Files.exists(engine), "le moteur est de retour à sa place");
+        assertTrue(installer.verify().isEmpty(), "le moteur rétabli est sain");
+        assertFalse(Files.exists(gap), "la mise à l'écart est consommée");
     }
 
     /**
@@ -577,24 +577,24 @@ class EngineInstallerTest {
      * touché par ce nettoyage.
      */
     @Test
-    void interrompusOrphelinsPurgésAuDémarrage() throws IOException {
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+    void interruptedOrphelinsPurgedAtStartup() throws IOException {
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
-        EngineInstaller installateur = installateurLocal();
-        installateur.install(manifeste("0.1.0", List.of(coeur)),
+        EngineInstaller installer = installerLocal();
+        installer.install(manifest("0.1.0", List.of(core)),
                 "all", null, new CancellationToken());
 
         Path staging = home.engines().resolve(".staging-orphelin");
-        Path vieux = home.engines().resolve(".old-orphelin");
+        Path old = home.engines().resolve(".old-orphelin");
         Files.createDirectories(staging);
-        Files.createDirectories(vieux);
+        Files.createDirectories(old);
         Files.writeString(staging.resolve("bidule"), "restes");
 
-        assertFalse(installateur.rétablirSiInterrompue(),
+        assertFalse(installer.restoreIfInterrupted(),
                 "un moteur en place n'a rien à rétablir");
         assertFalse(Files.exists(staging), "le staging orphelin est purgé");
-        assertFalse(Files.exists(vieux), "le .old orphelin est purgé");
-        assertTrue(installateur.verify().isEmpty(), "le moteur en place est intact");
+        assertFalse(Files.exists(old), "le .old orphelin est purgé");
+        assertTrue(installer.verify().isEmpty(), "le moteur en place est intact");
     }
 
     /**
@@ -604,54 +604,54 @@ class EngineInstallerTest {
      * manifeste sans séquence est refusé quand le recul devient indéterminable.
      */
     @Test
-    void rejeuDUnManifesteAncienRefuséAntiRecul() throws IOException {
-        ComponentManifest coeur = composantLocal("engine-core", "0.1.0", List.of(),
+    void rejeuOfManifestOldRefusedAntiRollback() throws IOException {
+        ComponentManifest core = componentLocal("engine-core", "0.1.0", List.of(),
                 "engine.jar");
-        EngineInstaller installateur = installateurLocal();
+        EngineInstaller installer = installerLocal();
 
         // État antérieur au mécanisme (séquence 0) : rien n'est refusé.
-        installateur.install(manifeste("0.1.0", List.of(coeur)),
+        installer.install(manifest("0.1.0", List.of(core)),
                 "all", null, new CancellationToken());
-        assertNull(installateur.refusAntiRecul(
-                new EngineManifest(1, "0.2.0", 1, "date", List.of(coeur))),
+        assertNull(installer.refusalAntiRollback(
+                new EngineManifest(1, "0.2.0", 1, "date", List.of(core))),
                 "sans verrou posé, aucun refus");
 
         // Installation séquencée : le verrou est mémorisé dans l'état.
-        installateur.install(new EngineManifest(1, "0.2.0", 1, "date",
-                List.of(coeur), 42), "all", null, new CancellationToken());
-        assertEquals(42, installateur.currentState().dernièreSéquence(),
+        installer.install(new EngineManifest(1, "0.2.0", 1, "date",
+                List.of(core), 42), "all", null, new CancellationToken());
+        assertEquals(42, installer.currentState().lastSequence(),
                 "la séquence installée est mémorisée");
 
         // Rejeu d'un manifeste plus ancien : refusé.
-        assertNotNull(installateur.refusAntiRecul(new EngineManifest(1, "0.3.0", 1,
-                "date", List.of(coeur), 41)), "le recul est refusé");
+        assertNotNull(installer.refusalAntiRollback(new EngineManifest(1, "0.3.0", 1,
+                "date", List.of(core), 41)), "le recul est refusé");
         // Manifeste sans séquence : refusé aussi (recul indéterminable).
-        assertNotNull(installateur.refusAntiRecul(
-                new EngineManifest(1, "0.3.0", 1, "date", List.of(coeur))),
+        assertNotNull(installer.refusalAntiRollback(
+                new EngineManifest(1, "0.3.0", 1, "date", List.of(core))),
                 "sans séquence, le recul est indéterminable : refusé");
         // Réinstallation de la MÊME séquence (réparation) : acceptée.
-        assertNull(installateur.refusAntiRecul(new EngineManifest(1, "0.2.0", 1,
-                "date", List.of(coeur), 42)), "la réparation passe");
+        assertNull(installer.refusalAntiRollback(new EngineManifest(1, "0.2.0", 1,
+                "date", List.of(core), 42)), "la réparation passe");
         // Mise à jour plus récente : acceptée.
-        assertNull(installateur.refusAntiRecul(new EngineManifest(1, "0.3.0", 1,
-                "date", List.of(coeur), 43)), "la mise à jour passe");
+        assertNull(installer.refusalAntiRollback(new EngineManifest(1, "0.3.0", 1,
+                "date", List.of(core), 43)), "la mise à jour passe");
 
         // L'échappatoire volontaire : la désinstallation efface l'état ET le verrou.
-        installateur.uninstall();
-        assertNull(installateur.refusAntiRecul(new EngineManifest(1, "0.1.0", 1,
-                "date", List.of(coeur))), "après désinstallation, plus de verrou");
+        installer.uninstall();
+        assertNull(installer.refusalAntiRollback(new EngineManifest(1, "0.1.0", 1,
+                "date", List.of(core))), "après désinstallation, plus de verrou");
     }
 
-    private void ecrire(HttpExchange exchange, byte[] contenu, long debut, long fin,
+    private void write(HttpExchange exchange, byte[] contenu, long start, long end,
                         int code) throws IOException {
         exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
         if (code == 206) {
             exchange.getResponseHeaders().set("Content-Range",
-                    "bytes " + debut + "-" + (fin - 1) + "/" + contenu.length);
+                    "bytes " + start + "-" + (end - 1) + "/" + contenu.length);
         }
-        exchange.sendResponseHeaders(code, fin - debut);
-        try (OutputStream sortie = exchange.getResponseBody()) {
-            sortie.write(contenu, (int) debut, (int) (fin - debut));
+        exchange.sendResponseHeaders(code, end - start);
+        try (OutputStream exited = exchange.getResponseBody()) {
+            exited.write(contenu, (int) start, (int) (end - start));
         }
     }
 }

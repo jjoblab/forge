@@ -2,7 +2,7 @@ package jo.forge.engine.pipeline.java;
 
 import jo.forge.engine.diag.Diagnostic;
 import jo.forge.engine.diag.DiagnosticSink;
-import jo.forge.engine.testutil.OutilsAndroidDeTest;
+import jo.forge.engine.testutil.AndroidTestTools;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,92 +27,92 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class EcjCompilerTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
-    void compileUneClasseSimple() throws IOException {
-        Path source = Files.writeString(temporaire.resolve("Demo.java"), """
+    void compileClazzSimple() throws IOException {
+        Path source = Files.writeString(temporary.resolve("Demo.java"), """
                 public class Demo {
                     public static int doubler(int v) { return v * 2; }
                 }
                 """);
-        Path sortie = temporaire.resolve("classes");
-        EcjCompiler.CompileResult resultat = EcjCompiler.compile(List.of(source),
-                List.of(), sortie, 17, DiagnosticSink.NOOP);
+        Path exited = temporary.resolve("classes");
+        EcjCompiler.CompileResult result = EcjCompiler.compile(List.of(source),
+                List.of(), exited, 17, DiagnosticSink.NOOP);
 
-        assertTrue(resultat.success(), "la compilation doit réussir");
-        assertTrue(Files.isRegularFile(sortie.resolve("Demo.class")),
+        assertTrue(result.success(), "la compilation doit réussir");
+        assertTrue(Files.isRegularFile(exited.resolve("Demo.class")),
                 "le .class doit être écrit");
     }
 
     @Test
-    void rapporteUneErreurLocalisée() throws IOException {
-        Path source = Files.writeString(temporaire.resolve("Fautif.java"), """
+    void reportedErrorLocalized() throws IOException {
+        Path source = Files.writeString(temporary.resolve("Fautif.java"), """
                 public class Fautif {
                     public int calcule() {
                         return variableInconnue;
                     }
                 }
                 """);
-        List<Diagnostic> diagnostiques = new ArrayList<>();
-        EcjCompiler.CompileResult resultat = EcjCompiler.compile(List.of(source),
-                List.of(), temporaire.resolve("classes"), 17, diagnostiques::add);
+        List<Diagnostic> diagnostics = new ArrayList<>();
+        EcjCompiler.CompileResult result = EcjCompiler.compile(List.of(source),
+                List.of(), temporary.resolve("classes"), 17, diagnostics::add);
 
-        assertFalse(resultat.success(), "la compilation doit échouer");
-        assertTrue(diagnostiques.stream().anyMatch(d ->
-                        d.severity() == jo.forge.api.BuildEvent.Severity.ERROR),
+        assertFalse(result.success(), "la compilation doit échouer");
+        assertTrue(diagnostics.stream().anyMatch(of ->
+                        of.severity() == jo.forge.api.BuildEvent.Severity.ERROR),
                 "au moins une erreur attendue");
-        Diagnostic erreur = diagnostiques.stream()
-                .filter(d -> d.severity() == jo.forge.api.BuildEvent.Severity.ERROR)
+        Diagnostic error = diagnostics.stream()
+                .filter(of -> of.severity() == jo.forge.api.BuildEvent.Severity.ERROR)
                 .findFirst().orElseThrow();
-        assertEquals("Fautif.java", Path.of(erreur.file()).getFileName().toString(),
+        assertEquals("Fautif.java", Path.of(error.file()).getFileName().toString(),
                 "le fichier fautif doit être nommé");
-        assertEquals(3, erreur.line(), "l'erreur est ligne 3");
-        assertTrue(erreur.column() > 0, "la colonne doit être calculée (> 0)");
-        assertTrue(erreur.code() != null && erreur.code().startsWith("ecj:"),
-                "le code machine doit être préfixé ecj: : " + erreur.code());
-        assertEquals(EcjCompiler.TOOL, erreur.tool());
+        assertEquals(3, error.line(), "l'erreur est ligne 3");
+        assertTrue(error.column() > 0, "la colonne doit être calculée (> 0)");
+        assertTrue(error.code() != null && error.code().startsWith("ecj:"),
+                "le code machine doit être préfixé ecj: : " + error.code());
+        assertEquals(EcjCompiler.TOOL, error.tool());
     }
 
     @Test
-    void respecteLeNiveauDeRelease() throws IOException {
+    void respectsLevelOfRelease() throws IOException {
         // ``String.repeat`` n'existe qu'à partir de Java 11 : compiler en release 10
         // doit échouer, en release 17 réussir.
-        Path source = Files.writeString(temporaire.resolve("Repete.java"), """
+        Path source = Files.writeString(temporary.resolve("Repete.java"), """
                 public class Repete {
                     public String repete(String s) { return s.repeat(2); }
                 }
                 """);
         assertFalse(EcjCompiler.compile(List.of(source), List.of(),
-                temporaire.resolve("v10"), 10, DiagnosticSink.NOOP).success(),
+                temporary.resolve("v10"), 10, DiagnosticSink.NOOP).success(),
                 "release 10 doit refuser String.repeat");
         assertTrue(EcjCompiler.compile(List.of(source), List.of(),
-                temporaire.resolve("v17"), 17, DiagnosticSink.NOOP).success(),
+                temporary.resolve("v17"), 17, DiagnosticSink.NOOP).success(),
                 "release 17 doit accepter String.repeat");
     }
 
     @Test
-    void aucuneSourceRéussitSansEffet() throws IOException {
-        EcjCompiler.CompileResult resultat = EcjCompiler.compile(List.of(), List.of(),
-                temporaire.resolve("classes"), 17, DiagnosticSink.NOOP);
-        assertTrue(resultat.success());
+    void noneSourceSucceedsWithoutEffet() throws IOException {
+        EcjCompiler.CompileResult result = EcjCompiler.compile(List.of(), List.of(),
+                temporary.resolve("classes"), 17, DiagnosticSink.NOOP);
+        assertTrue(result.success());
     }
 
     @Test
-    void versionDisponible() {
+    void versionAvailable() {
         assertFalse(EcjCompiler.compilerVersion().isBlank(),
                 "la version du compilateur doit être connue (pour les empreintes)");
     }
 
     @Test
-    void détecteArtParNomDeVmEtÉditeur() {
-        assertTrue(EcjCompiler.surArt("Dalvik", "The Android Project"),
+    void detectsArtPerNameOfVmAndEditor() {
+        assertTrue(EcjCompiler.onArt("Dalvik", "The Android Project"),
                 "ART se présente encore comme Dalvik");
-        assertTrue(EcjCompiler.surArt("OpenJDK 64-Bit Server VM", "The Android Project"),
+        assertTrue(EcjCompiler.onArt("OpenJDK 64-Bit Server VM", "The Android Project"),
                 "l'éditeur suffit");
-        assertFalse(EcjCompiler.surArt("OpenJDK 64-Bit Server VM", "Temurin"),
+        assertFalse(EcjCompiler.onArt("OpenJDK 64-Bit Server VM", "Temurin"),
                 "une JVM de bureau n'est pas ART");
-        assertFalse(EcjCompiler.surArt(null, null),
+        assertFalse(EcjCompiler.onArt(null, null),
                 "un environnement muet n'est pas déclaré ART");
     }
 
@@ -124,11 +124,11 @@ class EcjCompilerTest {
      * l'appareil.
      */
     @Test
-    void plateformeAndroidCompileJava17SansImage() throws IOException {
-        Path androidJar = OutilsAndroidDeTest.androidJar();
+    void platformAndroidCompileJava17WithoutImage() throws IOException {
+        Path androidJar = AndroidTestTools.androidJar();
         assumeTrue(androidJar != null,
                 "android.jar réel indisponible — test ignoré");
-        Path source = Files.writeString(temporaire.resolve("Salutations.java"), """
+        Path source = Files.writeString(temporary.resolve("Salutations.java"), """
                 package demo.core;
 
                 import java.util.function.IntSupplier;
@@ -151,14 +151,14 @@ class EcjCompilerTest {
                     }
                 }
                 """);
-        Path sortie = temporaire.resolve("classes");
-        EcjCompiler.CompileResult resultat = EcjCompiler.compile(List.of(source),
-                List.of(), List.of(androidJar), sortie, 17, DiagnosticSink.NOOP);
+        Path exited = temporary.resolve("classes");
+        EcjCompiler.CompileResult result = EcjCompiler.compile(List.of(source),
+                List.of(), List.of(androidJar), exited, 17, DiagnosticSink.NOOP);
 
-        assertTrue(resultat.success(), "la compilation niveau 17 contre android.jar "
-                + "doit réussir : " + resultat.consoleLines());
-        assertTrue(resultat.errorCount() == 0, "aucune erreur attendue");
-        assertTrue(Files.isRegularFile(sortie.resolve("demo/core/Salutations.class")),
+        assertTrue(result.success(), "la compilation niveau 17 contre android.jar "
+                + "doit réussir : " + result.consoleLines());
+        assertTrue(result.errorCount() == 0, "aucune erreur attendue");
+        assertTrue(Files.isRegularFile(exited.resolve("demo/core/Salutations.class")),
                 "le .class doit être écrit à son paquet");
     }
 
@@ -167,20 +167,20 @@ class EcjCompilerTest {
      * « cannot be resolved » qui noient la cause (le constat appareil v0.2.6).
      */
     @Test
-    void sansPlateformeSurArtÉchoueActionnable() throws IOException {
-        Path source = Files.writeString(temporaire.resolve("Demo.java"), """
+    void withoutPlatformOnArtFailsActionnable() throws IOException {
+        Path source = Files.writeString(temporary.resolve("Demo.java"), """
                 public class Demo { }
                 """);
-        List<Diagnostic> diagnostiques = new ArrayList<>();
-        EcjCompiler.CompileResult resultat = EcjCompiler.compile(List.of(source),
-                List.of(), List.of(), temporaire.resolve("classes"), 17,
-                diagnostiques::add, true);
+        List<Diagnostic> diagnostics = new ArrayList<>();
+        EcjCompiler.CompileResult result = EcjCompiler.compile(List.of(source),
+                List.of(), List.of(), temporary.resolve("classes"), 17,
+                diagnostics::add, true);
 
-        assertFalse(resultat.success(), "sans plate-forme sur ART, échec");
-        assertEquals(1, resultat.errorCount(), "un seul diagnostic, qui nomme la cause");
-        assertTrue(diagnostiques.get(0).message().contains("platform"),
+        assertFalse(result.success(), "sans plate-forme sur ART, échec");
+        assertEquals(1, result.errorCount(), "un seul diagnostic, qui nomme la cause");
+        assertTrue(diagnostics.get(0).message().contains("platform"),
                 "le message doit orienter vers le composant platform : "
-                        + diagnostiques.get(0).message());
+                        + diagnostics.get(0).message());
     }
 
     /**
@@ -189,11 +189,11 @@ class EcjCompilerTest {
      * aucune fabrique requise — la concaténation passe par StringBuilder).
      */
     @Test
-    void plateformeAndroidNiveau8PasseParLeFrontal() throws IOException {
-        Path androidJar = OutilsAndroidDeTest.androidJar();
+    void platformAndroidLevel8PassesPerFrontend() throws IOException {
+        Path androidJar = AndroidTestTools.androidJar();
         assumeTrue(androidJar != null,
                 "android.jar réel indisponible — test ignoré");
-        Path source = Files.writeString(temporaire.resolve("Textes.java"), """
+        Path source = Files.writeString(temporary.resolve("Textes.java"), """
                 package demo.core;
 
                 public final class Textes {
@@ -208,11 +208,11 @@ class EcjCompilerTest {
                     }
                 }
                 """);
-        EcjCompiler.CompileResult resultat = EcjCompiler.compile(List.of(source),
-                List.of(), List.of(androidJar), temporaire.resolve("classes"), 8,
+        EcjCompiler.CompileResult result = EcjCompiler.compile(List.of(source),
+                List.of(), List.of(androidJar), temporary.resolve("classes"), 8,
                 DiagnosticSink.NOOP);
 
-        assertTrue(resultat.success(), "la compilation niveau 8 contre android.jar "
-                + "doit réussir : " + resultat.consoleLines());
+        assertTrue(result.success(), "la compilation niveau 8 contre android.jar "
+                + "doit réussir : " + result.consoleLines());
     }
 }

@@ -59,39 +59,39 @@ public final class Unsafe {
      * Marqueur d'ombre Forge : absent de la classe originale, lu par le moteur sur ART
      * pour prouver que c'est cette classe (tolérante) que le chargeur a retenue.
      */
-    public static final String OMBRE_FORGE = "0.2.13";
+    public static final String SHADOW_FORGE = "0.2.13";
 
     private static final MethodHandle putObjectVolatile =
-            trouver("putObjectVolatile", void.class, Object.class, long.class, Object.class);
+            find("putObjectVolatile", void.class, Object.class, long.class, Object.class);
 
     private static final MethodHandle getObjectVolatile =
-            trouver("getObjectVolatile", Object.class, Object.class, long.class);
+            find("getObjectVolatile", Object.class, Object.class, long.class);
 
-    private static final MethodHandle compareAndSwapObject = trouver("compareAndSwapObject",
+    private static final MethodHandle compareAndSwapObject = find("compareAndSwapObject",
             boolean.class, Object.class, long.class, Object.class, Object.class);
 
-    private static final MethodHandle compareAndSwapInt = trouver("compareAndSwapInt",
+    private static final MethodHandle compareAndSwapInt = find("compareAndSwapInt",
             boolean.class, Object.class, long.class, int.class, int.class);
 
-    private static final MethodHandle compareAndSwapLong = trouver("compareAndSwapLong",
+    private static final MethodHandle compareAndSwapLong = find("compareAndSwapLong",
             boolean.class, Object.class, long.class, long.class, long.class);
 
     private static final MethodHandle getAndAddInt =
-            trouver("getAndAddInt", int.class, Object.class, long.class, int.class);
+            find("getAndAddInt", int.class, Object.class, long.class, int.class);
 
     private static final MethodHandle getIntVolatile =
-            trouver("getIntVolatile", int.class, Object.class, long.class);
+            find("getIntVolatile", int.class, Object.class, long.class);
 
     private static final MethodHandle objectFieldOffset =
-            trouver("objectFieldOffset", long.class, Field.class);
+            find("objectFieldOffset", long.class, Field.class);
 
     private static final MethodHandle arrayIndexScale =
-            trouver("arrayIndexScale", int.class, Class.class);
+            find("arrayIndexScale", int.class, Class.class);
 
     private static final MethodHandle arrayBaseOffset =
-            trouver("arrayBaseOffset", int.class, Class.class);
+            find("arrayBaseOffset", int.class, Class.class);
 
-    private static final MethodHandle copyMemory = trouver("copyMemory", void.class,
+    private static final MethodHandle copyMemory = find("copyMemory", void.class,
             Object.class, long.class, Object.class, long.class, long.class);
 
     private Unsafe() {
@@ -105,10 +105,10 @@ public final class Unsafe {
      */
     private static Object sunUnsafe() {
         try {
-            Class<?> classe = Class.forName("sun.misc.Unsafe");
-            Field champ = classe.getDeclaredField("theUnsafe");
-            champ.setAccessible(true);
-            return champ.get(null);
+            Class<?> clazz = Class.forName("sun.misc.Unsafe");
+            Field field = clazz.getDeclaredField("theUnsafe");
+            field.setAccessible(true);
+            return field.get(null);
         } catch (Throwable absent) {
             return null;
         }
@@ -120,17 +120,17 @@ public final class Unsafe {
      * originale, dont l'initialiseur avide tuait tout le compilateur pour UNE méthode
      * que rien sur le chemin de compilation n'appelle.
      */
-    private static MethodHandle trouver(String nom, Class<?> retour, Class<?>... paramètres) {
+    private static MethodHandle find(String name, Class<?> returned, Class<?>... parameters) {
         try {
             Object unsafe = sunUnsafe();
             if (unsafe == null) {
                 return null;
             }
             return MethodHandles.publicLookup()
-                    .findVirtual(unsafe.getClass(), nom,
-                            MethodType.methodType(retour, paramètres))
+                    .findVirtual(unsafe.getClass(), name,
+                            MethodType.methodType(returned, parameters))
                     .bindTo(unsafe);
-        } catch (Throwable indisponible) {
+        } catch (Throwable unavailable) {
             return null;
         }
     }
@@ -138,28 +138,28 @@ public final class Unsafe {
     /**
      * Lecture volatile d'un champ objet.
      */
-    public static Object getObjectVolatile(Object objet, long décalage) {
+    public static Object getObjectVolatile(Object object, long offset) {
         if (getObjectVolatile == null) {
-            throw indisponible("getObjectVolatile");
+            throw unavailable("getObjectVolatile");
         }
         try {
-            return getObjectVolatile.invokeExact(objet, décalage);
-        } catch (Throwable échec) {
-            throw new RuntimeException(échec);
+            return getObjectVolatile.invokeExact(object, offset);
+        } catch (Throwable failure) {
+            throw new RuntimeException(failure);
         }
     }
 
     /**
      * Écriture volatile d'un champ objet.
      */
-    public static void putObjectVolatile(Object objet, long décalage, Object valeur) {
+    public static void putObjectVolatile(Object object, long offset, Object value) {
         if (putObjectVolatile == null) {
-            throw indisponible("putObjectVolatile");
+            throw unavailable("putObjectVolatile");
         }
         try {
-            putObjectVolatile.invokeExact(objet, décalage, valeur);
-        } catch (Throwable échec) {
-            throw new RuntimeException(échec);
+            putObjectVolatile.invokeExact(object, offset, value);
+        } catch (Throwable failure) {
+            throw new RuntimeException(failure);
         }
     }
 
@@ -167,14 +167,14 @@ public final class Unsafe {
      * Comparer-et-échanger un champ objet.
      */
     public static boolean compareAndSwapObject(
-            Object objet, long décalage, Object attendu, Object nouveau) {
+            Object object, long offset, Object expected, Object newly) {
         if (compareAndSwapObject == null) {
-            throw indisponible("compareAndSwapObject");
+            throw unavailable("compareAndSwapObject");
         }
         try {
-            return (boolean) compareAndSwapObject.invokeExact(objet, décalage, attendu, nouveau);
-        } catch (Throwable échec) {
-            throw new RuntimeException(échec);
+            return (boolean) compareAndSwapObject.invokeExact(object, offset, expected, newly);
+        } catch (Throwable failure) {
+            throw new RuntimeException(failure);
         }
     }
 
@@ -182,14 +182,14 @@ public final class Unsafe {
      * Comparer-et-échanger un champ int.
      */
     public static boolean compareAndSwapInt(
-            Object objet, long décalage, int attendu, int nouveau) {
+            Object object, long offset, int expected, int newly) {
         if (compareAndSwapInt == null) {
-            throw indisponible("compareAndSwapInt");
+            throw unavailable("compareAndSwapInt");
         }
         try {
-            return (boolean) compareAndSwapInt.invokeExact(objet, décalage, attendu, nouveau);
-        } catch (Throwable échec) {
-            throw new RuntimeException(échec);
+            return (boolean) compareAndSwapInt.invokeExact(object, offset, expected, newly);
+        } catch (Throwable failure) {
+            throw new RuntimeException(failure);
         }
     }
 
@@ -197,14 +197,14 @@ public final class Unsafe {
      * Comparer-et-échanger un champ long.
      */
     public static boolean compareAndSwapLong(
-            Object objet, long décalage, long attendu, long nouveau) {
+            Object object, long offset, long expected, long newly) {
         if (compareAndSwapLong == null) {
-            throw indisponible("compareAndSwapLong");
+            throw unavailable("compareAndSwapLong");
         }
         try {
-            return (boolean) compareAndSwapLong.invokeExact(objet, décalage, attendu, nouveau);
-        } catch (Throwable échec) {
-            throw new RuntimeException(échec);
+            return (boolean) compareAndSwapLong.invokeExact(object, offset, expected, newly);
+        } catch (Throwable failure) {
+            throw new RuntimeException(failure);
         }
     }
 
@@ -216,39 +216,39 @@ public final class Unsafe {
      * {@code VarHandleCompat} du moteur de référence) ; le déverrouillage lecture
      * des bins d'arbres des maps concurrentes en dépend, il doit rester correct.
      */
-    public static int getAndAddInt(Object objet, long décalage, int delta) {
+    public static int getAndAddInt(Object object, long offset, int delta) {
         if (getAndAddInt != null) {
             try {
-                return (int) getAndAddInt.invokeExact(objet, décalage, delta);
-            } catch (Throwable échec) {
-                throw new RuntimeException(échec);
+                return (int) getAndAddInt.invokeExact(object, offset, delta);
+            } catch (Throwable failure) {
+                throw new RuntimeException(failure);
             }
         }
-        return getAndAddIntParBoucleCas(objet, décalage, delta);
+        return getAndAddIntPerLoopCase(object, offset, delta);
     }
 
     /**
      * Boucle CAS d'ajout atomique (repli) : relit volatile, tente l'échange,
      * réessaie tant qu'un autre fil a gagné.
      */
-    static int getAndAddIntParBoucleCas(Object objet, long décalage, int delta) {
+    static int getAndAddIntPerLoopCase(Object object, long offset, int delta) {
         if (getIntVolatile == null || compareAndSwapInt == null) {
-            throw indisponible("getAndAddInt");
+            throw unavailable("getAndAddInt");
         }
         while (true) {
-            int actuel;
+            int current;
             try {
-                actuel = (int) getIntVolatile.invokeExact(objet, décalage);
-            } catch (Throwable échec) {
-                throw new RuntimeException(échec);
+                current = (int) getIntVolatile.invokeExact(object, offset);
+            } catch (Throwable failure) {
+                throw new RuntimeException(failure);
             }
-            int suivant = actuel + delta;
+            int following = current + delta;
             try {
-                if ((boolean) compareAndSwapInt.invokeExact(objet, décalage, actuel, suivant)) {
-                    return actuel;
+                if ((boolean) compareAndSwapInt.invokeExact(object, offset, current, following)) {
+                    return current;
                 }
-            } catch (Throwable échec) {
-                throw new RuntimeException(échec);
+            } catch (Throwable failure) {
+                throw new RuntimeException(failure);
             }
         }
     }
@@ -256,14 +256,14 @@ public final class Unsafe {
     /**
      * Décalage mémoire d'un champ (pour les opérations ci-dessus).
      */
-    public static long objectFieldOffset(Field champ) {
+    public static long objectFieldOffset(Field field) {
         if (objectFieldOffset == null) {
-            throw indisponible("objectFieldOffset");
+            throw unavailable("objectFieldOffset");
         }
         try {
-            return (long) objectFieldOffset.invokeExact(champ);
-        } catch (Throwable échec) {
-            throw new RuntimeException(échec);
+            return (long) objectFieldOffset.invokeExact(field);
+        } catch (Throwable failure) {
+            throw new RuntimeException(failure);
         }
     }
 
@@ -272,12 +272,12 @@ public final class Unsafe {
      */
     public static int arrayIndexScale(Class<?> type) {
         if (arrayIndexScale == null) {
-            throw indisponible("arrayIndexScale");
+            throw unavailable("arrayIndexScale");
         }
         try {
             return (int) arrayIndexScale.invokeExact(type);
-        } catch (Throwable échec) {
-            throw new RuntimeException(échec);
+        } catch (Throwable failure) {
+            throw new RuntimeException(failure);
         }
     }
 
@@ -286,12 +286,12 @@ public final class Unsafe {
      */
     public static int arrayBaseOffset(Class<?> type) {
         if (arrayBaseOffset == null) {
-            throw indisponible("arrayBaseOffset");
+            throw unavailable("arrayBaseOffset");
         }
         try {
             return (int) arrayBaseOffset.invokeExact(type);
-        } catch (Throwable échec) {
-            throw new RuntimeException(échec);
+        } catch (Throwable failure) {
+            throw new RuntimeException(failure);
         }
     }
 
@@ -303,52 +303,52 @@ public final class Unsafe {
      * n'est jamais sur le chemin d'une compilation par lots.
      */
     public static void copyMemory(
-            Object source, long décalageSource, Object destination, long décalageDestination,
-            long octets) {
+            Object source, long offsetSource, Object destination, long offsetDestination,
+            long bytes) {
         if (copyMemory != null) {
             try {
-                copyMemory.invokeExact(source, décalageSource, destination,
-                        décalageDestination, octets);
+                copyMemory.invokeExact(source, offsetSource, destination,
+                        offsetDestination, bytes);
                 return;
-            } catch (Throwable échec) {
-                throw new RuntimeException(échec);
+            } catch (Throwable failure) {
+                throw new RuntimeException(failure);
             }
         }
-        copieMémoireParTableaux(source, décalageSource, destination, décalageDestination, octets);
+        copyMemoryPerTables(source, offsetSource, destination, offsetDestination, bytes);
     }
 
     /**
      * Repli tableau de {@link #copyMemory} : indices retrouvés par base et échelle du
      * type, bornes vérifiées — honnête même pour un appel inattendu.
      */
-    static void copieMémoireParTableaux(
-            Object source, long décalageSource, Object destination, long décalageDestination,
-            long octets) {
+    static void copyMemoryPerTables(
+            Object source, long offsetSource, Object destination, long offsetDestination,
+            long bytes) {
         if (source != null && destination != null && source.getClass().isArray()
                 && destination.getClass() == source.getClass()) {
-            int échelle = arrayIndexScale(source.getClass());
-            if (échelle > 0) {
+            int scale = arrayIndexScale(source.getClass());
+            if (scale > 0) {
                 long base = arrayBaseOffset(source.getClass());
-                long indexSource = (décalageSource - base) / échelle;
-                long indexDestination = (décalageDestination - base) / échelle;
-                long éléments = octets / échelle;
-                int longueurSource = java.lang.reflect.Array.getLength(source);
-                int longueurDestination = java.lang.reflect.Array.getLength(destination);
-                if (indexSource >= 0 && indexDestination >= 0 && éléments >= 0
-                        && indexSource + éléments <= longueurSource
-                        && indexDestination + éléments <= longueurDestination) {
+                long indexSource = (offsetSource - base) / scale;
+                long indexDestination = (offsetDestination - base) / scale;
+                long elements = bytes / scale;
+                int lengthSource = java.lang.reflect.Array.getLength(source);
+                int lengthDestination = java.lang.reflect.Array.getLength(destination);
+                if (indexSource >= 0 && indexDestination >= 0 && elements >= 0
+                        && indexSource + elements <= lengthSource
+                        && indexDestination + elements <= lengthDestination) {
                     System.arraycopy(source, (int) indexSource, destination,
-                            (int) indexDestination, (int) éléments);
+                            (int) indexDestination, (int) elements);
                     return;
                 }
             }
         }
-        throw indisponible("copyMemory");
+        throw unavailable("copyMemory");
     }
 
     /** Message franc d'une primitive indisponible sur ce runtime. */
-    private static UnsupportedOperationException indisponible(String nom) {
-        return new UnsupportedOperationException("sun.misc.Unsafe." + nom
+    private static UnsupportedOperationException unavailable(String name) {
+        return new UnsupportedOperationException("sun.misc.Unsafe." + name
                 + " n'est pas accessible sur ce runtime (API cachée ou absente)"
                 + " — primitive du conteneur Unsafe indisponible");
     }

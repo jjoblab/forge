@@ -25,12 +25,12 @@ public final class ArchiveExtractor {
     public static final long DEFAULT_MAX_TOTAL_BYTES = 512L * 1024 * 1024;
 
     /** Plafond par défaut du nombre d'entrées d'une archive (constat B-3). */
-    public static final int MAX_ENTRÉES_PAR_DÉFAUT = 100_000;
+    public static final int DEFAULT_MAX_ENTRIES = 100000;
 
     private final long maxTotalBytes;
 
     /** Plafond effectif du nombre d'entrées (raccourci par les tests). */
-    private final int maxEntrées;
+    private final int maxEntries;
 
     /**
      * Crée un extracteur avec le plafond par défaut.
@@ -45,7 +45,7 @@ public final class ArchiveExtractor {
      * @param maxTotalBytes taille totale décompressée maximale acceptée.
      */
     public ArchiveExtractor(long maxTotalBytes) {
-        this(maxTotalBytes, MAX_ENTRÉES_PAR_DÉFAUT);
+        this(maxTotalBytes, DEFAULT_MAX_ENTRIES);
     }
 
     /**
@@ -55,9 +55,9 @@ public final class ArchiveExtractor {
      * @param maxTotalBytes taille totale décompressée maximale acceptée.
      * @param maxEntrées    nombre maximal d'entrées acceptées.
      */
-    ArchiveExtractor(long maxTotalBytes, int maxEntrées) {
+    ArchiveExtractor(long maxTotalBytes, int maxEntries) {
         this.maxTotalBytes = maxTotalBytes;
-        this.maxEntrées = maxEntrées;
+        this.maxEntries = maxEntries;
     }
 
     /**
@@ -69,28 +69,28 @@ public final class ArchiveExtractor {
      *                          (zip-slip), si le plafond de taille est dépassé ou en cas
      *                          d'erreur d'entrée/sortie.
      */
-    public void extract(Path archive, Path cible) {
+    public void extract(Path archive, Path target) {
         long total = 0;
-        int entrées = 0;
+        int entries = 0;
         try {
-            Files.createDirectories(cible);
-            try (InputStream fichier = Files.newInputStream(archive);
-                 ZipInputStream zip = new ZipInputStream(fichier)) {
-                ZipEntry entree;
-                while ((entree = zip.getNextEntry()) != null) {
-                    if (++entrées > maxEntrées) {
+            Files.createDirectories(target);
+            try (InputStream file = Files.newInputStream(archive);
+                 ZipInputStream zip = new ZipInputStream(file)) {
+                ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (++entries > maxEntries) {
                         throw new InstallException("Archive à trop d'entrées (plafond "
-                                + maxEntrées + ") — bombe probable");
+                                + maxEntries + ") — bombe probable");
                     }
-                    Path destination = validerEntree(entree, cible);
-                    if (entree.isDirectory()) {
+                    Path destination = validateEntry(entry, target);
+                    if (entry.isDirectory()) {
                         Files.createDirectories(destination);
                     } else {
                         Files.createDirectories(destination.getParent());
                         // Constat B-3 : le plafond est contrôlé DANS la copie — une
                         // seule entrée « bombe » pouvait auparavant écrire bien au-delà
                         // du plafond sur le disque avant d'être détectée après coup.
-                        total += copier(zip, destination, maxTotalBytes - total);
+                        total += copy(zip, destination, maxTotalBytes - total);
                     }
                     zip.closeEntry();
                 }
@@ -104,25 +104,25 @@ public final class ArchiveExtractor {
     /**
      * Valide le nom d'une entrée et retourne sa destination sûre.
      */
-    private Path validerEntree(ZipEntry entree, Path cible) {
-        String nom = entree.getName();
-        if (nom == null || nom.isEmpty()) {
+    private Path validateEntry(ZipEntry entry, Path target) {
+        String name = entry.getName();
+        if (name == null || name.isEmpty()) {
             throw new InstallException("Entrée d'archive sans nom");
         }
-        if (nom.startsWith("/") || nom.contains(":") || nom.startsWith("\\")) {
-            throw new InstallException("Chemin d'entrée absolu refusé : " + nom);
+        if (name.startsWith("/") || name.contains(":") || name.startsWith("\\")) {
+            throw new InstallException("Chemin d'entrée absolu refusé : " + name);
         }
-        Path relatif = Path.of(nom.replace('\\', '/'));
-        for (Path segment : relatif) {
-            String texte = segment.toString();
-            if (texte.isEmpty() || texte.equals("..")) {
+        Path relative = Path.of(name.replace('\\', '/'));
+        for (Path segment : relative) {
+            String text = segment.toString();
+            if (text.isEmpty() || text.equals("..")) {
                 throw new InstallException("Traversée de chemin refusée dans l'archive : "
-                        + nom);
+                        + name);
             }
         }
-        Path destination = cible.resolve(relatif).normalize();
-        if (!destination.startsWith(cible.normalize())) {
-            throw new InstallException("Entrée d'archive hors cible refusée : " + nom);
+        Path destination = target.resolve(relative).normalize();
+        if (!destination.startsWith(target.normalize())) {
+            throw new InstallException("Entrée d'archive hors cible refusée : " + name);
         }
         return destination;
     }
@@ -132,20 +132,20 @@ public final class ArchiveExtractor {
      * RESTANT : l'exception part au premier octet de trop, PENDANT la copie (constat
      * B-3) — l'entrée fautive est interrompue, pas écrite en entier d'abord.
      */
-    private long copier(ZipInputStream zip, Path destination, long reste)
+    private long copy(ZipInputStream zip, Path destination, long reste)
             throws IOException {
         long copies = 0;
-        try (java.io.OutputStream sortie = Files.newOutputStream(destination)) {
-            byte[] tampon = new byte[64 * 1024];
-            int lus;
-            while ((lus = zip.read(tampon)) >= 0) {
-                copies += lus;
+        try (java.io.OutputStream exited = Files.newOutputStream(destination)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = zip.read(buffer)) >= 0) {
+                copies += read;
                 if (copies > reste) {
                     throw new InstallException("Archive trop volumineuse après "
                             + "décompression (plafond " + maxTotalBytes
                             + " octets) — entrée interrompue à " + copies + " octets");
                 }
-                sortie.write(tampon, 0, lus);
+                exited.write(buffer, 0, read);
             }
         }
         return copies;

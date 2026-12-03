@@ -12,7 +12,7 @@ import jo.forge.api.FrameType;
 import jo.forge.api.FrameWriter;
 import jo.forge.api.MessageIO;
 import jo.forge.api.ProtocolVersions;
-import jo.forge.engine.testutil.Projets;
+import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,7 +89,7 @@ class ConsoleGoldenTest {
     private static final Path GOLDEN_DIR = Path.of("src", "test", "resources", "console");
 
     /** La durée lisible des verdicts : elle varie d'un run à l'autre. */
-    private static final Pattern DURÉE = Pattern.compile(
+    private static final Pattern DURATION = Pattern.compile(
             "en \\d+ ms|en \\d+ s|en \\d+ min \\d\\d s");
 
     /** Le substitut d'une suite de cadres de pile (R2, normalisation). */
@@ -102,7 +102,7 @@ class ConsoleGoldenTest {
     @Test
     @Timeout(60)
     void successfulBuildAtDefaultLevel() throws Exception {
-        Projets.projetDeuxModules(tempDir);
+        Projects.projectTwoModules(tempDir);
         try (EngineClient engine = EngineClient.start()) {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, LIFECYCLE);
@@ -115,7 +115,7 @@ class ConsoleGoldenTest {
     @Test
     @Timeout(60)
     void upToDateBuildAtDefaultLevel() throws Exception {
-        Projets.projetDeuxModules(tempDir);
+        Projects.projectTwoModules(tempDir);
         try (EngineClient engine = EngineClient.start()) {
             engine.handshake();
             assertTrue(finished(engine.build(tempDir, LIFECYCLE)).success());
@@ -133,9 +133,9 @@ class ConsoleGoldenTest {
         try (EngineClient engine = EngineClient.start()) {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, LIFECYCLE);
-            BuildEvent.BuildFinished fin = finished(events);
-            assertFalse(fin.success());
-            assertEquals("core:compileJava", fin.failedTask());
+            BuildEvent.BuildFinished end = finished(events);
+            assertFalse(end.success());
+            assertEquals("core:compileJava", end.failedTask());
             assertGolden("echec-compilation-lifecycle", events, tempDir);
         }
     }
@@ -174,7 +174,7 @@ class ConsoleGoldenTest {
     @Test
     @Timeout(60)
     void successfulBuildAtInfoLevel() throws Exception {
-        Projets.projetDeuxModules(tempDir);
+        Projects.projectTwoModules(tempDir);
         try (EngineClient engine = EngineClient.start()) {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, INFO);
@@ -187,7 +187,7 @@ class ConsoleGoldenTest {
     @Test
     @Timeout(60)
     void successfulBuildAtDebugLevel() throws Exception {
-        Projets.projetDeuxModules(tempDir);
+        Projects.projectTwoModules(tempDir);
         try (EngineClient engine = EngineClient.start()) {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, DEBUG);
@@ -203,7 +203,7 @@ class ConsoleGoldenTest {
     @Test
     @Timeout(60)
     void deprecationWarningAtWarnLevel() throws Exception {
-        Projets.projetDeuxModules(tempDir);
+        Projects.projectTwoModules(tempDir);
         try (EngineClient engine = EngineClient.start()) {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, WARN);
@@ -226,7 +226,7 @@ class ConsoleGoldenTest {
     @Test
     @Timeout(120)
     void cancelledDuringTestAtDefaultLevel() throws Exception {
-        Projets.fichier(tempDir, "forge.json", """
+        Projects.file(tempDir, "forge.json", """
                 { "modelVersion": 1,
                   "repositories": ["https://repo.maven.apache.org/maven2"],
                   "modules": [
@@ -235,7 +235,7 @@ class ConsoleGoldenTest {
                     { "name": "beta", "type": "java-library" }
                   ] }
                 """);
-        Projets.fichier(tempDir, "alpha/src/test/java/demo/alpha/PatientTest.java", """
+        Projects.file(tempDir, "alpha/src/test/java/demo/alpha/PatientTest.java", """
                 package demo.alpha;
 
                 import org.junit.Test;
@@ -253,7 +253,7 @@ class ConsoleGoldenTest {
                     }
                 }
                 """);
-        Projets.fichier(tempDir, "beta/src/main/java/demo/beta/Suite.java", """
+        Projects.file(tempDir, "beta/src/main/java/demo/beta/Suite.java", """
                 package demo.beta;
 
                 public final class Suite {
@@ -281,8 +281,8 @@ class ConsoleGoldenTest {
             }
             engine.cancel(buildId);
             events.addAll(engine.drainBuildEvents());
-            BuildEvent.BuildFinished fin = finished(events);
-            assertTrue(fin.cancelled(), "la fin doit être une annulation typée");
+            BuildEvent.BuildFinished end = finished(events);
+            assertTrue(end.cancelled(), "la fin doit être une annulation typée");
             // L'accusé suit la fin du build annulé (D-08 : aucun worker ne survit
             // à l'accusé) — le build ÉTAIT en cours, son test attendait.
             Frame cancelled = engine.nextFrame();
@@ -301,8 +301,8 @@ class ConsoleGoldenTest {
 
     /** Le projet de référence avec UNE source fautive : la compilation échoue. */
     private void faultyProject() throws IOException {
-        Projets.projetDeuxModules(tempDir);
-        Projets.fichier(tempDir, "core/src/main/java/demo/core/Fautif.java", """
+        Projects.projectTwoModules(tempDir);
+        Projects.file(tempDir, "core/src/main/java/demo/core/Fautif.java", """
                 package demo.core;
 
                 public class Fautif {
@@ -314,8 +314,8 @@ class ConsoleGoldenTest {
     /** Le verdict du build (toujours le dernier événement reçu). */
     private static BuildEvent.BuildFinished finished(List<BuildEvent> events) {
         for (BuildEvent event : events) {
-            if (event instanceof BuildEvent.BuildFinished fin) {
-                return fin;
+            if (event instanceof BuildEvent.BuildFinished end) {
+                return end;
             }
         }
         return fail("aucun BuildFinished reçu");
@@ -340,7 +340,7 @@ class ConsoleGoldenTest {
             }
             String message = log.message().replace(root, "<projet>");
             if (message.startsWith("BUILD ")) {
-                message = DURÉE.matcher(message).replaceAll("en <durée>");
+                message = DURATION.matcher(message).replaceAll("en <durée>");
             }
             if (message.startsWith("    à ")) {
                 // Pile (R2) : une suite de cadres devient UNE ligne — le texte

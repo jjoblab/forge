@@ -92,12 +92,12 @@ public final class ImportReport {
      * @return les messages rendus, dans l'ordre.
      */
     public List<String> warnings() {
-        List<String> rendus = new ArrayList<>();
-        for (Entry entrée : entries) {
-            if (entrée.severity() != Severity.INFO) {
-                rendus.add(entrée.render());
+        List<String> rendered = new ArrayList<>();
+        for (Entry entered : entries) {
+            if (entered.severity() != Severity.INFO) {
+                rendered.add(entered.render());
             }
         }
-        return rendus;
+        return rendered;
     }
 }

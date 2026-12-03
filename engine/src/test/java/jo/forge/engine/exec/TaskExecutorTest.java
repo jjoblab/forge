@@ -29,22 +29,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TaskExecutorTest {
 
     /** Collecteur d'événements mémoire. */
-    private static final class Journal implements TaskExecutor.BuildEvents {
+    private static final class Log implements TaskExecutor.BuildEvents {
 
         final String buildId;
-        final List<BuildEvent.TaskStateEvent> etats =
+        final List<BuildEvent.TaskStateEvent> states =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
-        final List<String> journaux = new java.util.concurrent.CopyOnWriteArrayList<>();
-        final List<jo.forge.engine.diag.Diagnostic> diagnosticsReçus =
+        final List<String> logs = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<jo.forge.engine.diag.Diagnostic> diagnosticsReceived =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
         final AtomicInteger total = new AtomicInteger();
         final AtomicInteger done = new AtomicInteger();
         final AtomicInteger maxDone = new AtomicInteger();
-        final List<String> pulsations = new java.util.concurrent.CopyOnWriteArrayList<>();
-        volatile BuildEvent.BuildFinished fin;
-        volatile String premierEchec;
+        final List<String> heartbeats = new java.util.concurrent.CopyOnWriteArrayList<>();
+        volatile BuildEvent.BuildFinished end;
+        volatile String firstFailure;
 
-        Journal(String buildId) {
+        Log(String buildId) {
             this.buildId = buildId;
         }
 
@@ -55,12 +55,12 @@ class TaskExecutorTest {
 
         @Override
         public void taskState(BuildEvent.TaskStateEvent event) {
-            etats.add(event);
+            states.add(event);
         }
 
         @Override
         public void log(BuildEvent.LogEvent.LogLevel level, String message) {
-            journaux.add(level + " " + message);
+            logs.add(level + " " + message);
         }
 
         @Override
@@ -72,73 +72,73 @@ class TaskExecutorTest {
 
         @Override
         public void buildFinished(BuildEvent.BuildFinished finished) {
-            this.fin = finished;
+            this.end = finished;
         }
 
         @Override
-        public String dernierEchec() {
-            return premierEchec;
+        public String lastFailure() {
+            return firstFailure;
         }
 
         @Override
-        public void tacheEchouee(String taskName) {
-            if (premierEchec == null) {
-                premierEchec = taskName;
+        public void taskFailed(String taskName) {
+            if (firstFailure == null) {
+                firstFailure = taskName;
             }
         }
 
-        final java.util.Map<String, List<String>> piles =
+        final java.util.Map<String, List<String>> stacks =
                 new java.util.concurrent.ConcurrentHashMap<>();
 
         @Override
         public void failureStack(String taskName, List<String> stack) {
-            piles.put(taskName, List.copyOf(stack));
+            stacks.put(taskName, List.copyOf(stack));
         }
 
         @Override
-        public void pulsation(String taskName, String message, long elapsedMs) {
-            pulsations.add(taskName + "|" + message + "|" + elapsedMs);
+        public void heartbeat(String taskName, String message, long elapsedMs) {
+            heartbeats.add(taskName + "|" + message + "|" + elapsedMs);
         }
 
         @Override
         public void diagnostic(jo.forge.engine.diag.Diagnostic diagnostic) {
-            diagnosticsReçus.add(diagnostic);
+            diagnosticsReceived.add(diagnostic);
         }
 
-        BuildEvent.TaskStateEvent etatDe(String tache) {
-            return etats.stream()
-                    .filter(e -> e.taskName().equals(tache))
-                    .reduce((premier, dernier) -> dernier)
+        BuildEvent.TaskStateEvent stateOf(String task) {
+            return states.stream()
+                    .filter(e -> e.taskName().equals(task))
+                    .reduce((first, last) -> last)
                     .orElseThrow();
         }
     }
 
     /** Tâche configurable. */
-    private static final class TacheTest implements Task {
+    private static final class TaskTest implements Task {
 
-        private final String nom;
-        private final List<String> dependances;
-        private final Runnable travail;
+        private final String name;
+        private final List<String> dependencies;
+        private final Runnable work;
 
-        TacheTest(String nom, List<String> dependances, Runnable travail) {
-            this.nom = nom;
-            this.dependances = dependances;
-            this.travail = travail;
+        TaskTest(String name, List<String> dependencies, Runnable work) {
+            this.name = name;
+            this.dependencies = dependencies;
+            this.work = work;
         }
 
         @Override
         public String name() {
-            return nom;
+            return name;
         }
 
         @Override
         public List<String> dependencies() {
-            return dependances;
+            return dependencies;
         }
 
         @Override
         public void execute(TaskContext context) throws Exception {
-            travail.run();
+            work.run();
         }
     }
 
@@ -149,9 +149,9 @@ class TaskExecutorTest {
      */
     @Test
     @Timeout(30)
-    void pulsationDesTâchesLongues() throws Exception {
-        Journal journal = new Journal("b-pulse");
-        TacheTest longue = new TacheTest("app:dex", List.of(), () -> {
+    void heartbeatOfTasksLong() throws Exception {
+        Log log = new Log("b-pulse");
+        TaskTest longue = new TaskTest("app:dex", List.of(), () -> {
             try {
                 Thread.sleep(150);
             } catch (InterruptedException e) {
@@ -160,7 +160,7 @@ class TaskExecutorTest {
         });
         // La tâche pose un message de progression AU MILIEU de son exécution : la
         // pulsation suivante doit le porter (dernier appel gagnant).
-        Task bavarde = new Task() {
+        Task verbose = new Task() {
             @Override
             public String name() {
                 return "app:compileKotlin";
@@ -173,13 +173,13 @@ class TaskExecutorTest {
 
             @Override
             public void execute(TaskContext context) {
-                context.progression("dexage : 1/2");
+                context.progress("dexage : 1/2");
                 try {
                     Thread.sleep(200);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
-                context.progression("dexage : 2/2");
+                context.progress("dexage : 2/2");
                 try {
                     Thread.sleep(100);
                 } catch (InterruptedException e) {
@@ -187,168 +187,168 @@ class TaskExecutorTest {
                 }
             }
         };
-        TaskExecutor executeur = new TaskExecutor(TaskGraph.of(List.of(longue, bavarde)),
-                journal, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 1,
+        TaskExecutor executor = new TaskExecutor(TaskGraph.of(List.of(longue, verbose)),
+                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 1,
                 java.nio.file.Path.of("."), 60);
-        TaskExecutor.BuildResult resultat = executeur.execute();
-        assertTrue(resultat.success());
-        assertTrue(journal.pulsations.stream().anyMatch(p -> p.startsWith("app:dex|")),
-                "la tâche silencieuse doit être pulsée : " + journal.pulsations);
-        assertTrue(journal.pulsations.stream().anyMatch(
+        TaskExecutor.BuildResult result = executor.execute();
+        assertTrue(result.success());
+        assertTrue(log.heartbeats.stream().anyMatch(p -> p.startsWith("app:dex|")),
+                "la tâche silencieuse doit être pulsée : " + log.heartbeats);
+        assertTrue(log.heartbeats.stream().anyMatch(
                         p -> p.startsWith("app:compileKotlin|dexage : ")),
-                "le message de progression doit voyager : " + journal.pulsations);
+                "le message de progression doit voyager : " + log.heartbeats);
         // Chaque pulsation porte un temps écoulé croissant (ou égal) pour sa tâche.
-        for (String pulsation : journal.pulsations) {
-            String[] parties = pulsation.split("\\|");
+        for (String heartbeat : log.heartbeats) {
+            String[] parties = heartbeat.split("\\|");
             assertTrue(Long.parseLong(parties[2]) >= 0, "temps écoulé lisible");
         }
     }
 
     @Test
     @Timeout(30)
-    void plafondDeParalleleRespecte() throws Exception {
+    void capOfParallelRespects() throws Exception {
         int parallelisme = 2;
-        AtomicInteger simultanees = new AtomicInteger();
-        AtomicInteger maxSimultane = new AtomicInteger();
-        CountDownLatch deuxDemarrees = new CountDownLatch(2);
-        CountDownLatch liberer = new CountDownLatch(1);
+        AtomicInteger simultaneous = new AtomicInteger();
+        AtomicInteger maxSimultaneous = new AtomicInteger();
+        CountDownLatch twoDemarrees = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
 
-        List<Task> taches = new ArrayList<>();
+        List<Task> tasks = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            taches.add(new TacheTest("t" + i, List.of(), () -> {
-                int courantes = simultanees.incrementAndGet();
-                simultanees.accumulateAndGet(courantes, Math::max);
-                maxSimultane.accumulateAndGet(courantes, Math::max);
-                deuxDemarrees.countDown();
+            tasks.add(new TaskTest("t" + i, List.of(), () -> {
+                int current = simultaneous.incrementAndGet();
+                simultaneous.accumulateAndGet(current, Math::max);
+                maxSimultaneous.accumulateAndGet(current, Math::max);
+                twoDemarrees.countDown();
                 try {
                     // Bloque jusqu'à ce que le test ait vérifié qu'il n'y en a que 2.
-                    liberer.await(10, TimeUnit.SECONDS);
+                    release.await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } finally {
-                    simultanees.decrementAndGet();
+                    simultaneous.decrementAndGet();
                 }
             }));
         }
 
-        Journal journal = new Journal("b-parallele");
-        TaskExecutor executeur = new TaskExecutor(TaskGraph.of(taches), journal,
+        Log log = new Log("b-parallele");
+        TaskExecutor executor = new TaskExecutor(TaskGraph.of(tasks), log,
                 new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, parallelisme);
 
-        Thread build = new Thread(executeur::execute);
+        Thread build = new Thread(executor::execute);
         build.start();
-        assertTrue(deuxDemarrees.await(10, TimeUnit.SECONDS),
+        assertTrue(twoDemarrees.await(10, TimeUnit.SECONDS),
                 "deux tâches doivent démarrer");
         // Un délai court pour prouver qu'aucune troisième ne démarre.
         Thread.sleep(300);
-        assertEquals(2, simultanees.get(),
+        assertEquals(2, simultaneous.get(),
                 "le plafond de parallélisme doit être respecté");
-        liberer.countDown();
-        build.join(20_000);
+        release.countDown();
+        build.join(20000);
 
-        assertTrue(journal.fin.success());
-        assertTrue(maxSimultane.get() <= parallelisme,
-                "jamais plus que le plafond (max vu : " + maxSimultane.get() + ")");
-        assertEquals(4, journal.done.get(), "les 4 tâches sont terminées");
+        assertTrue(log.end.success());
+        assertTrue(maxSimultaneous.get() <= parallelisme,
+                "jamais plus que le plafond (max vu : " + maxSimultaneous.get() + ")");
+        assertEquals(4, log.done.get(), "les 4 tâches sont terminées");
     }
 
     @Test
     @Timeout(30)
-    void fileDePretesSansBarriereDeNiveau() {
+    void fileOfPretesWithoutBarriereOfLevel() {
         // Sans file de prêtes, d attendrait la fin de TOUT le niveau 0 (dont b, 600 ms) ;
         // avec elle, d démarre dès la fin de a (300 ms).
-        Journal journal = new Journal("b-file");
-        Map<String, Long> fins = new ConcurrentHashMap<>();
-        long debut = System.currentTimeMillis();
-        List<Task> taches = List.of(
-                new TacheTest("a", List.of(), () -> dormir(300, "a", fins, debut)),
-                new TacheTest("b", List.of(), () -> dormir(600, "b", fins, debut)),
-                new TacheTest("c", List.of(), () -> dormir(10, "c", fins, debut)),
-                new TacheTest("d", List.of("a"), () -> dormir(1, "d", fins, debut)));
+        Log log = new Log("b-file");
+        Map<String, Long> ends = new ConcurrentHashMap<>();
+        long start = System.currentTimeMillis();
+        List<Task> tasks = List.of(
+                new TaskTest("a", List.of(), () -> sleep(300, "a", ends, start)),
+                new TaskTest("b", List.of(), () -> sleep(600, "b", ends, start)),
+                new TaskTest("c", List.of(), () -> sleep(10, "c", ends, start)),
+                new TaskTest("d", List.of("a"), () -> sleep(1, "d", ends, start)));
 
-        TaskExecutor.BuildResult resultat = new TaskExecutor(TaskGraph.of(taches),
-                journal, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 3).execute();
+        TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
+                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 3).execute();
 
-        assertTrue(resultat.success());
-        assertTrue(fins.get("d") < fins.get("b"),
-                "d (dépend de a seule) doit finir avant b : " + fins);
+        assertTrue(result.success());
+        assertTrue(ends.get("d") < ends.get("b"),
+                "d (dépend de a seule) doit finir avant b : " + ends);
     }
 
-    private void dormir(long ms, String nom, Map<String, Long> fins, long debut) {
+    private void sleep(long ms, String name, Map<String, Long> ends, long start) {
         try {
             Thread.sleep(ms);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        fins.put(nom, System.currentTimeMillis() - debut);
+        ends.put(name, System.currentTimeMillis() - start);
     }
 
     @Test
     @Timeout(30)
-    void echecBloquantMaisBrancheIndependante() {
-        Journal journal = new Journal("b-echec");
-        List<Task> taches = List.of(
-                new TacheTest("a", List.of(), () -> {
+    void failureBloquantButBranchIndependent() {
+        Log log = new Log("b-echec");
+        List<Task> tasks = List.of(
+                new TaskTest("a", List.of(), () -> {
                     throw new IllegalStateException("boom");
                 }),
-                new TacheTest("depend-a", List.of("a"), () -> { }),
-                new TacheTest("depend-depend-a", List.of("depend-a"), () -> { }),
-                new TacheTest("independante", List.of(), () -> { }));
+                new TaskTest("depend-a", List.of("a"), () -> { }),
+                new TaskTest("depend-depend-a", List.of("depend-a"), () -> { }),
+                new TaskTest("independante", List.of(), () -> { }));
 
-        TaskExecutor.BuildResult resultat = new TaskExecutor(TaskGraph.of(taches),
-                journal, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2).execute();
+        TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
+                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2).execute();
 
-        assertFalse(resultat.success());
-        assertEquals("a", resultat.failedTask());
+        assertFalse(result.success());
+        assertEquals("a", result.failedTask());
 
-        assertEquals(BuildEvent.TaskState.SUCCEEDED, journal.etatDe("independante").state(),
+        assertEquals(BuildEvent.TaskState.SUCCEEDED, log.stateOf("independante").state(),
                 "la branche indépendante doit finir");
-        assertEquals(BuildEvent.TaskState.FAILED, journal.etatDe("a").state());
-        assertEquals(BuildEvent.TaskState.SKIPPED, journal.etatDe("depend-a").state(),
+        assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("a").state());
+        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("depend-a").state(),
                 "les dépendantes directes sont bloquées");
         assertEquals(BuildEvent.TaskState.SKIPPED,
-                journal.etatDe("depend-depend-a").state(),
+                log.stateOf("depend-depend-a").state(),
                 "le blocage est transitif");
-        assertTrue(journal.journaux.stream().anyMatch(l -> l.contains("boom")),
+        assertTrue(log.logs.stream().anyMatch(l -> l.contains("boom")),
                 "la cause de l'échec doit être journalisée");
         // R2 (constat L-2) : la pile de l'exception part avec l'échec —
         // l'équivalent du --stacktrace, plus une cause réduite à son message.
-        List<String> pile = journal.piles.get("a");
-        assertTrue(pile != null && !pile.isEmpty(),
-                "la pile de la tâche échouée est émise : " + journal.piles);
-        assertTrue(pile.get(0).contains("IllegalStateException"),
-                "la première ligne cite l'exception : " + pile.get(0));
-        assertTrue(pile.stream().anyMatch(l -> l.startsWith("    à ")),
-                "les cadres sont dans la pile : " + pile);
+        List<String> stack = log.stacks.get("a");
+        assertTrue(stack != null && !stack.isEmpty(),
+                "la pile de la tâche échouée est émise : " + log.stacks);
+        assertTrue(stack.get(0).contains("IllegalStateException"),
+                "la première ligne cite l'exception : " + stack.get(0));
+        assertTrue(stack.stream().anyMatch(l -> l.startsWith("    à ")),
+                "les cadres sont dans la pile : " + stack);
     }
 
     @Test
     @Timeout(30)
-    void erreurGraveClasséeSansFauxDiagnosticDeMémoire() {
+    void errorSevereClassifiedWithoutFalseDiagnosticOfMemory() {
         // Constat v0.2.6 : le crash ECJ sur ART (NoClassDefFoundError) s'affichait
         // « probablement un manque de mémoire » — un LinkageError n'est PAS un
         // manque de mémoire, et la trace ne portait aucun diagnostic structuré.
-        Journal journal = new Journal("b-linkage");
-        Task quiMeurt = new TacheTest("core:compileJava", List.of(), () -> {
+        Log log = new Log("b-linkage");
+        Task whichDies = new TaskTest("core:compileJava", List.of(), () -> {
             throw new NoClassDefFoundError(
                     "Failed resolution of: Ljavax/lang/model/SourceVersion;");
         });
 
-        TaskExecutor.BuildResult resultat = new TaskExecutor(
-                TaskGraph.of(List.of(quiMeurt)), journal, new CancellationFlag(),
+        TaskExecutor.BuildResult result = new TaskExecutor(
+                TaskGraph.of(List.of(whichDies)), log, new CancellationFlag(),
                 UpToDateOracle.ALWAYS_RUN, 1).execute();
 
-        assertFalse(resultat.success());
-        assertEquals("core:compileJava", resultat.failedTask());
-        assertEquals(BuildEvent.TaskState.FAILED, journal.etatDe("core:compileJava").state());
-        String message = String.join(" | ", journal.journaux);
+        assertFalse(result.success());
+        assertEquals("core:compileJava", result.failedTask());
+        assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("core:compileJava").state());
+        String message = String.join(" | ", log.logs);
         assertTrue(message.contains("classe ou membre manquant"),
                 "la vraie cause doit être nommée : " + message);
         assertFalse(message.contains("manque de mémoire"),
                 "un LinkageError n'est pas un manque de mémoire : " + message);
-        assertEquals(1, journal.diagnosticsReçus.size(),
+        assertEquals(1, log.diagnosticsReceived.size(),
                 "l'erreur grave doit aussi partir en diagnostic structuré (trace)");
-        jo.forge.engine.diag.Diagnostic diagnostic = journal.diagnosticsReçus.get(0);
+        jo.forge.engine.diag.Diagnostic diagnostic = log.diagnosticsReceived.get(0);
         assertEquals(BuildEvent.Severity.ERROR, diagnostic.severity());
         assertEquals("core:compileJava", diagnostic.tool());
         assertTrue(diagnostic.message().contains("SourceVersion"));
@@ -356,34 +356,34 @@ class TaskExecutorTest {
 
     @Test
     @Timeout(30)
-    void manqueDeMémoireVraiConserveLeConseilEtSeDiagnostique() {
-        Journal journal = new Journal("b-oom");
-        Task quiSature = new TacheTest("app:dex", List.of(), () -> {
+    void missingOfMemoryTrueKeptAdviceAndDiagnoses() {
+        Log log = new Log("b-oom");
+        Task whichSature = new TaskTest("app:dex", List.of(), () -> {
             throw new OutOfMemoryError("Java heap space");
         });
 
-        TaskExecutor.BuildResult resultat = new TaskExecutor(
-                TaskGraph.of(List.of(quiSature)), journal, new CancellationFlag(),
+        TaskExecutor.BuildResult result = new TaskExecutor(
+                TaskGraph.of(List.of(whichSature)), log, new CancellationFlag(),
                 UpToDateOracle.ALWAYS_RUN, 1).execute();
 
-        assertFalse(resultat.success());
-        String message = String.join(" | ", journal.journaux);
+        assertFalse(result.success());
+        String message = String.join(" | ", log.logs);
         assertTrue(message.contains("mode basse mémoire"),
                 "un vrai manque de mémoire garde son conseil : " + message);
-        assertEquals(1, journal.diagnosticsReçus.size());
+        assertEquals(1, log.diagnosticsReceived.size());
     }
 
     @Test
     @Timeout(30)
-    void annulationRapideEtPropre() {
-        CancellationFlag jeton = new CancellationFlag();
-        AtomicInteger annulees = new AtomicInteger();
-        Journal journal = new Journal("b-annul");
-        List<Task> taches = new ArrayList<>();
+    void cancellationFastAndClean() {
+        CancellationFlag token = new CancellationFlag();
+        AtomicInteger cancelled = new AtomicInteger();
+        Log log = new Log("b-annul");
+        List<Task> tasks = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            taches.add(new TacheTest("lente" + i, List.of(), () -> {
+            tasks.add(new TaskTest("lente" + i, List.of(), () -> {
                 try {
-                    Thread.sleep(10_000);
+                    Thread.sleep(10000);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new TaskCancelledException("interrompue");
@@ -397,26 +397,26 @@ class TaskExecutorTest {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            jeton.cancel();
+            token.cancel();
         }).start();
 
-        long debut = System.currentTimeMillis();
-        TaskExecutor.BuildResult resultat = new TaskExecutor(TaskGraph.of(taches),
-                journal, jeton, UpToDateOracle.ALWAYS_RUN, 2).execute();
-        long duree = System.currentTimeMillis() - debut;
+        long start = System.currentTimeMillis();
+        TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
+                log, token, UpToDateOracle.ALWAYS_RUN, 2).execute();
+        long duration = System.currentTimeMillis() - start;
 
-        assertFalse(resultat.success());
-        assertTrue(resultat.cancelled(), "le résultat doit porter l'annulation");
-        assertTrue(duree < 5_000, "l'annulation ne doit pas attendre les 10 s (durée : "
-                + duree + " ms)");
-        assertTrue(journal.fin != null && !journal.fin.success());
+        assertFalse(result.success());
+        assertTrue(result.cancelled(), "le résultat doit porter l'annulation");
+        assertTrue(duration < 5000, "l'annulation ne doit pas attendre les 10 s (durée : "
+                + duration + " ms)");
+        assertTrue(log.end != null && !log.end.success());
     }
 
     @Test
     @Timeout(30)
-    void tacheAJourSauteeParLOracle() {
+    void taskADaySkippedPerOracle() {
         // Oracle : tout est à jour.
-        UpToDateOracle toutAJour = new UpToDateOracle() {
+        UpToDateOracle allADay = new UpToDateOracle() {
             @Override
             public boolean isUpToDate(Task task) {
                 return true;
@@ -428,26 +428,26 @@ class TaskExecutorTest {
             }
         };
         AtomicInteger executions = new AtomicInteger();
-        Journal journal = new Journal("b-ajour");
-        List<Task> taches = List.of(
-                new TacheTest("x", List.of(), executions::incrementAndGet),
-                new TacheTest("y", List.of("x"), executions::incrementAndGet));
+        Log log = new Log("b-ajour");
+        List<Task> tasks = List.of(
+                new TaskTest("x", List.of(), executions::incrementAndGet),
+                new TaskTest("y", List.of("x"), executions::incrementAndGet));
 
-        TaskExecutor.BuildResult resultat = new TaskExecutor(TaskGraph.of(taches),
-                journal, new CancellationFlag(), toutAJour, 2).execute();
+        TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
+                log, new CancellationFlag(), allADay, 2).execute();
 
-        assertTrue(resultat.success());
+        assertTrue(result.success());
         assertEquals(0, executions.get(), "aucune tâche ne doit s'exécuter");
-        assertEquals(BuildEvent.TaskState.UP_TO_DATE, journal.etatDe("x").state());
-        assertEquals(BuildEvent.TaskState.UP_TO_DATE, journal.etatDe("y").state());
-        assertTrue(journal.journaux.stream().noneMatch(l -> l.contains("ERROR")));
+        assertEquals(BuildEvent.TaskState.UP_TO_DATE, log.stateOf("x").state());
+        assertEquals(BuildEvent.TaskState.UP_TO_DATE, log.stateOf("y").state());
+        assertTrue(log.logs.stream().noneMatch(l -> l.contains("ERROR")));
     }
 
     @Test
     @Timeout(30)
-    void tacheMarquéeDepuisCacheRapporteFromCacheEtLeRésuméCompte() {
+    void taskMarkedSinceCacheReportedFromCacheAndSummaryCount() {
         // Oracle : SEULE la tâche « à-jour » est à jour.
-        UpToDateOracle sélectif = new UpToDateOracle() {
+        UpToDateOracle selective = new UpToDateOracle() {
             @Override
             public boolean isUpToDate(Task task) {
                 return "à-jour".equals(task.name());
@@ -457,53 +457,53 @@ class TaskExecutorTest {
             public void recordSuccess(Task task) {
             }
         };
-        Journal journal = new Journal("b-cache");
-        TaskExecutor executeur = new TaskExecutor(TaskGraph.of(List.of(
-                new TacheDepuisCache("du-cache"),
-                new TacheTest("exécutée", List.of(), () -> { }),
-                new TacheTest("à-jour", List.of(), () -> { }))),
-                journal, new CancellationFlag(), sélectif, 2);
-        TaskExecutor.BuildResult vraiRésultat = executeur.execute();
+        Log log = new Log("b-cache");
+        TaskExecutor executor = new TaskExecutor(TaskGraph.of(List.of(
+                new TaskSinceCache("du-cache"),
+                new TaskTest("exécutée", List.of(), () -> { }),
+                new TaskTest("à-jour", List.of(), () -> { }))),
+                log, new CancellationFlag(), selective, 2);
+        TaskExecutor.BuildResult trueResult = executor.execute();
 
-        assertTrue(vraiRésultat.success());
-        assertEquals(BuildEvent.TaskState.FROM_CACHE, journal.etatDe("du-cache").state(),
+        assertTrue(trueResult.success());
+        assertEquals(BuildEvent.TaskState.FROM_CACHE, log.stateOf("du-cache").state(),
                 "une tâche qui marque son contexte « depuis cache » est FROM_CACHE");
-        assertEquals(BuildEvent.TaskState.SUCCEEDED, journal.etatDe("exécutée").state());
-        assertEquals(BuildEvent.TaskState.UP_TO_DATE, journal.etatDe("à-jour").state());
-        assertTrue(journal.fin.message().contains("1 exécutée"),
-                "le résumé compte les exécutées : " + journal.fin.message());
-        assertTrue(journal.fin.message().contains("1 à jour"),
-                "le résumé compte les à jour : " + journal.fin.message());
-        assertTrue(journal.fin.message().contains("1 du cache"),
-                "le résumé compte les relues du cache : " + journal.fin.message());
-        assertTrue(journal.fin.message().startsWith("3 tâches : ")
-                        && !journal.fin.message().contains("sautée"),
+        assertEquals(BuildEvent.TaskState.SUCCEEDED, log.stateOf("exécutée").state());
+        assertEquals(BuildEvent.TaskState.UP_TO_DATE, log.stateOf("à-jour").state());
+        assertTrue(log.end.message().contains("1 exécutée"),
+                "le résumé compte les exécutées : " + log.end.message());
+        assertTrue(log.end.message().contains("1 à jour"),
+                "le résumé compte les à jour : " + log.end.message());
+        assertTrue(log.end.message().contains("1 du cache"),
+                "le résumé compte les relues du cache : " + log.end.message());
+        assertTrue(log.end.message().startsWith("3 tâches : ")
+                        && !log.end.message().contains("sautée"),
                 "les sautées n'entrent pas dans les actionnables, le message est le"
                         + " décompte seul (R3, sans préfixe de verdict) : "
-                        + journal.fin.message());
+                        + log.end.message());
     }
 
     @Test
     @Timeout(30)
-    void résuméCompteLesSautéesCommeNonActionnables() {
-        Journal journal = new Journal("b-sautées");
-        List<Task> taches = List.of(
-                new TacheTest("fautive", List.of(),
+    void summaryCountSkippedAsNoActionnables() {
+        Log log = new Log("b-sautées");
+        List<Task> tasks = List.of(
+                new TaskTest("fautive", List.of(),
                         () -> {
                             throw new IllegalStateException("échec volontaire");
                         }),
-                new TacheTest("bloquée", List.of("fautive"), () -> { }));
+                new TaskTest("bloquée", List.of("fautive"), () -> { }));
 
-        TaskExecutor.BuildResult résultat = new TaskExecutor(TaskGraph.of(taches),
-                journal, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2).execute();
+        TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
+                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2).execute();
 
-        assertFalse(résultat.success());
-        assertEquals(BuildEvent.TaskState.FAILED, journal.etatDe("fautive").state());
-        assertEquals(BuildEvent.TaskState.SKIPPED, journal.etatDe("bloquée").state());
-        assertTrue(journal.fin.message().contains("1 échouée"),
-                "le résumé compte les échouées : " + journal.fin.message());
-        assertTrue(journal.fin.message().contains("1 sautée"),
-                "les bloquées sont dites sautées : " + journal.fin.message());
+        assertFalse(result.success());
+        assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("fautive").state());
+        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("bloquée").state());
+        assertTrue(log.end.message().contains("1 échouée"),
+                "le résumé compte les échouées : " + log.end.message());
+        assertTrue(log.end.message().contains("1 sautée"),
+                "les bloquées sont dites sautées : " + log.end.message());
     }
 
     /**
@@ -514,42 +514,42 @@ class TaskExecutorTest {
      */
     @Test
     @Timeout(30)
-    void losangeEnÉchecChaqueTâcheBloquéeUneSeuleFois() {
-        Journal journal = new Journal("b-losange");
-        List<Task> taches = List.of(
-                new TacheTest("a", List.of(), () -> {
+    void losangeInFailureEachTaskBlockedSingleFois() {
+        Log log = new Log("b-losange");
+        List<Task> tasks = List.of(
+                new TaskTest("a", List.of(), () -> {
                     throw new IllegalStateException("boom a");
                 }),
-                new TacheTest("b", List.of(), () -> {
+                new TaskTest("b", List.of(), () -> {
                     throw new IllegalStateException("boom b");
                 }),
-                new TacheTest("c", List.of("a", "b"), () -> { }),
-                new TacheTest("d", List.of("c"), () -> { }));
+                new TaskTest("c", List.of("a", "b"), () -> { }),
+                new TaskTest("d", List.of("c"), () -> { }));
 
-        TaskExecutor.BuildResult résultat = new TaskExecutor(TaskGraph.of(taches),
-                journal, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2).execute();
+        TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
+                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2).execute();
 
-        assertFalse(résultat.success());
-        assertEquals(BuildEvent.TaskState.FAILED, journal.etatDe("a").state());
-        assertEquals(BuildEvent.TaskState.FAILED, journal.etatDe("b").state());
-        assertEquals(BuildEvent.TaskState.SKIPPED, journal.etatDe("c").state(),
+        assertFalse(result.success());
+        assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("a").state());
+        assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("b").state());
+        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("c").state(),
                 "la convergente du losange est bloquée");
-        assertEquals(BuildEvent.TaskState.SKIPPED, journal.etatDe("d").state(),
+        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("d").state(),
                 "le blocage est transitif");
-        assertEquals(1, journal.etats.stream()
+        assertEquals(1, log.states.stream()
                         .filter(e -> e.taskName().equals("c")).count(),
                 "« c » notifiée une seule fois, pas une fois par branche échouée");
-        assertEquals(1, journal.etats.stream()
+        assertEquals(1, log.states.stream()
                         .filter(e -> e.taskName().equals("d")).count(),
                 "« d » notifiée une seule fois");
-        assertEquals(4, journal.done.get(),
+        assertEquals(4, log.done.get(),
                 "le décompte final couvre le graphe sans le dépasser");
-        assertTrue(journal.maxDone.get() <= 4,
+        assertTrue(log.maxDone.get() <= 4,
                 "la progression ne dépasse jamais le total (max vu : "
-                        + journal.maxDone.get() + ")");
-        assertTrue(journal.fin.message().contains("2 sautées"),
+                        + log.maxDone.get() + ")");
+        assertTrue(log.end.message().contains("2 sautées"),
                 "le résumé compte les sautées une fois chacune : "
-                        + journal.fin.message());
+                        + log.end.message());
     }
 
     /**
@@ -560,17 +560,17 @@ class TaskExecutorTest {
      */
     @Test
     @Timeout(30)
-    void annulationTâchePrêteDiteSautéePasMuette() throws Exception {
-        CancellationFlag jeton = new CancellationFlag();
-        CountDownLatch oracleOccupé = new CountDownLatch(1);
-        CountDownLatch libérer = new CountDownLatch(1);
+    void cancellationTaskReadyStatedSkippedStepMuette() throws Exception {
+        CancellationFlag token = new CancellationFlag();
+        CountDownLatch oracleBusy = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
         UpToDateOracle oraclePatient = new UpToDateOracle() {
             @Override
             public boolean isUpToDate(Task task) {
                 if ("racine".equals(task.name())) {
-                    oracleOccupé.countDown();
+                    oracleBusy.countDown();
                     try {
-                        libérer.await(10, TimeUnit.SECONDS);
+                        release.await(10, TimeUnit.SECONDS);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
@@ -583,40 +583,40 @@ class TaskExecutorTest {
                 // Rien n'est exécuté : tout est déclaré à jour.
             }
         };
-        Journal journal = new Journal("b-annul-prête");
-        List<Task> taches = List.of(
-                new TacheTest("racine", List.of(), () -> { }),
-                new TacheTest("prête", List.of("racine"), () -> { }));
+        Log log = new Log("b-annul-prête");
+        List<Task> tasks = List.of(
+                new TaskTest("racine", List.of(), () -> { }),
+                new TaskTest("prête", List.of("racine"), () -> { }));
 
-        Thread build = new Thread(() -> new TaskExecutor(TaskGraph.of(taches),
-                journal, jeton, oraclePatient, 1).execute());
+        Thread build = new Thread(() -> new TaskExecutor(TaskGraph.of(tasks),
+                log, token, oraclePatient, 1).execute());
         build.start();
-        assertTrue(oracleOccupé.await(10, TimeUnit.SECONDS),
+        assertTrue(oracleBusy.await(10, TimeUnit.SECONDS),
                 "l'oracle de « racine » doit être entré");
-        jeton.cancel();
-        libérer.countDown();
-        build.join(20_000);
+        token.cancel();
+        release.countDown();
+        build.join(20000);
 
-        assertTrue(journal.fin != null && !journal.fin.success(),
+        assertTrue(log.end != null && !log.end.success(),
                 "un build annulé échoue");
-        assertEquals(BuildEvent.TaskState.UP_TO_DATE, journal.etatDe("racine").state());
-        assertEquals(BuildEvent.TaskState.SKIPPED, journal.etatDe("prête").state(),
+        assertEquals(BuildEvent.TaskState.UP_TO_DATE, log.stateOf("racine").state());
+        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("prête").state(),
                 "la tâche prête après annulation reçoit une issue, pas le silence");
-        assertEquals(2, journal.done.get(), "tout le graphe a une issue");
+        assertEquals(2, log.done.get(), "tout le graphe a une issue");
     }
 
     /** Une tâche qui marque son contexte « relu du cache ». */
-    private static final class TacheDepuisCache implements Task {
+    private static final class TaskSinceCache implements Task {
 
-        private final String nom;
+        private final String name;
 
-        TacheDepuisCache(String nom) {
-            this.nom = nom;
+        TaskSinceCache(String name) {
+            this.name = name;
         }
 
         @Override
         public String name() {
-            return nom;
+            return name;
         }
 
         @Override
@@ -626,7 +626,7 @@ class TaskExecutorTest {
 
         @Override
         public void execute(TaskContext context) {
-            context.marquerDepuisCache();
+            context.markSinceCache();
         }
     }
 }

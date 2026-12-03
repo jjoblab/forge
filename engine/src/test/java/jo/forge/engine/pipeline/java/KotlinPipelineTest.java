@@ -7,7 +7,7 @@ import jo.forge.engine.model.ModelCodec;
 import jo.forge.engine.pipeline.ProjectLayout;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.Task;
-import jo.forge.engine.testutil.Projets;
+import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -44,47 +44,47 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class KotlinPipelineTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
-    void câblageDUnModuleKotlin() throws IOException {
-        projetKotlin();
-        ForgeModel modèle = ModelCodec.read(temporaire);
-        List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire);
+    void wiringOfModuleKotlin() throws IOException {
+        projectKotlin();
+        ForgeModel model = ModelCodec.read(temporary);
+        List<Task> tasks = JavaPipeline.tasksFor(model, temporary);
 
         // 6 tâches : resolve, compileKotlin, compileJava, jar, compileTestJava,
         // test (le source set de test, lot L3 — la compilation des tests Java).
-        assertEquals(6, tâches.size(), "resolve + compileKotlin + compileJava + jar"
+        assertEquals(6, tasks.size(), "resolve + compileKotlin + compileJava + jar"
                 + " + compileTestJava + test : "
-                + tâches.stream().map(Task::name).toList());
-        Map<String, Task> parNom = tâches.stream()
+                + tasks.stream().map(Task::name).toList());
+        Map<String, Task> perName = tasks.stream()
                 .collect(Collectors.toMap(Task::name, t -> t));
         assertEquals(List.of("kalc:resolveDependencies"),
-                parNom.get("kalc:compileKotlin").dependencies(),
+                perName.get("kalc:compileKotlin").dependencies(),
                 "compileKotlin suit sa résolution");
-        assertTrue(parNom.get("kalc:compileJava").dependencies()
+        assertTrue(perName.get("kalc:compileJava").dependencies()
                         .contains("kalc:compileKotlin"),
                 "le Java compile APRÈS le Kotlin du même module");
         assertEquals(List.of("kalc:compileJava"),
-                parNom.get("kalc:jar").dependencies());
+                perName.get("kalc:jar").dependencies());
     }
 
     @Test
-    void buildCompletKotlinAvecJavaContreSesClasses() throws Exception {
-        assumeTrue(KotlinCompiler.disponible(),
+    void buildCompleteKotlinWithJavaAgainstClasses() throws Exception {
+        assumeTrue(KotlinCompiler.available(),
                 "kotlin-compiler-embeddable requis sur le classpath de test");
-        projetKotlin();
+        projectKotlin();
 
-        Enregistreur événements = new Enregistreur();
-        TaskExecutor.BuildResult résultat = exécuter(événements);
-        assertTrue(résultat.success(),
-                "le build mixte Kotlin+Java doit réussir : " + résultat
-                        + " — diagnostics : " + événements.diagnostics.stream()
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = execute(events);
+        assertTrue(result.success(),
+                "le build mixte Kotlin+Java doit réussir : " + result
+                        + " — diagnostics : " + events.diagnostics.stream()
                         .map(jo.forge.engine.diag.Diagnostic::toLogLine).toList());
 
         // Le jar contient les classes DES DEUX langages (même répertoire de
         // sortie, un seul module pour l'aval).
-        Path jar = temporaire.resolve("build/kalc/libs/kalc.jar");
+        Path jar = temporary.resolve("build/kalc/libs/kalc.jar");
         try (ZipFile archive = new ZipFile(jar.toFile())) {
             assertTrue(archive.getEntry("demo/Calculs.class") != null,
                     "la classe Kotlin est dans le jar");
@@ -95,20 +95,20 @@ class KotlinPipelineTest {
         // Exécution RÉELLE du résultat : le Java appelle l'objet Kotlin, la
         // bibliothèque standard Kotlin du classpath sert l'exécution. C'est la
         // preuve de bout en bout (compilation, classpath, bytecode).
-        String sortie = exécuterJava(
-                temporaire.resolve("build/kalc/classes"),
+        String exited = executeJava(
+                temporary.resolve("build/kalc/classes"),
                 "demo.Principal");
-        assertTrue(sortie.contains("doubled=42"),
-                "le Java exécute le Kotlin : " + sortie);
+        assertTrue(exited.contains("doubled=42"),
+                "le Java exécute le Kotlin : " + exited);
     }
 
     @Test
-    void erreurDeCompilationKotlinDonneUnDiagnosticStructuré() throws Exception {
-        assumeTrue(KotlinCompiler.disponible(),
+    void errorOfCompilationKotlinGivesDiagnosticStructured() throws Exception {
+        assumeTrue(KotlinCompiler.available(),
                 "kotlin-compiler-embeddable requis sur le classpath de test");
-        projetKotlin();
+        projectKotlin();
         // Faute de syntaxe : « fun » mal formé.
-        Projets.fichier(temporaire, "kalc/src/main/kotlin/demo/Calculs.kt", """
+        Projects.file(temporary, "kalc/src/main/kotlin/demo/Calculs.kt", """
                 package demo
 
                 object Calculs {
@@ -116,29 +116,29 @@ class KotlinPipelineTest {
                 }
                 """);
 
-        Enregistreur événements = new Enregistreur();
-        TaskExecutor.BuildResult résultat = exécuter(événements);
-        assertTrue(!résultat.success(), "la compilation doit échouer");
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = execute(events);
+        assertTrue(!result.success(), "la compilation doit échouer");
 
         // Un diagnostic structuré, localisé au fichier fautif, outil kotlinc.
-        assertTrue(événements.diagnostics.stream().anyMatch(diagnostic ->
+        assertTrue(events.diagnostics.stream().anyMatch(diagnostic ->
                         diagnostic.tool().equals(KotlinCompiler.TOOL)
                                 && diagnostic.file().endsWith("Calculs.kt")
                                 && diagnostic.line() > 0),
                 "diagnostic localisé attendu, reçus : "
-                        + événements.diagnostics.stream()
+                        + events.diagnostics.stream()
                         .map(diagnostic -> diagnostic.toLogLine()).toList());
     }
 
     @Test
-    void moduleSansSourceKotlinPasseSansÉchec() throws Exception {
+    void moduleWithoutSourceKotlinPassesWithoutFailure() throws Exception {
         // Un module déclaré kotlin mais Java pur : compileKotlin ne fait rien,
         // compileJava compile, le jar sort — la déclaration n'est jamais un piège.
-        assumeTrue(KotlinCompiler.disponible(),
+        assumeTrue(KotlinCompiler.available(),
                 "kotlin-compiler-embeddable requis sur le classpath de test");
-        projetKotlin();
-        Files.delete(temporaire.resolve("kalc/src/main/kotlin/demo/Calculs.kt"));
-        Projets.fichier(temporaire, "kalc/src/main/java/demo/Principal.java", """
+        projectKotlin();
+        Files.delete(temporary.resolve("kalc/src/main/kotlin/demo/Calculs.kt"));
+        Projects.file(temporary, "kalc/src/main/java/demo/Principal.java", """
                 package demo;
 
                 public final class Principal {
@@ -148,24 +148,24 @@ class KotlinPipelineTest {
                 }
                 """);
 
-        TaskExecutor.BuildResult résultat = exécuter(new Enregistreur());
-        assertTrue(résultat.success(), "build sans .kt : " + résultat);
+        TaskExecutor.BuildResult result = execute(new Recorder());
+        assertTrue(result.success(), "build sans .kt : " + result);
     }
 
     @Test
-    void compilationJointeLeKotlinVoitLeJavaDuModule() throws Exception {
-        assumeTrue(KotlinCompiler.disponible(),
+    void compilationJoinedKotlinVoitJavaOfModule() throws Exception {
+        assumeTrue(KotlinCompiler.available(),
                 "kotlin-compiler-embeddable requis sur le classpath de test");
         // Le Kotlin référencE le Java du MÊME module (l'inverse du test précédent)
         // — impossible avant v0.2.11 : kotlinc ne voyait que les .kt.
-        Projets.fichier(temporaire, "forge.json", """
+        Projects.file(temporary, "forge.json", """
                 { "modelVersion": 1,
                   "repositories": [],
                   "modules": [
                     { "name": "kalc", "type": "java-library", "language": "kotlin" }
                   ] }
                 """);
-        Projets.fichier(temporaire, "kalc/src/main/java/demo/Devise.java", """
+        Projects.file(temporary, "kalc/src/main/java/demo/Devise.java", """
                 package demo;
 
                 public enum Devise {
@@ -183,7 +183,7 @@ class KotlinPipelineTest {
                     }
                 }
                 """);
-        Projets.fichier(temporaire, "kalc/src/main/kotlin/demo/Calculs.kt", """
+        Projects.file(temporary, "kalc/src/main/kotlin/demo/Calculs.kt", """
                 package demo
 
                 object Calculs {
@@ -191,7 +191,7 @@ class KotlinPipelineTest {
                             "$montant${devise.symbole()}"
                 }
                 """);
-        Projets.fichier(temporaire, "kalc/src/main/java/demo/Principal.java", """
+        Projects.file(temporary, "kalc/src/main/java/demo/Principal.java", """
                 package demo;
 
                 public final class Principal {
@@ -203,74 +203,74 @@ class KotlinPipelineTest {
                 }
                 """);
 
-        Enregistreur événements = new Enregistreur();
-        TaskExecutor.BuildResult résultat = exécuter(événements);
-        assertTrue(résultat.success(), "la compilation jointe doit réussir : " + résultat
-                + " — diagnostics : " + événements.diagnostics.stream()
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = execute(events);
+        assertTrue(result.success(), "la compilation jointe doit réussir : " + result
+                + " — diagnostics : " + events.diagnostics.stream()
                 .map(jo.forge.engine.diag.Diagnostic::toLogLine).toList());
 
         // Le Java n'est JAMAIS émis par kotlinc : Devise.class vient d'ECJ, après.
-        Path classes = temporaire.resolve("build/kalc/classes");
+        Path classes = temporary.resolve("build/kalc/classes");
         assertTrue(Files.isRegularFile(classes.resolve("demo/Calculs.class"))
                         && Files.isRegularFile(classes.resolve("demo/Devise.class"))
                         && Files.isRegularFile(classes.resolve("demo/Principal.class")),
                 "les trois classes existent (Kotlin émise par kotlinc, Java par ECJ)");
 
-        String sortie = exécuterJava(classes, "demo.Principal");
-        assertTrue(sortie.contains("42\u20ac"),
-                "le Kotlin a bien résolu le Java du même module : " + sortie);
+        String exited = executeJava(classes, "demo.Principal");
+        assertTrue(exited.contains("42\u20ac"),
+                "le Kotlin a bien résolu le Java du même module : " + exited);
     }
 
     @Test
-    void maisonKotlinExpliciteDuComposantNeCassePasLaCompilation() throws Exception {
-        assumeTrue(KotlinCompiler.disponible(),
+    void homeKotlinExpliciteOfComponentNeCaseStepCompilation() throws Exception {
+        assumeTrue(KotlinCompiler.available(),
                 "kotlin-compiler-embeddable requis sur le classpath de test");
-        projetKotlin();
+        projectKotlin();
         // Le composant kotlin-compiler tel que l'installateur le pose sur
         // l'appareil : lib/kotlin-compiler.jar, à plat (convention réelle,
         // v0.2.12 — les composants applicatifs vont dans lib/, seuls les
         // outils par ABI vont dans components/ ; ici la copie du jar embarqué
         // du classpath de test, les arguments -kotlin-home et
         // -Xintellij-plugin-root sont les mêmes).
-        Path jarEmbarqué = KotlinCompiler.jarDeLaClasse(
+        Path jarEmbedded = KotlinCompiler.jarOfClazz(
                 "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler");
-        assertNotNull(jarEmbarqué,
+        assertNotNull(jarEmbedded,
                 "le jar du compilateur doit être localisable sur le classpath de test");
-        Path maison = temporaire.resolve("engines/0.2.11");
-        Files.createDirectories(maison.resolve("lib"));
-        Files.copy(jarEmbarqué,
-                maison.resolve("lib/kotlin-compiler.jar"));
+        Path home = temporary.resolve("engines/0.2.11");
+        Files.createDirectories(home.resolve("lib"));
+        Files.copy(jarEmbedded,
+                home.resolve("lib/kotlin-compiler.jar"));
         // Le jar posé doit être celui que le pipeline localise (sinon le test
         // ne teste rien : jarComposant retournerait null silencieusement).
-        assertEquals(maison.resolve("lib/kotlin-compiler.jar"),
-                KotlinCompiler.jarComposant(maison),
+        assertEquals(home.resolve("lib/kotlin-compiler.jar"),
+                KotlinCompiler.jarComponent(home),
                 "le pipeline doit localiser le jar à la convention d'installation");
 
-        ForgeModel modèle = ModelCodec.read(temporaire);
-        List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire,
-                false, "arm64-v8a", maison);
-        TaskGraph graphe = TaskGraph.of(tâches);
-        ProjectLayout disposition = new ProjectLayout(temporaire);
-        FingerprintStore magasin = new FingerprintStore(disposition.stateDir(),
-                temporaire, avertissement -> { });
-        TaskExecutor exécuteur = new TaskExecutor(graphe, new Enregistreur(),
-                new jo.forge.engine.tasks.CancellationFlag(), magasin, 2, temporaire);
-        assertTrue(exécuteur.execute().success(),
+        ForgeModel model = ModelCodec.read(temporary);
+        List<Task> tasks = JavaPipeline.tasksFor(model, temporary,
+                false, "arm64-v8a", home);
+        TaskGraph graph = TaskGraph.of(tasks);
+        ProjectLayout layout = new ProjectLayout(temporary);
+        FingerprintStore store = new FingerprintStore(layout.stateDir(),
+                temporary, warning -> { });
+        TaskExecutor executor = new TaskExecutor(graph, new Recorder(),
+                new jo.forge.engine.tasks.CancellationFlag(), store, 2, temporary);
+        assertTrue(executor.execute().success(),
                 "le build doit réussir avec la maison et la racine explicites");
-        assertTrue(Files.isRegularFile(temporaire.resolve("build/kalc/libs/kalc.jar")),
+        assertTrue(Files.isRegularFile(temporary.resolve("build/kalc/libs/kalc.jar")),
                 "le jar sort malgré les arguments supplémentaires");
     }
 
     @Test
-    void stdlibAbsenteEstDiteClairement() {
+    void stdlibAbsentIsStatedClearly() {
         // Le jar du moteur la porte → tout va bien.
-        assertNull(KotlinCompiler.problèmeStdlib(Path.of("kotlin-compiler.jar"),
+        assertNull(KotlinCompiler.problemStdlib(Path.of("kotlin-compiler.jar"),
                 List.of()));
         // Dépendance Maven du module au classpath → tout va bien (chemin appareil).
-        assertNull(KotlinCompiler.problèmeStdlib(null,
+        assertNull(KotlinCompiler.problemStdlib(null,
                 List.of(Path.of("cache/kotlin-stdlib-2.0.21.jar"))));
         // Nulle part (appareil, module sans dépendance) → message actionnable.
-        String message = KotlinCompiler.problèmeStdlib(null,
+        String message = KotlinCompiler.problemStdlib(null,
                 List.of(Path.of("components/platform-34/android.jar")));
         assertNotNull(message, "l'absence de stdlib doit être dite");
         assertTrue(message.contains("kotlin-stdlib"),
@@ -278,10 +278,10 @@ class KotlinPipelineTest {
     }
 
     @Test
-    void sondeComposeDansJarsEtRépertoires() throws Exception {
+    void probeComposedInJarsAndDirectories() throws Exception {
         // Un jar fixture portant l'annotation Composable : la sonde doit la voir
         // SANS ouvrir une vraie compilation.
-        Path jarRuntime = temporaire.resolve("runtime-stub.jar");
+        Path jarRuntime = temporary.resolve("runtime-stub.jar");
         try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
                 Files.newOutputStream(jarRuntime))) {
             zip.putNextEntry(new java.util.zip.ZipEntry(
@@ -289,82 +289,82 @@ class KotlinPipelineTest {
             zip.write(new byte[] {1, 2, 3});
             zip.closeEntry();
         }
-        Path classesRépertoire = temporaire.resolve("classes");
+        Path classesDirectory = temporary.resolve("classes");
         Files.createDirectories(
-                classesRépertoire.resolve("androidx/compose/runtime"));
-        Files.write(classesRépertoire
+                classesDirectory.resolve("androidx/compose/runtime"));
+        Files.write(classesDirectory
                 .resolve("androidx/compose/runtime/Composable.class"), new byte[] {1});
 
-        assertTrue(KotlinCompiler.moduleCompose(List.of(jarRuntime)),
+        assertTrue(KotlinCompiler.moduleComposed(List.of(jarRuntime)),
                 "un jar qui porte le runtime Compose active le plugin");
-        assertTrue(KotlinCompiler.moduleCompose(List.of(classesRépertoire)),
+        assertTrue(KotlinCompiler.moduleComposed(List.of(classesDirectory)),
                 "…comme un répertoire de classes");
-        assertTrue(!KotlinCompiler.moduleCompose(List.of()),
+        assertTrue(!KotlinCompiler.moduleComposed(List.of()),
                 "sans runtime Compose, pas de plugin");
 
-        Path jarInnocent = temporaire.resolve("innocent.jar");
+        Path jarInnocent = temporary.resolve("innocent.jar");
         try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
                 Files.newOutputStream(jarInnocent))) {
             zip.putNextEntry(new java.util.zip.ZipEntry("demo/Autre.class"));
             zip.write(new byte[] {1});
             zip.closeEntry();
         }
-        assertTrue(!KotlinCompiler.moduleCompose(List.of(jarInnocent)),
+        assertTrue(!KotlinCompiler.moduleComposed(List.of(jarInnocent)),
                 "un jar sans runtime Compose n'active rien");
     }
 
     @Test
-    void pluginComposeAppliquéSignaleLesAppelsInterdits() throws Exception {
+    void pluginComposedAppliedSignalsCallsInterdits() throws Exception {
         // Le plugin vient du classpath de TEST (kotlin-compose-compiler-plugin-
         // embeddable, version du compilateur embarqué) — comme le compilateur.
-        assumeTrue(KotlinCompiler.disponible(),
+        assumeTrue(KotlinCompiler.available(),
                 "kotlin-compiler-embeddable requis sur le classpath de test");
-        assumeTrue(KotlinCompiler.jarComposePlugin(null) != null,
+        assumeTrue(KotlinCompiler.jarComposedPlugin(null) != null,
                 "kotlin-compose-compiler-plugin-embeddable requis sur le classpath "
                         + "de test");
 
         // 1. Runtime Compose STUB : la seule annotation @Composable suffit au
         //    frontal du plugin pour refuser un appel hors contexte composable —
         //    le motif du test d'erreur de plugin du moteur de référence.
-        Path stubClasses = temporaire.resolve("stub-classes");
-        Path stubSource = temporaire.resolve("Composable.kt");
+        Path stubClasses = temporary.resolve("stub-classes");
+        Path stubSource = temporary.resolve("Composable.kt");
         Files.writeString(stubSource, """
                 package androidx.compose.runtime
 
                 annotation class Composable
                 """);
-        jo.forge.engine.diag.DiagnosticSink puitsStub =
+        jo.forge.engine.diag.DiagnosticSink sinkStub =
                 diagnostic -> { };
         assertTrue(KotlinCompiler.compiler(List.of(stubSource), List.of(), List.of(),
-                        List.of(), null, List.of(), stubClasses, 17, puitsStub).success(),
+                        List.of(), null, List.of(), stubClasses, 17, sinkStub).success(),
                 "le stub d'annotation compile sans le plugin");
-        Path jarStub = temporaire.resolve("runtime-stub.jar");
+        Path jarStub = temporary.resolve("runtime-stub.jar");
         try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
                 Files.newOutputStream(jarStub));
-             var parcours = Files.walk(stubClasses)) {
-            for (Path classe : parcours.filter(Files::isRegularFile).toList()) {
+             var walk = Files.walk(stubClasses)) {
+            for (Path clazz : walk.filter(Files::isRegularFile).toList()) {
                 zip.putNextEntry(new java.util.zip.ZipEntry(
-                        stubClasses.relativize(classe).toString()));
-                zip.write(Files.readAllBytes(classe));
+                        stubClasses.relativize(clazz).toString()));
+                zip.write(Files.readAllBytes(clazz));
                 zip.closeEntry();
             }
         }
 
         // 2. Publication du stub sur un dépôt local : la résolution Maven le met
         //    au classpath de compilation, la sonde voit le runtime.
-        try (jo.forge.engine.testutil.DépôtLocal dépôt =
-                     jo.forge.engine.testutil.DépôtLocal.démarrer()) {
+        try (jo.forge.engine.testutil.LocalRepository repository =
+                     jo.forge.engine.testutil.LocalRepository.start()) {
             jo.forge.engine.deps.Coordinate stub =
                     new jo.forge.engine.deps.Coordinate(
                             "androidx.compose.runtime", "runtime-stub", "1.0");
-            dépôt.publierPom(stub, """
+            repository.publishPom(stub, """
                     <project><groupId>androidx.compose.runtime</groupId>
                     <artifactId>runtime-stub</artifactId><version>1.0</version>
                     </project>
                     """);
-            dépôt.publierJar(stub, Files.readAllBytes(jarStub));
+            repository.publishJar(stub, Files.readAllBytes(jarStub));
 
-            Projets.fichier(temporaire, "forge.json", """
+            Projects.file(temporary, "forge.json", """
                     { "modelVersion": 1,
                       "repositories": [ "%s" ],
                       "modules": [
@@ -372,8 +372,8 @@ class KotlinPipelineTest {
                           "dependencies": [
                             { "maven": "androidx.compose.runtime:runtime-stub:1.0" } ] }
                       ] }
-                    """.formatted(dépôt.url()));
-            Projets.fichier(temporaire, "kalc/src/main/kotlin/demo/Appel.kt", """
+                    """.formatted(repository.url()));
+            Projects.file(temporary, "kalc/src/main/kotlin/demo/Appel.kt", """
                     package demo
 
                     import androidx.compose.runtime.Composable
@@ -386,17 +386,17 @@ class KotlinPipelineTest {
                     }
                     """);
 
-            Enregistreur événements = new Enregistreur();
-            TaskExecutor.BuildResult résultat = exécuter(événements);
-            assertTrue(!résultat.success(),
+            Recorder events = new Recorder();
+            TaskExecutor.BuildResult result = execute(events);
+            assertTrue(!result.success(),
                     "un appel de composable hors contexte composable est un échec "
-                            + "de build : " + résultat);
-            assertTrue(événements.diagnostics.stream().anyMatch(diagnostic ->
+                            + "de build : " + result);
+            assertTrue(events.diagnostics.stream().anyMatch(diagnostic ->
                             diagnostic.tool().equals(KotlinCompiler.TOOL)
                                     && diagnostic.message() != null
                                     && diagnostic.message().contains("omposable")),
                     "le diagnostic vient du PLUGIN Compose (il nomme Composable), "
-                            + "reçus : " + événements.diagnostics.stream()
+                            + "reçus : " + events.diagnostics.stream()
                             .map(jo.forge.engine.diag.Diagnostic::toLogLine).toList());
         }
     }
@@ -404,22 +404,22 @@ class KotlinPipelineTest {
     // ---- Harnais -----------------------------------------------------------
 
     /** Projet d'un module Kotlin, sources Kotlin ET Java (le Java appelle le Kotlin). */
-    private void projetKotlin() throws IOException {
-        Projets.fichier(temporaire, "forge.json", """
+    private void projectKotlin() throws IOException {
+        Projects.file(temporary, "forge.json", """
                 { "modelVersion": 1,
                   "repositories": [],
                   "modules": [
                     { "name": "kalc", "type": "java-library", "language": "kotlin" }
                   ] }
                 """);
-        Projets.fichier(temporaire, "kalc/src/main/kotlin/demo/Calculs.kt", """
+        Projects.file(temporary, "kalc/src/main/kotlin/demo/Calculs.kt", """
                 package demo
 
                 object Calculs {
                     fun doubler(x: Int): Int = x * 2
                 }
                 """);
-        Projets.fichier(temporaire, "kalc/src/main/java/demo/Principal.java", """
+        Projects.file(temporary, "kalc/src/main/java/demo/Principal.java", """
                 package demo;
 
                 public final class Principal {
@@ -431,16 +431,16 @@ class KotlinPipelineTest {
     }
 
     /** Exécute un build complet avec empreintes persistantes (harnais du pipeline Java). */
-    private TaskExecutor.BuildResult exécuter(Enregistreur événements) throws IOException {
-        ForgeModel modèle = ModelCodec.read(temporaire);
-        List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire);
-        TaskGraph graphe = TaskGraph.of(tâches);
-        ProjectLayout disposition = new ProjectLayout(temporaire);
-        FingerprintStore magasin = new FingerprintStore(disposition.stateDir(),
-                temporaire, avertissement -> { });
-        TaskExecutor exécuteur = new TaskExecutor(graphe, événements,
-                new jo.forge.engine.tasks.CancellationFlag(), magasin, 2, temporaire);
-        return exécuteur.execute();
+    private TaskExecutor.BuildResult execute(Recorder events) throws IOException {
+        ForgeModel model = ModelCodec.read(temporary);
+        List<Task> tasks = JavaPipeline.tasksFor(model, temporary);
+        TaskGraph graph = TaskGraph.of(tasks);
+        ProjectLayout layout = new ProjectLayout(temporary);
+        FingerprintStore store = new FingerprintStore(layout.stateDir(),
+                temporary, warning -> { });
+        TaskExecutor executor = new TaskExecutor(graph, events,
+                new jo.forge.engine.tasks.CancellationFlag(), store, 2, temporary);
+        return executor.execute();
     }
 
     /**
@@ -449,39 +449,39 @@ class KotlinPipelineTest {
      * trouvés sur le classpath de test (l'exécution Kotlin exige la stdlib —
      * à l'usage réel, elle vient du résolveur Maven du module).
      */
-    private static String exécuterJava(Path classes, String classePrincipale)
+    private static String executeJava(Path classes, String clazzMain)
             throws IOException, InterruptedException {
-        String exécutable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String executable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         StringBuilder classpath = new StringBuilder(classes.toString());
-        for (String entrée : System.getProperty("java.class.path")
+        for (String entered : System.getProperty("java.class.path")
                 .split(java.io.File.pathSeparator)) {
-            String nom = Path.of(entrée).getFileName().toString();
-            if (nom.startsWith("kotlin-compiler-embeddable-")
-                    || nom.startsWith("kotlin-stdlib-")) {
-                classpath.append(java.io.File.pathSeparator).append(entrée);
+            String name = Path.of(entered).getFileName().toString();
+            if (name.startsWith("kotlin-compiler-embeddable-")
+                    || name.startsWith("kotlin-stdlib-")) {
+                classpath.append(java.io.File.pathSeparator).append(entered);
             }
         }
-        Process processus = new ProcessBuilder(exécutable, "-cp", classpath.toString(),
-                classePrincipale).redirectErrorStream(true).start();
-        String sortie = new String(processus.getInputStream().readAllBytes(),
+        Process process = new ProcessBuilder(executable, "-cp", classpath.toString(),
+                clazzMain).redirectErrorStream(true).start();
+        String exited = new String(process.getInputStream().readAllBytes(),
                 java.nio.charset.StandardCharsets.UTF_8);
-        if (!processus.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)) {
-            processus.destroyForcibly();
-            fail("l'exécution de " + classePrincipale + " a dépassé le délai");
+        if (!process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            fail("l'exécution de " + clazzMain + " a dépassé le délai");
         }
-        return sortie;
+        return exited;
     }
 
     /** Enregistreur d'événements (harnais du pipeline Java) — mémorise l'échec,
      * sans quoi l'exécuteur croit le build réussi (les tâches bloquées comptent
      * comme terminées et SONT des terminaisons légitimes). */
-    private static final class Enregistreur implements TaskExecutor.BuildEvents {
+    private static final class Recorder implements TaskExecutor.BuildEvents {
 
-        final Map<jo.forge.api.BuildEvent.TaskState, List<String>> états =
+        final Map<jo.forge.api.BuildEvent.TaskState, List<String>> states =
                 new java.util.concurrent.ConcurrentHashMap<>();
         final List<jo.forge.engine.diag.Diagnostic> diagnostics =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
-        private final java.util.concurrent.atomic.AtomicReference<String> premierÉchec =
+        private final java.util.concurrent.atomic.AtomicReference<String> firstFailure =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
         @Override
@@ -491,7 +491,7 @@ class KotlinPipelineTest {
 
         @Override
         public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
-            états.computeIfAbsent(event.state(),
+            states.computeIfAbsent(event.state(),
                             k -> new java.util.concurrent.CopyOnWriteArrayList<>())
                     .add(event.taskName());
         }
@@ -514,13 +514,13 @@ class KotlinPipelineTest {
         }
 
         @Override
-        public String dernierEchec() {
-            return premierÉchec.get();
+        public String lastFailure() {
+            return firstFailure.get();
         }
 
         @Override
-        public void tacheEchouee(String taskName) {
-            premierÉchec.compareAndSet(null, taskName);
+        public void taskFailed(String taskName) {
+            firstFailure.compareAndSet(null, taskName);
         }
     }
 }

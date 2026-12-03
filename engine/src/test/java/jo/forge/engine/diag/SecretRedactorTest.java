@@ -22,7 +22,7 @@ class SecretRedactorTest {
      * et les fuites partielles du constat L-1 deviennent visibles).
      */
     @Test
-    void rédigeExactementSelonLaTable() {
+    void writesExactlyAccordingTable() {
         Map<String, String> table = new LinkedHashMap<>();
         // Affectations étiquetées : séparateur conservé, valeur intégrale.
         table.put("password=hunter2", "password=[rédigé]");
@@ -56,9 +56,9 @@ class SecretRedactorTest {
         // Longue valeur sans séparateur (famille valeur-longue).
         table.put("secret abcdefghijklmnopqrstuvwx",
                 "secret [rédigé]");
-        for (Map.Entry<String, String> entrée : table.entrySet()) {
-            assertEquals(entrée.getValue(), SecretRedactor.rédiger(entrée.getKey()),
-                    "entrée : " + entrée.getKey());
+        for (Map.Entry<String, String> entered : table.entrySet()) {
+            assertEquals(entered.getValue(), SecretRedactor.write(entered.getKey()),
+                    "entrée : " + entered.getKey());
         }
     }
 
@@ -68,40 +68,40 @@ class SecretRedactorTest {
      * laissait passer storePassword / keyPassword / les identifiants d'URL).
      */
     @Test
-    void aucunFragmentDeLaValeurNEstRévélé() {
-        String[][] cas = {
+    void noneFragmentOfValueNIsRevealed() {
+        String[][] cases = {
                 {"password=hunter2", "hunter2", "hunte"},
                 {"Authorization: Bearer abcdef123456", "abcdef123456", "abcdef123"},
                 {"token: tok_abcdefghijklmnopqrstuvwxyz0123", "tok_abcdefghij", "tok_"},
                 {"https://user:s3cr3t@repo.example.com/maven2", "user:s3cr3t", "s3cr3t"},
                 {"storePassword=monMotDePasse", "monMotDePasse", "onMotDePass"},
         };
-        for (String[] casse : cas) {
-            String rédigé = SecretRedactor.rédiger(casse[0]);
-            for (int i = 1; i < casse.length; i++) {
-                assertFalse(rédigé.contains(casse[i]),
-                        "fragment révélé dans « " + rédigé + " »");
+        for (String[] row : cases) {
+            String written = SecretRedactor.write(row[0]);
+            for (int i = 1; i < row.length; i++) {
+                assertFalse(written.contains(row[i]),
+                        "fragment révélé dans « " + written + " »");
             }
-            assertTrue(rédigé.contains(SecretRedactor.MARQUE),
-                    "la marque doit figurer : " + rédigé);
+            assertTrue(written.contains(SecretRedactor.BRAND),
+                    "la marque doit figurer : " + written);
         }
     }
 
     @Test
-    void famillesDocumentées() {
+    void familiesDocumented() {
         assertEquals(java.util.List.of("affectation", "porteur", "valeur-longue",
-                "url-identifiants"), SecretRedactor.familles());
+                "url-identifiants"), SecretRedactor.families());
     }
 
     @Test
-    void préserveLesMessagesSains() {
+    void preservesMessagesHealthy() {
         for (String message : new String[]{
                 "compilation de 12 fichiers vers build/app/classes",
                 "BUILD SUCCESSFUL, 0 errors",
                 "> Tâche app:compileJava — À JOUR",
                 "résolution depuis https://repo.maven.apache.org/maven2 (aucun identifiant)",
                 "minSdk 28, targetSdk 34, versionCode 2"}) {
-            assertEquals(message, SecretRedactor.rédiger(message),
+            assertEquals(message, SecretRedactor.write(message),
                     "un message sans secret passe inchangé : " + message);
         }
     }

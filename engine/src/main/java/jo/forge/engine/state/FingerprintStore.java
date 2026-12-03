@@ -65,23 +65,23 @@ public final class FingerprintStore implements UpToDateOracle {
 
     @Override
     public boolean isUpToDate(Task task) {
-        Path enregistrement = fichierDe(task.name());
-        if (!Files.exists(enregistrement)) {
+        Path rec = fileOf(task.name());
+        if (!Files.exists(rec)) {
             return false;
         }
-        Enregistrement lu = lire(enregistrement, task.name());
-        if (lu == null) {
+        Enregistrement read = read(rec, task.name());
+        if (read == null) {
             return false; // Corrompu : périmé par sécurité.
         }
-        String actuelle;
+        String current;
         try {
-            actuelle = TaskFingerprints.compute(task.io(), projectRoot);
-        } catch (IllegalStateException illisible) {
+            current = TaskFingerprints.compute(task.io(), projectRoot);
+        } catch (IllegalStateException unreadable) {
             warnings.warn("Entrée illisible pour " + task.name() + " : "
-                    + illisible.getMessage() + " — la tâche sera ré-exécutée");
+                    + unreadable.getMessage() + " — la tâche sera ré-exécutée");
             return false;
         }
-        if (!lu.fingerprint.equals(actuelle)) {
+        if (!read.fingerprint.equals(current)) {
             return false;
         }
         if (!TaskFingerprints.outputsExist(task.io(), projectRoot)) {
@@ -97,26 +97,26 @@ public final class FingerprintStore implements UpToDateOracle {
         String fingerprint;
         try {
             fingerprint = TaskFingerprints.compute(task.io(), projectRoot);
-        } catch (IllegalStateException illisible) {
+        } catch (IllegalStateException unreadable) {
             // Le succès est enregistré sans empreinte exploitable : prochain passage
             // ré-exécuté (sûr, jamais faux up-to-date).
             warnings.warn("Empreinte impossible pour " + task.name() + " : "
-                    + illisible.getMessage());
+                    + unreadable.getMessage());
             return;
         }
-        List<String> sorties = new ArrayList<>();
-        task.io().outputPaths().forEach(sortie ->
-                sorties.add(sortie.toString().replace('\\', '/')));
-        ecrire(fichierDe(task.name()), new Enregistrement(fingerprint, sorties));
+        List<String> outputs = new ArrayList<>();
+        task.io().outputPaths().forEach(exited ->
+                outputs.add(exited.toString().replace('\\', '/')));
+        write(fileOf(task.name()), new Enregistrement(fingerprint, outputs));
     }
 
     /**
      * Chemin d'enregistrement d'une tâche : encodage injectif du nom (hexadécimal),
      * deux noms distincts ne partagent jamais leur fichier (constat C-3).
      */
-    private Path fichierDe(String nomTache) {
+    private Path fileOf(String nameTask) {
         StringBuilder hex = new StringBuilder();
-        for (byte octet : nomTache.getBytes(StandardCharsets.UTF_8)) {
+        for (byte octet : nameTask.getBytes(StandardCharsets.UTF_8)) {
             hex.append(String.format("%02x", octet));
         }
         return tasksDir.resolve(hex + ".state");
@@ -125,42 +125,42 @@ public final class FingerprintStore implements UpToDateOracle {
     /**
      * Lit un enregistrement ; {@code null} si corrompu (avec avertissement).
      */
-    private Enregistrement lire(Path fichier, String nomTache) {
+    private Enregistrement read(Path file, String nameTask) {
         try {
-            byte[] contenu = Files.readAllBytes(fichier);
+            byte[] contenu = Files.readAllBytes(file);
             DataInputStream in = new DataInputStream(
                     new ByteArrayInputStream(contenu));
             if (in.readInt() != MAGIC) {
-                warnings.warn("Enregistrement de " + nomTache
+                warnings.warn("Enregistrement de " + nameTask
                         + " corrompu (magie invalide) — ré-exécution");
                 return null;
             }
             if (in.readInt() != FORMAT_VERSION) {
-                warnings.warn("Enregistrement de " + nomTache
+                warnings.warn("Enregistrement de " + nameTask
                         + " d'un format inconnu — ré-exécution");
                 return null;
             }
-            int longueur = in.readInt();
-            if (longueur < 0 || longueur > contenu.length) {
-                warnings.warn("Enregistrement de " + nomTache
+            int length = in.readInt();
+            if (length < 0 || length > contenu.length) {
+                warnings.warn("Enregistrement de " + nameTask
                         + " corrompu (longueur invalide) — ré-exécution");
                 return null;
             }
-            byte[] charge = new byte[longueur];
-            in.readFully(charge);
-            String somme = hex(digest(charge));
-            String attendu = in.readUTF();
-            if (!somme.equals(attendu)) {
-                warnings.warn("Enregistrement de " + nomTache
+            byte[] load = new byte[length];
+            in.readFully(load);
+            String sum = hex(digest(load));
+            String expected = in.readUTF();
+            if (!sum.equals(expected)) {
+                warnings.warn("Enregistrement de " + nameTask
                         + " corrompu (somme invalide) — ré-exécution");
                 return null;
             }
-            DataInputStream chargeIn = new DataInputStream(
-                    new ByteArrayInputStream(charge));
-            return new Enregistrement(chargeIn.readUTF(), lireListe(chargeIn));
-        } catch (IOException | RuntimeException echec) {
-            warnings.warn("Enregistrement de " + nomTache + " illisible ("
-                    + echec.getClass().getSimpleName() + ") — ré-exécution");
+            DataInputStream loadIn = new DataInputStream(
+                    new ByteArrayInputStream(load));
+            return new Enregistrement(loadIn.readUTF(), readList(loadIn));
+        } catch (IOException | RuntimeException failure) {
+            warnings.warn("Enregistrement de " + nameTask + " illisible ("
+                    + failure.getClass().getSimpleName() + ") — ré-exécution");
             return null;
         }
     }
@@ -169,65 +169,65 @@ public final class FingerprintStore implements UpToDateOracle {
      * Écrit un enregistrement atomiquement : sérialisation, somme, temporaire voisin,
      * renommage.
      */
-    private void ecrire(Path fichier, Enregistrement enregistrement) {
+    private void write(Path file, Enregistrement rec) {
         try {
-            ByteArrayOutputStream charge = new ByteArrayOutputStream();
-            DataOutputStream chargeOut = new DataOutputStream(charge);
-            chargeOut.writeUTF(enregistrement.fingerprint);
-            chargeOut.writeInt(enregistrement.outputs.size());
-            for (String sortie : enregistrement.outputs) {
-                chargeOut.writeUTF(sortie);
+            ByteArrayOutputStream load = new ByteArrayOutputStream();
+            DataOutputStream loadOut = new DataOutputStream(load);
+            loadOut.writeUTF(rec.fingerprint);
+            loadOut.writeInt(rec.outputs.size());
+            for (String exited : rec.outputs) {
+                loadOut.writeUTF(exited);
             }
-            byte[] octets = charge.toByteArray();
+            byte[] bytes = load.toByteArray();
 
             Files.createDirectories(tasksDir);
-            ByteArrayOutputStream complet = new ByteArrayOutputStream();
-            DataOutputStream out = new DataOutputStream(complet);
+            ByteArrayOutputStream complete = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(complete);
             out.writeInt(MAGIC);
             out.writeInt(FORMAT_VERSION);
-            out.writeInt(octets.length);
-            out.write(octets);
-            out.writeUTF(hex(digest(octets)));
+            out.writeInt(bytes.length);
+            out.write(bytes);
+            out.writeUTF(hex(digest(bytes)));
 
-            Path temporaire = fichier.resolveSibling(
-                    fichier.getFileName() + ".tmp-" + Long.toHexString(System.nanoTime()));
-            Files.write(temporaire, complet.toByteArray());
-            Files.move(temporaire, fichier,
+            Path temporary = file.resolveSibling(
+                    file.getFileName() + ".tmp-" + Long.toHexString(System.nanoTime()));
+            Files.write(temporary, complete.toByteArray());
+            Files.move(temporary, file,
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException echec) {
+        } catch (IOException failure) {
             warnings.warn("Écriture de l'état de tâche impossible ("
-                    + echec.getMessage() + ") — le prochain build ré-exécutera");
+                    + failure.getMessage() + ") — le prochain build ré-exécutera");
         }
     }
 
-    private static List<String> lireListe(DataInputStream in) throws IOException {
-        int taille = in.readInt();
-        if (taille < 0 || taille > 100_000) {
-            throw new IOException("taille de liste invalide : " + taille);
+    private static List<String> readList(DataInputStream in) throws IOException {
+        int size = in.readInt();
+        if (size < 0 || size > 100000) {
+            throw new IOException("taille de liste invalide : " + size);
         }
-        List<String> valeurs = new ArrayList<>(taille);
-        for (int i = 0; i < taille; i++) {
-            valeurs.add(in.readUTF());
+        List<String> values = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            values.add(in.readUTF());
         }
-        return valeurs;
+        return values;
     }
 
-    private static byte[] digest(byte[] octets) {
+    private static byte[] digest(byte[] bytes) {
         try {
-            return java.security.MessageDigest.getInstance("SHA-256").digest(octets);
+            return java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 absent", impossible);
         }
     }
 
-    private static String hex(byte[] octets) {
-        StringBuilder texte = new StringBuilder(octets.length * 2);
-        for (byte octet : octets) {
-            texte.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            texte.append(Character.forDigit(octet & 0xF, 16));
+    private static String hex(byte[] bytes) {
+        StringBuilder text = new StringBuilder(bytes.length * 2);
+        for (byte octet : bytes) {
+            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
+            text.append(Character.forDigit(octet & 0xF, 16));
         }
-        return texte.toString();
+        return text.toString();
     }
 
     /** Enregistrement sérialisé d'un passage réussi. */

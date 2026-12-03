@@ -4,7 +4,7 @@ import jo.forge.setup.download.InstallCancelledException;
 import jo.forge.setup.download.InstallException;
 import jo.forge.setup.manifest.ComponentManifest;
 import jo.forge.setup.manifest.EngineManifest;
-import jo.forge.setup.manifest.EmpreinteContenu;
+import jo.forge.setup.manifest.ContentFingerprint;
 import jo.forge.setup.manifest.ManifestVerifier;
 import jo.forge.setup.util.Files2;
 
@@ -48,7 +48,7 @@ public final class EngineInstaller {
     private final ForgeHome home;
     private final ComponentSource source;
     private final ArchiveExtractor extractor;
-    private final CacheComposants cache;
+    private final ComponentsCache cache;
 
     /**
      * Crée l'installateur.
@@ -61,7 +61,7 @@ public final class EngineInstaller {
         this.home = home;
         this.source = source;
         this.extractor = extractor;
-        this.cache = new CacheComposants(home.cacheComposants());
+        this.cache = new ComponentsCache(home.cacheComponents());
     }
 
     /**
@@ -71,15 +71,15 @@ public final class EngineInstaller {
      * @param octetsÉvités    octets réseau économisés (composants réutilisés du cache).
      * @param composantsRéutilisés identifiants des composants servis par le cache.
      */
-    public record RésultatInstallation(InstalledState état, long octetsÉvités,
-                                       List<String> composantsRéutilisés) {
+    public record ResultInstallation(InstalledState state, long bytesAvoided,
+                                       List<String> componentsReused) {
 
         /**
          * Valide le résultat.
          */
-        public RésultatInstallation {
-            composantsRéutilisés = composantsRéutilisés == null
-                    ? List.of() : List.copyOf(composantsRéutilisés);
+        public ResultInstallation {
+            componentsReused = componentsReused == null
+                    ? List.of() : List.copyOf(componentsReused);
         }
     }
 
@@ -106,77 +106,77 @@ public final class EngineInstaller {
      *
      * @return {@code true} si un moteur a été rétabli depuis sa mise à l'écart.
      */
-    public boolean rétablirSiInterrompue() {
-        boolean rétabli = false;
-        InstalledState etat = currentState();
-        if (etat != null) {
-            Path destination = home.engineDir(etat.engineVersion());
+    public boolean restoreIfInterrupted() {
+        boolean restored = false;
+        InstalledState state = currentState();
+        if (state != null) {
+            Path destination = home.engineDir(state.engineVersion());
             if (!Files.exists(destination)) {
-                Path remplaçant = plusRécent(home.engines(), ".old-");
-                if (remplaçant != null) {
+                Path replacement = plusRecent(home.engines(), ".old-");
+                if (replacement != null) {
                     try {
                         Files.createDirectories(home.engines());
-                        Files.move(remplaçant, destination);
+                        Files.move(replacement, destination);
                         destination.toFile().setWritable(false, false);
-                        rétabli = true;
-                    } catch (IOException irrécupérable) {
+                        restored = true;
+                    } catch (IOException unrecoverable) {
                         // Le moteur reste absent : l'utilisateur sera guidé par le
                         // bouton Réparer — les orphelins partent ci-dessous.
                     }
                 }
             }
         }
-        purgerInterrompus(".staging-");
-        purgerInterrompus(".old-");
-        return rétabli;
+        purgeInterrupted(".staging-");
+        purgeInterrupted(".old-");
+        return restored;
     }
 
     /**
      * Le répertoire caché le plus récent du préfixe donné dans engines/, ou null.
      */
-    private Path plusRécent(Path engines, String préfixe) {
-        Path trouvé = null;
-        try (var candidats = Files.list(engines)) {
-            for (Path candidat : (Iterable<Path>) candidats::iterator) {
-                if (!candidat.getFileName().toString().startsWith(préfixe)) {
+    private Path plusRecent(Path engines, String prefix) {
+        Path found = null;
+        try (var candidates = Files.list(engines)) {
+            for (Path candidate : (Iterable<Path>) candidates::iterator) {
+                if (!candidate.getFileName().toString().startsWith(prefix)) {
                     continue;
                 }
-                if (trouvé == null) {
-                    trouvé = candidat;
+                if (found == null) {
+                    found = candidate;
                 } else {
                     try {
-                        if (Files.getLastModifiedTime(candidat)
-                                .compareTo(Files.getLastModifiedTime(trouvé)) > 0) {
-                            trouvé = candidat;
+                        if (Files.getLastModifiedTime(candidate)
+                                .compareTo(Files.getLastModifiedTime(found)) > 0) {
+                            found = candidate;
                         }
-                    } catch (IOException illisible) {
+                    } catch (IOException unreadable) {
                         // Garde l'ordre de parcours.
                     }
                 }
             }
-        } catch (IOException pasDeRépertoire) {
+        } catch (IOException stepOfDirectory) {
             // engines/ absent : rien à nettoyer.
         }
-        return trouvé;
+        return found;
     }
 
     /**
      * Supprime les répertoires cachés du préfixe donné (préparations et mises à
      * l'écart orphelines d'une installation morte avant le basculement d'état).
      */
-    private void purgerInterrompus(String préfixe) {
+    private void purgeInterrupted(String prefix) {
         Path engines = home.engines();
         if (!Files.isDirectory(engines)) {
             return;
         }
-        try (var candidats = Files.list(engines)) {
-            for (Path candidat : (Iterable<Path>) candidats::iterator) {
-                if (candidat.getFileName().toString().startsWith(préfixe)) {
-                    retablirEcriture(candidat);
-                    Files2.supprimerRecursivement(candidat);
+        try (var candidates = Files.list(engines)) {
+            for (Path candidate : (Iterable<Path>) candidates::iterator) {
+                if (candidate.getFileName().toString().startsWith(prefix)) {
+                    restoreWriting(candidate);
+                    Files2.removeRecursivement(candidate);
                 }
             }
-        } catch (IOException ignoré) {
+        } catch (IOException ignored) {
             // Le démarrage ne doit jamais échouer pour un nettoyage.
         }
     }
@@ -188,8 +188,8 @@ public final class EngineInstaller {
      * @param composant composant du manifeste chargé.
      * @return {@code true} si l'installation le servira depuis le cache.
      */
-    public boolean composantEnCache(ComponentManifest composant) {
-        return cache.entréeSaine(composant) != null;
+    public boolean componentInCache(ComponentManifest component) {
+        return cache.enteredSaine(component) != null;
     }
 
     /**
@@ -197,8 +197,8 @@ public final class EngineInstaller {
      *
      * @return la taille en octets (0 si vide).
      */
-    public long tailleCache() {
-        return cache.taille();
+    public long sizeCache() {
+        return cache.size();
     }
 
     /**
@@ -208,8 +208,8 @@ public final class EngineInstaller {
      *
      * @return {@code true} si le cache a été supprimé (ou n'existait pas).
      */
-    public boolean purgerCache() {
-        return cache.purger();
+    public boolean purgeCache() {
+        return cache.purge();
     }
 
     /**
@@ -230,60 +230,60 @@ public final class EngineInstaller {
      * @throws InstallException          en cas d'erreur de téléchargement, de vérification
      *                                   ou d'installation.
      */
-    public RésultatInstallation install(EngineManifest manifest, String abi,
+    public ResultInstallation install(EngineManifest manifest, String abi,
                                   jo.forge.setup.download.Downloader.ProgressListener progress,
                                   jo.forge.setup.download.CancellationToken cancel) {
-        List<ComponentManifest> ordonnes = ordonner(manifest, manifest.forAbi(abi));
-        InstalledState precedent = currentState();
+        List<ComponentManifest> ordered = order(manifest, manifest.forAbi(abi));
+        InstalledState previous = currentState();
 
         // Amorçage : sauver dans le cache les composants du moteur en place dont le
         // contenu correspond à ce que le nouveau manifeste réclame — AVANT que
         // l'ancien moteur ne soit supprimé (économie dès la première mise à jour
         // à empreintes, ex. v0.2.8 → v0.2.9).
-        amorcerCache(ordonnes, precedent);
+        bootstrapCache(ordered, previous);
 
         Path staging = home.engines().resolve(".staging-" + UUID.randomUUID());
         try {
             Files.createDirectories(home.engines());
             Files.createDirectories(staging);
 
-            List<InstalledState.InstalledComponent> installes = new ArrayList<>();
-            List<String> réutilisés = new ArrayList<>();
-            long octetsÉvités = 0;
-            java.util.Set<String> fichiersDejaVus = new java.util.HashSet<>();
-            for (ComponentManifest composant : ordonnes) {
+            List<InstalledState.InstalledComponent> installed = new ArrayList<>();
+            List<String> reused = new ArrayList<>();
+            long bytesAvoided = 0;
+            java.util.Set<String> filesAlreadySeen = new java.util.HashSet<>();
+            for (ComponentManifest component : ordered) {
                 cancel.check();
-                Map<String, String> fichiers;
-                CacheComposants.Entrée entrée = cache.entréeSaine(composant);
-                if (entrée != null
-                        && cache.lierDans(composant.empreinte(), staging,
-                        entrée.fichiers())) {
+                Map<String, String> files;
+                ComponentsCache.Entered entered = cache.enteredSaine(component);
+                if (entered != null
+                        && cache.linkIn(component.fingerprint(), staging,
+                        entered.files())) {
                     // Réutilisé : aucun octet réseau, sommes déjà vérifiées.
-                    fichiers = entrée.fichiers();
-                    réutilisés.add(composant.id());
-                    octetsÉvités += composant.size();
+                    files = entered.files();
+                    reused.add(component.id());
+                    bytesAvoided += component.size();
                 } else {
-                    Path archive = source.fetch(composant, progress, cancel);
-                    vérifierEmpreinte(composant, archive);
+                    Path archive = source.fetch(component, progress, cancel);
+                    verifyFingerprint(component, archive);
                     extractor.extract(archive, staging);
                     // Seuls les fichiers NOUVEAUX appartiennent à ce composant (un composant
                     // suivant ne doit pas hériter des fichiers du précédent).
-                    fichiers = nouveauxFichiers(staging, fichiersDejaVus);
+                    files = newFiles(staging, filesAlreadySeen);
                     // Le composant rejoint le cache pour les prochaines installations
                     // (best effort — jamais au prix de l'installation).
-                    cache.peupler(composant, staging, fichiers);
+                    cache.peupler(component, staging, files);
                 }
-                fichiersDejaVus.addAll(fichiers.keySet());
-                installes.add(new InstalledState.InstalledComponent(composant.id(),
-                        composant.version(), fichiers));
+                filesAlreadySeen.addAll(files.keySet());
+                installed.add(new InstalledState.InstalledComponent(component.id(),
+                        component.version(), files));
             }
 
             // Lecture seule sur le CONTENU (pas la racine : le renommage d'un
             // répertoire exige le droit d'écriture sur lui-même sous Linux).
-            poserLectureSeule(staging);
+            placeReadSingle(staging);
 
             Path destination = home.engineDir(manifest.engineVersion());
-            Path remplaçant = null;
+            Path replacement = null;
             if (Files.exists(destination)) {
                 // Constat M-1 : l'ancien moteur n'est plus DÉTRUIT avant l'arrivée du
                 // nouveau — un processus tué, un stockage plein ou un renommage
@@ -292,49 +292,49 @@ public final class EngineInstaller {
                 // arrière. Il est mis à l'écart sous .old-<uuid> (la Javadoc de la
                 // classe redevient vraie pour la RÉINSTALLATION, pas seulement la
                 // mise à jour) et rétabli si le nouveau n'arrive pas.
-                remplaçant = home.engines().resolve(".old-" + UUID.randomUUID());
-                retablirEcriture(destination);
-                Files.move(destination, remplaçant);
+                replacement = home.engines().resolve(".old-" + UUID.randomUUID());
+                restoreWriting(destination);
+                Files.move(destination, replacement);
             }
             try {
                 Files.move(staging, destination);
-            } catch (IOException echecMove) {
-                if (remplaçant != null && !Files.exists(destination)) {
+            } catch (IOException failureMove) {
+                if (replacement != null && !Files.exists(destination)) {
                     // Retour arrière : l'ancien moteur reprend sa place — jamais de
                     // trou entre les deux.
-                    Files.move(remplaçant, destination);
+                    Files.move(replacement, destination);
                     destination.toFile().setWritable(false, false);
                 }
-                throw echecMove;
+                throw failureMove;
             }
             // La racine du moteur installé devient elle aussi lecture seule.
             destination.toFile().setWritable(false, false);
 
-            InstalledState nouvelEtat = new InstalledState(InstalledState.FORMAT_VERSION,
-                    manifest.engineVersion(), Instant.now().toString(), installes,
-                    manifest.séquence());
-            ecrireEtat(nouvelEtat);
+            InstalledState newState = new InstalledState(InstalledState.FORMAT_VERSION,
+                    manifest.engineVersion(), Instant.now().toString(), installed,
+                    manifest.sequence());
+            writeState(newState);
 
             // Succès : purge des archives téléchargées et de l'ancien moteur.
-            purgerDownloads();
-            if (remplaçant != null) {
-                retablirEcriture(remplaçant);
-                Files2.supprimerRecursivement(remplaçant);
+            purgeDownloads();
+            if (replacement != null) {
+                restoreWriting(replacement);
+                Files2.removeRecursivement(replacement);
             }
-            if (precedent != null
-                    && !precedent.engineVersion().equals(manifest.engineVersion())) {
-                Path ancien = home.engineDir(precedent.engineVersion());
-                retablirEcriture(ancien);
-                Files2.supprimerRecursivement(ancien);
+            if (previous != null
+                    && !previous.engineVersion().equals(manifest.engineVersion())) {
+                Path old = home.engineDir(previous.engineVersion());
+                restoreWriting(old);
+                Files2.removeRecursivement(old);
             }
-            return new RésultatInstallation(nouvelEtat, octetsÉvités, réutilisés);
+            return new ResultInstallation(newState, bytesAvoided, reused);
         } catch (IOException ioError) {
             throw new InstallException("Installation impossible : " + ioError.getMessage(),
                     ioError);
         } finally {
             // Le staging a pu rester en lecture seule : rétablir avant suppression.
-            retablirEcriture(staging);
-            Files2.supprimerRecursivement(staging);
+            restoreWriting(staging);
+            Files2.removeRecursivement(staging);
         }
     }
 
@@ -356,20 +356,20 @@ public final class EngineInstaller {
      * @throws InstallException si l'empreinte de l'archive ne correspond pas au
      *                           manifeste — installation refusée, état intact.
      */
-    private static void vérifierEmpreinte(ComponentManifest composant, Path archive) {
-        if (composant.empreinte() == null) {
+    private static void verifyFingerprint(ComponentManifest component, Path archive) {
+        if (component.fingerprint() == null) {
             return; // Manifeste antérieur à v0.2.9 : pas d'identité de contenu.
         }
-        String empreinte;
+        String fingerprint;
         try {
-            empreinte = EmpreinteContenu.deArchive(archive);
-        } catch (IOException illisible) {
-            throw new InstallException("composant " + composant.id()
+            fingerprint = ContentFingerprint.ofArchive(archive);
+        } catch (IOException unreadable) {
+            throw new InstallException("composant " + component.id()
                     + " : archive téléchargée illisible ("
-                    + illisible.getMessage() + ")");
+                    + unreadable.getMessage() + ")");
         }
-        if (!empreinte.equals(composant.empreinte())) {
-            throw new InstallException("composant " + composant.id()
+        if (!fingerprint.equals(component.fingerprint())) {
+            throw new InstallException("composant " + component.id()
                     + " : l'archive téléchargée ne correspond pas à l'empreinte de "
                     + "contenu du manifeste signé — chaîne de publication "
                     + "incohérente, installation refusée");
@@ -383,30 +383,30 @@ public final class EngineInstaller {
      * par lien dur, avant la suppression de l'ancien moteur. Échecs silencieux :
      * sans amorçage, le composant sera simplement téléchargé.
      */
-    private void amorcerCache(List<ComponentManifest> ordonnes, InstalledState precedent) {
-        if (precedent == null) {
+    private void bootstrapCache(List<ComponentManifest> ordered, InstalledState previous) {
+        if (previous == null) {
             return;
         }
-        Path ancienMoteur = home.engineDir(precedent.engineVersion());
-        if (!Files.isDirectory(ancienMoteur)) {
+        Path oldEngine = home.engineDir(previous.engineVersion());
+        if (!Files.isDirectory(oldEngine)) {
             return;
         }
-        for (ComponentManifest composant : ordonnes) {
-            if (composant.empreinte() == null) {
+        for (ComponentManifest component : ordered) {
+            if (component.fingerprint() == null) {
                 continue;
             }
-            InstalledState.InstalledComponent ancien = precedent.component(composant.id());
-            if (ancien == null || ancien.files().isEmpty()) {
+            InstalledState.InstalledComponent old = previous.component(component.id());
+            if (old == null || old.files().isEmpty()) {
                 continue;
             }
-            if (!EmpreinteContenu.deCarte(ancien.files())
-                    .equals(composant.empreinte())) {
+            if (!ContentFingerprint.ofCarte(old.files())
+                    .equals(component.fingerprint())) {
                 continue;
             }
-            if (!fichiersSains(ancienMoteur, ancien.files())) {
+            if (!filesHealthy(oldEngine, old.files())) {
                 continue; // Altéré : pas d'amorçage sur du contenu douteux.
             }
-            cache.peupler(composant, ancienMoteur, ancien.files());
+            cache.peupler(component, oldEngine, old.files());
         }
     }
 
@@ -414,17 +414,17 @@ public final class EngineInstaller {
      * Vérifie que des fichiers d'un moteur installé correspondent bien à leurs
      * sommes (base de l'amorçage : ne mettre en cache que du contenu sain).
      */
-    private static boolean fichiersSains(Path moteur, Map<String, String> fichiers) {
-        for (Map.Entry<String, String> fichier : fichiers.entrySet()) {
-            Path chemin = moteur.resolve(fichier.getKey());
-            if (!Files.isRegularFile(chemin)) {
+    private static boolean filesHealthy(Path engine, Map<String, String> files) {
+        for (Map.Entry<String, String> file : files.entrySet()) {
+            Path path = engine.resolve(file.getKey());
+            if (!Files.isRegularFile(path)) {
                 return false;
             }
             try {
-                if (!Files2.sha256(chemin).equals(fichier.getValue())) {
+                if (!Files2.sha256(path).equals(file.getValue())) {
                     return false;
                 }
-            } catch (IOException illisible) {
+            } catch (IOException unreadable) {
                 return false;
             }
         }
@@ -447,19 +447,19 @@ public final class EngineInstaller {
      * @param manifeste manifeste signé proposé par le canal.
      * @return {@code null} si l'installation peut suivre, sinon le message de refus.
      */
-    public String refusAntiRecul(EngineManifest manifeste) {
-        InstalledState etat = currentState();
-        if (etat == null || etat.dernièreSéquence() <= 0) {
+    public String refusalAntiRollback(EngineManifest manifest) {
+        InstalledState state = currentState();
+        if (state == null || state.lastSequence() <= 0) {
             return null;
         }
-        if (manifeste.séquence() <= 0) {
+        if (manifest.sequence() <= 0) {
             return "Manifeste sans séquence anti-recul alors que la séquence "
-                    + etat.dernièreSéquence() + " est installée — recul "
+                    + state.lastSequence() + " est installée — recul "
                     + "indéterminable, refusé";
         }
-        if (manifeste.séquence() < etat.dernièreSéquence()) {
-            return "Manifeste trop ancien (séquence " + manifeste.séquence()
-                    + " < " + etat.dernièreSéquence() + " déjà installée) — recul "
+        if (manifest.sequence() < state.lastSequence()) {
+            return "Manifeste trop ancien (séquence " + manifest.sequence()
+                    + " < " + state.lastSequence() + " déjà installée) — recul "
                     + "refusé : canal compromis ou miroir périmé";
         }
         return null;
@@ -472,26 +472,26 @@ public final class EngineInstaller {
      * @throws InstallException si aucun moteur n'est installé.
      */
     public List<String> verify() {
-        InstalledState etat = currentState();
-        if (etat == null) {
+        InstalledState state = currentState();
+        if (state == null) {
             throw new InstallException("Aucun moteur installé à vérifier");
         }
-        Path moteur = home.engineDir(etat.engineVersion());
-        List<String> alteres = new ArrayList<>();
-        for (InstalledState.InstalledComponent composant : etat.components()) {
-            for (Map.Entry<String, String> fichier : composant.files().entrySet()) {
-                Path chemin = moteur.resolve(fichier.getKey());
-                if (!Files.exists(chemin)) {
-                    alteres.add(fichier.getKey() + " (absent)");
+        Path engine = home.engineDir(state.engineVersion());
+        List<String> altered = new ArrayList<>();
+        for (InstalledState.InstalledComponent component : state.components()) {
+            for (Map.Entry<String, String> file : component.files().entrySet()) {
+                Path path = engine.resolve(file.getKey());
+                if (!Files.exists(path)) {
+                    altered.add(file.getKey() + " (absent)");
                     continue;
                 }
-                String somme = Files2.sha256Strict(chemin);
-                if (!somme.equals(fichier.getValue())) {
-                    alteres.add(fichier.getKey() + " (somme invalide)");
+                String sum = Files2.sha256Strict(path);
+                if (!sum.equals(file.getValue())) {
+                    altered.add(file.getKey() + " (somme invalide)");
                 }
             }
         }
-        return alteres;
+        return altered;
     }
 
     /**
@@ -500,14 +500,14 @@ public final class EngineInstaller {
      * @return {@code true} si un moteur a été désinstallé.
      */
     public boolean uninstall() {
-        InstalledState etat = currentState();
-        if (etat == null) {
+        InstalledState state = currentState();
+        if (state == null) {
             return false;
         }
-        Path moteur = home.engineDir(etat.engineVersion());
-        retablirEcriture(moteur);
-        Files2.supprimerRecursivement(moteur);
-        purgerDownloads();
+        Path engine = home.engineDir(state.engineVersion());
+        restoreWriting(engine);
+        Files2.removeRecursivement(engine);
+        purgeDownloads();
         try {
             Files.deleteIfExists(home.installedState());
         } catch (IOException ioError) {
@@ -524,46 +524,46 @@ public final class EngineInstaller {
      * le cycle de dépendances est impossible car le manifeste ne référence que des
      * identifiants présents et l'ordre du manifeste brise les ambiguïtés.
      */
-    private List<ComponentManifest> ordonner(EngineManifest manifest,
-                                             List<ComponentManifest> composants) {
-        LinkedHashSet<ComponentManifest> ordonnes = new LinkedHashSet<>();
-        for (ComponentManifest composant : composants) {
-            ordonnerUn(manifest, composant, ordonnes, 0);
+    private List<ComponentManifest> order(EngineManifest manifest,
+                                             List<ComponentManifest> components) {
+        LinkedHashSet<ComponentManifest> ordered = new LinkedHashSet<>();
+        for (ComponentManifest component : components) {
+            order(manifest, component, ordered, 0);
         }
-        return List.copyOf(ordonnes);
+        return List.copyOf(ordered);
     }
 
     /**
      * Insère un composant après ses dépendances, récursivement borné.
      */
-    private void ordonnerUn(EngineManifest manifest, ComponentManifest composant,
-                            LinkedHashSet<ComponentManifest> ordonnes, int profondeur) {
-        if (profondeur > 64) {
+    private void order(EngineManifest manifest, ComponentManifest component,
+                            LinkedHashSet<ComponentManifest> ordered, int depth) {
+        if (depth > 64) {
             throw new InstallException("Dépendances de composants trop profondes ou circulaires");
         }
-        for (String dependance : composant.depends()) {
-            ordonnerUn(manifest, manifest.component(dependance), ordonnes, profondeur + 1);
+        for (String dependency : component.depends()) {
+            order(manifest, manifest.component(dependency), ordered, depth + 1);
         }
-        ordonnes.add(composant);
+        ordered.add(component);
     }
 
     /**
      * Calcule les sommes des fichiers apparus depuis le dernier appel (chaque composant
      * reçoit exactement ses fichiers, jamais ceux d'un prédécesseur).
      */
-    private Map<String, String> nouveauxFichiers(Path staging,
-                                                  java.util.Set<String> dejaVus)
+    private Map<String, String> newFiles(Path staging,
+                                                  java.util.Set<String> alreadySeen)
             throws IOException {
-        Map<String, String> fichiers = new LinkedHashMap<>();
-        try (var chemins = Files.walk(staging)) {
-            chemins.filter(Files::isRegularFile).forEach(chemin -> {
-                String relatif = staging.relativize(chemin).toString().replace('\\', '/');
-                if (dejaVus.add(relatif)) {
-                    fichiers.put(relatif, Files2.sha256Strict(chemin));
+        Map<String, String> files = new LinkedHashMap<>();
+        try (var paths = Files.walk(staging)) {
+            paths.filter(Files::isRegularFile).forEach(path -> {
+                String relative = staging.relativize(path).toString().replace('\\', '/');
+                if (alreadySeen.add(relative)) {
+                    files.put(relative, Files2.sha256Strict(path));
                 }
             });
         }
-        return fichiers;
+        return files;
     }
 
     /**
@@ -572,16 +572,16 @@ public final class EngineInstaller {
      * pour permettre le renommage du staging. Utilise les réglages portables de
      * {@link java.io.File} : identiques sur JVM et ART.
      */
-    private void poserLectureSeule(Path racine) throws IOException {
-        try (var chemins = Files.walk(racine)) {
-            for (Path chemin : (Iterable<Path>) chemins::iterator) {
-                if (chemin.equals(racine)) {
+    private void placeReadSingle(Path root) throws IOException {
+        try (var paths = Files.walk(root)) {
+            for (Path path : (Iterable<Path>) paths::iterator) {
+                if (path.equals(root)) {
                     continue; // Racine : inscriptible jusqu'au renommage.
                 }
-                java.io.File fichier = chemin.toFile();
-                fichier.setReadable(true, true);
-                fichier.setWritable(false, false);
-                fichier.setExecutable(true, true);
+                java.io.File file = path.toFile();
+                file.setReadable(true, true);
+                file.setWritable(false, false);
+                file.setExecutable(true, true);
             }
         }
     }
@@ -590,14 +590,14 @@ public final class EngineInstaller {
      * Rétablit le droit d'écriture sur un arbre avant suppression ou remplacement —
      * un répertoire non inscriptible refuse la suppression de ses entrées.
      */
-    private void retablirEcriture(Path racine) {
-        if (!Files.exists(racine)) {
+    private void restoreWriting(Path root) {
+        if (!Files.exists(root)) {
             return;
         }
-        try (var chemins = Files.walk(racine)) {
-            for (Path chemin : (Iterable<Path>) chemins::iterator) {
-                java.io.File fichier = chemin.toFile();
-                fichier.setWritable(true, true);
+        try (var paths = Files.walk(root)) {
+            for (Path path : (Iterable<Path>) paths::iterator) {
+                java.io.File file = path.toFile();
+                file.setWritable(true, true);
             }
         } catch (IOException ignored) {
             // La suppression qui suit remontera l'erreur réelle.
@@ -607,10 +607,10 @@ public final class EngineInstaller {
     /**
      * Écrit l'état d'installation atomiquement.
      */
-    private void ecrireEtat(InstalledState etat) {
+    private void writeState(InstalledState state) {
         try {
             Files.createDirectories(home.installedState().getParent());
-            Files2.ecrireAtomique(home.installedState(), etat.toJson().getBytes(
+            Files2.writeAtomic(home.installedState(), state.toJson().getBytes(
                     java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException ioError) {
             throw new InstallException("Écriture de l'état impossible : "
@@ -621,7 +621,7 @@ public final class EngineInstaller {
     /**
      * Purge les téléchargements (archives et partiels).
      */
-    private void purgerDownloads() {
-        Files2.supprimerRecursivement(home.downloads());
+    private void purgeDownloads() {
+        Files2.removeRecursivement(home.downloads());
     }
 }

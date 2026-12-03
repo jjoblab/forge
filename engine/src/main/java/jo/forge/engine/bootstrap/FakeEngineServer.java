@@ -21,7 +21,7 @@ import jo.forge.api.TasksRequest;
 import jo.forge.api.TasksResponse;
 import jo.forge.engine.graph.GraphException;
 import jo.forge.engine.pipeline.LifecycleTasks;
-import jo.forge.engine.server.ConsoleDeBuild;
+import jo.forge.engine.server.BuildConsole;
 import jo.forge.engine.tasks.Task;
 import jo.forge.engine.tasks.TaskContext;
 
@@ -75,7 +75,7 @@ public final class FakeEngineServer {
     private final Map<String, Future<?>> runningBuilds = new ConcurrentHashMap<>();
 
     /** Version de protocole négociée à la poignée de main (1 avant négociation). */
-    private volatile int protocoleNégocié = ProtocolVersions.PROTOCOL_MIN;
+    private volatile int protocolNegotiated = ProtocolVersions.PROTOCOL_MIN;
 
     /**
      * Crée le serveur sur les flux donnés.
@@ -125,7 +125,7 @@ public final class FakeEngineServer {
                             out, "Version de protocole refusée : " + hello.protocolVersion()));
                     return false;
                 }
-                protocoleNégocié = hello.protocolVersion();
+                protocolNegotiated = hello.protocolVersion();
                 // Accusé de poignée de main : la coquille attend cette confirmation.
                 reply(frame, FrameType.CLIENT_HELLO, out -> MessageIO.writeClientHello(
                         out, new ClientHello(ENGINE_VERSION, hello.protocolVersion())));
@@ -153,24 +153,24 @@ public final class FakeEngineServer {
                 // donc assemble + build + refus des modules inconnus se
                 // comportent exactement comme chez le vrai moteur. La négociation
                 // protocole protège les coquilles anciennes comme toujours.
-                if (protocoleNégocié < 5) {
+                if (protocolNegotiated < 5) {
                     reply(frame, FrameType.PROTOCOL_ERROR, out ->
                             MessageIO.writeErrorMessage(out,
                                     "TASKS_REQUEST refusée : protocole "
-                                            + protocoleNégocié + " < 5"));
+                                            + protocolNegotiated + " < 5"));
                     return false;
                 }
-                TasksRequest demande = decode(frame, MessageIO::readTasksRequest);
+                TasksRequest request = decode(frame, MessageIO::readTasksRequest);
                 try {
-                    List<TaskDescription> descripteurs = LifecycleTasks.descripteurs(
-                            tâchesFactices(), demande.modules());
+                    List<TaskDescription> descriptors = LifecycleTasks.descriptors(
+                            tasksFactices(), request.modules());
                     reply(frame, FrameType.TASKS, out ->
                             MessageIO.writeTasksResponse(out,
-                                    new TasksResponse(demande.projectRoot(),
-                                            descripteurs)));
-                } catch (GraphException refus) {
+                                    new TasksResponse(request.projectRoot(),
+                                            descriptors)));
+                } catch (GraphException refusal) {
                     reply(frame, FrameType.INTERNAL_ERROR, out ->
-                            MessageIO.writeErrorMessage(out, refus.getMessage()));
+                            MessageIO.writeErrorMessage(out, refusal.getMessage()));
                 }
             }
             case SHUTDOWN -> {
@@ -200,18 +200,18 @@ public final class FakeEngineServer {
      * dérive le cycle de vie ({@code assemble}, {@code build}, {@code clean},
      * agrégats de module) comme chez le vrai moteur.
      */
-    private static List<Task> tâchesFactices() {
+    private static List<Task> tasksFactices() {
         return List.of(
-                tâcheFactice("app:resolveDependencies", List.of()),
-                tâcheFactice("app:compileJava", List.of("app:resolveDependencies")),
-                tâcheFactice("app:jar", List.of("app:compileJava")));
+                taskFake("app:resolveDependencies", List.of()),
+                taskFake("app:compileJava", List.of("app:resolveDependencies")),
+                taskFake("app:jar", List.of("app:compileJava")));
     }
 
     /** Une tâche factice, purement nominale (le répertoire ne l'exécute jamais). */
-    private static Task tâcheFactice(String nom, List<String> dépendances) {
+    private static Task taskFake(String name, List<String> dependencies) {
         return new Task() {
-            @Override public String name() { return nom; }
-            @Override public List<String> dependencies() { return dépendances; }
+            @Override public String name() { return name; }
+            @Override public List<String> dependencies() { return dependencies; }
             @Override public void execute(TaskContext context) { }
         };
     }
@@ -227,10 +227,10 @@ public final class FakeEngineServer {
     private void runScriptedBuild(BuildRequest request) {
         String id = request.buildId();
         long start = System.currentTimeMillis();
-        ConsoleDeBuild console = new ConsoleDeBuild(request.options().consoleLevel());
-        boolean consoleMoteur = protocoleNégocié >= 4;
+        BuildConsole console = new BuildConsole(request.options().consoleLevel());
+        boolean consoleEngine = protocolNegotiated >= 4;
         try {
-            if (!consoleMoteur || console.visible(BuildEvent.LogEvent.LogLevel.INFO)) {
+            if (!consoleEngine || console.visible(BuildEvent.LogEvent.LogLevel.INFO)) {
                 event(new BuildEvent.LogEvent(id, now(), BuildEvent.LogEvent.LogLevel.INFO,
                         "Build factice démarré pour " + request.projectRoot()));
             }
@@ -251,34 +251,34 @@ public final class FakeEngineServer {
                 event(new BuildEvent.DiagnosticEvent(id, now(),
                         BuildEvent.Severity.ERROR, "src/Demo.java", 7, 12,
                         "demo:error", "erreur simulée pour les tests", "fake-engine"));
-                BuildEvent.TaskStateEvent échec = new BuildEvent.TaskStateEvent(id, now(),
+                BuildEvent.TaskStateEvent failure = new BuildEvent.TaskStateEvent(id, now(),
                         "demo:compile", BuildEvent.TaskState.FAILED, 60);
-                event(échec);
-                if (consoleMoteur) {
-                    consoleLigne(id, console.ligneTâche(échec));
+                event(failure);
+                if (consoleEngine) {
+                    consoleLine(id, console.lineTask(failure));
                 }
-                BuildEvent.BuildFinished fin = new BuildEvent.BuildFinished(id, now(),
+                BuildEvent.BuildFinished end = new BuildEvent.BuildFinished(id, now(),
                         false, "demo:compile", System.currentTimeMillis() - start,
                         "échec simulé");
-                if (consoleMoteur) {
-                    consoleLigne(id, console.verdict(fin));
+                if (consoleEngine) {
+                    consoleLine(id, console.verdict(end));
                 }
-                event(fin);
+                event(end);
                 return;
             }
-            BuildEvent.TaskStateEvent succès = new BuildEvent.TaskStateEvent(id, now(),
+            BuildEvent.TaskStateEvent success = new BuildEvent.TaskStateEvent(id, now(),
                     "demo:compile", BuildEvent.TaskState.SUCCEEDED, 60);
-            event(succès);
-            if (consoleMoteur) {
-                consoleLigne(id, console.ligneTâche(succès));
+            event(success);
+            if (consoleEngine) {
+                consoleLine(id, console.lineTask(success));
             }
             event(new BuildEvent.ProgressEvent(id, now(), 1, 1));
-            BuildEvent.BuildFinished fin = new BuildEvent.BuildFinished(id, now(), true,
+            BuildEvent.BuildFinished end = new BuildEvent.BuildFinished(id, now(), true,
                     null, System.currentTimeMillis() - start, "build factice réussi");
-            if (consoleMoteur) {
-                consoleLigne(id, console.verdict(fin));
+            if (consoleEngine) {
+                consoleLine(id, console.verdict(end));
             }
-            event(fin);
+            event(end);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             // L'accusé d'annulation est envoyé par cancelBuild(), qui nous a interrompus.
@@ -290,9 +290,9 @@ public final class FakeEngineServer {
     /**
      * Émet une ligne de console composée par le moteur (protocole 4, LIFECYCLE).
      */
-    private void consoleLigne(String buildId, String ligne) throws IOException {
+    private void consoleLine(String buildId, String line) throws IOException {
         event(new BuildEvent.LogEvent(buildId, now(),
-                BuildEvent.LogEvent.LogLevel.LIFECYCLE, ligne));
+                BuildEvent.LogEvent.LogLevel.LIFECYCLE, line));
     }
 
     /**

@@ -33,7 +33,7 @@ public final class SignApkTask implements Task {
 
     private final ForgeModule module;
     private final ProjectLayout layout;
-    private final PackageApkTask empaquetage;
+    private final PackageApkTask packaging;
 
     /**
      * Crée la tâche.
@@ -43,10 +43,10 @@ public final class SignApkTask implements Task {
      * @param empaquetage tâche de packaging (APK non signé).
      */
     public SignApkTask(ForgeModule module, ProjectLayout layout,
-                       PackageApkTask empaquetage) {
+                       PackageApkTask packaging) {
         this.module = module;
         this.layout = layout;
-        this.empaquetage = empaquetage;
+        this.packaging = packaging;
     }
 
     @Override
@@ -56,32 +56,32 @@ public final class SignApkTask implements Task {
 
     @Override
     public List<String> dependencies() {
-        return List.of(empaquetage.name());
+        return List.of(packaging.name());
     }
 
     @Override
     public TaskIO io() {
-        return new TaskIO(List.of(empaquetage.apkNonSigné()), List.of(),
+        return new TaskIO(List.of(packaging.apkNoSigned()), List.of(),
                 Map.of("schémas", "v1+v2", "minSdk",
                         Integer.toString(module.android().orElseThrow().minSdk())),
-                List.of(apkSigné()), TASK_VERSION);
+                List.of(apkSigned()), TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
         int minSdk = module.android().orElseThrow().minSdk();
-        DebugKeyStore clés = new DebugKeyStore(layout.root().resolve(".forge"));
-        DebugKeyStore.Clé clé = clés.chargerOuGénérer();
+        DebugKeyStore keys = new DebugKeyStore(layout.root().resolve(".forge"));
+        DebugKeyStore.Key key = keys.loadOrGenerate();
 
-        Path signé = apkSigné();
-        Files.createDirectories(signé.getParent());
-        Path temporaire = signé.resolveSibling(signé.getFileName() + ".part");
+        Path signed = apkSigned();
+        Files.createDirectories(signed.getParent());
+        Path temporary = signed.resolveSibling(signed.getFileName() + ".part");
         ApkSigner.SignerConfig config = new ApkSigner.SignerConfig.Builder(
-                DebugKeyStore.ALIAS, clé.privée(), List.of(clé.certificat())).build();
-        ApkSigner signeur = new ApkSigner.Builder(List.of(config))
-                .setInputApk(empaquetage.apkNonSigné().toFile())
-                .setOutputApk(temporaire.toFile())
+                DebugKeyStore.ALIAS, key.priv(), List.of(key.certificate())).build();
+        ApkSigner signer = new ApkSigner.Builder(List.of(config))
+                .setInputApk(packaging.apkNoSigned().toFile())
+                .setOutputApk(temporary.toFile())
                 // Schémas choisis EXPLICITEMENT : v1 (JAR, pour les vieilles cibles
                 // et les vérificateurs génériques) + v2 (requis API 24+). Le minSdk
                 // passé au signeur reste 1 : il ne sert qu'aux choix internes de
@@ -92,22 +92,22 @@ public final class SignApkTask implements Task {
                 .setMinSdkVersion(1)
                 .build();
         try {
-            signeur.sign();
-        } catch (Exception echec) {
+            signer.sign();
+        } catch (Exception failure) {
             throw new IOException("échec de la signature de " + module.name() + " : "
-                    + echec.getMessage(), echec);
+                    + failure.getMessage(), failure);
         }
         try {
-            Files.move(temporaire, signé, StandardCopyOption.ATOMIC_MOVE,
+            Files.move(temporary, signed, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException pasAtomique) {
-            Files.move(temporaire, signé, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException stepAtomic) {
+            Files.move(temporary, signed, StandardCopyOption.REPLACE_EXISTING);
         }
-        context.logger().info("APK signé (v1+v2) : " + signé.getFileName());
+        context.logger().info("APK signé (v1+v2) : " + signed.getFileName());
     }
 
     /** APK final signé. */
-    Path apkSigné() {
+    Path apkSigned() {
         return layout.buildDir(module.name()).resolve("outputs")
                 .resolve(module.name() + "-debug.apk");
     }

@@ -34,7 +34,7 @@ class MessageIOTest {
     }
 
     @Test
-    void helloComplet() throws IOException {
+    void helloComplete() throws IOException {
         Hello message = new Hello("1.2.3", 1, 4, List.of("ping", "fake-build"));
         Hello relue = roundTrip(message, MessageIO::writeHello, MessageIO::readHello);
         assertEquals(message, relue);
@@ -48,14 +48,14 @@ class MessageIOTest {
     }
 
     @Test
-    void statusAvecEtat() throws IOException {
-        Status message = new Status("1.2.3", EngineState.BUILDING, 12_345,
+    void statusWithState() throws IOException {
+        Status message = new Status("1.2.3", EngineState.BUILDING, 12345,
                 List.of("ping"));
         assertEquals(message, roundTrip(message, MessageIO::writeStatus, MessageIO::readStatus));
     }
 
     @Test
-    void buildRequestEtOptions() throws IOException {
+    void buildRequestAndOptions() throws IOException {
         BuildRequest message = new BuildRequest("build-7", "/projets/demo",
                 new BuildOptions(3, false, true, true, 4096, "arm64-v8a"));
         assertEquals(message, roundTrip(message, MessageIO::writeBuildRequest,
@@ -63,22 +63,22 @@ class MessageIOTest {
     }
 
     @Test
-    void buildRequestAvecNiveauDeConsole() throws IOException {
-        for (BuildEvent.LogEvent.LogLevel niveau : BuildEvent.LogEvent.LogLevel.values()) {
-            BuildRequest message = new BuildRequest("b-" + niveau, "/p",
-                    new BuildOptions(2, false, false, false, 4096, "arm64-v8a", niveau));
+    void buildRequestWithLevelOfConsole() throws IOException {
+        for (BuildEvent.LogEvent.LogLevel level : BuildEvent.LogEvent.LogLevel.values()) {
+            BuildRequest message = new BuildRequest("b-" + level, "/p",
+                    new BuildOptions(2, false, false, false, 4096, "arm64-v8a", level));
             BuildRequest relue = roundTrip(message, MessageIO::writeBuildRequest,
                     MessageIO::readBuildRequest);
-            assertEquals(niveau, relue.options().consoleLevel(),
+            assertEquals(level, relue.options().consoleLevel(),
                     "le niveau de console doit survivre à l'aller-retour");
-            assertEquals(niveau == BuildEvent.LogEvent.LogLevel.DEBUG,
+            assertEquals(level == BuildEvent.LogEvent.LogLevel.DEBUG,
                     relue.options().verbose(),
                     "verbose dérive du niveau (une seule source de vérité)");
         }
     }
 
     @Test
-    void chargeDAvantSansNiveauDeConsoleRemplaceParLeDéfaut() throws IOException {
+    void loadOfBeforeWithoutLevelOfConsoleReplacesPerDefault() throws IOException {
         // Une coquille d'avant le protocole 4 n'écrit PAS le niveau de console : le
         // lecteur tolérant dérive du booléen verbose (bavard → DEBUG, sinon le
         // LIFECYCLE par défaut) — l'ancienne charge reste lisible.
@@ -103,7 +103,7 @@ class MessageIOTest {
     }
 
     @Test
-    void buildRequestAvecTâches() throws IOException {
+    void buildRequestWithTasks() throws IOException {
         // La cible du build (protocole 5) survit à l'aller-retour : noms complets
         // ET tâches de cycle de vie.
         BuildRequest message = new BuildRequest("b-cible", "/projets/demo",
@@ -120,7 +120,7 @@ class MessageIOTest {
     }
 
     @Test
-    void chargeDAvantSansTâchesResteLeGrapheComplet() throws IOException {
+    void loadOfBeforeWithoutTasksResteGraphComplete() throws IOException {
         // Une coquille d'avant le protocole 5 n'écrit PAS la liste de tâches : le
         // lecteur tolérant s'arrête après le niveau de console — la cible est le
         // graphe complet, la forme d'alors. Rien ne casse.
@@ -144,24 +144,24 @@ class MessageIOTest {
     }
 
     @Test
-    void demandeEtRépertoireDeTâches() throws IOException {
+    void requestAndDirectoryOfTasks() throws IOException {
         // Le répertoire (protocole 5) : racine, descripteurs complets (groupe,
         // description, dépendances, marque de cycle de vie) — aller-retour exact.
-        TasksRequest demande = new TasksRequest("/projets/demo");
-        assertEquals(demande, roundTrip(demande, MessageIO::writeTasksRequest,
+        TasksRequest request = new TasksRequest("/projets/demo");
+        assertEquals(request, roundTrip(request, MessageIO::writeTasksRequest,
                 MessageIO::readTasksRequest));
-        assertEquals(List.of(), roundTrip(demande, MessageIO::writeTasksRequest,
+        assertEquals(List.of(), roundTrip(request, MessageIO::writeTasksRequest,
                 MessageIO::readTasksRequest).modules(),
                 "la forme historique reste « tout le projet »");
 
         // Protocole 6 (D-23) : le sous-ensemble de modules survit intact.
-        TasksRequest sousEnsemble = new TasksRequest("/projets/demo",
+        TasksRequest underTogether = new TasksRequest("/projets/demo",
                 List.of("app", "core"));
-        assertEquals(sousEnsemble, roundTrip(sousEnsemble,
+        assertEquals(underTogether, roundTrip(underTogether,
                 MessageIO::writeTasksRequest, MessageIO::readTasksRequest),
                 "le répertoire par sous-ensemble doit survivre intact");
 
-        TasksResponse répertoire = new TasksResponse("/projets/demo", List.of(
+        TasksResponse directory = new TasksResponse("/projets/demo", List.of(
                 new TaskDescription("app:compileJava", "compilation",
                         "Compile les sources Java du module",
                         List.of("app:resolveDependencies"), false),
@@ -170,15 +170,15 @@ class MessageIOTest {
                         List.of("app:signApk"), true),
                 new TaskDescription("clean", "cycle de vie",
                         "Supprime le répertoire build/ du projet", List.of(), true)));
-        TasksResponse relu = roundTrip(répertoire, MessageIO::writeTasksResponse,
+        TasksResponse relu = roundTrip(directory, MessageIO::writeTasksResponse,
                 MessageIO::readTasksResponse);
-        assertEquals(répertoire, relu, "le répertoire complet doit survivre intact");
+        assertEquals(directory, relu, "le répertoire complet doit survivre intact");
         assertTrue(relu.tasks().stream().anyMatch(TaskDescription::lifecycle),
                 "les tâches de cycle de vie restent marquées");
     }
 
     @Test
-    void demandeDAvantSansModulesResteToutLeProjet() throws IOException {
+    void requestOfBeforeWithoutModulesResteAllProject() throws IOException {
         // Une coquille d'avant le protocole 6 n'écrit PAS la liste de modules :
         // le lecteur tolérant s'arrête après la racine — le sous-ensemble est
         // vide, la vue reste « tout le projet ». Rien ne casse.
@@ -195,18 +195,18 @@ class MessageIOTest {
     }
 
     @Test
-    void chaineAuDelaDe64Kio() throws IOException {
-        String grande = "é".repeat(70_000); // 2 octets par caractère : 140 000 octets.
+    void stringBeyond64KiB() throws IOException {
+        String large = "é".repeat(70000); // 2 octets par caractère : 140 000 octets.
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
-        MessageIO.writeString(out, grande);
+        MessageIO.writeString(out, large);
         String relue = MessageIO.readString(
                 new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
-        assertEquals(grande, relue);
+        assertEquals(large, relue);
     }
 
     @Test
-    void chainesNullesEtVides() throws IOException {
+    void stringsNullesAndEmpty() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
         MessageIO.writeString(out, null);
@@ -218,8 +218,8 @@ class MessageIOTest {
     }
 
     @Test
-    void chaqueTypeEvenement() throws IOException {
-        BuildEvent[] evenements = {
+    void eachTypeEvent() throws IOException {
+        BuildEvent[] events = {
             new BuildEvent.LogEvent("b1", 1, BuildEvent.LogEvent.LogLevel.WARN, "attention"),
             new BuildEvent.LogEvent("b1", 2, BuildEvent.LogEvent.LogLevel.LIFECYCLE,
                     "> Tâche app:compileJava — À JOUR"),
@@ -230,23 +230,23 @@ class MessageIOTest {
             new BuildEvent.TaskStateEvent("b1", 6, "app:resolveDependencies",
                     BuildEvent.TaskState.FROM_CACHE, 12),
             new BuildEvent.ProgressEvent("b1", 4, 10, 6),
-            new BuildEvent.BuildFinished("b1", 5, false, "app:compile", 1_234, "échec"),
-            new BuildEvent.DownloadEvent("b1", 7, "ui-android-1.7.1.aar", 0, 4_000_000, false),
-            new BuildEvent.DownloadEvent("b1", 8, "ui-android-1.7.1.aar", 4_000_000,
-                    4_000_000, true),
+            new BuildEvent.BuildFinished("b1", 5, false, "app:compile", 1234, "échec"),
+            new BuildEvent.DownloadEvent("b1", 7, "ui-android-1.7.1.aar", 0, 4000_000, false),
+            new BuildEvent.DownloadEvent("b1", 8, "ui-android-1.7.1.aar", 4000_000,
+                    4000_000, true),
             new BuildEvent.DownloadEvent("b1", 9, "pom-inconnu.xml", 512, -1, false),
-            new BuildEvent.HeartbeatEvent("b1", 10, "app:dex", "", 30_000),
+            new BuildEvent.HeartbeatEvent("b1", 10, "app:dex", "", 30000),
             new BuildEvent.HeartbeatEvent("b1", 11, "app:dex",
-                    "dexage : 12/41 — ui-android-1.7.1.aar", 61_500),
+                    "dexage : 12/41 — ui-android-1.7.1.aar", 61500),
         };
-        for (BuildEvent evenement : evenements) {
-            assertEquals(evenement, roundTrip(evenement, MessageIO::writeBuildEvent,
+        for (BuildEvent event : events) {
+            assertEquals(event, roundTrip(event, MessageIO::writeBuildEvent,
                     MessageIO::readBuildEvent));
         }
     }
 
     @Test
-    void etatFromCacheEtEvenementTéléchargementOntLeursCodesFiliaires() {
+    void stateFromCacheAndEventDownloadOntCodesFiliaires() {
         assertEquals(6, BuildEvent.TaskState.FROM_CACHE.wireCode());
         assertEquals(BuildEvent.TaskState.FROM_CACHE,
                 BuildEvent.TaskState.fromWire(6));
@@ -254,7 +254,7 @@ class MessageIOTest {
     }
 
     @Test
-    void lifecycleASonCodeFiliaireEtSaPlaceDansLaSévérité() {
+    void lifecycleASonCodeFiliaireAndPlaceInSeverity() {
         // Code filaire : identifiant STABLE, choisi librement (5 — pas d'ordre).
         assertEquals(5, BuildEvent.LogEvent.LogLevel.LIFECYCLE.wireCode());
         assertEquals(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
@@ -263,34 +263,34 @@ class MessageIOTest {
                 () -> BuildEvent.LogEvent.LogLevel.fromWire(99));
 
         // Sévérité : la grandeur ordonnée du filtrage de console (D-21).
-        BuildEvent.LogEvent.LogLevel[] duPlusLégerAuPlusLourd = {
+        BuildEvent.LogEvent.LogLevel[] ofPlusLightAtPlusHeavy = {
                 BuildEvent.LogEvent.LogLevel.DEBUG,
                 BuildEvent.LogEvent.LogLevel.INFO,
                 BuildEvent.LogEvent.LogLevel.LIFECYCLE,
                 BuildEvent.LogEvent.LogLevel.WARN,
                 BuildEvent.LogEvent.LogLevel.ERROR,
         };
-        for (int i = 1; i < duPlusLégerAuPlusLourd.length; i++) {
-            assertTrue(duPlusLégerAuPlusLourd[i - 1].sévérité()
-                            < duPlusLégerAuPlusLourd[i].sévérité(),
+        for (int i = 1; i < ofPlusLightAtPlusHeavy.length; i++) {
+            assertTrue(ofPlusLightAtPlusHeavy[i - 1].severity()
+                            < ofPlusLightAtPlusHeavy[i].severity(),
                     "la sévérité ordonne DEBUG < INFO < LIFECYCLE < WARN < ERROR");
         }
     }
 
     @Test
-    void buildRequestInvalideRefuse() {
+    void buildRequestInvalidRefused() {
         assertThrows(ProtocolException.class,
                 () -> new BuildRequest("", "/x", new BuildOptions(1, false, false, false, 1,
                         "arm64-v8a")));
     }
 
     @Test
-    void cancelRequestVideRefuse() {
+    void cancelRequestEmptyRefused() {
         assertThrows(ProtocolException.class, () -> new CancelRequest(""));
     }
 
     @Test
-    void etatMoteurInconnuRefuse() {
+    void stateEngineUnknownRefused() {
         assertThrows(ProtocolException.class, () -> EngineState.fromWire(99));
     }
 

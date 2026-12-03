@@ -22,12 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PomParserTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     private static final Coordinate COORD = new Coordinate("com.exemple", "outil", "1.0");
 
     @Test
-    void litUnPomComplet() {
+    void readsPomComplete() {
         RawPom pom = PomParser.parse(new ByteArrayInputStream("""
                 <?xml version="1.0"?>
                 <project>
@@ -74,18 +74,18 @@ class PomParserTest {
         assertEquals(1, pom.managed().size());
         assertEquals("5.0", pom.managed().get(0).version());
         assertEquals(2, pom.dependencies().size());
-        RawPom.PomDep sansVersion = pom.dependencies().get(0);
-        assertEquals("runtime", sansVersion.scope());
-        assertEquals(null, sansVersion.version());
-        RawPom.PomDep optionnelle = pom.dependencies().get(1);
-        assertTrue(optionnelle.optional());
-        assertEquals(1, optionnelle.exclusions().size());
+        RawPom.PomDep withoutVersion = pom.dependencies().get(0);
+        assertEquals("runtime", withoutVersion.scope());
+        assertEquals(null, withoutVersion.version());
+        RawPom.PomDep optional = pom.dependencies().get(1);
+        assertTrue(optional.optional());
+        assertEquals(1, optional.exclusions().size());
         assertEquals(new Gav("org.banni", "vieux"),
-                optionnelle.exclusions().iterator().next());
+                optional.exclusions().iterator().next());
     }
 
     @Test
-    void litParentPropriétésEtRelogement() {
+    void readsParentPropertiesAndRelocation() {
         RawPom pom = PomParser.parse(new ByteArrayInputStream("""
                 <project>
                   <parent>
@@ -115,36 +115,36 @@ class PomParserTest {
     }
 
     @Test
-    void doctypeRejeté() {
-        ResolverException rejet = assertThrows(ResolverException.class, () ->
+    void doctypeRejected() {
+        ResolverException rejection = assertThrows(ResolverException.class, () ->
                 PomParser.parse(new ByteArrayInputStream("""
                         <!DOCTYPE project SYSTEM "http://attaquant/xxe.dtd">
                         <project><groupId>g</groupId><artifactId>a</artifactId>
                         <version>1</version></project>
                         """.getBytes(StandardCharsets.UTF_8)), COORD));
-        assertTrue(rejet.getMessage().contains("POM invalide"),
-                "le DOCTYPE doit être refusé : " + rejet.getMessage());
+        assertTrue(rejection.getMessage().contains("POM invalide"),
+                "le DOCTYPE doit être refusé : " + rejection.getMessage());
     }
 
     @Test
-    void doctypeRejetéAprèsDéclarationXmlEtCommentaire() {
+    void doctypeRejectedAfterDeclarationXmlAndComment() {
         // Le scan du prologue traverse déclaration XML et commentaire : un
         // DOCTYPE y est toujours refusé, avec le même message sur TOUT runtime
         // (sur ART, la fonctionnalité Xerces qui portait cette garde n'existe
         // pas — c'est le scan qui garantit le refus).
-        ResolverException rejet = assertThrows(ResolverException.class, () ->
+        ResolverException rejection = assertThrows(ResolverException.class, () ->
                 PomParser.parse(("""
                         <?xml version="1.0" encoding="UTF-8"?>
                         <!-- un commentaire honnête -->
                         <!DOCTYPE project>
                         <project/>
                         """).getBytes(StandardCharsets.UTF_8), COORD));
-        assertTrue(rejet.getMessage().contains("DOCTYPE interdit"),
-                "le DOCTYPE du prologue est refusé : " + rejet.getMessage());
+        assertTrue(rejection.getMessage().contains("DOCTYPE interdit"),
+                "le DOCTYPE du prologue est refusé : " + rejection.getMessage());
     }
 
     @Test
-    void doctypeCitéDansUneCdataDuContenuPasRejeté() {
+    void doctypeCitedInCdataOfContenuStepRejected() {
         // Une CDATA du CONTENU peut citer « <!DOCTYPE » sans danger : le scan ne
         // lit que le prologue (avant la racine) — pas de faux positif.
         RawPom pom = PomParser.parse(("""
@@ -158,40 +158,40 @@ class PomParserTest {
     }
 
     @Test
-    void bomUtf8NeMasquePasUnDoctype() {
+    void bomUtf8NeMaskStepDoctype() {
         // Un BOM UTF-8 ne doit pas masquer un DOCTYPE au scan du prologue
         // (les octets du BOM, décodés autrement, précéderaient la déclaration).
-        byte[] attaque = octetsAvecBom(("<!DOCTYPE project>"
+        byte[] attaque = bytesWithBom(("<!DOCTYPE project>"
                 + "<project><groupId>g</groupId><artifactId>a</artifactId>"
                 + "<version>1</version></project>").getBytes(StandardCharsets.UTF_8));
-        ResolverException rejet = assertThrows(ResolverException.class, () ->
+        ResolverException rejection = assertThrows(ResolverException.class, () ->
                 PomParser.parse(attaque, COORD));
-        assertTrue(rejet.getMessage().contains("DOCTYPE interdit"),
-                "BOM + DOCTYPE : refusé quand même : " + rejet.getMessage());
+        assertTrue(rejection.getMessage().contains("DOCTYPE interdit"),
+                "BOM + DOCTYPE : refusé quand même : " + rejection.getMessage());
     }
 
     @Test
-    void bomUtf8PuisPomValideAccepté() {
-        assertEquals("g", PomParser.parse(octetsAvecBom((
+    void bomUtf8ThenPomValidAccepted() {
+        assertEquals("g", PomParser.parse(bytesWithBom((
                 "<project><groupId>g</groupId><artifactId>a</artifactId>"
                 + "<version>1</version></project>")
                 .getBytes(StandardCharsets.UTF_8)), COORD).group());
     }
 
     @Test
-    void racineInattendueRejetée() {
+    void rootInattendueRejected() {
         assertThrows(ResolverException.class, () ->
                 PomParser.parse(new ByteArrayInputStream(
                         "<pasUnProjet/>".getBytes(StandardCharsets.UTF_8)), COORD));
     }
 
     /** Préfixe les octets d'un BOM UTF-8. */
-    private static byte[] octetsAvecBom(byte[] corps) {
-        byte[] avecBom = new byte[3 + corps.length];
-        avecBom[0] = (byte) 0xEF;
-        avecBom[1] = (byte) 0xBB;
-        avecBom[2] = (byte) 0xBF;
-        System.arraycopy(corps, 0, avecBom, 3, corps.length);
-        return avecBom;
+    private static byte[] bytesWithBom(byte[] body) {
+        byte[] withBom = new byte[3 + body.length];
+        withBom[0] = (byte) 0xEF;
+        withBom[1] = (byte) 0xBB;
+        withBom[2] = (byte) 0xBF;
+        System.arraycopy(body, 0, withBom, 3, body.length);
+        return withBom;
     }
 }

@@ -17,33 +17,33 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ClasspathFileTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
-    void allerRetourV2AvecAarEtLibsImbriquées() throws Exception {
-        Path exploded = temporaire.resolve("lib-1.0-exploded");
+    void roundTripV2WithAarAndLibsNested() throws Exception {
+        Path exploded = temporary.resolve("lib-1.0-exploded");
         Files.createDirectories(exploded.resolve("libs"));
         Files.createDirectories(exploded.resolve("res/values"));
-        byte[] jarVide = new byte[22];
-        Files.write(exploded.resolve("classes.jar"), jarVide);
-        Files.write(exploded.resolve("libs").resolve("b.jar"), jarVide);
-        Files.write(exploded.resolve("libs").resolve("a.jar"), jarVide);
+        byte[] jarEmpty = new byte[22];
+        Files.write(exploded.resolve("classes.jar"), jarEmpty);
+        Files.write(exploded.resolve("libs").resolve("b.jar"), jarEmpty);
+        Files.write(exploded.resolve("libs").resolve("a.jar"), jarEmpty);
 
-        Path fichier = temporaire.resolve("classpath.json");
-        ClasspathFile.écrire(fichier,
-                List.of(new ClasspathFile.Entrée("demo:lib:1.0",
+        Path file = temporary.resolve("classpath.json");
+        ClasspathFile.write(file,
+                List.of(new ClasspathFile.Entered("demo:lib:1.0",
                         exploded.resolve("classes.jar"), null, "aar", exploded)),
-                List.of(new ClasspathFile.Entrée("demo:lib:1.0",
+                List.of(new ClasspathFile.Entered("demo:lib:1.0",
                         exploded.resolve("classes.jar"), null, "aar", exploded)));
 
-        List<ClasspathFile.Entrée> entrées = ClasspathFile.lireEntréesCompilation(fichier);
-        assertEquals(1, entrées.size());
-        assertEquals("aar", entrées.get(0).packaging());
-        assertEquals(exploded, entrées.get(0).exploded());
-        assertEquals(true, entrées.get(0).estAar());
+        List<ClasspathFile.Entered> entries = ClasspathFile.readEntriesCompilation(file);
+        assertEquals(1, entries.size());
+        assertEquals("aar", entries.get(0).packaging());
+        assertEquals(exploded, entries.get(0).exploded());
+        assertEquals(true, entries.get(0).isAar());
 
         // Les jars d'un AAR : classes.jar puis libs/*.jar TRIÉS.
-        List<Path> jars = ClasspathFile.lireJarsCompilation(fichier);
+        List<Path> jars = ClasspathFile.readJarsCompilation(file);
         assertEquals(List.of(exploded.resolve("classes.jar"),
                         exploded.resolve("libs").resolve("a.jar"),
                         exploded.resolve("libs").resolve("b.jar")),
@@ -51,9 +51,9 @@ class ClasspathFileTest {
     }
 
     @Test
-    void formatV1LuCommeDesJars() throws Exception {
-        Path fichier = temporaire.resolve("classpath-v1.json");
-        Files.writeString(fichier, """
+    void formatV1ReadAsOfJars() throws Exception {
+        Path file = temporary.resolve("classpath-v1.json");
+        Files.writeString(file, """
                 { "version": 1,
                   "compile": [ { "coordinate": "demo:a:1.0", "jar": "/ailleurs/a-1.0.jar" } ],
                   "runtime": [ { "coordinate": "demo:a:1.0", "jar": "/ailleurs/a-1.0.jar",
@@ -61,12 +61,12 @@ class ClasspathFileTest {
                 """);
 
         assertEquals(List.of(Path.of("/ailleurs/a-1.0.jar")),
-                ClasspathFile.lireJarsCompilation(fichier),
+                ClasspathFile.readJarsCompilation(file),
                 "un fichier v1 (sans packaging) se lit comme avant");
-        List<ClasspathFile.Entrée> entrées = ClasspathFile.lireEntréesExécution(fichier);
-        assertEquals("jar", entrées.get(0).packaging(),
+        List<ClasspathFile.Entered> entries = ClasspathFile.readEntriesExecution(file);
+        assertEquals("jar", entries.get(0).packaging(),
                 "l'absence de packaging vaut jar");
-        assertEquals(null, entrées.get(0).exploded());
-        assertEquals("abc", entrées.get(0).sha256());
+        assertEquals(null, entries.get(0).exploded());
+        assertEquals("abc", entries.get(0).sha256());
     }
 }

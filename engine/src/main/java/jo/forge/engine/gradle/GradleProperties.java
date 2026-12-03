@@ -52,7 +52,7 @@ public final class GradleProperties {
             try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                 properties.load(reader);
             }
-        } catch (IOException illisible) {
+        } catch (IOException unreadable) {
             // Un gradle.properties illisible vaut zéro propriété : les
             // interpolations le diront, localisées — jamais une exception ici.
             return;
@@ -73,8 +73,8 @@ public final class GradleProperties {
         for (GradleScriptParser.Node node : nodes) {
             if (node instanceof GradleScriptParser.Block block
                     && (block.name().equals("ext") || block.name().equals("extra"))) {
-                for (GradleScriptParser.Node enfant : block.children()) {
-                    collectAssign(enfant);
+                for (GradleScriptParser.Node child : block.children()) {
+                    collectAssign(child);
                 }
                 continue;
             }
@@ -94,10 +94,10 @@ public final class GradleProperties {
         if (key.startsWith("rootProject.ext.")) {
             key = key.substring("rootProject.ext.".length());
         }
-        if (assign.value() instanceof GradleScriptParser.StringArg chaîne) {
-            values.put(key, chaîne.value());
-        } else if (assign.value() instanceof GradleScriptParser.NumberArg nombre) {
-            values.put(key, nombre.raw());
+        if (assign.value() instanceof GradleScriptParser.StringArg string) {
+            values.put(key, string.value());
+        } else if (assign.value() instanceof GradleScriptParser.NumberArg count) {
+            values.put(key, count.raw());
         }
     }
 
@@ -112,47 +112,47 @@ public final class GradleProperties {
         if (raw == null || !raw.contains("$")) {
             return raw;
         }
-        StringBuilder résolu = new StringBuilder();
+        StringBuilder resolved = new StringBuilder();
         int i = 0;
         while (i < raw.length()) {
             char c = raw.charAt(i);
             if (c != '$') {
-                résolu.append(c);
+                resolved.append(c);
                 i++;
                 continue;
             }
             if (i + 1 < raw.length() && raw.charAt(i + 1) == '{') {
-                int fermeture = raw.indexOf('}', i + 2);
-                if (fermeture < 0) {
+                int closing = raw.indexOf('}', i + 2);
+                if (closing < 0) {
                     return null; // ${ sans fermeture : non résoluble
                 }
-                String nom = raw.substring(i + 2, fermeture);
-                String valeur = values.get(nom);
-                if (valeur == null) {
+                String name = raw.substring(i + 2, closing);
+                String value = values.get(name);
+                if (value == null) {
                     return null;
                 }
-                résolu.append(valeur);
-                i = fermeture + 1;
+                resolved.append(value);
+                i = closing + 1;
                 continue;
             }
-            int fin = i + 1;
-            while (fin < raw.length()
-                    && (Character.isLetterOrDigit(raw.charAt(fin)) || raw.charAt(fin) == '_')) {
-                fin++;
+            int end = i + 1;
+            while (end < raw.length()
+                    && (Character.isLetterOrDigit(raw.charAt(end)) || raw.charAt(end) == '_')) {
+                end++;
             }
-            if (fin == i + 1) {
-                résolu.append(c); // un $ isolé : littéral
+            if (end == i + 1) {
+                resolved.append(c); // un $ isolé : littéral
                 i++;
                 continue;
             }
-            String valeur = values.get(raw.substring(i + 1, fin));
-            if (valeur == null) {
+            String value = values.get(raw.substring(i + 1, end));
+            if (value == null) {
                 return null;
             }
-            résolu.append(valeur);
-            i = fin;
+            resolved.append(value);
+            i = end;
         }
-        return résolu.toString();
+        return resolved.toString();
     }
 
     /**

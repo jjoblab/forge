@@ -44,70 +44,70 @@ class GradleScriptParserTest {
             "");
 
     @Test
-    void lesDeuxDslDonnentLeMêmeArbrePourLesConstructionsImportées() {
+    void TwoDslGiveSameTreeForConstructionsImported() {
         List<GradleScriptParser.Node> groovy =
                 GradleScriptParser.parse(GROOVY, "b.gradle", new ImportReport());
         List<GradleScriptParser.Node> kts =
                 GradleScriptParser.parse(KTS, "b.gradle.kts", new ImportReport());
 
-        GradleScriptParser.Block pluginsGroovy = bloc(groovy, "plugins");
-        GradleScriptParser.Block pluginsKts = bloc(kts, "plugins");
-        GradleScriptParser.Call idGroovy = appel(pluginsGroovy, "id");
-        GradleScriptParser.Call idKts = appel(pluginsKts, "id");
-        assertEquals(coordonnée(idGroovy), coordonnée(idKts),
+        GradleScriptParser.Block pluginsGroovy = block(groovy, "plugins");
+        GradleScriptParser.Block pluginsKts = block(kts, "plugins");
+        GradleScriptParser.Call idGroovy = call(pluginsGroovy, "id");
+        GradleScriptParser.Call idKts = call(pluginsKts, "id");
+        assertEquals(coordinate(idGroovy), coordinate(idKts),
                 "id 'x' ≡ id(\"x\") : même premier argument");
 
-        GradleScriptParser.Block depsGroovy = bloc(groovy, "dependencies");
-        GradleScriptParser.Block depsKts = bloc(kts, "dependencies");
-        GradleScriptParser.Call interpoléeGroovy = appel(depsGroovy, "implementation");
-        GradleScriptParser.Call interpoléeKts = appel(depsKts, "implementation");
-        assertEquals(coordonnée(interpoléeGroovy), coordonnée(interpoléeKts),
+        GradleScriptParser.Block depsGroovy = block(groovy, "dependencies");
+        GradleScriptParser.Block depsKts = block(kts, "dependencies");
+        GradleScriptParser.Call interpolatedGroovy = call(depsGroovy, "implementation");
+        GradleScriptParser.Call interpolatedKts = call(depsKts, "implementation");
+        assertEquals(coordinate(interpolatedGroovy), coordinate(interpolatedKts),
                 "implementation \"x\" ≡ implementation(\"x\")");
 
-        GradleScriptParser.Call projetGroovy =
+        GradleScriptParser.Call projectGroovy =
                 (GradleScriptParser.Call) depsGroovy.children().get(1);
-        GradleScriptParser.Call projetKts =
+        GradleScriptParser.Call projectKts =
                 (GradleScriptParser.Call) depsKts.children().get(1);
-        GradleScriptParser.CallArg projetImbriquéGroovy =
-                (GradleScriptParser.CallArg) projetGroovy.args().get(0);
-        GradleScriptParser.CallArg projetImbriquéKts =
-                (GradleScriptParser.CallArg) projetKts.args().get(0);
-        assertEquals("project", projetImbriquéGroovy.name());
-        assertEquals(projetImbriquéGroovy.name(), projetImbriquéKts.name(),
+        GradleScriptParser.CallArg projectNestedGroovy =
+                (GradleScriptParser.CallArg) projectGroovy.args().get(0);
+        GradleScriptParser.CallArg projectNestedKts =
+                (GradleScriptParser.CallArg) projectKts.args().get(0);
+        assertEquals("project", projectNestedGroovy.name());
+        assertEquals(projectNestedGroovy.name(), projectNestedKts.name(),
                 "project(':x') ≡ project(\":x\") : appel imbriqué reconnu dans les deux");
 
-        GradleScriptParser.Call nomméGroovy =
+        GradleScriptParser.Call namedGroovy =
                 (GradleScriptParser.Call) depsGroovy.children().get(2);
-        GradleScriptParser.Call nomméKts =
+        GradleScriptParser.Call namedKts =
                 (GradleScriptParser.Call) depsKts.children().get(2);
-        assertTrue(nomméGroovy.args().get(0) instanceof GradleScriptParser.MapArg carteGroovy
+        assertTrue(namedGroovy.args().get(0) instanceof GradleScriptParser.MapArg carteGroovy
                         && carteGroovy.entries().containsKey("version"),
                 "group:/name:/version: (Groovy) devient une carte");
-        assertTrue(nomméKts.args().get(0) instanceof GradleScriptParser.MapArg carteKts
+        assertTrue(namedKts.args().get(0) instanceof GradleScriptParser.MapArg carteKts
                         && carteKts.entries().containsKey("version"),
                 "group = …, name = …, version = … (KTS) devient la même carte");
 
-        GradleScriptParser.Block androidGroovy = bloc(groovy, "android");
-        GradleScriptParser.Block androidKts = bloc(kts, "android");
-        assertEquals("demo.app", valeur(androidGroovy, "namespace"));
-        assertEquals("demo.app", valeur(androidKts, "namespace"),
+        GradleScriptParser.Block androidGroovy = block(groovy, "android");
+        GradleScriptParser.Block androidKts = block(kts, "android");
+        assertEquals("demo.app", value(androidGroovy, "namespace"));
+        assertEquals("demo.app", value(androidKts, "namespace"),
                 "namespace 'x' ≡ namespace = \"x\" : même valeur");
     }
 
     @Test
-    void lesJetonsPortentLeurPosition() {
+    void TokensPortentPosition() {
         ImportReport report = new ImportReport();
         List<GradleScriptParser.Node> nodes = GradleScriptParser.parse(GROOVY,
                 "b.gradle", report);
-        GradleScriptParser.Block plugins = bloc(nodes, "plugins");
-        GradleScriptParser.Call id = appel(plugins, "id");
+        GradleScriptParser.Block plugins = block(nodes, "plugins");
+        GradleScriptParser.Call id = call(plugins, "id");
         assertEquals(2, id.line(), "la ligne est portée (2) : " + id.line());
         assertTrue(id.column() >= 1, "la colonne est portée : " + id.column());
     }
 
     @Test
-    void lAnalyseurNeLèveJamaisSurDuBruit() {
-        List<String> bruits = List.of(
+    void AnalyzerNeRaisesNeverOnOfNoise() {
+        List<String> noises = List.of(
                 "def x = { … }()",
                 "tasks.withType(JavaCompile).configureEach { options.release = 17 }",
                 "def y = ['a', 'b'].collect { it.upperCase() }",
@@ -117,11 +117,11 @@ class GradleScriptParserTest {
                 "val version = \"1.0\"",
                 "rootProject.name = 'x'",
                 "configurations.runtimeClasspath.find { it.name.startsWith('ecj') }");
-        for (String bruit : bruits) {
+        for (String noise : noises) {
             ImportReport report = new ImportReport();
             List<GradleScriptParser.Node> nodes =
-                    GradleScriptParser.parse(bruit, "bruit.gradle", report);
-            assertTrue(nodes != null, "l'arbre existe toujours : " + bruit);
+                    GradleScriptParser.parse(noise, "bruit.gradle", report);
+            assertTrue(nodes != null, "l'arbre existe toujours : " + noise);
             // Le rapport reçoit ce qui a été toléré — jamais une exception.
             assertTrue(report.entries().size() >= 0);
         }
@@ -129,50 +129,50 @@ class GradleScriptParserTest {
 
     /** L'arbre ne perd jamais un statement : la interpolation reste BRUTE. */
     @Test
-    void lInterpolationResteBruteDansLaChaîne() {
+    void InterpolationResteRawInString() {
         ImportReport report = new ImportReport();
         List<GradleScriptParser.Node> nodes = GradleScriptParser.parse(
                 "implementation \"com.exemple:outils:${v}\"", "b", report);
         GradleScriptParser.Call call = (GradleScriptParser.Call) nodes.get(0);
-        GradleScriptParser.StringArg chaîne =
+        GradleScriptParser.StringArg string =
                 (GradleScriptParser.StringArg) call.args().get(0);
-        assertEquals("com.exemple:outils:${v}", chaîne.value(),
+        assertEquals("com.exemple:outils:${v}", string.value(),
                 "l'accolade de l'interpolation ne casse rien (F-2) : la chaîne est entière");
     }
 
-    private static GradleScriptParser.Block bloc(List<GradleScriptParser.Node> nodes,
-                                                 String nom) {
+    private static GradleScriptParser.Block block(List<GradleScriptParser.Node> nodes,
+                                                 String name) {
         return nodes.stream()
-                .filter(n -> n instanceof GradleScriptParser.Block b && b.name().equals(nom))
+                .filter(n -> n instanceof GradleScriptParser.Block b && b.name().equals(name))
                 .map(n -> (GradleScriptParser.Block) n)
                 .findFirst().orElseThrow();
     }
 
-    private static GradleScriptParser.Call appel(GradleScriptParser.Block block, String nom) {
+    private static GradleScriptParser.Call call(GradleScriptParser.Block block, String name) {
         return block.children().stream()
-                .filter(n -> n instanceof GradleScriptParser.Call c && c.name().equals(nom))
+                .filter(n -> n instanceof GradleScriptParser.Call c && c.name().equals(name))
                 .map(n -> (GradleScriptParser.Call) n)
                 .findFirst().orElseThrow();
     }
 
-    private static String coordonnée(GradleScriptParser.Call call) {
+    private static String coordinate(GradleScriptParser.Call call) {
         return ((GradleScriptParser.StringArg) call.args().get(0)).value();
     }
 
     /** La valeur d'un statement, appel (Groovy) ou affectation (KTS). */
-    private static String valeur(GradleScriptParser.Block block, String nom) {
-        for (GradleScriptParser.Node enfant : block.children()) {
-            if (enfant instanceof GradleScriptParser.Call call && call.name().equals(nom)
+    private static String value(GradleScriptParser.Block block, String name) {
+        for (GradleScriptParser.Node child : block.children()) {
+            if (child instanceof GradleScriptParser.Call call && call.name().equals(name)
                     && !call.args().isEmpty()
                     && call.args().get(0) instanceof GradleScriptParser.StringArg s) {
                 return s.value();
             }
-            if (enfant instanceof GradleScriptParser.Assign assign
-                    && assign.key().equals(nom)
+            if (child instanceof GradleScriptParser.Assign assign
+                    && assign.key().equals(name)
                     && assign.value() instanceof GradleScriptParser.StringArg s) {
                 return s.value();
             }
         }
-        throw new java.util.NoSuchElementException(nom);
+        throw new java.util.NoSuchElementException(name);
     }
 }

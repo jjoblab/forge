@@ -49,30 +49,30 @@ public final class EngineClient {
     private static final int DEFAULT_TIMEOUT_SECONDS = 15;
 
     /** Délai des requêtes courtes (état, sonde, arrêt) en secondes. */
-    private static final int DÉLAI_COURT_S = 15;
+    private static final int TIMEOUT_SHORT_S = 15;
 
     /**
      * Délai de l'accusé de DÉMARRAGE d'un build ou d'un sync (le moteur lit le
      * modèle et dresse le graphe avant d'accuser — un appareil modeste peut être
      * lent), en secondes.
      */
-    private static final int DÉLAI_DÉMARRAGE_S = 60;
+    private static final int TIMEOUT_STARTUP_S = 60;
 
     /**
      * Délai de l'accusé d'ANNULATION : il n'arrive qu'une fois le build TOTALEMENT
      * arrêté (exigence D-08) — un dexage en cours doit finir son seau, en secondes.
      */
-    private static final int DÉLAI_ANNULATION_S = 180;
+    private static final int TIMEOUT_CANCELLATION_S = 180;
 
     private final EngineConnection connection;
     private final Hello hello;
     /** Version de protocole effectivement négociée à la poignée de main. */
-    private final int protocoleNégocié;
+    private final int protocolNegotiated;
 
-    private EngineClient(EngineConnection connection, Hello hello, int protocoleNégocié) {
+    private EngineClient(EngineConnection connection, Hello hello, int protocolNegotiated) {
         this.connection = connection;
         this.hello = hello;
-        this.protocoleNégocié = protocoleNégocié;
+        this.protocolNegotiated = protocolNegotiated;
     }
 
     /**
@@ -114,7 +114,7 @@ public final class EngineClient {
      */
     public static EngineClient launch(VmLauncher launcher, VmSpec spec, String shellVersion,
                                       Consumer<BuildEvent> eventConsumer, Runnable onDead,
-                                      Consumer<String> journalMoteur) {
+                                      Consumer<String> logEngine) {
         Process process;
         try {
             process = launcher.start(spec);
@@ -124,14 +124,14 @@ public final class EngineClient {
         }
         CompletableFuture<Frame> helloFrame = new CompletableFuture<>();
         EngineConnection connection = new EngineConnection(process, eventConsumer,
-                helloFrame::complete, onDead, journalMoteur);
+                helloFrame::complete, onDead, logEngine);
         connection.start();
 
         // La poignée de main est une trame spontanée : on l'attend sur le flux.
         HelloHandshake handshake = awaitHello(connection, helloFrame);
         int chosen = chooseProtocol(handshake.hello());
         ClientHello clientHello = new ClientHello(shellVersion, chosen);
-        Frame acknowledgement = borné(connection
+        Frame acknowledgement = bounded(connection
                 .request(FrameType.CLIENT_HELLO, out -> MessageIO.writeClientHello(
                         out, clientHello)), DEFAULT_TIMEOUT_SECONDS,
                 "l'accusé de poignée de main").join();
@@ -167,7 +167,7 @@ public final class EngineClient {
      * @return la version négociée (entier positif).
      */
     public int protocolVersion() {
-        return protocoleNégocié;
+        return protocolNegotiated;
     }
 
     /**
@@ -176,8 +176,8 @@ public final class EngineClient {
      *
      * @return la copie des lignes.
      */
-    public List<String> journalErreurs() {
-        return connection.journalErreurs();
+    public List<String> logErrors() {
+        return connection.logErrors();
     }
 
     /**
@@ -186,8 +186,8 @@ public final class EngineClient {
      *
      * @return le code, ou null.
      */
-    public Integer codeSortie() {
-        return connection.codeSortie();
+    public Integer codeExited() {
+        return connection.codeExited();
     }
 
     /**
@@ -196,9 +196,9 @@ public final class EngineClient {
      * @return le futur de l'état.
      */
     public CompletableFuture<Status> status() {
-        return borné(connection.request(FrameType.STATUS_REQUEST, out -> { })
+        return bounded(connection.request(FrameType.STATUS_REQUEST, out -> { })
                         .thenApply(frame -> decode(frame, MessageIO::readStatus)),
-                DÉLAI_COURT_S, "status");
+                TIMEOUT_SHORT_S, "status");
     }
 
     /**
@@ -207,9 +207,9 @@ public final class EngineClient {
      * @return le futur de l'horodatage moteur du pong.
      */
     public CompletableFuture<Long> ping() {
-        return borné(connection.request(FrameType.PING, out -> { })
+        return bounded(connection.request(FrameType.PING, out -> { })
                         .thenApply(frame -> decode(frame, MessageIO::readPong).engineTimestamp()),
-                DÉLAI_COURT_S, "ping");
+                TIMEOUT_SHORT_S, "ping");
     }
 
     /**
@@ -219,10 +219,10 @@ public final class EngineClient {
      * @return le futur de l'accusé de démarrage (identifiant acté par le moteur).
      */
     public CompletableFuture<BuildStarted> startBuild(BuildRequest request) {
-        return borné(connection.request(FrameType.START_BUILD,
+        return bounded(connection.request(FrameType.START_BUILD,
                         out -> MessageIO.writeBuildRequest(out, request))
                         .thenApply(frame -> decode(frame, MessageIO::readBuildStarted)),
-                DÉLAI_DÉMARRAGE_S, "le démarrage du build");
+                TIMEOUT_STARTUP_S, "le démarrage du build");
     }
 
     /**
@@ -238,14 +238,14 @@ public final class EngineClient {
         // Garde-fou : une trame inconnue TUE le lecteur d'un moteur plus ancien —
         // le refus doit venir de la coquille, jamais du moteur.
         if (hello.protocolMax() < 2) {
-            CompletableFuture<BuildStarted> refus = new CompletableFuture<>();
-            refus.completeExceptionally(new EngineConnection.EngineConnectionException(
+            CompletableFuture<BuildStarted> refusal = new CompletableFuture<>();
+            refusal.completeExceptionally(new EngineConnection.EngineConnectionException(
                     "Sync non supporté : le moteur installé est trop ancien "
                             + "(protocole " + hello.protocolMax() + " < 2) — mettez "
                             + "le moteur à jour"));
-            return refus;
+            return refusal;
         }
-        return borné(connection.request(FrameType.SYNC_BUILD,
+        return bounded(connection.request(FrameType.SYNC_BUILD,
                         out -> MessageIO.writeBuildRequest(out, request))
                         .thenApply(frame -> {
                             if (frame.type() == FrameType.PROTOCOL_ERROR) {
@@ -257,7 +257,7 @@ public final class EngineClient {
                             }
                             return decode(frame, MessageIO::readBuildStarted);
                         }),
-                DÉLAI_DÉMARRAGE_S, "le sync");
+                TIMEOUT_STARTUP_S, "le sync");
     }
 
     /**
@@ -294,14 +294,14 @@ public final class EngineClient {
         // Garde-fou : une trame inconnue TUE le lecteur d'un moteur plus ancien —
         // le refus doit venir de la coquille, jamais du moteur.
         if (hello.protocolMax() < 5) {
-            CompletableFuture<TasksResponse> refus = new CompletableFuture<>();
-            refus.completeExceptionally(new EngineConnection.EngineConnectionException(
+            CompletableFuture<TasksResponse> refusal = new CompletableFuture<>();
+            refusal.completeExceptionally(new EngineConnection.EngineConnectionException(
                     "Répertoire de tâches non supporté : le moteur installé est trop "
                             + "ancien (protocole " + hello.protocolMax() + " < 5) — "
                             + "mettez le moteur à jour"));
-            return refus;
+            return refusal;
         }
-        return borné(connection.request(FrameType.TASKS_REQUEST,
+        return bounded(connection.request(FrameType.TASKS_REQUEST,
                         out -> MessageIO.writeTasksRequest(out,
                                 new TasksRequest(projectRoot, modules)))
                         .thenApply(frame -> {
@@ -316,7 +316,7 @@ public final class EngineClient {
                             }
                             return decode(frame, MessageIO::readTasksResponse);
                         }),
-                DÉLAI_DÉMARRAGE_S, "le répertoire de tâches");
+                TIMEOUT_STARTUP_S, "le répertoire de tâches");
     }
 
     /**
@@ -327,10 +327,10 @@ public final class EngineClient {
      * @return le futur de l'accusé d'annulation.
      */
     public CompletableFuture<Cancelled> cancel(String buildId) {
-        return borné(connection.request(FrameType.CANCEL_BUILD,
+        return bounded(connection.request(FrameType.CANCEL_BUILD,
                         out -> MessageIO.writeCancelRequest(out, new CancelRequest(buildId)))
                         .thenApply(frame -> decode(frame, MessageIO::readCancelled)),
-                DÉLAI_ANNULATION_S, "l'annulation");
+                TIMEOUT_CANCELLATION_S, "l'annulation");
     }
 
     /**
@@ -339,9 +339,9 @@ public final class EngineClient {
      * @return le futur complété quand l'arrêt est envoyé (la mort suit de près).
      */
     public CompletableFuture<Void> shutdown() {
-        return borné(connection.request(FrameType.SHUTDOWN, out -> { })
+        return bounded(connection.request(FrameType.SHUTDOWN, out -> { })
                         .thenApply(frame -> (Void) null),
-                DÉLAI_COURT_S, "l'arrêt");
+                TIMEOUT_SHORT_S, "l'arrêt");
     }
 
     /**
@@ -369,21 +369,21 @@ public final class EngineClient {
      * À JAMAIS — l'interface de la coquille montrait un build « en démarrage »
      * sans fin. Le dépassement devient une erreur parlante, pas un silence.
      */
-    private static <T> CompletableFuture<T> borné(CompletableFuture<T> futur, long délaiS,
-                                                   String requête) {
-        return futur.orTimeout(délaiS, TimeUnit.SECONDS).exceptionally(erreur -> {
-            Throwable cause = erreur instanceof CompletionException && erreur.getCause() != null
-                    ? erreur.getCause() : erreur;
+    private static <T> CompletableFuture<T> bounded(CompletableFuture<T> future, long timeoutS,
+                                                   String request) {
+        return future.orTimeout(timeoutS, TimeUnit.SECONDS).exceptionally(error -> {
+            Throwable cause = error instanceof CompletionException && error.getCause() != null
+                    ? error.getCause() : error;
             if (cause instanceof TimeoutException) {
                 throw new EngineConnection.EngineConnectionException(
-                        "Le moteur n'a pas répondu à " + requête + " en " + délaiS
+                        "Le moteur n'a pas répondu à " + request + " en " + timeoutS
                                 + " s — gelé par le système ou écroulé en silence");
             }
             if (cause instanceof RuntimeException) {
                 throw (RuntimeException) cause;
             }
             throw new EngineConnection.EngineConnectionException(
-                    "Requête " + requête + " échouée : " + cause, cause);
+                    "Requête " + request + " échouée : " + cause, cause);
         });
     }
 

@@ -99,16 +99,16 @@ public final class ProjectModelLoader {
 
     /** Charge depuis les scripts Gradle : cache dérivé d'abord, import ensuite. */
     private static LoadedModel loadFromGradleScripts(Path projectRoot) {
-        String clé = cléDeCache(projectRoot);
+        String key = keyOfCache(projectRoot);
         Path cache = projectRoot.resolve(".forge").resolve("model")
-                .resolve(clé + ".json");
+                .resolve(key + ".json");
         if (Files.isRegularFile(cache)) {
             try {
                 ForgeModel model = ModelCodec.parse(Files.readString(cache));
-                List<String> warnings = lireAvertissements(
-                        cache.resolveSibling(clé + ".warnings.txt"));
+                List<String> warnings = readWarnings(
+                        cache.resolveSibling(key + ".warnings.txt"));
                 return strict(projectRoot, new LoadedModel(model, warnings));
-            } catch (IOException | ModelException illisible) {
+            } catch (IOException | ModelException unreadable) {
                 // Un cache corrompu n'est JAMAIS fatal : on ré-importe.
             }
         }
@@ -117,11 +117,11 @@ public final class ProjectModelLoader {
             warnings.add("forge.json ignoré : les scripts Gradle sont la"
                     + " source du modèle quand settings.gradle existe");
         }
-        ImportGradle.RésultatImport résultat = ImportGradle.importerAverti(projectRoot);
-        warnings.addAll(résultat.avertissements());
+        ImportGradle.ResultImport result = ImportGradle.importWarned(projectRoot);
+        warnings.addAll(result.warnings());
         LoadedModel loaded = strict(projectRoot,
-                new LoadedModel(résultat.modèle(), warnings));
-        écrireCache(cache, loaded);
+                new LoadedModel(result.model(), warnings));
+        writeCache(cache, loaded);
         return loaded;
     }
 
@@ -131,7 +131,7 @@ public final class ProjectModelLoader {
      * (fichier:ligne:colonne), jamais générique.
      */
     private static LoadedModel strict(Path projectRoot, LoadedModel loaded) {
-        if (!loaded.warnings().isEmpty() && strictDemandé(projectRoot)) {
+        if (!loaded.warnings().isEmpty() && strictRequested(projectRoot)) {
             throw new ModelException("forge.strict=true : "
                     + loaded.warnings().size() + " avertissement(s) d'import"
                     + " refusé(s) en mode strict — corrigez les scripts (le"
@@ -141,18 +141,18 @@ public final class ProjectModelLoader {
     }
 
     /** Lit {@code forge.strict} du gradle.properties du projet (faux sinon). */
-    private static boolean strictDemandé(Path projectRoot) {
-        Path propriétés = projectRoot.resolve("gradle.properties");
-        if (!Files.isRegularFile(propriétés)) {
+    private static boolean strictRequested(Path projectRoot) {
+        Path propertiesFile = projectRoot.resolve("gradle.properties");
+        if (!Files.isRegularFile(propertiesFile)) {
             return false;
         }
         Properties properties = new Properties();
         try {
-            try (var lecteur = Files.newBufferedReader(propriétés,
+            try (var reader = Files.newBufferedReader(propertiesFile,
                     StandardCharsets.UTF_8)) {
-                properties.load(lecteur);
+                properties.load(reader);
             }
-        } catch (IOException illisible) {
+        } catch (IOException unreadable) {
             return false;
         }
         return Boolean.parseBoolean(
@@ -165,73 +165,73 @@ public final class ProjectModelLoader {
      * gradle/libs.versions.toml) et de la version du moteur (une autre
      * version du moteur importe autrement : son cache est le sien).
      */
-    private static String cléDeCache(Path projectRoot) {
-        MessageDigest condensé;
+    private static String keyOfCache(Path projectRoot) {
+        MessageDigest condensed;
         try {
-            condensé = MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException algorithmeInconnu) {
-            throw new IllegalStateException("SHA-256 absent", algorithmeInconnu);
+            condensed = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException algorithmUnknown) {
+            throw new IllegalStateException("SHA-256 absent", algorithmUnknown);
         }
-        condensé.update((EngineVersion.CURRENT + "\n").getBytes(StandardCharsets.UTF_8));
-        try (Stream<Path> fichiers = Files.walk(projectRoot, 4)) {
-            fichiers.filter(Files::isRegularFile)
-                    .filter(ProjectModelLoader::entréeDImport)
+        condensed.update((EngineVersion.CURRENT + "\n").getBytes(StandardCharsets.UTF_8));
+        try (Stream<Path> files = Files.walk(projectRoot, 4)) {
+            files.filter(Files::isRegularFile)
+                    .filter(ProjectModelLoader::enteredOfImport)
                     .sorted()
-                    .forEach(fichier -> {
-                        condensé.update(fichier.toString()
+                    .forEach(file -> {
+                        condensed.update(file.toString()
                                 .getBytes(StandardCharsets.UTF_8));
                         try {
-                            condensé.update(Files.readAllBytes(fichier));
-                        } catch (IOException illisible) {
-                            throw new UncheckedIOException(illisible);
+                            condensed.update(Files.readAllBytes(file));
+                        } catch (IOException unreadable) {
+                            throw new UncheckedIOException(unreadable);
                         }
                     });
-        } catch (IOException | UncheckedIOException parcours) {
+        } catch (IOException | UncheckedIOException walk) {
             // Sans parcours, le hachage couvre ce qu'il a pu lire : le pire
             // cas est un cache non réutilisé, jamais un mauvais modèle.
         }
-        return HexFormat.of().formatHex(condensé.digest()).substring(0, 32);
+        return HexFormat.of().formatHex(condensed.digest()).substring(0, 32);
     }
 
     /** Une entrée de l'import : scripts Gradle, propriétés, catalogue. */
-    private static boolean entréeDImport(Path fichier) {
-        String nom = fichier.getFileName().toString();
-        if (nom.equals("gradle.properties")) {
+    private static boolean enteredOfImport(Path file) {
+        String name = file.getFileName().toString();
+        if (name.equals("gradle.properties")) {
             return true;
         }
-        if (nom.equals("libs.versions.toml")
-                && fichier.getParent() != null
-                && fichier.getParent().getFileName() != null
-                && fichier.getParent().getFileName().toString().equals("gradle")) {
+        if (name.equals("libs.versions.toml")
+                && file.getParent() != null
+                && file.getParent().getFileName() != null
+                && file.getParent().getFileName().toString().equals("gradle")) {
             return true;
         }
-        return nom.equals("settings.gradle") || nom.equals("settings.gradle.kts")
-                || nom.equals("build.gradle") || nom.equals("build.gradle.kts");
+        return name.equals("settings.gradle") || name.equals("settings.gradle.kts")
+                || name.equals("build.gradle") || name.equals("build.gradle.kts");
     }
 
     /** Écrit le cache (modèle + avertissements), sans jamais être fatal. */
-    private static void écrireCache(Path cache, LoadedModel loaded) {
+    private static void writeCache(Path cache, LoadedModel loaded) {
         try {
             Files.createDirectories(cache.getParent());
             Files.writeString(cache, ModelCodec.write(loaded.model()));
             Files.writeString(cache.resolveSibling(
                             cache.getFileName().toString().replace(".json", ".warnings.txt")),
                     String.join("\n", loaded.warnings()));
-        } catch (IOException illisible) {
+        } catch (IOException unreadable) {
             // Le cache est jetable : son échec n'est jamais le build.
         }
     }
 
     /** Lit les avertissements du cache (vide si le fichier manque). */
-    private static List<String> lireAvertissements(Path fichier) {
-        if (!Files.isRegularFile(fichier)) {
+    private static List<String> readWarnings(Path file) {
+        if (!Files.isRegularFile(file)) {
             return List.of();
         }
         try {
-            List<String> lignes = Files.readAllLines(fichier, StandardCharsets.UTF_8);
-            lignes.removeIf(String::isBlank);
-            return lignes;
-        } catch (IOException illisible) {
+            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            lines.removeIf(String::isBlank);
+            return lines;
+        } catch (IOException unreadable) {
             return List.of();
         }
     }
@@ -243,10 +243,10 @@ public final class ProjectModelLoader {
      * @return {@code settings.gradle} ou {@code settings.gradle.kts}, sinon null.
      */
     private static Path settingsFile(Path projectRoot) {
-        for (String nom : SETTINGS_FILES) {
-            Path candidat = projectRoot.resolve(nom);
-            if (Files.isRegularFile(candidat)) {
-                return candidat;
+        for (String name : SETTINGS_FILES) {
+            Path candidate = projectRoot.resolve(name);
+            if (Files.isRegularFile(candidate)) {
+                return candidate;
             }
         }
         return null;

@@ -64,43 +64,43 @@ public final class VersionCatalog {
         if (!Files.isRegularFile(file)) {
             return Optional.empty();
         }
-        VersionCatalog catalogue = new VersionCatalog();
+        VersionCatalog catalog = new VersionCatalog();
         try {
-            catalogue.parse(Files.readString(file));
-        } catch (IOException illisible) {
-            return Optional.of(catalogue); // vide : les alias diront leur absence
+            catalog.parse(Files.readString(file));
+        } catch (IOException unreadable) {
+            return Optional.of(catalog); // vide : les alias diront leur absence
         }
-        return Optional.of(catalogue);
+        return Optional.of(catalog);
     }
 
     private void parse(String contenu) {
         String section = "";
-        int ligne = 0;
-        for (String ligneBrute : contenu.split("\n", -1)) {
-            ligne++;
-            String texte = sansCommentaire(ligneBrute.trim());
-            if (texte.isEmpty()) {
+        int line = 0;
+        for (String lineRaw : contenu.split("\n", -1)) {
+            line++;
+            String text = withoutComment(lineRaw.trim());
+            if (text.isEmpty()) {
                 continue;
             }
-            if (texte.startsWith("[") && texte.endsWith("]")) {
-                section = texte.substring(1, texte.length() - 1).trim();
+            if (text.startsWith("[") && text.endsWith("]")) {
+                section = text.substring(1, text.length() - 1).trim();
                 continue;
             }
-            int égale = texte.indexOf('=');
-            if (égale < 0) {
+            int equals = text.indexOf('=');
+            if (equals < 0) {
                 continue;
             }
-            String clef = texte.substring(0, égale).trim();
-            String valeur = texte.substring(égale + 1).trim();
+            String key = text.substring(0, equals).trim();
+            String value = text.substring(equals + 1).trim();
             switch (section) {
                 case "versions" -> {
-                    String résolue = valeurChaîne(valeur);
-                    if (résolue != null) {
-                        versions.put(clef, résolue);
+                    String resolved = valueString(value);
+                    if (resolved != null) {
+                        versions.put(key, resolved);
                     }
                 }
-                case "libraries" -> bibliothèque(clef, valeur, ligne);
-                case "plugins" -> plugin(clef, valeur, ligne);
+                case "libraries" -> library(key, value, line);
+                case "plugins" -> plugin(key, value, line);
                 default -> {
                     // [bundles] et tables inconnues : hors périmètre documenté.
                 }
@@ -108,21 +108,21 @@ public final class VersionCatalog {
         }
     }
 
-    private void bibliothèque(String clef, String valeur, int ligne) {
+    private void library(String key, String value, int line) {
         // Forme courte : "g:a:v" ou "g:a".
-        if (valeur.startsWith("\"") || valeur.startsWith("'")) {
-            String coordonnée = valeurChaîne(valeur);
-            if (coordonnée != null) {
-                String[] parties = coordonnée.split(":");
+        if (value.startsWith("\"") || value.startsWith("'")) {
+            String coordinate = valueString(value);
+            if (coordinate != null) {
+                String[] parties = coordinate.split(":");
                 if (parties.length >= 2) {
-                    libraries.put(clef, new Library(parties[0], parties[1],
-                            parties.length >= 3 ? parties[2] : null, ligne, 1));
+                    libraries.put(key, new Library(parties[0], parties[1],
+                            parties.length >= 3 ? parties[2] : null, line, 1));
                 }
             }
             return;
         }
         // Table en ligne : { module = "g:a", version = "1.0" | version.ref = "v" }.
-        Map<String, String> table = tableEnLigne(valeur);
+        Map<String, String> table = tableInLine(value);
         if (table == null) {
             return;
         }
@@ -131,81 +131,81 @@ public final class VersionCatalog {
         String name = table.get("name");
         if (module != null && module.contains(":")) {
             String[] parties = module.split(":", 2);
-            libraries.put(clef, new Library(parties[0], parties[1],
-                    versionTable(table), ligne, 1));
+            libraries.put(key, new Library(parties[0], parties[1],
+                    versionTable(table), line, 1));
         } else if (group != null && name != null) {
-            libraries.put(clef, new Library(group, name,
-                    versionTable(table), ligne, 1));
+            libraries.put(key, new Library(group, name,
+                    versionTable(table), line, 1));
         }
     }
 
-    private void plugin(String clef, String valeur, int ligne) {
-        Map<String, String> table = tableEnLigne(valeur);
+    private void plugin(String key, String value, int line) {
+        Map<String, String> table = tableInLine(value);
         if (table == null) {
             return;
         }
         String id = table.get("id");
         if (id != null) {
-            plugins.put(clef, new Plugin(id, versionTable(table), ligne, 1));
+            plugins.put(key, new Plugin(id, versionTable(table), line, 1));
         }
     }
 
     /** version = "1.0" ou version.ref = "clef" (résolue dans [versions]). */
     private String versionTable(Map<String, String> table) {
-        String directe = table.get("version");
-        if (directe != null) {
-            return directe;
+        String direct = table.get("version");
+        if (direct != null) {
+            return direct;
         }
-        String référence = table.get("version.ref");
-        return référence != null ? versions.get(référence) : null;
+        String reference = table.get("version.ref");
+        return reference != null ? versions.get(reference) : null;
     }
 
     /** Retire le commentaire # hors chaîne. */
-    private static String sansCommentaire(String ligne) {
-        boolean dansChaîne = false;
+    private static String withoutComment(String line) {
+        boolean inString = false;
         char quote = 0;
-        for (int i = 0; i < ligne.length(); i++) {
-            char c = ligne.charAt(i);
-            if (dansChaîne) {
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inString) {
                 if (c == quote) {
-                    dansChaîne = false;
+                    inString = false;
                 }
             } else if (c == '"' || c == '\'') {
                 quote = c;
-                dansChaîne = true;
+                inString = true;
             } else if (c == '#') {
-                return ligne.substring(0, i).trim();
+                return line.substring(0, i).trim();
             }
         }
-        return ligne;
+        return line;
     }
 
     /** Une valeur chaîne TOML ("…" ou '…'), sinon null. */
-    private static String valeurChaîne(String valeur) {
-        if (valeur.length() >= 2
-                && ((valeur.startsWith("\"") && valeur.endsWith("\""))
-                || (valeur.startsWith("'") && valeur.endsWith("'")))) {
-            return valeur.substring(1, valeur.length() - 1);
+    private static String valueString(String value) {
+        if (value.length() >= 2
+                && ((value.startsWith("\"") && value.endsWith("\""))
+                || (value.startsWith("'") && value.endsWith("'")))) {
+            return value.substring(1, value.length() - 1);
         }
         return null;
     }
 
     /** Une table en ligne { k = "v", … } — clefs composées (version.ref) gardées plates. */
-    private static Map<String, String> tableEnLigne(String valeur) {
-        if (!valeur.startsWith("{") || !valeur.endsWith("}")) {
+    private static Map<String, String> tableInLine(String value) {
+        if (!value.startsWith("{") || !value.endsWith("}")) {
             return null;
         }
         Map<String, String> table = new LinkedHashMap<>();
-        String corps = valeur.substring(1, valeur.length() - 1);
-        for (String entrée : corps.split(",")) {
-            int égale = entrée.indexOf('=');
-            if (égale < 0) {
+        String body = value.substring(1, value.length() - 1);
+        for (String entered : body.split(",")) {
+            int equals = entered.indexOf('=');
+            if (equals < 0) {
                 continue;
             }
-            String clef = entrée.substring(0, égale).trim();
-            String texte = entrée.substring(égale + 1).trim();
-            String chaîne = valeurChaîne(texte);
-            table.put(clef, chaîne != null ? chaîne : texte);
+            String key = entered.substring(0, equals).trim();
+            String text = entered.substring(equals + 1).trim();
+            String string = valueString(text);
+            table.put(key, string != null ? string : text);
         }
         return table;
     }

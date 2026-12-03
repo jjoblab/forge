@@ -1,6 +1,6 @@
 package jo.forge.engine;
 
-import jo.forge.engine.testutil.RéférencesDeClasse;
+import jo.forge.engine.testutil.ClassReferences;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -50,65 +50,65 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SurfaceXmlArtTest {
 
     /** Les quatre modules du composant engine-core, avec leur classe-marqueur. */
-    private static final List<Unité> UNITÉS = List.of(
-            new Unité("engine", EngineVersion.class),
-            new Unité("api", jo.forge.api.Frame.class),
-            new Unité("json", jo.forge.json.Json.class),
-            new Unité("client", jo.forge.client.EngineClient.class));
+    private static final List<Unit> UNITS = List.of(
+            new Unit("engine", EngineVersion.class),
+            new Unit("api", jo.forge.api.Frame.class),
+            new Unit("json", jo.forge.json.Json.class),
+            new Unit("client", jo.forge.client.EngineClient.class));
 
-    private record Unité(String nom, Class<?> marqueur) {
+    private record Unit(String name, Class<?> marker) {
     }
 
     /** La seule classe autorisée à toucher les fabriques XML et leurs fonctionnalités. */
-    private static final String DOM_SÛR = "jo/forge/engine/util/DomSûr.class";
+    private static final String DOM_SAFE = "jo/forge/engine/util/SafeDom.class";
 
     /** Les fabriques DOM/SAX : leur setFeature est le piège ART. */
-    private static final Set<String> FABRIQUES = Set.of(
+    private static final Set<String> FACTORIES = Set.of(
             "javax/xml/parsers/DocumentBuilderFactory",
             "javax/xml/parsers/SAXParserFactory");
 
     @Test
-    void seulDomSûrToucheAuxFabriquesEtFonctionnalitésXML() throws IOException {
-        Map<String, Set<String>> contrevenants = new TreeMap<>();
-        for (Unité unité : UNITÉS) {
-            Path emplacement = emplacement(unité);
-            if (Files.isDirectory(emplacement)) {
-                auditerRépertoire(unité, emplacement, contrevenants);
+    void singleDomSafeKeyAtFactoriesAndFeaturesXML() throws IOException {
+        Map<String, Set<String>> offenders = new TreeMap<>();
+        for (Unit unit : UNITS) {
+            Path location = location(unit);
+            if (Files.isDirectory(location)) {
+                auditDirectory(unit, location, offenders);
             } else {
-                auditerJar(unité, emplacement, contrevenants);
+                auditJar(unit, location, offenders);
             }
         }
-        assertTrue(contrevenants.isEmpty(), () -> message(contrevenants));
+        assertTrue(offenders.isEmpty(), () -> message(offenders));
     }
 
     /** Audit d'une racine de classes compilées (exécution Gradle usuelle). */
-    private static void auditerRépertoire(Unité unité, Path racine,
-                                          Map<String, Set<String>> contrevenants)
+    private static void auditDirectory(Unit unit, Path root,
+                                          Map<String, Set<String>> offenders)
             throws IOException {
-        try (var parcours = Files.walk(racine)) {
-            for (Path classe : parcours
+        try (var walk = Files.walk(root)) {
+            for (Path clazz : walk
                     .filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().endsWith(".class"))
                     .sorted().toList()) {
-                auditerFichier(unité, racine.relativize(classe).toString(),
-                        Files.readAllBytes(classe), contrevenants);
+                auditFile(unit, root.relativize(clazz).toString(),
+                        Files.readAllBytes(clazz), offenders);
             }
         }
     }
 
     /** Audit d'un jar de classes (exécution depuis un artefact empaqueté). */
-    private static void auditerJar(Unité unité, Path jar,
-                                   Map<String, Set<String>> contrevenants)
+    private static void auditJar(Unit unit, Path jar,
+                                   Map<String, Set<String>> offenders)
             throws IOException {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
-            for (ZipEntry entrée : zip.stream()
+            for (ZipEntry entered : zip.stream()
                     .filter(e -> !e.isDirectory())
                     .filter(e -> e.getName().endsWith(".class"))
                     .sorted(java.util.Comparator.comparing(ZipEntry::getName))
                     .toList()) {
-                try (InputStream flux = zip.getInputStream(entrée)) {
-                    auditerFichier(unité, entrée.getName(),
-                            flux.readAllBytes(), contrevenants);
+                try (InputStream stream = zip.getInputStream(entered)) {
+                    auditFile(unit, entered.getName(),
+                            stream.readAllBytes(), offenders);
                 }
             }
         }
@@ -118,61 +118,61 @@ class SurfaceXmlArtTest {
      * Audit d'un fichier de classe : fabriques hors de DomSûr, URI de
      * fonctionnalités hors de DomSûr, et Transformer NULLE PART.
      */
-    private static void auditerFichier(Unité unité, String chemin,
-                                       byte[] octets,
-                                       Map<String, Set<String>> contrevenants) {
+    private static void auditFile(Unit unit, String path,
+                                       byte[] bytes,
+                                       Map<String, Set<String>> offenders) {
         try {
-            Set<String> références = RéférencesDeClasse.lire(
-                    new ByteArrayInputStream(octets));
-            Set<String> chaînes = RéférencesDeClasse.lireChaînes(
-                    new ByteArrayInputStream(octets));
-            boolean domSûr = DOM_SÛR.equals(chemin);
-            for (String référence : références) {
-                if (FABRIQUES.contains(référence) && !domSûr) {
-                    contrevenants.computeIfAbsent(
-                                    "fabrique " + référence.replace('/', '.'),
+            Set<String> references = ClassReferences.read(
+                    new ByteArrayInputStream(bytes));
+            Set<String> strings = ClassReferences.readStrings(
+                    new ByteArrayInputStream(bytes));
+            boolean domSafe = DOM_SAFE.equals(path);
+            for (String reference : references) {
+                if (FACTORIES.contains(reference) && !domSafe) {
+                    offenders.computeIfAbsent(
+                                    "fabrique " + reference.replace('/', '.'),
                                     r -> new TreeSet<>())
-                            .add(unité.nom() + " (" + chemin + ")");
+                            .add(unit.name() + " (" + path + ")");
                 }
-                if (référence.startsWith("javax/xml/transform/")) {
-                    contrevenants.computeIfAbsent(
-                                    "Transformer interdit " + référence.replace('/', '.'),
+                if (reference.startsWith("javax/xml/transform/")) {
+                    offenders.computeIfAbsent(
+                                    "Transformer interdit " + reference.replace('/', '.'),
                                     r -> new TreeSet<>())
-                            .add(unité.nom() + " (" + chemin + ")");
-                }
-            }
-            for (String chaîne : chaînes) {
-                if (!domSûr && (chaîne.contains("apache.org/xml/features")
-                        || chaîne.contains("xml.org/sax/features"))) {
-                    contrevenants.computeIfAbsent(
-                                    "fonctionnalité XML « " + chaîne + " »",
-                                    r -> new TreeSet<>())
-                            .add(unité.nom() + " (" + chemin + ")");
+                            .add(unit.name() + " (" + path + ")");
                 }
             }
-        } catch (IOException illisible) {
-            contrevenants.computeIfAbsent("classe illisible " + chemin,
-                    r -> new TreeSet<>()).add(unité.nom() + " (" + chemin + ")");
+            for (String string : strings) {
+                if (!domSafe && (string.contains("apache.org/xml/features")
+                        || string.contains("xml.org/sax/features"))) {
+                    offenders.computeIfAbsent(
+                                    "fonctionnalité XML « " + string + " »",
+                                    r -> new TreeSet<>())
+                            .add(unit.name() + " (" + path + ")");
+                }
+            }
+        } catch (IOException unreadable) {
+            offenders.computeIfAbsent("classe illisible " + path,
+                    r -> new TreeSet<>()).add(unit.name() + " (" + path + ")");
         }
     }
 
     /** L'emplacement des classes compilées d'un module (répertoire ou jar). */
-    private static Path emplacement(Unité unité) throws IOException {
+    private static Path location(Unit unit) throws IOException {
         try {
-            return Path.of(unité.marqueur().getProtectionDomain().getCodeSource()
+            return Path.of(unit.marker().getProtectionDomain().getCodeSource()
                     .getLocation().toURI());
         } catch (Exception introuvable) {
-            throw new IOException("emplacement des classes de " + unité.nom()
-                    + " introuvable (marqueur " + unité.marqueur().getName() + ")",
+            throw new IOException("emplacement des classes de " + unit.name()
+                    + " introuvable (marqueur " + unit.marker().getName() + ")",
                     introuvable);
         }
     }
 
     /** Message d'échec : chaque contrevenant, sa provenance, et le remède. */
-    private static String message(Map<String, Set<String>> contrevenants) {
-        StringBuilder texte = new StringBuilder("Le code du moteur touche ")
-                .append(contrevenants.size()).append(" surface(s) XML interdite")
-                .append(contrevenants.size() > 1 ? "s" : "")
+    private static String message(Map<String, Set<String>> offenders) {
+        StringBuilder text = new StringBuilder("Le code du moteur touche ")
+                .append(offenders.size()).append(" surface(s) XML interdite")
+                .append(offenders.size() > 1 ? "s" : "")
                 .append(" — un build appareil mourrait du même piège que le")
                 .append(" rapport v0.2.16 (« manifeste illisible :")
                 .append(" …disallow-doctype-decl » à processResources,")
@@ -183,9 +183,9 @@ class SurfaceXmlArtTest {
                 .append(".util.DomSûr (garde-fous au mieux, DOCTYPE refusé par")
                 .append(" scan du prologue) et la sérialisation sans Transformer")
                 .append(" (écrivain maison, motif REF-163).\n");
-        contrevenants.forEach((interdit, provenances) -> texte
-                .append("  ").append(interdit)
+        offenders.forEach((forbidden, provenances) -> text
+                .append("  ").append(forbidden)
                 .append(" ← ").append(String.join(", ", provenances)).append('\n'));
-        return texte.toString();
+        return text.toString();
     }
 }

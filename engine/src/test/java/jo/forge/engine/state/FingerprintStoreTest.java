@@ -31,7 +31,7 @@ class FingerprintStoreTest {
     Path tempDir;
 
     /** Avertissements capturés. */
-    private static final class Avertissements implements FingerprintStore.WarningListener {
+    private static final class Warnings implements FingerprintStore.WarningListener {
 
         final List<String> messages = new CopyOnWriteArrayList<>();
 
@@ -42,74 +42,74 @@ class FingerprintStoreTest {
     }
 
     /** Tâche à entrée fichier unique et compteur d'exécutions. */
-    private static class TacheFichier implements Task {
+    private static class TaskFile implements Task {
 
-        private final String nom;
-        private final Path entree;
-        private final Path sortie;
-        private final List<String> dependances;
+        private final String name;
+        private final Path entry;
+        private final Path exited;
+        private final List<String> dependencies;
         final AtomicIntegerLegacy executions = new AtomicIntegerLegacy();
 
-        TacheFichier(String nom, Path entree, Path sortie, List<String> dependances) {
-            this.nom = nom;
-            this.entree = entree;
-            this.sortie = sortie;
-            this.dependances = dependances;
+        TaskFile(String name, Path entry, Path exited, List<String> dependencies) {
+            this.name = name;
+            this.entry = entry;
+            this.exited = exited;
+            this.dependencies = dependencies;
         }
 
         @Override
         public String name() {
-            return nom;
+            return name;
         }
 
         @Override
         public List<String> dependencies() {
-            return dependances;
+            return dependencies;
         }
 
         @Override
         public TaskIO io() {
-            return new TaskIO(List.of(entree), List.of(), java.util.Map.of(),
-                    List.of(sortie), "v1");
+            return new TaskIO(List.of(entry), List.of(), java.util.Map.of(),
+                    List.of(exited), "v1");
         }
 
         @Override
         public void execute(jo.forge.engine.tasks.TaskContext context) throws Exception {
             executions.increment();
-            Files.createDirectories(sortie.getParent());
-            Files.writeString(sortie, "sortie de " + nom);
+            Files.createDirectories(exited.getParent());
+            Files.writeString(exited, "sortie de " + name);
         }
     }
 
     /** Compteur minimal (nom distinct de java.util.concurrent.AtomicInteger). */
     static final class AtomicIntegerLegacy {
 
-        private int valeur;
+        private int value;
 
         synchronized void increment() {
-            valeur++;
+            value++;
         }
 
         synchronized int get() {
-            return valeur;
+            return value;
         }
     }
 
-    private Path fichier(String nom, String contenu) throws Exception {
-        Path chemin = tempDir.resolve(nom);
-        Files.createDirectories(chemin.getParent());
-        Files.writeString(chemin, contenu);
-        return chemin;
+    private Path file(String name, String contenu) throws Exception {
+        Path path = tempDir.resolve(name);
+        Files.createDirectories(path.getParent());
+        Files.writeString(path, contenu);
+        return path;
     }
 
     /**
      * Exécute un build et retourne le journal avec les états de tâches.
      */
-    private Build executer(List<Task> taches, Path etatDir, Avertissements avertissements) {
-        List<jo.forge.api.BuildEvent.TaskStateEvent> etats =
+    private Build execute(List<Task> tasks, Path stateDir, Warnings warnings) {
+        List<jo.forge.api.BuildEvent.TaskStateEvent> states =
                 new CopyOnWriteArrayList<>();
-        List<String> echecs = new CopyOnWriteArrayList<>();
-        TaskExecutor.BuildEvents evenements = new TaskExecutor.BuildEvents() {
+        List<String> failures = new CopyOnWriteArrayList<>();
+        TaskExecutor.BuildEvents events = new TaskExecutor.BuildEvents() {
             @Override
             public String buildId() {
                 return "test";
@@ -117,7 +117,7 @@ class FingerprintStoreTest {
 
             @Override
             public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
-                etats.add(event);
+                states.add(event);
             }
 
             @Override
@@ -130,125 +130,125 @@ class FingerprintStoreTest {
             }
 
             @Override
-            public void buildFinished(jo.forge.api.BuildEvent.BuildFinished fin) {
+            public void buildFinished(jo.forge.api.BuildEvent.BuildFinished end) {
             }
 
             @Override
-            public String dernierEchec() {
-                return echecs.isEmpty() ? null : echecs.get(0);
+            public String lastFailure() {
+                return failures.isEmpty() ? null : failures.get(0);
             }
 
             @Override
-            public void tacheEchouee(String taskName) {
-                echecs.add(taskName);
+            public void taskFailed(String taskName) {
+                failures.add(taskName);
             }
         };
-        FingerprintStore magasin = new FingerprintStore(etatDir, tempDir, avertissements);
-        TaskExecutor.BuildResult resultat = new TaskExecutor(TaskGraph.of(taches),
-                evenements, new CancellationFlag(), magasin, 2).execute();
-        return new Build(resultat, etats);
+        FingerprintStore store = new FingerprintStore(stateDir, tempDir, warnings);
+        TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
+                events, new CancellationFlag(), store, 2).execute();
+        return new Build(result, states);
     }
 
-    private record Build(TaskExecutor.BuildResult resultat,
-                         List<jo.forge.api.BuildEvent.TaskStateEvent> etats) {
+    private record Build(TaskExecutor.BuildResult result,
+                         List<jo.forge.api.BuildEvent.TaskStateEvent> states) {
 
-        jo.forge.api.BuildEvent.TaskState etatFinal(String tache) {
-            return etats.stream()
-                    .filter(e -> e.taskName().equals(tache))
+        jo.forge.api.BuildEvent.TaskState stateFinal(String task) {
+            return states.stream()
+                    .filter(e -> e.taskName().equals(task))
                     .reduce((a, b) -> b).orElseThrow().state();
         }
     }
 
     @Test
     @Timeout(30)
-    void toucherUnFichierNeRelanceQueLesTachesConcernees() throws Exception {
-        Path etat = tempDir.resolve("etat");
-        Path sourceA = fichier("src/A.txt", "contenu A");
-        Path sourceB = fichier("src/B.txt", "contenu B");
-        TacheFichier tacheA = new TacheFichier("a", sourceA, tempDir.resolve("out/a"),
+    void touchFileNeRelaunchThatTasksConcernees() throws Exception {
+        Path state = tempDir.resolve("etat");
+        Path sourceA = file("src/A.txt", "contenu A");
+        Path sourceB = file("src/B.txt", "contenu B");
+        TaskFile taskA = new TaskFile("a", sourceA, tempDir.resolve("out/a"),
                 List.of());
-        TacheFichier tacheB = new TacheFichier("b", sourceB, tempDir.resolve("out/b"),
+        TaskFile taskB = new TaskFile("b", sourceB, tempDir.resolve("out/b"),
                 List.of());
 
         // Premier build : tout s'exécute.
-        Build premier = executer(List.of(tacheA, tacheB), etat, new Avertissements());
-        assertTrue(premier.resultat().success());
-        assertEquals(1, tacheA.executions.get());
-        assertEquals(1, tacheB.executions.get());
+        Build first = execute(List.of(taskA, taskB), state, new Warnings());
+        assertTrue(first.result().success());
+        assertEquals(1, taskA.executions.get());
+        assertEquals(1, taskB.executions.get());
 
         // Second build sans changement : tout est à jour.
-        executer(List.of(tacheA, tacheB), etat, new Avertissements());
-        assertEquals(1, tacheA.executions.get(), "a doit rester à jour");
-        assertEquals(1, tacheB.executions.get(), "b doit rester à jour");
+        execute(List.of(taskA, taskB), state, new Warnings());
+        assertEquals(1, taskA.executions.get(), "a doit rester à jour");
+        assertEquals(1, taskB.executions.get(), "b doit rester à jour");
 
         // Modification du seul fichier de b : seule b est relancée.
         Files.writeString(sourceB, "contenu B modifié");
-        Build troisieme = executer(List.of(tacheA, tacheB), etat, new Avertissements());
-        assertEquals(1, tacheA.executions.get(), "a ne doit PAS être relancée");
-        assertEquals(2, tacheB.executions.get(), "b doit être relancée");
+        Build third = execute(List.of(taskA, taskB), state, new Warnings());
+        assertEquals(1, taskA.executions.get(), "a ne doit PAS être relancée");
+        assertEquals(2, taskB.executions.get(), "b doit être relancée");
         assertEquals(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE,
-                troisieme.etatFinal("a"));
+                third.stateFinal("a"));
         assertEquals(jo.forge.api.BuildEvent.TaskState.SUCCEEDED,
-                troisieme.etatFinal("b"));
+                third.stateFinal("b"));
     }
 
     @Test
     @Timeout(30)
-    void sortieSupprimeeInvalideLEtat() throws Exception {
-        Path etat = tempDir.resolve("etat");
-        Path source = fichier("src/S.txt", "contenu");
-        TacheFichier tache = new TacheFichier("s", source, tempDir.resolve("out/s"),
+    void exitedRemovedInvalidState() throws Exception {
+        Path state = tempDir.resolve("etat");
+        Path source = file("src/S.txt", "contenu");
+        TaskFile task = new TaskFile("s", source, tempDir.resolve("out/s"),
                 List.of());
-        executer(List.of(tache), etat, new Avertissements());
-        executer(List.of(tache), etat, new Avertissements());
-        assertEquals(1, tache.executions.get());
+        execute(List.of(task), state, new Warnings());
+        execute(List.of(task), state, new Warnings());
+        assertEquals(1, task.executions.get());
 
         // Sortie supprimée : la tâche doit se ré-exécuter (sorties revérifiées).
         Files.delete(tempDir.resolve("out/s"));
-        Avertissements avertissements = new Avertissements();
-        executer(List.of(tache), etat, avertissements);
-        assertEquals(2, tache.executions.get(),
+        Warnings warnings = new Warnings();
+        execute(List.of(task), state, warnings);
+        assertEquals(2, task.executions.get(),
                 "une sortie supprimée doit invalider l'état");
-        assertTrue(avertissements.messages.stream()
+        assertTrue(warnings.messages.stream()
                         .anyMatch(m -> m.contains("absentes")),
                 "un avertissement doit l'expliquer");
     }
 
     @Test
     @Timeout(30)
-    void enregistrementCorrompuTraiteCommePerime() throws Exception {
-        Path etat = tempDir.resolve("etat");
-        Path source = fichier("src/C.txt", "contenu");
-        TacheFichier tache = new TacheFichier("c", source, tempDir.resolve("out/c"),
+    void recordCorruptedProcessedAsExpired() throws Exception {
+        Path state = tempDir.resolve("etat");
+        Path source = file("src/C.txt", "contenu");
+        TaskFile task = new TaskFile("c", source, tempDir.resolve("out/c"),
                 List.of());
-        executer(List.of(tache), etat, new Avertissements());
+        execute(List.of(task), state, new Warnings());
 
         // Sabotage du magasin : octets aléatoires dans l'enregistrement de la tâche.
-        Path enregistrement = etat.resolve("tasks")
-                .resolve(hexNom("c") + ".state");
-        assertTrue(Files.exists(enregistrement), "l'enregistrement doit exister");
-        Files.write(enregistrement, new byte[]{1, 2, 3, 4, 5});
+        Path rec = state.resolve("tasks")
+                .resolve(hexName("c") + ".state");
+        assertTrue(Files.exists(rec), "l'enregistrement doit exister");
+        Files.write(rec, new byte[]{1, 2, 3, 4, 5});
 
-        Avertissements avertissements = new Avertissements();
-        executer(List.of(tache), etat, avertissements);
-        assertEquals(2, tache.executions.get(),
+        Warnings warnings = new Warnings();
+        execute(List.of(task), state, warnings);
+        assertEquals(2, task.executions.get(),
                 "un enregistrement corrompu doit provoquer la ré-exécution");
-        assertTrue(avertissements.messages.stream().anyMatch(m -> m.contains("corrompu")
+        assertTrue(warnings.messages.stream().anyMatch(m -> m.contains("corrompu")
                         || m.contains("illisible")),
-                "la corruption doit être signalée : " + avertissements.messages);
+                "la corruption doit être signalée : " + warnings.messages);
     }
 
     @Test
     @Timeout(30)
-    void versionDeTacheChangeeInvalideLEtat() throws Exception {
-        Path etat = tempDir.resolve("etat");
-        Path source = fichier("src/V.txt", "contenu");
-        TacheFichier tacheV1 = new TacheFichier("v", source,
+    void versionOfTaskChangeeInvalidState() throws Exception {
+        Path state = tempDir.resolve("etat");
+        Path source = file("src/V.txt", "contenu");
+        TaskFile taskV1 = new TaskFile("v", source,
                 tempDir.resolve("out/v"), List.of());
-        executer(List.of(tacheV1), etat, new Avertissements());
+        execute(List.of(taskV1), state, new Warnings());
 
         // Même tâche, version de code différente (implémentation changée).
-        TacheFichier tacheV2 = new TacheFichier("v", source,
+        TaskFile taskV2 = new TaskFile("v", source,
                 tempDir.resolve("out/v"), List.of()) {
             @Override
             public TaskIO io() {
@@ -256,74 +256,74 @@ class FingerprintStoreTest {
                         List.of(tempDir.resolve("out/v")), "v2");
             }
         };
-        Build second = executer(List.of(tacheV2), etat, new Avertissements());
-        assertEquals(1, tacheV2.executions.get(),
+        Build second = execute(List.of(taskV2), state, new Warnings());
+        assertEquals(1, taskV2.executions.get(),
                 "la tâche version 2 doit s'exécuter (instance neuve, un passage)");
-        assertEquals(jo.forge.api.BuildEvent.TaskState.SUCCEEDED, second.etatFinal("v"),
+        assertEquals(jo.forge.api.BuildEvent.TaskState.SUCCEEDED, second.stateFinal("v"),
                 "l'état enregistré avec v1 ne vaut pas pour v2");
     }
 
     @Test
     @Timeout(60)
-    void ecrituresConcurrentesSansCorruption() throws Exception {
-        Path etat = tempDir.resolve("etat");
-        List<Task> taches = new ArrayList<>();
+    void writingsConcurrentWithoutCorruption() throws Exception {
+        Path state = tempDir.resolve("etat");
+        List<Task> tasks = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
-            Path source = fichier("src/cc" + i + ".txt", "contenu " + i);
-            taches.add(new TacheFichier("cc" + i, source,
+            Path source = file("src/cc" + i + ".txt", "contenu " + i);
+            tasks.add(new TaskFile("cc" + i, source,
                     tempDir.resolve("out/cc" + i), List.of()));
         }
-        Build build = executer(taches, etat, new Avertissements());
-        assertTrue(build.resultat().success());
+        Build build = execute(tasks, state, new Warnings());
+        assertTrue(build.result().success());
 
         // Second passage : toutes à jour — les écritures concurrentes du premier
         // passage n'ont laissé aucun enregistrement corrompu.
-        Build second = executer(taches, etat, new Avertissements());
+        Build second = execute(tasks, state, new Warnings());
         for (int i = 0; i < 6; i++) {
             assertEquals(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE,
-                    second.etatFinal("cc" + i),
+                    second.stateFinal("cc" + i),
                     "l'enregistrement de cc" + i + " doit être sain");
         }
     }
 
     @Test
     @Timeout(30)
-    void répertoireDéclaréCommeFichierResteÀJour() throws Exception {
-        Path etat = tempDir.resolve("etat");
+    void directoryDeclaredAsFileResteUpToDate() throws Exception {
+        Path state = tempDir.resolve("etat");
         // Un répertoire d'entrée déclaré dans les FICHIERS (le piège exact du
         // rapport appareil v0.2.22 : « Entrée non régulière » sur le répertoire
         // de dex de packageApk) doit être haché RÉCURSIVEMENT, pas refusé.
-        Path répertoire = tempDir.resolve("dex");
-        Files.createDirectories(répertoire.resolve("paquet"));
-        Files.write(répertoire.resolve("paquet/classes.dex"), new byte[]{1, 2, 3});
-        TacheFichier tache = new TacheFichier("d", répertoire,
+        Path directory = tempDir.resolve("dex");
+        Files.createDirectories(directory.resolve("paquet"));
+        Files.write(directory.resolve("paquet/classes.dex"), new byte[]{1, 2, 3});
+        TaskFile task = new TaskFile("d", directory,
                 tempDir.resolve("out/d"), List.of());
 
-        Avertissements avertissements = new Avertissements();
-        executer(List.of(tache), etat, avertissements);
-        assertTrue(avertissements.messages.stream()
+        Warnings warnings = new Warnings();
+        execute(List.of(task), state, warnings);
+        assertTrue(warnings.messages.stream()
                         .noneMatch(m -> m.contains("non régulière")),
-                "aucun refus d'entrée : " + avertissements.messages);
+                "aucun refus d'entrée : " + warnings.messages);
 
         // Second passage sans changement : À JOUR (le statut n'est plus perdu).
-        Build second = executer(List.of(tache), etat, new Avertissements());
-        assertEquals(1, tache.executions.get(), "le répertoire haché vaut un fichier");
+        Build second = execute(List.of(task), state, new Warnings());
+        assertEquals(1, task.executions.get(), "le répertoire haché vaut un fichier");
         assertEquals(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE,
-                second.etatFinal("d"));
+                second.stateFinal("d"));
 
         // Le CONTENU du répertoire change : l'empreinte change, la tâche rejoue.
-        Files.write(répertoire.resolve("paquet/classes2.dex"), new byte[]{4, 5, 6});
-        Build troisieme = executer(List.of(tache), etat, new Avertissements());
-        assertEquals(2, tache.executions.get(),
+        Files.write(directory.resolve("paquet/classes2.dex"), new byte[]{4, 5, 6});
+        Build third = execute(List.of(task), state, new Warnings());
+        assertEquals(2, task.executions.get(),
                 "un contenu modifié dans le répertoire doit invalider l'état");
         assertEquals(jo.forge.api.BuildEvent.TaskState.SUCCEEDED,
-                troisieme.etatFinal("d"));
+                third.stateFinal("d"));
     }
 
     /** Encodage injectif du nom (même règle que le magasin). */
-    private static String hexNom(String nom) {
+    private static String hexName(String name) {
         StringBuilder hex = new StringBuilder();
-        for (byte octet : nom.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+        for (byte octet : name.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
             hex.append(String.format("%02x", octet));
         }
         return hex.toString();

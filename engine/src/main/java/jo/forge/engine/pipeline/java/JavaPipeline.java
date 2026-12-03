@@ -68,8 +68,8 @@ public final class JavaPipeline {
      * @return les tâches, dans un ordre quelconque (le graphe les ordonne).
      */
     public static List<Task> tasksFor(ForgeModel model, Path projectRoot,
-                                      boolean horsLigne) {
-        return tasksFor(model, projectRoot, horsLigne, "arm64-v8a", null);
+                                      boolean offline) {
+        return tasksFor(model, projectRoot, offline, "arm64-v8a", null);
     }
 
     /**
@@ -83,8 +83,8 @@ public final class JavaPipeline {
      * @return les tâches, dans un ordre quelconque (le graphe les ordonne).
      */
     public static List<Task> tasksFor(ForgeModel model, Path projectRoot,
-                                      boolean horsLigne, String abi) {
-        return tasksFor(model, projectRoot, horsLigne, abi, null);
+                                      boolean offline, String abi) {
+        return tasksFor(model, projectRoot, offline, abi, null);
     }
 
     /**
@@ -100,9 +100,9 @@ public final class JavaPipeline {
      * @return les tâches, dans un ordre quelconque (le graphe les ordonne).
      */
     public static List<Task> tasksFor(ForgeModel model, Path projectRoot,
-                                      boolean horsLigne, String abi, Path engineHome) {
-        return tasksFor(model, projectRoot, horsLigne, abi, engineHome, null,
-                EcjCompiler.surArt());
+                                      boolean offline, String abi, Path engineHome) {
+        return tasksFor(model, projectRoot, offline, abi, engineHome, null,
+                EcjCompiler.onArt());
     }
 
     /**
@@ -123,10 +123,10 @@ public final class JavaPipeline {
      * @return les tâches, dans un ordre quelconque (le graphe les ordonne).
      */
     public static List<Task> tasksFor(ForgeModel model, Path projectRoot,
-                                      boolean horsLigne, String abi, Path engineHome,
-                                      Path cachesPartagés) {
-        return tasksFor(model, projectRoot, horsLigne, abi, engineHome, cachesPartagés,
-                EcjCompiler.surArt());
+                                      boolean offline, String abi, Path engineHome,
+                                      Path cachesShared) {
+        return tasksFor(model, projectRoot, offline, abi, engineHome, cachesShared,
+                EcjCompiler.onArt());
     }
 
     /**
@@ -145,9 +145,9 @@ public final class JavaPipeline {
      * @return les tâches, dans un ordre quelconque (le graphe les ordonne).
      */
     static List<Task> tasksFor(ForgeModel model, Path projectRoot,
-                               boolean horsLigne, String abi, Path engineHome,
-                               boolean surArt) {
-        return tasksFor(model, projectRoot, horsLigne, abi, engineHome, null, surArt);
+                               boolean offline, String abi, Path engineHome,
+                               boolean onArt) {
+        return tasksFor(model, projectRoot, offline, abi, engineHome, null, onArt);
     }
 
     /**
@@ -167,83 +167,83 @@ public final class JavaPipeline {
      * @return les tâches, dans un ordre quelconque (le graphe les ordonne).
      */
     static List<Task> tasksFor(ForgeModel model, Path projectRoot,
-                               boolean horsLigne, String abi, Path engineHome,
-                               Path cachesPartagés, boolean surArt) {
-        Map<String, ForgeModule> parNom = model.modules().stream()
+                               boolean offline, String abi, Path engineHome,
+                               Path cachesShared, boolean onArt) {
+        Map<String, ForgeModule> perName = model.modules().stream()
                 .collect(Collectors.toMap(ForgeModule::name, Function.identity()));
 
         // Plate-forme des modules sans facette Android : la plus haute facette
         // du projet (cohérence avec l'application), sinon la plus haute
         // plate-forme installée, sinon celle de la publication.
-        List<Path> plateformeJava = surArt
+        List<Path> platformJava = onArt
                 ? List.of(AndroidToolsLocator.androidJar(
-                        apiCible(model, engineHome), engineHome))
+                        apiTarget(model, engineHome), engineHome))
                 : List.of();
 
         List<Task> tasks = new ArrayList<>();
         // Jar du composant kotlin-compiler (appareil) : maison Kotlin et racine
         // de configuration IntelliJ du compilateur — null sur la JVM de
         // développement (classpath de test, aucun besoin).
-        Path jarKotlinCompilateur = KotlinCompiler.jarComposant(engineHome);
-        Path jarPluginCompose = KotlinCompiler.jarComposePlugin(engineHome);
+        Path jarKotlinCompiler = KotlinCompiler.jarComponent(engineHome);
+        Path jarPluginComposed = KotlinCompiler.jarComposedPlugin(engineHome);
         for (ForgeModule module : model.modules()) {
             if (module.type() != ModuleType.JAVA_LIBRARY) {
                 tasks.addAll(jo.forge.engine.pipeline.android.AndroidPipeline
-                        .tâchesDe(module, model, projectRoot, horsLigne, abi, engineHome,
-                                cachesPartagés));
+                        .tasksOf(module, model, projectRoot, offline, abi, engineHome,
+                                cachesShared));
                 continue;
             }
             ProjectLayout layout = new ProjectLayout(projectRoot);
             // La tâche de compilation d'une dépendance porte SON langage : un
             // module Kotlin dépend des classes du compileKotlin de son frère.
-            List<String> dependances = new ArrayList<>();
+            List<String> dependencies = new ArrayList<>();
             for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
-                ForgeModule frère = parNom.get(dep.module());
-                dependances.add(frère != null && frère.estKotlin()
-                        ? frère.kotlinCompileTaskName() : dep.module() + ":compileJava");
+                ForgeModule brother = perName.get(dep.module());
+                dependencies.add(brother != null && brother.isKotlin()
+                        ? brother.kotlinCompileTaskName() : dep.module() + ":compileJava");
             }
             LinkedHashSet<Path> classpath = new LinkedHashSet<>();
-            fermetureCompilationPublique(module, parNom, classpath,
+            closingCompilationPublic(module, perName, classpath,
                     new HashSet<>(), projectRoot);
 
             ResolveDependenciesTask resolve = new ResolveDependenciesTask(module, layout,
-                    ResolveDependenciesTask.racinesDe(parNom, module),
-                    ResolveDependenciesTask.racinesTestDe(module),
-                    model.repositories(), horsLigne, cachesPartagés);
+                    ResolveDependenciesTask.rootsOf(perName, module),
+                    ResolveDependenciesTask.rootsTestOf(module),
+                    model.repositories(), offline, cachesShared);
             tasks.add(resolve);
-            if (module.estKotlin()) {
+            if (module.isKotlin()) {
                 // Module Kotlin (v0.2.9) : le Kotlin compile d'abord — en
                 // compilation JOINTE depuis v0.2.11 (les .java du module sont
                 // parsés par kotlinc pour la résolution de symboles) — le Java
                 // du module compile ensuite CONTRE ses classes (même répertoire
                 // de sortie — le jar n'y voit qu'un module). Un module sans
                 // source .kt passe sa compileKotlin sans rien faire.
-                tasks.add(new KotlinCompilerTask(module, layout, dependances,
-                        new ArrayList<>(classpath), plateformeJava,
-                        resolve.cheminClasspath(), List.of(), jarKotlinCompilateur,
-                        jarPluginCompose));
-                List<String> dependancesJava = new ArrayList<>(dependances);
-                dependancesJava.add(module.kotlinCompileTaskName());
+                tasks.add(new KotlinCompilerTask(module, layout, dependencies,
+                        new ArrayList<>(classpath), platformJava,
+                        resolve.pathClasspath(), List.of(), jarKotlinCompiler,
+                        jarPluginComposed));
+                List<String> dependenciesJava = new ArrayList<>(dependencies);
+                dependenciesJava.add(module.kotlinCompileTaskName());
                 List<Path> classpathJava = new ArrayList<>(classpath);
                 classpathJava.add(layout.classesDir(module.name()));
-                tasks.add(new CompileJavaTask(module, layout, dependancesJava,
-                        classpathJava, List.of(), plateformeJava,
-                        resolve.cheminClasspath()));
+                tasks.add(new CompileJavaTask(module, layout, dependenciesJava,
+                        classpathJava, List.of(), platformJava,
+                        resolve.pathClasspath()));
             } else {
-                tasks.add(new CompileJavaTask(module, layout, dependances,
-                        new ArrayList<>(classpath), List.of(), plateformeJava,
-                        resolve.cheminClasspath()));
+                tasks.add(new CompileJavaTask(module, layout, dependencies,
+                        new ArrayList<>(classpath), List.of(), platformJava,
+                        resolve.pathClasspath()));
             }
             tasks.add(new JarTask(module, layout));
             // Source set de test (lot L3, constat F-6) : la compilation des
             // tests puis leur exécution — les agrégats test et build existent
             // dès lors. Le classpath de test est PROPRE : la compilation
             // principale ne voit jamais les dépendances de test.
-            List<String> dépendancesTest = new ArrayList<>(dependances);
-            tasks.add(new CompileTestJavaTask(module, layout, dépendancesTest,
-                    new ArrayList<>(classpath), plateformeJava,
-                    resolve.cheminClasspathTest()));
-            tasks.add(new TestTask(module, layout, resolve.cheminClasspathTest()));
+            List<String> dependenciesTest = new ArrayList<>(dependencies);
+            tasks.add(new CompileTestJavaTask(module, layout, dependenciesTest,
+                    new ArrayList<>(classpath), platformJava,
+                    resolve.pathClasspathTest()));
+            tasks.add(new TestTask(module, layout, resolve.pathClasspathTest()));
         }
         return tasks;
     }
@@ -254,16 +254,16 @@ public final class JavaPipeline {
      * la plus haute plate-forme installée dans le moteur, sinon celle de la
      * publication (34 à ce jour).
      */
-    private static int apiCible(ForgeModel model, Path engineHome) {
-        int desFacettes = model.modules().stream()
+    private static int apiTarget(ForgeModel model, Path engineHome) {
+        int ofFacets = model.modules().stream()
                 .flatMap(module -> module.android().stream())
-                .mapToInt(facette -> facette.targetSdk())
+                .mapToInt(facet -> facet.targetSdk())
                 .max().orElse(-1);
-        if (desFacettes > 0) {
-            return desFacettes;
+        if (ofFacets > 0) {
+            return ofFacets;
         }
-        int installée = AndroidToolsLocator.plateformeLaPlusHaute(engineHome);
-        return installée > 0 ? installée : 34;
+        int installed = AndroidToolsLocator.platformPlusHigh(engineHome);
+        return installed > 0 ? installed : 34;
     }
 
     /**
@@ -284,23 +284,23 @@ public final class JavaPipeline {
     /**
      * Fermeture de classpath (visible du pipeline Android — même sémantique).
      */
-    public static void fermetureCompilationPublique(ForgeModule module,
-            Map<String, ForgeModule> parNom, LinkedHashSet<Path> accu,
-            Set<String> visites, Path projectRoot) {
-        fermetureCompilation(module, parNom, accu, visites, projectRoot);
+    public static void closingCompilationPublic(ForgeModule module,
+            Map<String, ForgeModule> perName, LinkedHashSet<Path> accumulator,
+            Set<String> visits, Path projectRoot) {
+        closingCompilation(module, perName, accumulator, visits, projectRoot);
     }
 
-    private static void fermetureCompilation(ForgeModule module,
-            Map<String, ForgeModule> parNom, LinkedHashSet<Path> accu,
-            Set<String> visites, Path projectRoot) {
-        if (!visites.add(module.name())) {
+    private static void closingCompilation(ForgeModule module,
+            Map<String, ForgeModule> perName, LinkedHashSet<Path> accumulator,
+            Set<String> visits, Path projectRoot) {
+        if (!visits.add(module.name())) {
             return;
         }
         for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
-            ForgeModule cible = parNom.get(dep.module());
-            accu.add(new ProjectLayout(projectRoot).classesDir(cible.name()));
+            ForgeModule target = perName.get(dep.module());
+            accumulator.add(new ProjectLayout(projectRoot).classesDir(target.name()));
             // Les dépendances exportées par la cible (api) deviennent visibles aussi.
-            fermetureApi(cible, parNom, accu, visites, projectRoot);
+            closingApi(target, perName, accumulator, visits, projectRoot);
         }
     }
 
@@ -308,17 +308,17 @@ public final class JavaPipeline {
      * Développe uniquement les dépendances {@code api} d'un module (celles qui se
      * transmettent aux consommateurs).
      */
-    private static void fermetureApi(ForgeModule module, Map<String, ForgeModule> parNom,
-            LinkedHashSet<Path> accu, Set<String> visites, Path projectRoot) {
-        if (!visites.add(module.name())) {
+    private static void closingApi(ForgeModule module, Map<String, ForgeModule> perName,
+            LinkedHashSet<Path> accumulator, Set<String> visits, Path projectRoot) {
+        if (!visits.add(module.name())) {
             return;
         }
         for (ModuleDependency dep : module.dependencies()) {
-            if (dep instanceof ModuleDependency.ProjectDependency projet
-                    && projet.scope().exported()) {
-                ForgeModule cible = parNom.get(projet.module());
-                accu.add(new ProjectLayout(projectRoot).classesDir(cible.name()));
-                fermetureApi(cible, parNom, accu, visites, projectRoot);
+            if (dep instanceof ModuleDependency.ProjectDependency project
+                    && project.scope().exported()) {
+                ForgeModule target = perName.get(project.module());
+                accumulator.add(new ProjectLayout(projectRoot).classesDir(target.name()));
+                closingApi(target, perName, accumulator, visits, projectRoot);
             }
         }
     }

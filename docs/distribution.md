@@ -86,7 +86,7 @@ des `targetSdk` antérieurs à 23).
 ## 4. Chaîne de publication et gestion des clés
 
 1. **CI** (livrée, étape 12) : à chaque étiquette `vX.Y.Z`, la CI exécute la chaîne
-   complète — tests, assemblage des composants dexés (`:engine:composants` :
+   complète — tests, assemblage des composants dexés (`:engine:assembleComponents` :
    engine-core, java-compiler, dexeur, signeur, platform-34 et aapt2-arm64-v8a
    depuis v0.2.8 — le prébuilt Android de ReVanced/aapt2 téléchargé à l'exécution,
    voir §7 —, et kotlin-compiler depuis v0.2.9 — ~19 Mo, 6 dex, expérimental sur
@@ -96,12 +96,12 @@ des `targetSdk` antérieurs à 23).
    parlent de la même paire), publication d'une version GitHub avec tous les
    artefacts. Depuis v0.2.9 (économie de données), les composants d'OUTILS
    (`platform-*`, `aapt2-*`) sont AUSSI téléversés sur la release pérenne
-   « `outils` » et leur version est DÉRIVÉE de leur contenu (`<base>.<somme8>`) :
+   « `tools` » et leur version est DÉRIVÉE de leur contenu (`<base>.<somme8>`) :
    un manifeste ultérieur pointe l'archive déjà publiée sans la re-téléverser, et
    l'appareil ne re-télécharge jamais un contenu identique (cache local par
    empreinte de contenu, mise à jour sans octet superflu). La **clé privée ECDSA du manifeste ne sort jamais de la CI** (secret
    GitHub, posé le 2026-11-20, première génération) ; la clé publique correspondante
-   est épinglée dans `app/src/main/java/jo/forge/app/ClesForge.java`.
+   est épinglée dans `app/src/main/java/jo/forge/app/ForgeKeys.java`.
 2. **Rotation de clé** : prévue par la conception sans changement de format — la coquille
    embarque la clé active et peut embarquer la suivante (période de chevauchement) ; une clé
    compromise est révoquée en publiant une version de coquille qui ne l'accepte plus, et le
@@ -120,7 +120,7 @@ des `targetSdk` antérieurs à 23).
 - Depuis `v0.2.9` : la version des composants d'OUTILS (`platform-*`, `aapt2-*`) est
   DÉRIVÉE de leur contenu (`<base>.<somme8>`, ex. `34.0.0.dba22cde`) — elle ne bouge
   que si le contenu bouge — et ces archives résident sur la release GitHub pérenne
-  « `outils` » : une mise à jour du moteur ne re-télécharge que ce qui a réellement
+  « `tools` » : une mise à jour du moteur ne re-télécharge que ce qui a réellement
   changé (le manifeste porte une empreinte de contenu par composant ; l'appareil lie
   par lien dur les fichiers déjà téléchargés).
 - Le moteur se met à jour **sans mettre à jour l'application** (c'est le but de l'architecture)
@@ -159,7 +159,7 @@ moteur figé entre deux mises à jour de l'application, perte de l'installation 
     (`setup/src/compatArt/java/javax/lang/model/SourceVersion.java`) ;
   - Tranches lambda (`java.lang.invoke.StringConcatFactory`,
     `LambdaMetafactory`, `StringConcatException`, correctif v0.2.7) : **écrites par
-    Forge** (Apache-2.0, `engine/src/stubsLambda/java`) — signatures publiques
+    Forge** (Apache-2.0, `engine/src/lambdaStubs/java`) — signatures publiques
     seules, servies à la compilation depuis la ressource `/lambda-stubs.jar` du jar
     du moteur, jamais dexées, jamais exécutées (le runtime API 26+ fournit les
     vraies fabriques). Rien à redistribuer de Google ici : nos tranches remplacent

@@ -7,8 +7,8 @@ import jo.forge.engine.model.ModelCodec;
 import jo.forge.engine.pipeline.ProjectLayout;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.Task;
-import jo.forge.engine.testutil.OutilsAndroidDeTest;
-import jo.forge.engine.testutil.Projets;
+import jo.forge.engine.testutil.AndroidTestTools;
+import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -46,17 +46,17 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class SimulationArtTest {
 
     @TempDir
-    Path temporaire;
+    Path temporary;
 
     @Test
-    void multiModulesJavaCompileSurArtContreAndroidJar() throws Exception {
-        Path androidJar = OutilsAndroidDeTest.androidJar();
+    void multiModulesJavaCompileOnArtAgainstAndroidJar() throws Exception {
+        Path androidJar = AndroidTestTools.androidJar();
         assumeTrue(androidJar != null,
                 "android.jar réel indisponible — test ignoré");
 
         // Le projet de l'appareil : core (Salutations, Textes) + app (App),
         // bibliothèques Java pures, dépendance api.
-        Projets.fichier(temporaire, "forge.json", """
+        Projects.file(temporary, "forge.json", """
                 { "modelVersion": 1,
                   "repositories": [],
                   "modules": [
@@ -65,7 +65,7 @@ class SimulationArtTest {
                       "dependencies": [ { "project": "core", "scope": "api" } ] }
                   ] }
                 """);
-        Projets.fichier(temporaire, "core/src/main/java/demo/core/Salutations.java", """
+        Projects.file(temporary, "core/src/main/java/demo/core/Salutations.java", """
                 package demo.core;
 
                 public final class Salutations {
@@ -76,7 +76,7 @@ class SimulationArtTest {
                     }
                 }
                 """);
-        Projets.fichier(temporaire, "core/src/main/java/demo/core/Textes.java", """
+        Projects.file(temporary, "core/src/main/java/demo/core/Textes.java", """
                 package demo.core;
 
                 public final class Textes {
@@ -87,7 +87,7 @@ class SimulationArtTest {
                     }
                 }
                 """);
-        Projets.fichier(temporaire, "app/src/main/java/demo/app/App.java", """
+        Projects.file(temporary, "app/src/main/java/demo/app/App.java", """
                 package demo.app;
 
                 import demo.core.Salutations;
@@ -104,68 +104,68 @@ class SimulationArtTest {
                 """);
 
         // Le moteur installé sur l'appareil : components/platform-34/android.jar.
-        Path maison = temporaire.resolve("engines/0.2.7");
-        Files.createDirectories(maison.resolve("components/platform-34"));
+        Path home = temporary.resolve("engines/0.2.7");
+        Files.createDirectories(home.resolve("components/platform-34"));
         Files.copy(androidJar,
-                maison.resolve("components/platform-34/android.jar"));
+                home.resolve("components/platform-34/android.jar"));
 
         // Le moteur croit être sur ART : ART se présente toujours comme
         // « Dalvik » dans java.vm.name.
-        String ancienNom = System.getProperty("java.vm.name");
-        String ancienJar = System.clearProperty("forge.androidJar");
+        String oldName = System.getProperty("java.vm.name");
+        String oldJar = System.clearProperty("forge.androidJar");
         System.setProperty("java.vm.name", "Dalvik");
         try {
-            ForgeModel modèle = ModelCodec.read(temporaire);
-            List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire,
-                    false, "arm64-v8a", maison);
-            TaskGraph graphe = TaskGraph.of(tâches);
-            ProjectLayout disposition = new ProjectLayout(temporaire);
-            FingerprintStore magasin = new FingerprintStore(disposition.stateDir(),
-                    temporaire, avertissement -> { });
-            Enregisteur événements = new Enregisteur();
-            TaskExecutor exécuteur = new TaskExecutor(graphe, événements,
-                    new jo.forge.engine.tasks.CancellationFlag(), magasin, 2,
-                    temporaire);
-            TaskExecutor.BuildResult résultat = exécuteur.execute();
+            ForgeModel model = ModelCodec.read(temporary);
+            List<Task> tasks = JavaPipeline.tasksFor(model, temporary,
+                    false, "arm64-v8a", home);
+            TaskGraph graph = TaskGraph.of(tasks);
+            ProjectLayout layout = new ProjectLayout(temporary);
+            FingerprintStore store = new FingerprintStore(layout.stateDir(),
+                    temporary, warning -> { });
+            Enregisteur events = new Enregisteur();
+            TaskExecutor executor = new TaskExecutor(graph, events,
+                    new jo.forge.engine.tasks.CancellationFlag(), store, 2,
+                    temporary);
+            TaskExecutor.BuildResult result = executor.execute();
 
-            assertTrue(résultat.success(), "le build multi-modules-java doit réussir "
-                    + "sur (simulé) ART — journal : " + événements.journalErreur
-                    + " diagnostics : " + événements.diagnostics
-                    + " états : " + événements.états);
-            assertTrue(Files.isRegularFile(temporaire.resolve("build/core/libs/core.jar")),
-                    "le jar de core doit exister — arbre : " + arbre(temporaire));
-            assertTrue(Files.isRegularFile(temporaire.resolve("build/app/libs/app.jar")),
-                    "le jar de app doit exister — arbre : " + arbre(temporaire)
-                            + " états : " + événements.états);
+            assertTrue(result.success(), "le build multi-modules-java doit réussir "
+                    + "sur (simulé) ART — journal : " + events.logError
+                    + " diagnostics : " + events.diagnostics
+                    + " états : " + events.states);
+            assertTrue(Files.isRegularFile(temporary.resolve("build/core/libs/core.jar")),
+                    "le jar de core doit exister — arbre : " + tree(temporary));
+            assertTrue(Files.isRegularFile(temporary.resolve("build/app/libs/app.jar")),
+                    "le jar de app doit exister — arbre : " + tree(temporary)
+                            + " états : " + events.states);
         } finally {
-            if (ancienNom != null) {
-                System.setProperty("java.vm.name", ancienNom);
+            if (oldName != null) {
+                System.setProperty("java.vm.name", oldName);
             } else {
                 System.clearProperty("java.vm.name");
             }
-            if (ancienJar != null) {
-                System.setProperty("forge.androidJar", ancienJar);
+            if (oldJar != null) {
+                System.setProperty("forge.androidJar", oldJar);
             }
         }
     }
 
     @Test
-    void kotlinCompileSurArtAvecLeComposantInstallé() throws Exception {
-        Path androidJar = OutilsAndroidDeTest.androidJar();
+    void kotlinCompileOnArtWithComponentInstalled() throws Exception {
+        Path androidJar = AndroidTestTools.androidJar();
         assumeTrue(androidJar != null,
                 "android.jar réel indisponible — test ignoré");
-        assumeTrue(KotlinCompiler.disponible(),
+        assumeTrue(KotlinCompiler.available(),
                 "kotlin-compiler-embeddable requis sur le classpath de test");
 
         // Le projet de l'appareil : kotlin-simple, module Kotlin mixte.
-        Projets.fichier(temporaire, "forge.json", """
+        Projects.file(temporary, "forge.json", """
                 { "modelVersion": 1,
                   "repositories": [],
                   "modules": [
                     { "name": "kalc", "type": "java-library", "language": "kotlin" }
                   ] }
                 """);
-        Projets.fichier(temporaire, "kalc/src/main/kotlin/demo/Calculs.kt", """
+        Projects.file(temporary, "kalc/src/main/kotlin/demo/Calculs.kt", """
                 package demo
 
                 object Calculs {
@@ -174,7 +174,7 @@ class SimulationArtTest {
                     fun saluer(nom: String): String = "Salut, $nom !"
                 }
                 """);
-        Projets.fichier(temporaire, "kalc/src/main/java/demo/Principal.java", """
+        Projects.file(temporary, "kalc/src/main/java/demo/Principal.java", """
                 package demo;
 
                 public final class Principal {
@@ -193,51 +193,51 @@ class SimulationArtTest {
         // comme l'installateur l'extrait à plat du zip publié — v0.2.12, le
         // rapport appareil v0.2.11 a montré le coût d'une convention simulée
         // différente du packaging).
-        Path maison = temporaire.resolve("engines/0.2.11");
-        Files.createDirectories(maison.resolve("components/platform-34"));
+        Path home = temporary.resolve("engines/0.2.11");
+        Files.createDirectories(home.resolve("components/platform-34"));
         Files.copy(androidJar,
-                maison.resolve("components/platform-34/android.jar"));
-        Path jarCompilateur = KotlinCompiler.jarDeLaClasse(
+                home.resolve("components/platform-34/android.jar"));
+        Path jarCompiler = KotlinCompiler.jarOfClazz(
                 "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler");
-        assertNotNull(jarCompilateur,
+        assertNotNull(jarCompiler,
                 "le jar du compilateur doit être localisable sur le classpath de test");
-        Files.createDirectories(maison.resolve("lib"));
-        Files.copy(jarCompilateur,
-                maison.resolve("lib/kotlin-compiler.jar"));
+        Files.createDirectories(home.resolve("lib"));
+        Files.copy(jarCompiler,
+                home.resolve("lib/kotlin-compiler.jar"));
 
         // Le moteur croit être sur ART : la chaîne compile contre android.jar
         // avec -no-jdk, la maison et la racine de configuration explicites.
-        String ancienNom = System.getProperty("java.vm.name");
+        String oldName = System.getProperty("java.vm.name");
         System.setProperty("java.vm.name", "Dalvik");
         try {
-            ForgeModel modèle = ModelCodec.read(temporaire);
-            List<Task> tâches = JavaPipeline.tasksFor(modèle, temporaire,
-                    false, "arm64-v8a", maison);
-            TaskGraph graphe = TaskGraph.of(tâches);
-            ProjectLayout disposition = new ProjectLayout(temporaire);
-            FingerprintStore magasin = new FingerprintStore(disposition.stateDir(),
-                    temporaire, avertissement -> { });
-            Enregisteur événements = new Enregisteur();
-            TaskExecutor exécuteur = new TaskExecutor(graphe, événements,
-                    new jo.forge.engine.tasks.CancellationFlag(), magasin, 2,
-                    temporaire);
-            TaskExecutor.BuildResult résultat = exécuteur.execute();
+            ForgeModel model = ModelCodec.read(temporary);
+            List<Task> tasks = JavaPipeline.tasksFor(model, temporary,
+                    false, "arm64-v8a", home);
+            TaskGraph graph = TaskGraph.of(tasks);
+            ProjectLayout layout = new ProjectLayout(temporary);
+            FingerprintStore store = new FingerprintStore(layout.stateDir(),
+                    temporary, warning -> { });
+            Enregisteur events = new Enregisteur();
+            TaskExecutor executor = new TaskExecutor(graph, events,
+                    new jo.forge.engine.tasks.CancellationFlag(), store, 2,
+                    temporary);
+            TaskExecutor.BuildResult result = executor.execute();
 
-            assertTrue(résultat.success(), "le build Kotlin doit réussir sur "
-                    + "(simulé) ART — journal : " + événements.journalErreur
-                    + " diagnostics : " + événements.diagnostics
-                    + " états : " + événements.états);
-            assertTrue(Files.isRegularFile(temporaire.resolve(
+            assertTrue(result.success(), "le build Kotlin doit réussir sur "
+                    + "(simulé) ART — journal : " + events.logError
+                    + " diagnostics : " + events.diagnostics
+                    + " états : " + events.states);
+            assertTrue(Files.isRegularFile(temporary.resolve(
                             "build/kalc/classes/demo/Calculs.class")),
                     "la classe Kotlin est émise");
-            assertTrue(Files.isRegularFile(temporaire.resolve(
+            assertTrue(Files.isRegularFile(temporary.resolve(
                             "build/kalc/classes/demo/Principal.class")),
                     "la classe Java suit (ECJ contre les classes Kotlin)");
-            assertTrue(Files.isRegularFile(temporaire.resolve("build/kalc/libs/kalc.jar")),
-                    "le jar sort — arbre : " + arbre(temporaire));
+            assertTrue(Files.isRegularFile(temporary.resolve("build/kalc/libs/kalc.jar")),
+                    "le jar sort — arbre : " + tree(temporary));
         } finally {
-            if (ancienNom != null) {
-                System.setProperty("java.vm.name", ancienNom);
+            if (oldName != null) {
+                System.setProperty("java.vm.name", oldName);
             } else {
                 System.clearProperty("java.vm.name");
             }
@@ -245,12 +245,12 @@ class SimulationArtTest {
     }
 
     /** Arbre du projet pour les messages d'assertion (débogage honnête). */
-    private static String arbre(Path racine) throws IOException {
-        try (var parcours = Files.walk(racine.resolve("build"))) {
-            return parcours.filter(Files::isRegularFile)
-                    .map(p -> racine.relativize(p).toString())
+    private static String tree(Path root) throws IOException {
+        try (var walk = Files.walk(root.resolve("build"))) {
+            return walk.filter(Files::isRegularFile)
+                    .map(p -> root.relativize(p).toString())
                     .sorted().toList().toString();
-        } catch (IOException sansBuild) {
+        } catch (IOException withoutBuild) {
             return "(pas de build/)";
         }
     }
@@ -260,11 +260,11 @@ class SimulationArtTest {
      * dernierEchec(). */
     private static final class Enregisteur implements TaskExecutor.BuildEvents {
 
-        final StringBuffer journalErreur = new StringBuffer();
-        final List<String> états = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final StringBuffer logError = new StringBuffer();
+        final List<String> states = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<jo.forge.engine.diag.Diagnostic> diagnostics =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
-        private final java.util.concurrent.atomic.AtomicReference<String> premierÉchec =
+        private final java.util.concurrent.atomic.AtomicReference<String> firstFailure =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
         @Override
@@ -274,13 +274,13 @@ class SimulationArtTest {
 
         @Override
         public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
-            états.add(event.state() + " " + event.taskName());
+            states.add(event.state() + " " + event.taskName());
         }
 
         @Override
         public void log(jo.forge.api.BuildEvent.LogEvent.LogLevel level, String message) {
             if (level == jo.forge.api.BuildEvent.LogEvent.LogLevel.ERROR) {
-                journalErreur.append(message).append('\n');
+                logError.append(message).append('\n');
             }
         }
 
@@ -298,13 +298,13 @@ class SimulationArtTest {
         }
 
         @Override
-        public String dernierEchec() {
-            return premierÉchec.get();
+        public String lastFailure() {
+            return firstFailure.get();
         }
 
         @Override
-        public void tacheEchouee(String taskName) {
-            premierÉchec.compareAndSet(null, taskName);
+        public void taskFailed(String taskName) {
+            firstFailure.compareAndSet(null, taskName);
         }
     }
 }

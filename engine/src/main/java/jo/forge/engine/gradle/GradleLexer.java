@@ -92,13 +92,13 @@ public final class GradleLexer {
                 int startColumn = column;
                 i += 2;
                 column += 2;
-                boolean fermé = false;
+                boolean closed = false;
                 while (i < length) {
                     if (source.charAt(i) == '*' && i + 1 < length
                             && source.charAt(i + 1) == '/') {
                         i += 2;
                         column += 2;
-                        fermé = true;
+                        closed = true;
                         break;
                     }
                     if (source.charAt(i) == '\n') {
@@ -109,7 +109,7 @@ public final class GradleLexer {
                     }
                     i++;
                 }
-                if (!fermé) {
+                if (!closed) {
                     report.warn(fileName, startLine, startColumn,
                             "commentaire de bloc non fermé — fin de fichier atteinte");
                 }
@@ -147,13 +147,13 @@ public final class GradleLexer {
                 StringBuilder value = new StringBuilder();
                 boolean triple = i + 2 < length && source.charAt(i + 1) == c
                         && source.charAt(i + 2) == c;
-                boolean échappements = c == '"';
+                boolean escapings = c == '"';
                 i += triple ? 3 : 1;
                 column += triple ? 3 : 1;
-                boolean fermée = false;
+                boolean closed = false;
                 while (i < length) {
                     char sc = source.charAt(i);
-                    if (!triple && sc == '\\' && échappements && i + 1 < length) {
+                    if (!triple && sc == '\\' && escapings && i + 1 < length) {
                         value.append(source.charAt(i + 1));
                         i += 2;
                         column += 2;
@@ -163,14 +163,14 @@ public final class GradleLexer {
                         if (!triple) {
                             i++;
                             column++;
-                            fermée = true;
+                            closed = true;
                             break;
                         }
                         if (i + 2 < length && source.charAt(i + 1) == c
                                 && source.charAt(i + 2) == c) {
                             i += 3;
                             column += 3;
-                            fermée = true;
+                            closed = true;
                             break;
                         }
                         value.append(sc);
@@ -192,11 +192,11 @@ public final class GradleLexer {
                     value.append(sc);
                     i++;
                 }
-                if (!fermée) {
+                if (!closed) {
                     report.warn(fileName, startLine, startColumn,
                             "chaîne non fermée — jeton au bout du texte");
                 }
-                String text = c + value.toString() + (fermée ? String.valueOf(c) : "");
+                String text = c + value.toString() + (closed ? String.valueOf(c) : "");
                 tokens.add(new Token(TokenType.STRING, text, value.toString(),
                         startLine, startColumn));
                 continue;
