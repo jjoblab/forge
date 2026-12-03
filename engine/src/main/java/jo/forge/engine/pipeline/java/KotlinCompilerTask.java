@@ -161,13 +161,12 @@ public final class KotlinCompilerTask implements Task {
         List<Path> sources = collectionSources();
         if (sources.isEmpty()) {
             Files.createDirectories(layout.classesDir(module.name()));
-            context.logger().info("aucune source Kotlin — rien à compiler");
+            context.logger().info(context.texts().noKotlinSources());
             return;
         }
         List<Path> sourcesJava = collectionSourcesJava();
-        context.logger().debug(sources.size() + " fichiers Kotlin à compiler"
-                + (sourcesJava.isEmpty() ? ""
-                        : " + " + sourcesJava.size() + " Java (compilation jointe)"));
+        context.logger().debug(context.texts().kotlinSourcesCount(sources.size(),
+                sourcesJava.size()));
         List<Path> classpath = new ArrayList<>(classpathDirs);
         if (Files.isRegularFile(classpathFile)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFile));
@@ -176,36 +175,28 @@ public final class KotlinCompilerTask implements Task {
         if (KotlinCompiler.moduleComposed(classpath)) {
             // Sonde positive : le plugin compilateur Compose est requis.
             if (jarComposedPlugin == null || !Files.isRegularFile(jarComposedPlugin)) {
-                String message = "module Compose (runtime androidx.compose.runtime "
-                        + "détecté au classpath) mais plugin compilateur Compose "
-                        + "introuvable — sur l'appareil, réparez l'installation du "
-                        + "moteur (bouton Réparer : composant kotlin-compiler, "
-                        + "lib/compose-compiler.jar attendu) ; sur la JVM de "
-                        + "développement, la configuration kotlinCompiler doit "
-                        + "porter kotlin-compose-compiler-plugin-embeddable";
+                String message = context.texts().composePluginMissing(false);
                 context.diagnostics().report(
                         jo.forge.engine.diag.Diagnostic.error(KotlinCompiler.TOOL,
                                 message));
-                throw new IllegalStateException("échec de compilation Kotlin de "
-                        + module.name() + " : " + message);
+                throw new IllegalStateException(context.texts()
+                        .kotlinCompileFailedWith(module.name(), message));
             }
             plugins = List.of(jarComposedPlugin);
-            context.logger().info("module Compose détecté — plugin compilateur "
-                    + "appliqué (" + jarComposedPlugin.getFileName() + ")");
+            context.logger().info(context.texts().composePluginApplied(
+                    jarComposedPlugin.getFileName().toString()));
         }
         KotlinCompiler.CompileResult result = KotlinCompiler.compiler(sources,
                 sourcesJava, classpath, platform, jarCompiler, plugins,
                 layout.classesDir(module.name()),
-                module.javaRelease(), context.diagnostics());
+                module.javaRelease(), context.diagnostics(), context.texts());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }
         context.checkCancelled();
         if (!result.success()) {
-            throw new IllegalStateException("échec de compilation Kotlin de "
-                    + module.name() + " : "
-                    + (result.errorCount() > 0 ? result.errorCount() + " erreur(s)"
-                    : "erreurs") + " — voir les diagnostics");
+            throw new IllegalStateException(context.texts()
+                    .kotlinCompileFailed(module.name(), result.errorCount()));
         }
     }
 

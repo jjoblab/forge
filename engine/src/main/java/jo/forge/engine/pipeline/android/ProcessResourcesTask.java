@@ -129,7 +129,8 @@ public final class ProcessResourcesTask implements Task {
             Path archive = compiled.resolve("res-" + index++ + ".zip");
             aapt2.compiler(resDir, archive, context.diagnostics());
             archives.add(archive);
-            context.logger().debug("ressources compilées : " + resDir.getFileName());
+            context.logger().debug(context.texts().resourcesCompiled(
+                    resDir.getFileName().toString()));
         }
         context.checkCancelled();
         // 3. Manifeste fusionné (bibliothèques) et paquets additionnels (R).
@@ -147,8 +148,8 @@ public final class ProcessResourcesTask implements Task {
         int additions = ManifestMerger.merge(manifest(), manifestsLibraries,
                 facet.markersOfManifest(), manifestMerged);
         if (additions > 0) {
-            context.logger().info(additions + " entrée(s) de manifeste ajoutée(s) par "
-                    + manifestsLibraries.size() + " bibliothèque(s) AAR");
+            context.logger().info(context.texts().manifestAdditions(additions,
+                    manifestsLibraries.size()));
         }
         // 4. Les assets : ceux des AAR, puis ceux du module.
         List<Path> assets = new ArrayList<>();
@@ -164,9 +165,8 @@ public final class ProcessResourcesTask implements Task {
                 facet.targetSdk(), facet.versionCode(), facet.versionName(),
                 apkBase(), sourcesR(), assets,
                 context.diagnostics());
-        context.logger().info(archives.size() + " répertoire(s) de ressources liés -> "
-                + apkBase().getFileName() + (packagesAdditional.isEmpty() ? ""
-                : " (+" + packagesAdditional.size() + " paquet(s) de bibliothèque)"));
+        context.logger().info(context.texts().resourcesLinked(archives.size(),
+                apkBase().getFileName().toString(), packagesAdditional.size()));
     }
 
     /** Les entrées AAR du classpath d'exécution (celles qui sont packagées). */

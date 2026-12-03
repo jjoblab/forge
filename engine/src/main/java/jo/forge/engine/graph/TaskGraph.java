@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import jo.forge.engine.tasks.Task;
+import jo.forge.engine.text.Texts;
 
 /**
  * Graphe de tâches validé : noms uniques, dépendances résolues, absence de cycle,
@@ -29,6 +30,9 @@ public final class TaskGraph {
     private final Map<String, Task> tasksByName;
     private final List<List<Task>> levels;
 
+    /** La langue du build (protocole 8) — sert les refus tardifs. */
+    private Texts texts;
+
     private TaskGraph(Map<String, Task> tasksByName, List<List<Task>> levels) {
         this.tasksByName = tasksByName;
         this.levels = levels;
@@ -43,25 +47,41 @@ public final class TaskGraph {
      *                        cycle (le message cite le cycle).
      */
     public static TaskGraph of(Iterable<Task> tasks) {
+        return of(tasks, Texts.FRENCH);
+    }
+
+    /**
+     * Construit et valide le graphe dans la LANGUE du build (protocole 8 — les
+     * refus citent les noms en cause dans la langue demandée).
+     *
+     * @param tasks les tâches (l'ordre d'entrée n'a pas d'importance).
+     * @param texts le catalogue de la langue du build.
+     * @return le graphe validé.
+     * @throws GraphException en cas de nom dupliqué, de dépendance inconnue ou de
+     *                        cycle (le message cite le cycle).
+     */
+    public static TaskGraph of(Iterable<Task> tasks, Texts texts) {
         Map<String, Task> perName = new LinkedHashMap<>();
         for (Task task : tasks) {
             String name = task.name();
             if (name == null || name.isBlank()) {
-                throw new GraphException("Tâche sans nom");
+                throw new GraphException(texts.taskWithoutName());
             }
             if (perName.put(name, task) != null) {
-                throw new GraphException("Nom de tâche dupliqué : " + name);
+                throw new GraphException(texts.taskNameDuplicated(name));
             }
         }
         for (Task task : perName.values()) {
             for (String dependency : task.dependencies()) {
                 if (!perName.containsKey(dependency)) {
-                    throw new GraphException("La tâche " + task.name()
-                            + " dépend de l'inconnue " + dependency);
+                    throw new GraphException(texts.taskDependencyUnknown(
+                            task.name(), dependency));
                 }
             }
         }
-        return new TaskGraph(perName, computeLevels(perName));
+        TaskGraph graph = new TaskGraph(perName, computeLevels(perName, texts));
+        graph.texts = texts;
+        return graph;
     }
 
     /**
@@ -74,7 +94,7 @@ public final class TaskGraph {
     public Task task(String name) {
         Task task = tasksByName.get(name);
         if (task == null) {
-            throw new GraphException("Tâche inconnue : " + name);
+            throw new GraphException(texts.taskUnknown(name));
         }
         return task;
     }
@@ -113,7 +133,8 @@ public final class TaskGraph {
      * Calcule les niveaux par l'algorithme de Kahn ; en cas de cycle, extrait un
      * cycle réel pour le message d'erreur.
      */
-    private static List<List<Task>> computeLevels(Map<String, Task> perName) {
+    private static List<List<Task>> computeLevels(Map<String, Task> perName,
+            Texts texts) {
         Map<String, Integer> dependenciesRemaining = new TreeMap<>();
         Map<String, Set<String>> dependents = new HashMap<>();
         for (Task task : perName.values()) {
@@ -149,7 +170,7 @@ public final class TaskGraph {
         }
 
         if (placed != perName.size()) {
-            throw new GraphException("Cycle de dépendances : " + findCycle(perName));
+            throw new GraphException(texts.dependencyCycle(findCycle(perName)));
         }
         return levels;
     }

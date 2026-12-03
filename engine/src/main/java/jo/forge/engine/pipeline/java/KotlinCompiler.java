@@ -1,6 +1,7 @@
 package jo.forge.engine.pipeline.java;
 
 import jo.forge.engine.diag.Diagnostic;
+import jo.forge.engine.text.Texts;
 import jo.forge.engine.diag.DiagnosticSink;
 
 import java.io.IOException;
@@ -268,18 +269,30 @@ public final class KotlinCompiler {
                                          Path outputDir,
                                          int jvmTarget, DiagnosticSink sink)
             throws IOException {
+        return compiler(sources, sourcesJava, classpath, platform, jarCompiler,
+                plugins, outputDir, jvmTarget, sink, Texts.FRENCH);
+    }
+
+    /**
+     * Compile dans la LANGUE du build (protocole 8 — échecs et lignes de
+     * console composés par le catalogue).
+     */
+    public static CompileResult compiler(List<Path> sources, List<Path> sourcesJava,
+                                         List<Path> classpath, List<Path> platform,
+                                         Path jarCompiler, List<Path> plugins,
+                                         Path outputDir,
+                                         int jvmTarget, DiagnosticSink sink, Texts texts)
+            throws IOException {
         Files.createDirectories(outputDir);
         if (sources.isEmpty()) {
-            return new CompileResult(true, List.of("aucune source Kotlin à compiler"), 0);
+            return new CompileResult(true, List.of(texts.noKotlinSources()), 0);
         }
         environmentPersistant();
         Class<?> compiler = clazzCompiler();
         if (compiler == null) {
-            String message = "compilateur Kotlin absent du moteur — installez le "
-                    + "composant kotlin-compiler (assistant du moteur) ; sur la JVM "
-                    + "de développement, il vient du classpath de test";
+            String message = texts.kotlinCompilerMissing();
             sink.report(Diagnostic.error(TOOL, message));
-            return new CompileResult(false, List.of("erreur : " + message), 1);
+            return new CompileResult(false, List.of(texts.ecjError() + message), 1);
         }
 
         List<String> argumentsCli = new ArrayList<>(List.of(
@@ -337,13 +350,9 @@ public final class KotlinCompiler {
             // explicite sur ART, le compilateur mourra par l'auto-localisation
             // (jar dexé sans entrées .class) — autant le dire AVANT, avec la
             // réparation, plutôt qu'une IllegalStateException obscure.
-            String message = "composant kotlin-compiler introuvable dans le "
-                    + "moteur installé (lib/kotlin-compiler.jar attendu) — sur "
-                    + "ART le compilateur ne peut pas s'auto-localiser depuis un "
-                    + "jar dexé ; réparez l'installation du moteur (bouton "
-                    + "Réparer de l'assistant)";
+            String message = texts.kotlinCompilerComponentMissing();
             sink.report(Diagnostic.error(TOOL, message));
-            return new CompileResult(false, List.of("erreur : " + message), 1);
+            return new CompileResult(false, List.of(texts.ecjError() + message), 1);
         }
         if (EcjCompiler.onArt() && !shadowUnsafeActive()) {
             // Garde franche v0.2.13 : le jar du compilateur porte un conteneur
@@ -352,14 +361,9 @@ public final class KotlinCompiler {
             // engine.jar, PREMIER du classpath moteur ; si le chargeur retient
             // l'originale (ordre cassé, installation corrompue), le compilateur
             // mourra d'un java.lang.Error opaque : autant le nommer avant.
-            String message = "l'ombre Forge d'Unsafe (org.jetbrains.kotlin.com."
-                    + "intellij.util.containers.Unsafe, tolérante aux API cachées "
-                    + "d'ART) n'est pas la classe chargée — engine.jar doit "
-                    + "précéder lib/kotlin-compiler.jar sur le classpath moteur ; "
-                    + "réparez l'installation du moteur (bouton Réparer de "
-                    + "l'assistant)";
+            String message = texts.kotlinUnsafeShadowInactive();
             sink.report(Diagnostic.error(TOOL, message));
-            return new CompileResult(false, List.of("erreur : " + message), 1);
+            return new CompileResult(false, List.of(texts.ecjError() + message), 1);
         }
         if (!pathComplete.isEmpty()) {
             argumentsCli.add("-classpath");
@@ -410,14 +414,15 @@ public final class KotlinCompiler {
             boolean success = code != null && "OK".equals(((Enum<?>) code).name());
             List<String> console = new ArrayList<>();
             if (homeKotlin != null) {
-                console.add("maison Kotlin : " + homeKotlin
-                        + " ; configuration IntelliJ : " + jarCompiler.getFileName());
+                console.add(texts.kotlinHome(homeKotlin.toString(),
+                        jarCompiler.getFileName().toString()));
             }
             for (Path plugin : pluginsPresent) {
-                console.add("plugin compilateur : " + plugin.getFileName());
+                console.add(texts.kotlinCompilerPlugin(
+                        plugin.getFileName().toString()));
             }
-            console.add("kotlinc " + argumentsCli.size() + " argument(s), sortie : "
-                    + ((Enum<?>) code).name());
+            console.add(texts.kotlincArguments(argumentsCli.size(),
+                    ((Enum<?>) code).name()));
             return new CompileResult(success, console, collector.errors);
         } catch (Exception failure) {
             Throwable cause = failure.getCause() != null ? failure.getCause() : failure;

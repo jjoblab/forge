@@ -120,6 +120,54 @@ class MessageIOTest {
     }
 
     @Test
+    void buildRequestWithLanguage() throws IOException {
+        // La langue des sorties (protocole 8) survit à l'aller-retour : la
+        // coquille choisit, le moteur compose.
+        for (String language : new String[] {"fr", "en"}) {
+            BuildRequest message = new BuildRequest("b-" + language, "/projets/demo",
+                    new BuildOptions(2, false, false, false, 4096, "arm64-v8a", null,
+                            List.of(), language));
+            BuildRequest relue = roundTrip(message, MessageIO::writeBuildRequest,
+                    MessageIO::readBuildRequest);
+            assertEquals(language, relue.options().language(),
+                    "la langue demandée doit survivre à l'aller-retour");
+        }
+        // La langue ABSENTE reste absente : c'est le marqueur d'une coquille
+        // qui ne la connaît pas — le moteur suit alors SON défaut de processus
+        // (--lang, FORGE_LANG), jamais un « fr » figé qui volerait le choix
+        // d'un moteur lancé --lang=en.
+        assertNull(new BuildRequest("b-sans", "/p",
+                        new BuildOptions(2, false, false, false, 4096, "x86_64", null,
+                                List.of(), null)).options().language(),
+                "null reste null (le défaut du moteur décide)");
+    }
+
+    @Test
+    void loadOfBeforeWithoutLanguageLueAbsente() throws IOException {
+        // Une coquille d'avant le protocole 8 n'écrit PAS la langue : le
+        // lecteur tolérant lit la fin de charge comme ABSENTE (null) — le
+        // moteur suit son défaut de processus. L'ancienne charge reste
+        // lisible, sans rupture.
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        MessageIO.writeString(out, "b-avant-huit");
+        MessageIO.writeString(out, "/projets/demo");
+        out.writeInt(2);
+        out.writeBoolean(false);
+        out.writeBoolean(true);
+        out.writeBoolean(false);
+        out.writeLong(4096);
+        MessageIO.writeString(out, "arm64-v8a");
+        out.writeInt(BuildEvent.LogEvent.LogLevel.LIFECYCLE.wireCode());
+        MessageIO.writeStringList(out, List.of("assemble"));
+
+        BuildRequest relue = MessageIO.readBuildRequest(new DataInputStream(
+                new ByteArrayInputStream(bytes.toByteArray())));
+        assertNull(relue.options().language(),
+                "une charge d'avant le protocole 8 porte la langue ABSENTE");
+    }
+
+    @Test
     void loadOfBeforeWithoutTasksResteGraphComplete() throws IOException {
         // Une coquille d'avant le protocole 5 n'écrit PAS la liste de tâches : le
         // lecteur tolérant s'arrête après le niveau de console — la cible est le

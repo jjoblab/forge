@@ -1,6 +1,7 @@
 package jo.forge.engine.pipeline.java;
 
 import jo.forge.engine.diag.Diagnostic;
+import jo.forge.engine.text.Texts;
 import jo.forge.engine.diag.DiagnosticSink;
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.internal.compiler.ClassFile;
@@ -85,6 +86,17 @@ final class HeadlessCompiler {
     static EcjCompiler.CompileResult compiler(List<Path> sources, List<Path> libraries,
                                               Path exited, int release,
                                               DiagnosticSink sink) throws IOException {
+        return compiler(sources, libraries, exited, release, sink, Texts.FRENCH);
+    }
+
+    /**
+     * Compile dans la LANGUE du build (protocole 8 — les lignes de console et
+     * les échecs d'écriture suivent le catalogue).
+     */
+    static EcjCompiler.CompileResult compiler(List<Path> sources, List<Path> libraries,
+                                              Path exited, int release,
+                                              DiagnosticSink sink, Texts texts)
+            throws IOException {
         Files.createDirectories(exited);
 
         List<Path> directories = new ArrayList<>();
@@ -97,8 +109,8 @@ final class HeadlessCompiler {
                     jars.add(new ZipFile(library.toFile()));
                 } catch (IOException unreadable) {
                     sink.report(Diagnostic.error(EcjCompiler.TOOL,
-                            "bibliothèque illisible, ignorée : " + library
-                                    + " (" + unreadable.getMessage() + ")"));
+                            texts.ecjUnreadableLibrary(library.toString(),
+                                    unreadable.getMessage())));
                 }
             }
         }
@@ -126,7 +138,7 @@ final class HeadlessCompiler {
                     jars, packages);
             List<String> console = new ArrayList<>();
             int errors = compilerInternal(sources, environment, levelJdk(release),
-                    exited, sink, console);
+                    exited, sink, console, texts);
             return new EcjCompiler.CompileResult(errors == 0, console, errors);
         } finally {
             for (ZipFile jar : jars) {
@@ -149,7 +161,8 @@ final class HeadlessCompiler {
     private static int compilerInternal(List<Path> sources,
                                        INameEnvironment environment, long level,
                                        Path exited, DiagnosticSink sink,
-                                       List<String> console) throws IOException {
+                                       List<String> console, Texts texts)
+            throws IOException {
         CompilerOptions options = new CompilerOptions();
         options.complianceLevel = level;
         options.sourceLevel = level;
@@ -183,7 +196,7 @@ final class HeadlessCompiler {
                     sink.report(EcjCompiler.toDiagnostic(problem, result));
                     console.add(Path.of(new String(problem.getOriginatingFileName()))
                             .getFileName() + ":" + problem.getSourceLineNumber()
-                            + ": erreur : " + problem.getMessage());
+                            + ": " + texts.ecjError() + problem.getMessage());
                 }
             }
             if (!result.hasErrors()) {
@@ -196,8 +209,9 @@ final class HeadlessCompiler {
                     } catch (IOException failureWriting) {
                         errors[0]++;
                         sink.report(Diagnostic.error(EcjCompiler.TOOL,
-                                "écriture impossible : " + failureWriting));
-                        console.add("erreur : écriture impossible : "
+                                texts.ecjWriteImpossible()
+                                + failureWriting));
+                        console.add(texts.ecjError() + texts.ecjWriteImpossible()
                                 + failureWriting);
                     }
                 }

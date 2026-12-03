@@ -167,7 +167,7 @@ public final class ResolveDependenciesTask implements Task {
         context.checkCancelled();
         if (roots.isEmpty()) {
             ClasspathFile.write(pathClasspath(), List.of(), List.of());
-            context.logger().info("aucune dépendance Maven à résoudre");
+            context.logger().info(context.texts().noMavenDependencies());
             resolveTests(context,
                     cacheShared != null ? cacheShared.resolve("maven")
                             : layout.root().resolve(".forge").resolve("deps"),
@@ -205,9 +205,8 @@ public final class ResolveDependenciesTask implements Task {
             // Le graphe n'a pas été re-marché : sortie produite en relisant le cache
             // de résolution — l'état FROM_CACHE dit exactement ça à la coquille.
             context.markSinceCache();
-            context.logger().info(result.compileClasspath().size()
-                    + " dépendance(s) relue(s) du cache de résolution — aucune requête"
-                    + " réseau");
+            context.logger().info(context.texts()
+                    .dependenciesFromCache(result.compileClasspath().size()));
         }
 
         List<ClasspathFile.Entered> compilation = new ArrayList<>();
@@ -222,12 +221,8 @@ public final class ResolveDependenciesTask implements Task {
                         artefact.packaging(), artefact.exploded())));
         ClasspathFile.write(pathClasspath(), compilation, execution);
         long aars = compilation.stream().filter(ClasspathFile.Entered::isAar).count();
-        context.logger().info(compilation.size() + " dépendance(s) au classpath"
-                + " de compilation, " + execution.size() + " à l'exécution"
-                + (aars > 0 ? " (dont " + aars + " AAR)" : "")
-                + (downloaded.get() > 0
-                        ? ", " + downloaded.get() + " téléchargée(s)"
-                        : ", cache complet"));
+        context.logger().info(context.texts().dependenciesResolved(compilation.size(),
+                execution.size(), aars, downloaded.get()));
         resolveTests(context, rootDeps, rootResolutions);
     }
 
@@ -294,11 +289,11 @@ public final class ResolveDependenciesTask implements Task {
                 }
             }
             ClasspathFile.write(pathClasspathTest(), entries, entries);
-            context.logger().info(result.compileClasspath().size()
-                    + " dépendance(s) de test au classpath de test");
+            context.logger().info(context.texts()
+                    .testDependencies(result.compileClasspath().size()));
         } catch (Exception failure) {
-            throw new IllegalStateException("échec de résolution des dépendances"
-                    + " de test de " + module.name() + " : " + failure.getMessage(), failure);
+            throw new IllegalStateException(context.texts()
+                    .testResolutionFailed(module.name(), failure.getMessage()), failure);
         }
     }
 

@@ -174,7 +174,7 @@ class EcjCompilerTest {
         List<Diagnostic> diagnostics = new ArrayList<>();
         EcjCompiler.CompileResult result = EcjCompiler.compile(List.of(source),
                 List.of(), List.of(), temporary.resolve("classes"), 17,
-                diagnostics::add, true);
+                diagnostics::add, true, jo.forge.engine.text.Texts.FRENCH);
 
         assertFalse(result.success(), "sans plate-forme sur ART, échec");
         assertEquals(1, result.errorCount(), "un seul diagnostic, qui nomme la cause");

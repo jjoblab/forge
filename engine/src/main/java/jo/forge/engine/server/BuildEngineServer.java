@@ -33,6 +33,7 @@ import jo.forge.engine.pipeline.ProjectLayout;
 import jo.forge.engine.pipeline.java.JavaPipeline;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.CancellationFlag;
+import jo.forge.engine.text.Texts;
 
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -249,7 +250,7 @@ public final class BuildEngineServer {
             // répertoire de tâches n'a pas de journal de build — le journal du
             // moteur les garde (diagnostics, stderr côté client).
             loaded.warnings().forEach(warning ->
-                    diagnostics.println("import du modèle : " + warning));
+                    diagnostics.println(Texts.engineDefault().modelImport(warning)));
             ForgeModel model = loaded.model();
             // L'ABI ne change PAS les noms de tâches : la valeur dominante sert
             // d'instance pour l'assemblage (les descripteurs sont indifférents).
@@ -259,13 +260,13 @@ public final class BuildEngineServer {
             // de modules (l'équivalent de gradlew :core:tasks) ; un module
             // inconnu est une erreur de la DEMANDE — refus honnête, moteur vivant.
             List<TaskDescription> descriptors = LifecycleTasks.descriptors(tasks,
-                    request.modules());
+                    request.modules(), Texts.engineDefault());
             reply(frame, FrameType.TASKS, out -> MessageIO.writeTasksResponse(out,
                     new TasksResponse(request.projectRoot(), descriptors)));
         } catch (ModelException model) {
             reply(frame, FrameType.INTERNAL_ERROR, out ->
                     MessageIO.writeErrorMessage(out,
-                            "Projet illisible : " + model.getMessage()));
+                            Texts.engineDefault().projectUnreadable(model.getMessage())));
         } catch (GraphException graph) {
             reply(frame, FrameType.INTERNAL_ERROR, out ->
                     MessageIO.writeErrorMessage(out, graph.getMessage()));
@@ -275,10 +276,9 @@ public final class BuildEngineServer {
             inattendu.printStackTrace(diagnostics);
             reply(frame, FrameType.INTERNAL_ERROR, out ->
                     MessageIO.writeErrorMessage(out,
-                    "répertoire de tâches impossible : "
-                            + inattendu.getClass().getSimpleName()
-                            + (inattendu.getMessage() == null ? "" : " — "
-                            + inattendu.getMessage())));
+                            Texts.engineDefault().tasksListingImpossible(
+                                    inattendu.getClass().getSimpleName(),
+                                    inattendu.getMessage())));
         }
     }
 
@@ -318,11 +318,19 @@ public final class BuildEngineServer {
         String buildId = request.buildId();
         long start = System.currentTimeMillis();
         Path root = Path.of(request.projectRoot());
+        // Protocole 8 : la LANGUE des sorties du build — l'argument de la requête
+        // prime (une coquille récente l'envoie depuis les préférences de
+        // l'utilisateur), le défaut du processus suit (--lang, FORGE_LANG), le
+        // français historique sinon. Une seule instance de catalogue par build :
+        // le serveur, l'exécuteur, les tâches et la console y composent tout.
+        Texts texts = request.options().language() != null
+                ? Texts.of(request.options().language()) : Texts.engineDefault();
         EventsToFrames events = new EventsToFrames(buildId, root,
-                protocolNegotiated, request.options().consoleLevel());
+                protocolNegotiated, request.options().consoleLevel(), texts);
         try {
             events.log(BuildEvent.LogEvent.LogLevel.INFO,
-                    (sync ? "sync de " : "build de ") + request.projectRoot());
+                    sync ? texts.syncing(request.projectRoot())
+                            : texts.building(request.projectRoot()));
 
             ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(root);
             // Avertissements d'import (lot L0) : journalisés en WARN — une
@@ -330,7 +338,7 @@ public final class BuildEngineServer {
             // silencieuse ; le rédacteur de secrets (R1) passe avant le canal.
             for (String warning : loaded.warnings()) {
                 events.log(BuildEvent.LogEvent.LogLevel.WARN,
-                        "import du modèle : " + warning);
+                        texts.modelImport(warning));
             }
             ForgeModel model = loaded.model();
             List<jo.forge.engine.tasks.Task> tasks = JavaPipeline.tasksFor(model, root,
@@ -341,29 +349,27 @@ public final class BuildEngineServer {
                         .filter(task -> task.name().endsWith(":resolveDependencies"))
                         .toList();
                 if (tasks.isEmpty()) {
-                    throw new ModelException("Aucune dépendance Maven à synchroniser"
-                            + " dans ce projet");
+                    throw new ModelException(texts.noDependenciesToSync());
                 }
                 events.log(BuildEvent.LogEvent.LogLevel.INFO,
-                        "sync : " + tasks.size() + " module(s) à résoudre");
+                        texts.syncModules(tasks.size()));
             }
             // Protocole 5 : la cible du build est un argument (les arguments de
             // gradlew) — clôture des dépendances et injection des tâches de cycle
             // de vie CÔTÉ MOTEUR ; demande vide : tout le graphe, la forme d'alors.
             tasks = new ArrayList<>(LifecycleTasks.target(root, tasks,
-                    request.options().tasks()));
+                    request.options().tasks(), texts));
             if (!request.options().tasks().isEmpty()) {
                 events.log(BuildEvent.LogEvent.LogLevel.INFO,
-                        "cible demandée : " + request.options().tasks() + " — "
-                                + tasks.size() + " tâche(s) dans la clôture");
+                        texts.requestedTargets(request.options().tasks(), tasks.size()));
             }
-            TaskGraph graph = TaskGraph.of(tasks);
+            TaskGraph graph = TaskGraph.of(tasks, texts);
             ProjectLayout layout = new ProjectLayout(root);
             FingerprintStore store = new FingerprintStore(layout.stateDir(), root,
                     warning -> events.log(BuildEvent.LogEvent.LogLevel.WARN,
-                            "magasin d'empreintes : " + warning));
+                            texts.fingerprintStore(warning)));
             TaskExecutor executor = new TaskExecutor(graph, events, cancellation, store,
-                    request.options().parallelism(), root);
+                    request.options().parallelism(), root, texts);
             // Remarque de contrat : le BuildFinished émis par l'exécuteur est TOUJOURS
             // le dernier événement du build — rien ne doit être journalisé après.
             executor.execute();
@@ -375,9 +381,8 @@ public final class BuildEngineServer {
             diagnostics.println("Écroulement du build " + buildId + " : " + inattendu);
             inattendu.printStackTrace(diagnostics);
             failureClean(events, buildId, start,
-                    "erreur interne du moteur : " + inattendu.getClass().getSimpleName()
-                            + (inattendu.getMessage() == null ? "" : " — "
-                            + inattendu.getMessage()));
+                    texts.engineInternalError(inattendu.getClass().getSimpleName(),
+                            inattendu.getMessage()));
         } catch (Error errorSevere) {
             // Filet de sécurité, miroir de celui de l'exécuteur : un Error avant les
             // tâches doit terminer le build par un échec PROPRE — pas un fil qui
@@ -390,8 +395,8 @@ public final class BuildEngineServer {
                     + errorSevere);
             errorSevere.printStackTrace(diagnostics);
             try {
-                String message = SevereErrorMessages.pour(errorSevere,
-                        "le build " + buildId);
+                String message = SevereErrorMessages.messageForBuild(texts, errorSevere,
+                        buildId);
                 events.diagnostic(Diagnostic.error("moteur", message));
                 failureClean(events, buildId, start, message);
             } catch (Throwable plusNothing) {
@@ -448,6 +453,7 @@ public final class BuildEngineServer {
         private final Path rootProject;
         private final int protocol;
         private final BuildConsole console;
+        private final Texts texts;
         private final AtomicReference<String> firstFailure = new AtomicReference<>();
         private final BoundedJournal log = new BoundedJournal(BoundedJournal.DEFAULT_CAPACITY);
         private final Map<String, BuildEvent.TaskStateEvent> statesTasks =
@@ -458,11 +464,12 @@ public final class BuildEngineServer {
                 new java.util.concurrent.ConcurrentHashMap<>();
 
         EventsToFrames(String buildId, Path rootProject, int protocol,
-                             BuildEvent.LogEvent.LogLevel consoleLevel) {
+                             BuildEvent.LogEvent.LogLevel consoleLevel, Texts texts) {
             this.buildId = buildId;
             this.rootProject = rootProject;
             this.protocol = protocol;
-            this.console = new BuildConsole(consoleLevel);
+            this.texts = java.util.Objects.requireNonNull(texts, "texts");
+            this.console = new BuildConsole(consoleLevel, texts);
         }
 
         @Override
@@ -548,8 +555,8 @@ public final class BuildEngineServer {
             // référence affiche « Downloading … » en INFO, jamais plus finement).
             if (event.done()) {
                 logAndFrame(BuildEvent.LogEvent.LogLevel.INFO,
-                        "téléchargé : " + event.resource() + " ("
-                                + event.bytesDownloaded() / 1024 + " Kio)");
+                        texts.downloadLine(event.resource(),
+                                texts.sizeReadable(event.bytesDownloaded())));
             }
         }
 

@@ -86,8 +86,8 @@ public final class TestTask implements Task {
         context.checkCancelled();
         Path classesTest = directoryClassesTest();
         if (!Files.isDirectory(classesTest) || empty(classesTest)) {
-            context.logger().info("aucun test — rien à exécuter");
-            writeResults(0, 0, 0, "aucun test");
+            context.logger().info(context.texts().noTests());
+            writeResults(0, 0, 0, context.texts().noTests());
             return;
         }
         List<Path> jars = jarsTest();
@@ -110,26 +110,24 @@ public final class TestTask implements Task {
                 ClassLoader.getPlatformClassLoader())) {
             List<String> candidates = classesCandidate(classesTest, loader);
             if (candidates.isEmpty()) {
-                context.logger().info("aucune classe de test (ni @Test JUnit 4 ni"
-                        + " Jupiter) — rien à exécuter");
-                writeResults(0, 0, 0, "aucune classe de test");
+                context.logger().info(context.texts().noTestClass());
+                writeResults(0, 0, 0, context.texts().noTestClass());
                 return;
             }
             ResultTrial result = execute(candidates, loader, context);
             writeResults(result.executed, result.failures, result.ignored,
                     result.executed + " test(s)");
-            context.logger().info(result.executed + " test(s) exécuté(s), "
-                    + result.failures + " échec(s)");
+            context.logger().info(context.texts().testsRun(result.executed,
+                    result.failures));
             if (result.failures > 0) {
-                throw new IllegalStateException(result.failures
-                        + " test(s) en échec — voir les diagnostics");
+                throw new IllegalStateException(context.texts()
+                        .testsFailed(result.failures));
             }
         } catch (IOException | RuntimeException loadImpossible) {
             if (isArt()) {
                 // Documenté : l'exécution sur ART exige le dexage du classpath.
-                context.logger().warn("tests compilés mais NON exécutés sur"
-                        + " l'appareil (ART : dexage du classpath de test à venir,"
-                        + " feuille de route) — " + loadImpossible.getMessage());
+                context.logger().warn(context.texts()
+                        .testsNotRunOnArt(loadImpossible.getMessage()));
                 writeResults(0, 0, 0, "non exécutés sur ART");
                 return;
             }
@@ -183,17 +181,15 @@ public final class TestTask implements Task {
             if (launcherPresent) {
                 total = total.plus(jupiter(jupiter, loader, context));
             } else {
-                context.logger().warn(jupiter.size() + " classe(s) Jupiter mais"
-                        + " junit-platform-launcher absent du classpath de test"
-                        + " — ajoutez-le (testRuntimeOnly)");
+                context.logger().warn(context.texts()
+                        .jupiterLauncherMissing(jupiter.size()));
             }
         }
         if (!junit4.isEmpty()) {
             total = total.plus(junit4(junit4, loader, context));
         }
         if (jupiter.isEmpty() && junit4.isEmpty()) {
-            context.logger().warn("aucun framework de test sur le classpath"
-                    + " (JUnit 4 ou Jupiter) — tests non exécutés");
+            context.logger().warn(context.texts().noTestFramework());
         }
         return total;
     }

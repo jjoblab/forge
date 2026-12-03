@@ -100,13 +100,13 @@ public final class PackageApkTask implements Task {
         }
         filesDex.sort(Comparator.comparingInt(PackageApkTask::indexDex));
         if (filesDex.isEmpty()) {
-            throw new IOException("aucun classes.dex dans " + dex.directoryDex()
-                    + " — la tâche de dex a-t-elle réussi ?");
+            throw new IOException(context.texts()
+                    .dexMissingAtPackaging(dex.directoryDex().toString()));
         }
         try (ZipOutputStream zip = new ZipOutputStream(
                 Files.newOutputStream(temporary))) {
             // Toutes les entrées de l'APK de base, triées (déterminisme), noms sûrs.
-            for (Map.Entry<String, byte[]> entered : entriesBase().entrySet()) {
+            for (Map.Entry<String, byte[]> entered : entriesBase(context).entrySet()) {
                 write(zip, entered.getKey(), entered.getValue(), deflate(entered.getKey()));
             }
             // Les dex, compressés (alignement géré par la signature v2).
@@ -123,7 +123,8 @@ public final class PackageApkTask implements Task {
         } catch (IOException stepAtomic) {
             Files.move(temporary, exited, StandardCopyOption.REPLACE_EXISTING);
         }
-        context.logger().info("APK non signé assemblé : " + exited.getFileName());
+        context.logger().info(context.texts().apkAssembled(
+                exited.getFileName().toString()));
     }
 
     /** APK non signé. */
@@ -157,7 +158,7 @@ public final class PackageApkTask implements Task {
      * taille de l'APK de ressources — acceptable pour v1 ; le flux direct viendra avec
      * le cache d'entrées de l'étape 12).
      */
-    private TreeMap<String, byte[]> entriesBase() throws IOException {
+    private TreeMap<String, byte[]> entriesBase(TaskContext context) throws IOException {
         TreeMap<String, byte[]> entries = new TreeMap<>();
         try (ZipInputStream zip = new ZipInputStream(
                 Files.newInputStream(resources.apkBase()))) {
@@ -166,7 +167,7 @@ public final class PackageApkTask implements Task {
                 if (entered.isDirectory()) {
                     continue;
                 }
-                verifyName(entered.getName());
+                verifyName(entered.getName(), context);
                 entries.put(entered.getName(), zip.readAllBytes());
             }
         }
@@ -176,10 +177,10 @@ public final class PackageApkTask implements Task {
     /**
      * Refuse les noms d'entrées traversants (zip-slip en lecture).
      */
-    private static void verifyName(String name) throws IOException {
+    private static void verifyName(String name, TaskContext context) throws IOException {
         if (name.startsWith("/") || name.contains("..") || name.contains("\\")
                 || name.chars().anyMatch(c -> c == '\0')) {
-            throw new IOException("nom d'entrée interdit dans l'APK de base : " + name);
+            throw new IOException(context.texts().apkEntryForbidden(name));
         }
     }
 

@@ -80,7 +80,7 @@ public final class GenerateViewBindingTask implements Task {
         regenerateCleanly(exited());
         if (bindings.isEmpty()) {
             Files.createDirectories(exited());
-            context.logger().info("aucun layout à lier — ViewBinding inactif");
+            context.logger().info(context.texts().noLayoutsToBind());
             return;
         }
         Path pkg = exited().resolve(ViewBindings.pkg(facet.namespace())
@@ -90,8 +90,8 @@ public final class GenerateViewBindingTask implements Task {
             Files.writeString(pkg.resolve(binding.nameClazz() + ".java"),
                     source(binding, facet.namespace()));
         }
-        context.logger().info(bindings.size() + " classe(s) de liaison générée(s)"
-                + " -> " + ViewBindings.pkg(facet.namespace()));
+        context.logger().info(context.texts().bindingsGenerated(bindings.size(),
+                ViewBindings.pkg(facet.namespace())));
     }
 
     /** Répertoire de sortie (racine de sources Java). */

@@ -204,4 +204,45 @@ class BuildConsoleTest {
         assertEquals(BuildEvent.LogEvent.LogLevel.LIFECYCLE, new BuildConsole(null).level(),
                 "null est accepté et vaut le défaut LIFECYCLE");
     }
+
+    /**
+     * Protocole 8 : la langue des sorties est un argument — la console
+     * anglophone lit comme le moteur de référence ({@code > Task},
+     * {@code FAILURE:}, {@code * What went wrong:}, {@code BUILD SUCCESSFUL
+     * in}), sans que le français d'un moteur installé ne change.
+     */
+    @Test
+    void englishConsoleReadsLikeTheReferenceEngine() {
+        BuildConsole console = new BuildConsole(null,
+                jo.forge.engine.text.Texts.ENGLISH);
+        assertEquals("> Task app:compileJava",
+                console.lineStartupTask(task(BuildEvent.TaskState.STARTED)));
+        assertEquals("> Task app:compileJava — UP-TO-DATE",
+                console.lineTask(task(BuildEvent.TaskState.UP_TO_DATE)));
+        assertEquals("> Task app:compileJava — FAILED",
+                console.lineTask(task(BuildEvent.TaskState.FAILED)));
+        assertEquals("> Task app:compileJava — SKIPPED",
+                console.lineTask(task(BuildEvent.TaskState.SKIPPED)));
+        assertEquals("BUILD SUCCESSFUL in 740 ms — done",
+                console.verdict(new BuildEvent.BuildFinished("b1", 1, true, null,
+                        740, "done", false)));
+        assertEquals("BUILD FAILED at task app:compileJava in 740 ms — done",
+                console.verdict(new BuildEvent.BuildFinished("b1", 1, false,
+                        "app:compileJava", 740, "done", false)));
+        java.util.List<String> block = console.blockFailure(
+                new BuildEvent.BuildFinished("b1", 1, false, "app:compileJava", 740,
+                        "3 tasks: 1 executed, 1 up-to-date, 1 failed", false),
+                java.util.Map.of("ERROR", 3L, "WARNING", 1L));
+        assertEquals("FAILURE: Build failed with task app:compileJava.",
+                block.get(0));
+        assertEquals("* What went wrong: task app:compileJava — 3 errors, 1 warning",
+                block.get(1));
+        assertTrue(block.get(2).startsWith("* Try: rerun with the verbose"),
+                "the Try line closes the block: " + block.get(2));
+        // Le français par défaut reste le texte d'avant : aucune coquille
+        // installée ne voit ses sorties changer sans demander "en".
+        BuildConsole french = new BuildConsole(null);
+        assertEquals("> Tâche app:compileJava — ÉCHOUÉE",
+                french.lineTask(task(BuildEvent.TaskState.FAILED)));
+    }
 }
