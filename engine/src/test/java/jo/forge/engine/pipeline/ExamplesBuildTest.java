@@ -332,6 +332,75 @@ class ExamplesBuildTest {
                 "le code généré par KSP rejoint le DEX de l'application");
     }
 
+    /**
+     * kotlin-hilt : la réécriture POST-COMPILATION (v0.4.5, D-29) — hilt-
+     * compiler tourne à la tâche kspKotlin (les bases Hilt_ sont GÉNÉRÉES),
+     * puis la tâche rewriteHilt permute les superclasses dans une COPIE de
+     * la sortie de compilation : l'activité de bibliothèque, l'application
+     * et l'activité principale, jusqu'à l'APK signé — et l'ORIGINAL reste
+     * intact, jamais réécrit en place.
+     */
+    @Test
+    @Timeout(900)
+    void kotlinHiltRewrittenUpToTheApk() throws Exception {
+        assumeAndroidTools();
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = build("kotlin-hilt", events);
+
+        assertTrue(result.success(), "l'exemple kotlin-hilt construit jusqu'à"
+                + " l'APK : " + result.failedTask()
+                + " journal=" + events.allLines + " PILE=" + events.stacks);
+        // La génération ET la réécriture ont eu lieu, et l'ont dit.
+        assertTrue(events.succeeded("app:kspKotlin"),
+                "la tâche app:kspKotlin a exécuté hilt-compiler : "
+                        + events.states);
+        assertTrue(events.succeeded("app:rewriteHilt"),
+                "la tâche app:rewriteHilt a permuté les superclasses : "
+                        + events.states + " PILE=" + events.stacks);
+        assertTrue(events.succeeded("di:rewriteHilt"),
+                "la tâche di:rewriteHilt a permuté la bibliothèque : "
+                        + events.states);
+        assertTrue(events.allLines.stream().anyMatch(line ->
+                        line.contains("réécriture Hilt de 2 classe(s)")
+                                && line.contains("module app")),
+                "la tâche app:rewriteHilt annonce ses classes : "
+                        + events.allLines);
+        // Les bases Hilt_ sont GÉNÉRÉES par le processeur, en source JAVA
+        // (hilt code en javapoet même pour un module Kotlin — mesuré).
+        Path generated = root("kotlin-hilt")
+                .resolve("build/app/generated/sources/ksp/java/demo/app");
+        assertTrue(Files.isRegularFile(generated.resolve("Hilt_App.java")),
+                "hilt-compiler a généré Hilt_App.java (KSP) : " + generated);
+        assertTrue(Files.isRegularFile(generated.resolve("Hilt_MainActivity.java")),
+                "hilt-compiler a généré Hilt_MainActivity.java (KSP)");
+        // LA PREUVE de la réécriture : la copie porte la superclasse
+        // permutée, l'original porte la sienne INTACTE (jamais en place).
+        Path copie = root("kotlin-hilt")
+                .resolve("build/app/classes-hilt/demo/app/App.class");
+        Path original = root("kotlin-hilt")
+                .resolve("build/app/classes/demo/app/App.class");
+        assertTrue(Files.isRegularFile(copie), "la copie réécrite existe : "
+                + copie);
+        assertTrue(Files.isRegularFile(original), "l'original existe : "
+                + original);
+        jo.forge.engine.pipeline.java.SuperclassSwap.ClassInfo read =
+                jo.forge.engine.pipeline.java.SuperclassSwap.read(copie);
+        assertTrue("demo/app/Hilt_App".equals(read.superclass()),
+                "la copie porte la superclasse permutée : " + read);
+        assertTrue("android/app/Application".equals(
+                        jo.forge.engine.pipeline.java.SuperclassSwap
+                                .read(original).superclass()),
+                "l'original garde sa superclasse — jamais réécrit en place");
+        // La bibliothèque aussi, jusqu'au DEX de l'application.
+        Path apk = root("kotlin-hilt").resolve("build/app/outputs/app-debug.apk");
+        assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
+        assertTrue(dexContains(apk, "demo/app/Hilt_App"),
+                "la base Hilt_App générée rejoint le DEX de l'application");
+        assertTrue(dexContains(apk, "demo/di/Hilt_LibraryActivity"),
+                "la classe de bibliothèque permutée rejoint le DEX"
+                        + " (frontière du module, copie collectée)");
+    }
+
     // ---- Harnais ---------------------------------------------------------
 
     /** Les exemples Android exigent aapt2 + android.jar (ignorés sinon). */

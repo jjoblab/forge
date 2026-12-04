@@ -136,6 +136,15 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
+    # Durcissement v0.4.5 : les publications SÉRIALISÉES — deux étiquettes
+    # poussées en une seule commande sont traitées par GitHub dans un ordre
+    # ARBITRAIRE (course mesurée le 2026-12-04 : la course de v0.4.4 a été
+    # créée AVANT celle de v0.4.3, séquence 113 < 114 publiée) : sans file,
+    # deux publications parallèles liraient le même maximum et signeraient
+    # la MÊME séquence. La file (sans annulation) les ordonne.
+    concurrency:
+      group: publication-manifeste
+      cancel-in-progress: false
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -170,15 +179,38 @@ jobs:
           test "$(head -c4 /tmp/aapt2-arm64-v8a | od -An -tx1 | tr -d ' \n')" = "7f454c46"
           test "$(stat -c%s /tmp/aapt2-arm64-v8a)" -gt 100000
 
+      - name: Séquence anti-recul (maximum des publiées + 1)
+        # Durcissement v0.4.5 : la séquence signée est STRICTEMENT supérieure à
+        # celle de TOUT manifeste publié — calculée depuis les releases
+        # EXISTANTES, pas depuis le numéro d'exécution GitHub : celui-ci suit
+        # l'ordre de CRÉATION des courses, et deux étiquettes poussées en une
+        # commande sont créées dans un ordre ARBITRAIRE (course mesurée le
+        # 2026-12-04 : v0.4.4 a signé 113 APRÈS une 114 publiée — v0.4.4 a été
+        # republiée seule, séquence 115). La file de publication ci-dessus
+        # sérialise les calculs, le maximum lu couvre l'historique ENTIER
+        # (une séquence plus haute publiée par une course plus ancienne reste
+        # la barre à dépasser).
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MAX=$(gh api --paginate repos/jjoblab/forge/releases --jq '.[].tag_name' \
+            | while read -r ETIQ; do \
+                curl -fsSL "https://github.com/jjoblab/forge/releases/download/$ETIQ/manifest.json" \
+                  | python3 -c 'import json,sys
+          m = json.load(sys.stdin)
+          print(m.get("séquence", m.get("sequence", 0)))' 2>/dev/null || echo 0 \
+              done | sort -n | tail -1)
+          SEQ=$(( ${MAX:-0} + 1 ))
+          test "$SEQ" -gt "${MAX:-0}" || { echo "séquence calculée invalide"; exit 1; }
+          echo "Séquence signée : $SEQ (maximum publié : ${MAX:-0})"
+          echo "FORGE_MANIFEST_SEQUENCE=$SEQ" >> "$GITHUB_ENV"
+
       - name: Assembler les composants et signer le manifeste
         env:
           # Clé privée de signature (PKCS#8, base64) : JETON CI, jamais versionnée.
           FORGE_MANIFEST_KEY: ${{ secrets.FORGE_MANIFEST_KEY }}
-          # Séquence anti-recul du manifeste (constat M-2) : le numéro d'exécution
-          # GitHub est monotone — chaque publication signe un numéro STRICTEMENT
-          # supérieur au précédent, et les coquilles refusent tout manifeste plus
-          # ancien rejoué (miroir périmé, canal compromis).
-          FORGE_MANIFEST_SEQUENCE: ${{ github.run_number }}
+          # Séquence anti-recul : calculée à l'étape précédente (maximum des
+          # publiées + 1 — jamais le numéro d'exécution, voir ci-dessus).
           # Le composant platform-34 (android.jar) est publié depuis v0.2.7 :
           # sans lui, aucune compilation ne résout java.lang.Object sur ART
           # (ECJ ne peut pas lire la plate-forme dex/oat de l'appareil).
@@ -187,6 +219,9 @@ jobs:
           # échoue avant la première tâche (localisateur d'outils).
           # Le composant kotlin-compiler (feuille de route langages) est publié
           # depuis v0.2.9 — expérimental sur ART, validé sur JVM.
+          # Le composant ksp (frontal autonome KSP2) est publié depuis v0.4.5 —
+          # la génération KSP s'exécute alors aussi sur l'appareil
+          # (processeurs bénis exclus — voir limites-et-suite.md).
           FORGE_AAPT2: /tmp/aapt2-arm64-v8a
           # Économie de données (v0.2.9) : les composants d'OUTILS reçoivent une
           # version dérivée de leur contenu (ne bouge que si le contenu bouge) et
@@ -271,4 +306,4 @@ jobs:
             engine/build/components/manifest.sig \
             app/build/outputs/apk/debug/app-debug.apk \
             --title "Forge $GITHUB_REF_NAME" \
-            --notes "Composants du moteur (dexés pour ART ; platform-34 embarque android.jar, aapt2-arm64-v8a embarque le prébuilt Android de ReVanced/aapt2, kotlin-compiler embarque le compilateur Kotlin — expérimental sur ART), manifeste signé (ECDSA P-256) et coquille (APK de débogage, installable). Les composants d'outils résident sur la release « outils » pérenne : une mise à jour du moteur ne re-télécharge que ce qui a changé (cache local par empreinte de contenu). Vérifiez le manifeste avec la clé publique épinglée dans la coquille (ForgeKeys) avant toute installation."
+            --notes "Composants du moteur (dexés pour ART ; platform-34 embarque android.jar, aapt2-arm64-v8a embarque le prébuilt Android de ReVanced/aapt2, kotlin-compiler embarque le compilateur Kotlin, ksp embarque le frontal autonome KSP2), manifeste signé (ECDSA P-256) et coquille (APK de débogage, installable). Les composants d'outils résident sur la release « outils » pérenne : une mise à jour du moteur ne re-télécharge que ce qui a changé (cache local par empreinte de contenu). Vérifiez le manifeste avec la clé publique épinglée dans la coquille (ForgeKeys) avant toute installation."

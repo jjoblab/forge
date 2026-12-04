@@ -104,6 +104,14 @@ public final class AndroidPipeline {
             // compris, n'existent qu'après lui) : dépendre du seul compileKotlin
             // laissait le consommateur compiler contre un répertoire INCOMPLET.
             dependenciesCompilation.add(dep.module() + ":compileJava");
+            // v0.4.5 (D-29) : un frère dont les classes sont réécrites par Hilt
+            // doit voir sa réécriture FINIE avant la compilation du
+            // consommateur — le consommateur collecte la COPIE (fermeture ci-dessous).
+            ForgeModule brother = perName.get(dep.module());
+            if (brother != null && RewriteHiltTask.onPath(brother)) {
+                dependenciesCompilation.add(
+                        RewriteHiltTask.taskName(brother.name()));
+            }
         }
         // Correctif v0.4.3 (mesuré sur l'exemple application-moderne) : la
         // fermeture des dépendances de projet — un frère exporte (`api`) un
@@ -145,11 +153,21 @@ public final class AndroidPipeline {
             // compilations, les sources générées dans la compilation jointe
             // (android.jar au classpath d'analyse : la plateforme perçue par les
             // processeurs est Android — Room y admet les DAO non suspendus).
+            // v0.4.5 (D-29) : l'option Hilt disableAndroidSuperclassValidation
+            // est passée quand la sonde voit hilt — la réécriture
+            // post-compilation du moteur TIENT la promesse, la validation du
+            // processeur ne verrait jamais la permutation faite APRÈS lui.
             boolean ksp = !module.kspProcessors().isEmpty();
             KspTask taskKsp = ksp
                     ? new KspTask(module, layout, dependenciesCompilation,
                             classesDependencies, List.of(androidJar),
-                            resolve.pathClasspath(), resolve.pathClasspathKsp())
+                            resolve.pathClasspath(), resolve.pathClasspathKsp(),
+                            RewriteHiltTask.onPath(module)
+                                    ? java.util.Map.of(
+                                            "dagger.hilt.android.internal.disableAndroidSuperclassValidation",
+                                            "true")
+                                    : java.util.Map.of(),
+                            engineHome)
                     : null;
             if (ksp) {
                 tasks.add(taskKsp);
@@ -179,7 +197,17 @@ public final class AndroidPipeline {
             tasks.add(new CompileJavaTask(module, layout, depsJava,
                     classpathJava, sourcesJava, List.of(androidJar),
                     resolve.pathClasspath(), resolve.pathClasspathProcessors()));
-            tasks.add(new JarTask(module, layout));
+            // v0.4.5 (D-29) : la réécriture Hilt du module — une COPIE de la
+            // sortie de compilation, JAMAIS en place ; le jar embarque la
+            // copie (les classes permutées, les bases Hilt_ comprises).
+            if (RewriteHiltTask.onPath(module)) {
+                tasks.add(new RewriteHiltTask(module, layout));
+                tasks.add(new JarTask(module, layout,
+                        layout.classesHiltDir(module.name()),
+                        List.of(RewriteHiltTask.taskName(module.name()))));
+            } else {
+                tasks.add(new JarTask(module, layout));
+            }
             return tasks;
         }
 
@@ -218,11 +246,19 @@ public final class AndroidPipeline {
         // génération AVANT les compilations (après processResources : le R.java
         // participe à l'analyse), les sources générées dans la compilation
         // jointe (android.jar au classpath d'analyse — plateforme Android).
+        // v0.4.5 (D-29) : l'option Hilt disableAndroidSuperclassValidation
+        // quand la sonde voit hilt — la réécriture post-compilation du moteur
+        // TIENT la promesse, APRÈS le processeur.
         boolean ksp = !module.kspProcessors().isEmpty();
         KspTask taskKsp = ksp
                 ? new KspTask(module, layout, depsCompilation,
                         classesDependencies, List.of(androidJar),
-                        resolve.pathClasspath(), resolve.pathClasspathKsp())
+                        resolve.pathClasspath(), resolve.pathClasspathKsp(),
+                        RewriteHiltTask.onPath(module)
+                                ? java.util.Map.of(
+                                        "dagger.hilt.android.internal.disableAndroidSuperclassValidation", "true")
+                                : java.util.Map.of(),
+                        engineHome)
                 : null;
         if (ksp) {
             tasks.add(taskKsp);
@@ -254,9 +290,23 @@ public final class AndroidPipeline {
                 List.of(androidJar), resolve.pathClasspath(),
                 resolve.pathClasspathProcessors()));
 
+        // v0.4.5 (D-29) : la réécriture Hilt — la transformation POST-compilation
+        // du plugin Gradle de Hilt, en COPIE de la sortie de compilation, jamais
+        // en place. Le dexeur collecte la copie, et dépend de la tâche quand elle
+        // existe.
+        boolean hilt = RewriteHiltTask.onPath(module);
+        if (hilt) {
+            tasks.add(new RewriteHiltTask(module, layout));
+        }
+        List<String> depsDex = new ArrayList<>(
+                List.of(module.name() + ":compileJava"));
+        if (hilt) {
+            depsDex.add(RewriteHiltTask.taskName(module.name()));
+        }
         DexTask dex = new DexTask(module, layout, classesDependencies,
                 resolve.pathClasspath(), androidJar,
-                cachesShared != null ? cachesShared.resolve("dex") : null);
+                cachesShared != null ? cachesShared.resolve("dex") : null,
+                RewriteHiltTask.classesEffective(layout, module), depsDex);
         tasks.add(dex);
 
         PackageApkTask packaging = new PackageApkTask(module, layout, resources, dex);

@@ -264,6 +264,9 @@ class ComponentsPackagerTest {
         assertEquals("lib/signeur.jar", ComponentsPackager.pathDexed("signeur"));
         assertEquals("lib/kotlin-compiler.jar",
                 ComponentsPackager.pathDexed("kotlin-compiler"));
+        // v0.4.5 (D-29) : le frontal KSP dexé — le chemin de la convention du
+        // moteur (KspRunner y localise le frontal de l'appareil installé).
+        assertEquals("lib/ksp.jar", ComponentsPackager.pathDexed("ksp"));
         assertEquals("components/aapt2-arm64-v8a/aapt2",
                 ComponentsPackager.pathTool("aapt2-arm64-v8a"));
         assertEquals("components/platform-34/android.jar",

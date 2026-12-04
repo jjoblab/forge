@@ -1,0 +1,20 @@
+// Bibliothèque Android KOTLIN de l'exemple : le MODULE Hilt (le @Provides)
+// et une ACTIVITÉ @AndroidEntryPoint de bibliothèque — sa base Hilt_ est
+// générée par KSP (ksp 'com.google.dagger:hilt-compiler'), puis sa
+// superclasse est permutée par la tâche di:rewriteHilt : le consommateur
+// (l'application) collecte la COPIE réécrite, jamais l'original.
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'demo.di'
+    compileSdk 34
+}
+
+dependencies {
+    api 'com.google.dagger:hilt-android:2.56.2'
+    ksp 'com.google.dagger:hilt-compiler:2.56.2'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}

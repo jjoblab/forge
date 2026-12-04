@@ -101,6 +101,22 @@ public final class ProjectLayout {
     }
 
     /**
+     * Répertoire de la COPIE réécrite par la transformation Hilt d'un module
+     * (v0.4.5, décision D-29) : la sortie de compilation y est copiée PUIS les
+     * superclasses des classes {@code @AndroidEntryPoint} y sont permutées —
+     * l'original ({@link #classesDir(String)}) n'est JAMAIS modifié en place
+     * (il reste l'oracle d'empreinte des tâches de compilation). C'est ce
+     * répertoire que le dexeur et les consommateurs aval collectent quand
+     * Hilt est actif pour le module.
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/build/<module>/classes-hilt}.
+     */
+    public Path classesHiltDir(String moduleName) {
+        return buildDir(moduleName).resolve("classes-hilt");
+    }
+
+    /**
      * Artefact jar d'un module.
      *
      * @param moduleName nom du module.

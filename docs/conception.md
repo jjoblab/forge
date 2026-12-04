@@ -1148,3 +1148,86 @@ le sondage v0.4.4 l'a rejouée : Room 2.7.0 réel, sortie OK,
   (Central manque presque tout l'androidx) empoisonnait une résolution
   sœur PARALLÈLE en train de télécharger le même fichier du dépôt suivant
   (course mesurée sur l'exemple).
+
+### D-29 — Hilt s'exécute : la réécriture post-compilation, le composant ksp, la publication sérialisée (v0.4.5)
+
+Le mur de la v0.4.4 était dit avec précision (« Hilt suit dans la foulée
+dès que la réécriture post-compilation sera livrée ») : la v0.4.5 la livre —
+le rôle du plugin Gradle de Hilt, réécrit pour le moteur, plus les deux
+murs voisins tombés au passage (le composant dexé du frontal, la course de
+séquence de la chaîne de publication).
+
+- **La tâche `<module>:rewriteHilt` — une COPIE, jamais en place.** Chez la
+  référence, le processeur hilt GÉNÈRE les bases `Hilt_` (sources), et le
+  PLUGIN Gradle permute par bytecode la superclasse des classes
+  `@AndroidEntryPoint` — sans lui, l'application compile et l'injection
+  n'arrive JAMAIS : c'est le silence que D-28 refusait d'échanger contre un
+  échec de build. Ici : la tâche copie la sortie de compilation vers
+  `build/<module>/classes-hilt/` et ne réécrit QUE dans la copie
+  (l'original reste l'oracle d'empreinte des tâches de compilation) ; le
+  dexeur, le jar et les consommateurs aval collectent la COPIE quand la
+  transformation est active. L'activation est une SONDE (un artefact hilt au
+  chemin `ksp` — motif du plugin Compose : aucune configuration à exiger de
+  l'utilisateur).
+- **La chirurgie minimale, SANS ASM — trois écritures.** Le fichier de
+  classe est gelé par la JVMS §4 : (1) l'attribut `super_class` pointe
+  l'entrée `CONSTANT_Class` de la base `Hilt_` (APPENDUE au pool de
+  constantes, insérée à sa fin — rien d'avant ne bouge) ; (2) dans les codes
+  des constructeurs, l'opérande `u2` de chaque
+  `invokespecial AncienneBase.<init>` devient l'index d'un `MethodRef` NEUF
+  vers `Hilt_Nom.<init>` — le vérificateur de la JVMS REFUSE le seul
+  échange d'attribut (`VerifyError: Bad <init> method call`, mesuré au
+  premier essai) et les `new AncienneBase()` éventuels gardent l'ancien
+  MethodRef (leur récepteur n'est pas `this`) ; (3) l'élément `value` de
+  l'annotation `@AndroidEntryPoint` reçoit le DESCRIPTEUR de la base —
+  `Lpaquet/Hilt_Nom;` en `CONSTANT_Utf8` : le `class_info_index` de la JVMS
+  désigne un UTF8 en pratique (javac mesuré, ASM, kotlinc), et le lecteur
+  ASM du frontal Kotlin (`readUTF8` + `Type.getType`) CRASHAIT sur la forme
+  « entrée Class » du premier essai (mesuré). Les instructions sont
+  PARCOURUES par la table complète des longueurs (commutateurs alignés et
+  `wide` compris), jamais cherchées en octets bruts — un immédiat ne se
+  confond jamais avec un opérande de pool.
+- **La promesse tenue, pas posée.** L'option
+  `dagger.hilt.android.internal.disableAndroidSuperclassValidation` (le nom
+  qualifié complet lu par le processeur : `dagger.hilt.` + le nom déclaré —
+  mesuré dans les sources de hilt-compiler 2.56.2, l'option courte est
+  INOPÉRANTE) est passée AU processeur par le moteur quand sa sonde voit
+  hilt : le processeur génère alors les bases depuis la superclasse SOURCE,
+  et la réécriture du moteur tient ce que l'option promet — le moteur
+  devance le processeur, jamais l'inverse.
+- **La garde du silence d'injection.** Des classes
+  `@AndroidEntryPoint`/`@HiltAndroidApp` SANS processeur hilt au chemin
+  `ksp` compileraient une application qui n'injecte jamais rien : le dexeur
+  rend un AVERTISSEMENT qui le DIT (le cas frontière — la garde couvre les
+  applications, le dex n'existe pas pour les bibliothèques — est consigné).
+- **Le composant `ksp` — le frontal dexé de l'appareil.** La sonde par
+  classe du classpath ne voit pas un jar DEXÉ (ses entrées `.class` ont
+  disparu au dexage) : le moteur localise le composant par CONVENTION
+  (`lib/ksp.jar` du moteur installé — motif du compilateur Kotlin), chargé
+  par délégation parente (la session pose tout `lib/*.jar` au classpath de
+  la VM moteur). Le mur suivant est dit honnêtement : les PROCESSEURS
+  téléchargés ne se chargent pas sur ART (les octets `.class` d'un jar ne
+  s'y définissent pas — le compilateur Kotlin le dit depuis v0.2.14) — la
+  liste bénie des processeurs dexés à l'avance est le suivi consigné
+  (motif de la référence : le dexage à l'exécution d'un jar téléchargé
+  violerait la politique Play).
+- **Frontal 2.1.10-1.0.31 — la ligne qui voit ses propres tours.** La ligne
+  2.0.21-1.0.28 (celle du compilateur embarqué) ne rendait PAS les fichiers
+  générés au tour N visibles aux requêtes de PAQUET du tour N+1 : la racine
+  agrégée `_demo_app_App` n'était jamais lue, le composant
+  `DaggerApp_HiltComponents_SingletonC` jamais généré — mesuré au sondage
+  (le marqueur visible au tour 2 sous 2.1.10, JAMAIS sous 2.0.21). Le
+  frontal est autonome (API d'analyse relocalisée sous `ksp/`, aucune
+  exigence sur la version du compilateur embarqué) et hilt-compiler 2.56.2
+  dépend lui-même de la ligne 2.1.10 : la monter aligne le moteur sur ce
+  que le processeur attend.
+- **La publication sérialisée — la course mesurée du 2026-12-04.** Deux
+  étiquettes poussées en UNE commande sont créées par GitHub dans un ordre
+  ARBITRAIRE : la course de v0.4.4 fut créée AVANT celle de v0.4.3, et la
+  séquence signée (le numéro d'exécution) dit 113 APRÈS une 114 publiée —
+  l'anti-recul des coquilles aurait refusé le NOUVEAU manifeste. La
+  séquence devient le MAXIMUM des manifestes PUBLIÉS + 1 (lue des releases
+  existantes, l'historique entier) et les publications sont SÉRIALISÉES
+  (`concurrency` sur le job de publication) : la course ne se rejoue plus.
+  La leçon opérationnelle est consignée : les étiquettes de version se
+  poussent UNE PAR UNE.

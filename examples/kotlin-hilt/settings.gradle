@@ -1,0 +1,4 @@
+// Réglages de l'exemple « Hilt » : la source du modèle pour le moteur Forge
+// (décision D-24) — le forge.json voisin sert de test de parité.
+rootProject.name = 'kotlin-hilt'
+include ':di', ':app'
