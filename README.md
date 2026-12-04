@@ -216,9 +216,7 @@ vers le SDK comme d'habitude.
   Dagger en **Java** (`annotationProcessor`) sont générés et compilés par ECJ sur les
   deux chemins (frontal JVM et compilateur interne android.jar), jusqu'à l'APK signé
   (exemple `application-moderne` : Compose + Kotlin/Java mélangés + export `api`
-  entre frères) ; **kapt/KSP (Hilt, Kotlin)** restent un mur dit honnêtement — lus,
-  jamais exécutés, la compilation échoue d'un message qui cite les processeurs et la
-  sortie (D-27 ; l'apt sur l'appareil suivra le composant thin-KSP). L'épreuve a
+  entre frères) ; kapt reste le mur dit honnêtement (D-27). L'épreuve a
   corrigé quatre bugs moteur au passage : un `try/finally` Java contre une
   bibliothèque de plate-forme mourait de « SANITY CHECK: Invalid opcode -88 »
   (`inlineJsrBytecode` jamais posé — depuis l'origine du compilateur interne), la
@@ -227,6 +225,21 @@ vers le SDK comme d'habitude.
   héritait celle du compilateur Kotlin embarqué (javaslang, un tisseur de bytecode).
   L'architecture d'un projet construit est documentée dans
   `docs/architecture-projet.md` (`.forge/` l'état, `build/` les sorties).
+- [x] **Hilt s'exécute** (`v0.4.5`, D-29) — le rôle du plugin Gradle de Hilt, tenu
+  par le moteur : la tâche `<module>:rewriteHilt` permute dans une **copie** (jamais
+  en place) les superclasses des classes `@AndroidEntryPoint` vers les bases
+  `Hilt_` générées par KSP, redirige les appels de constructeur super (le
+  vérificateur JVM refuse le seul échange d'attribut) et pose l'élément `value`
+  de l'annotation (le descripteur en `CONSTANT_Utf8`, la convention des
+  compilateurs réels) ; l'option `disableAndroidSuperclassValidation` est tenue
+  par le moteur, pas juste posée. **KSP s'exécute aussi sur l'appareil** : le
+  composant `ksp` (frontal autonome dexé, `lib/ksp.jar`) est publié (les
+  processeurs téléchargés y restent le mur honnête — liste bénie à venir). La
+  preuve : l'exemple `kotlin-hilt` (hilt-compiler 2.56.2 réel, application +
+  bibliothèque, jusqu'à l'**APK signé**). La publication est durcie au passage :
+  la séquence anti-recul signée est le maximum des manifestes publiés + 1 (course
+  mesurée : deux étiquettes poussées d'une commande sont traitées dans un ordre
+  arbitraire), les publications sont sérialisées.
 - [ ] Vérification sur appareil réel (ART) — reste : installation PackageInstaller de
   l'APK produit, validation appareil du `compileKotlin` corrigé (`kotlin-simple`,
   puis `application-kotlin`) ; procédure dans `docs/limites-et-suite.md`.

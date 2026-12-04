@@ -633,6 +633,64 @@ public enum Texts {
                 : "module " + module + ": the KSP frontend crashed: " + cause;
     }
 
+    /** Sur l'appareil, les processeurs téléchargés ne se chargent pas (mur honnête). */
+    public String kspProcessorsOnArt(String module) {
+        return this == FRENCH
+                ? "module " + module + " : sur l'appareil, les processeurs KSP"
+                        + " téléchargés (jars) ne se chargent pas — les octets"
+                        + " .class d'un jar ne s'y définissent pas ; les"
+                        + " processeurs bénis, dexés à l'avance, sont le suivi"
+                        + " documenté (docs/limites-et-suite.md)"
+                : "module " + module + ": on the device, downloaded KSP"
+                        + " processors (jars) cannot be loaded — .class bytes"
+                        + " from a jar cannot be defined there; blessed,"
+                        + " pre-dexed processors are the documented follow-up"
+                        + " (docs/limites-et-suite.md)";
+    }
+
+    // ------------------------------------------------------------------
+    // Hilt (v0.4.5) — la réécriture post-compilation (D-29).
+    // ------------------------------------------------------------------
+
+    /** La réécriture Hilt d'un module (INFO — ce que fait la tâche). */
+    public String hiltRewriteDetail(String module, int classes) {
+        return this == FRENCH
+                ? "réécriture Hilt de " + classes + " classe(s) point d'entrée"
+                        + " du module " + module + " : permutation des"
+                        + " superclasses vers les bases Hilt_ générées"
+                : "Hilt rewrite of " + classes + " entry-point class(es) of"
+                        + " module " + module + ": superclasses swapped to the"
+                        + " generated Hilt_ bases";
+    }
+
+    /** Une base Hilt_ générée est absente de la sortie compilée (échec honnête). */
+    public String hiltBaseMissing(String module, String classe, String base) {
+        return this == FRENCH
+                ? "module " + module + " : la classe " + classe + " est"
+                        + " @AndroidEntryPoint mais sa base générée " + base
+                        + " est absente de la sortie compilée — le processeur"
+                        + " hilt l'a-t-il générée (ksp 'com.google.dagger"
+                        + ":hilt-compiler:…' sur le chemin) ?"
+                : "module " + module + ": class " + classe + " is"
+                        + " @AndroidEntryPoint but its generated base " + base
+                        + " is missing from the compiled output — did the hilt"
+                        + " processor generate it (ksp 'com.google.dagger"
+                        + ":hilt-compiler:…' on the path)?";
+    }
+
+    /** Des points d'entrée Hilt existent sans processeur hilt (avertissement). */
+    public String hiltEntriesWithoutProcessor(int classes) {
+        return this == FRENCH
+                ? classes + " classe(s) @AndroidEntryPoint/HiltAndroidApp sans"
+                        + " processeur hilt sur le chemin ksp — l'injection ne"
+                        + " se fera JAMAIS, silencieusement : déclarez ksp"
+                        + " 'com.google.dagger:hilt-compiler:…'"
+                : classes + " @AndroidEntryPoint/HiltAndroidApp class(es)"
+                        + " without a hilt processor on the ksp path —"
+                        + " injection will NEVER happen, silently: declare"
+                        + " ksp 'com.google.dagger:hilt-compiler:…'";
+    }
+
     /** Les processeurs d'annotations exécutés au passage (INFO, ce que fait la tâche). */
     public String annotationProcessorsRun(int count, String names) {
         return this == FRENCH

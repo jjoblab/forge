@@ -1,0 +1,50 @@
+{
+  "modelVersion": 1,
+  "repositories": [
+    "https://repo.maven.apache.org/maven2",
+    "https://dl.google.com/dl/android/maven2"
+  ],
+  "modules": [
+    {
+      "name": "di",
+      "type": "android-library",
+      "language": "kotlin",
+      "dependencies": [
+        { "maven": "com.google.dagger:hilt-android:2.56.2", "scope": "api" },
+        { "maven": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21" }
+      ],
+      "kspProcessors": [
+        "com.google.dagger:hilt-compiler:2.56.2"
+      ],
+      "android": {
+        "manifest": "src/main/AndroidManifest.xml",
+        "res": [],
+        "assets": [],
+        "minSdk": 28,
+        "targetSdk": 34,
+        "namespace": "demo.di"
+      }
+    },
+    {
+      "name": "app",
+      "type": "application",
+      "language": "kotlin",
+      "dependencies": [
+        { "project": "di" },
+        { "maven": "com.google.dagger:hilt-android:2.56.2" },
+        { "maven": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21" }
+      ],
+      "kspProcessors": [
+        "com.google.dagger:hilt-compiler:2.56.2"
+      ],
+      "android": {
+        "manifest": "src/main/AndroidManifest.xml",
+        "res": ["src/main/res"],
+        "assets": [],
+        "minSdk": 28,
+        "targetSdk": 34,
+        "namespace": "demo.app"
+      }
+    }
+  ]
+}

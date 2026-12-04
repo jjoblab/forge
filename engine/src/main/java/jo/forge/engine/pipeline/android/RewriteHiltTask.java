@@ -1,0 +1,229 @@
+package jo.forge.engine.pipeline.android;
+
+import jo.forge.engine.model.ForgeModule;
+import jo.forge.engine.pipeline.ProjectLayout;
+import jo.forge.engine.pipeline.java.SuperclassSwap;
+import jo.forge.engine.tasks.Task;
+import jo.forge.engine.tasks.TaskContext;
+import jo.forge.engine.tasks.TaskIO;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+
+/**
+ * Tâche {@code <module>:rewriteHilt} : la transformation POST-COMPILATION de
+ * Hilt (décision D-29) — le rôle du plugin Gradle de Hilt, réécrit pour le
+ * moteur : les superclasses des classes {@code @AndroidEntryPoint} et
+ * {@code @HiltAndroidApp} sont permutées vers les bases {@code Hilt_} que le
+ * processeur a GÉNÉRÉES en source (compilées par les tâches de compilation
+ * dans le répertoire de classes du module).
+ *
+ * <p><b>Pourquoi la tâche existe</b> : le processeur hilt (chemin
+ * {@code ksp}) génère les classes {@code Hilt_} mais NE TOUCHE PAS aux
+ * classes annotées — c'est le plugin Gradle qui, chez la référence, permute
+ * la superclasse PAR BYTECODE. Sans cette permutation, l'application compile
+ * et l'injection n'arrive JAMAIS ({@code @Inject} à null) — un échec
+ * silencieux ; poser l'option
+ * {@code disableAndroidSuperclassValidation} sans la réécrire échangerait un
+ * échec de build contre ce silence (l'écriture de D-28, tenue ici).</p>
+ *
+ * <p><b>Une COPIE, jamais en place</b> : la sortie de compilation
+ * ({@code build/<module>/classes}) reste INTACTE — c'est l'oracle
+ * d'empreinte des tâches de compilation. La tâche copie l'arbre vers
+ * {@code build/<module>/classes-hilt} ({@link ProjectLayout#classesHiltDir})
+ * et ne réécrit QUE dans la copie : la permutation ({@link SuperclassSwap})
+ * ajoute au pool de constantes l'entrée {@code CONSTANT_Class} de la base
+ * Hilt_ et redirige, dans les constructeurs, les
+ * {@code invokespecial AncienneBase.<init>} vers
+ * {@code Hilt_Base.<init>} — le vérificateur de la JVMS refuse le seul
+ * échange d'attribut {@code super_class} (constat mesuré : {@code
+ * VerifyError: Bad <init> method call}).</p>
+ *
+ * <p><b>L'activation est une sonde</b> (motif du plugin Compose) : la tâche
+ * n'existe que si un artefact hilt est sur le chemin de processeurs KSP du
+ * module ({@code ksp 'com.google.dagger:hilt-compiler:…'} —
+ * {@link #onPath(ForgeModule)}) — AUCUNE configuration à exiger de
+ * l'utilisateur. Le dexeur, le jar et les consommateurs aval collectent la
+ * COPIE ({@link #classesEffective(ProjectLayout, ForgeModule)}) quand la
+ * sonde dit oui.</p>
+ *
+ * <p><b>Entrées de l'oracle</b> : le répertoire de classes du module
+ * (contenu haché — annotées et bases générées comprises), la liste des
+ * processeurs KSP (retirer hilt retire la tâche du graphe). Sortie : la
+ * copie réécrite.</p>
+ */
+public final class RewriteHiltTask implements Task {
+
+    /** Version du code de cette tâche. */
+    static final String TASK_VERSION = "1";
+
+    private final ForgeModule module;
+    private final ProjectLayout layout;
+
+    /**
+     * Crée la tâche.
+     *
+     * @param module module concerné.
+     * @param layout disposition du projet.
+     */
+    public RewriteHiltTask(ForgeModule module, ProjectLayout layout) {
+        this.module = module;
+        this.layout = layout;
+    }
+
+    /**
+     * Le nom de la tâche d'un module.
+     *
+     * @param moduleName nom du module.
+     * @return {@code <module>:rewriteHilt}.
+     */
+    public static String taskName(String moduleName) {
+        return moduleName + ":rewriteHilt";
+    }
+
+    /**
+     * La sonde d'activation : un artefact hilt est-il sur le chemin de
+     * processeurs KSP du module ? ({@code hilt-compiler},
+     * {@code hilt-android-compiler}…) — le motif du plugin Compose : aucune
+     * configuration à exiger de l'utilisateur, la présence du processeur EST
+     * la promesse de la réécriture.
+     *
+     * @param module le module.
+     * @return vrai si la réécriture s'applique.
+     */
+    public static boolean onPath(ForgeModule module) {
+        for (String coordinate : module.kspProcessors()) {
+            // g:a:v — le nom d'artefact porte « hilt » (hilt-compiler,
+            // hilt-android-compiler, hilt-compiler-…).
+            String[] segments = coordinate.split(":");
+            if (segments.length >= 2 && segments[1].contains("hilt")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Le répertoire de classes EFFECTIF d'un module pour tout consommateur
+     * aval (dexeur, jar, compilation des frères) : la COPIE réécrite quand
+     * Hilt y est actif, la sortie de compilation sinon.
+     *
+     * @param layout disposition du projet.
+     * @param module module producteur des classes.
+     * @return le répertoire que les consommateurs collectent.
+     */
+    public static Path classesEffective(ProjectLayout layout, ForgeModule module) {
+        return onPath(module)
+                ? layout.classesHiltDir(module.name())
+                : layout.classesDir(module.name());
+    }
+
+    @Override
+    public String name() {
+        return taskName(module.name());
+    }
+
+    @Override
+    public List<String> dependencies() {
+        return List.of(module.name() + ":compileJava");
+    }
+
+    @Override
+    public TaskIO io() {
+        return new TaskIO(List.of(), List.of(layout.classesDir(module.name())),
+                java.util.Map.of(
+                        "processors", String.join("|", module.kspProcessors()),
+                        "transform", "hilt-superclass"),
+                List.of(layout.classesHiltDir(module.name())), TASK_VERSION);
+    }
+
+    @Override
+    public void execute(TaskContext context) throws IOException {
+        context.checkCancelled();
+        Path source = layout.classesDir(module.name());
+        Path copy = layout.classesHiltDir(module.name());
+        // La copie est REFAITE à chaque passage : un arbre propre (un
+        // processeur retiré ne laisse pas de classe réécrite orpheline).
+        effacer(copy);
+        Files.createDirectories(copy);
+        List<Path> classes = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(source)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(file -> file.toString().endsWith(".class"))
+                    .sorted(Comparator.comparing(Path::toString))
+                    .forEach(classes::add);
+        }
+        List<Entree> entries = new ArrayList<>();
+        for (Path file : classes) {
+            SuperclassSwap.ClassInfo info = SuperclassSwap.read(file);
+            Path target = copy.resolve(source.relativize(file));
+            Files.createDirectories(target.getParent());
+            if (!info.entryHilt()) {
+                Files.copy(file, target);
+                continue;
+            }
+            String base = baseHilt(info.thisClass());
+            // La base générée DOIT être dans la sortie compilée : le
+            // processeur l'a écrite en source, les compilations l'ont
+            // compilée. Son absence est un échec HONNÊTE (le processeur
+            // n'est pas passé, ou l'annotation n'est pas un point d'entrée
+            // supporté) — jamais un NoClassDefFoundError nu à l'exécution.
+            String suffixe = base + ".class";
+            if (classes.stream().noneMatch(c -> c.toString().endsWith(suffixe))) {
+                throw new IllegalStateException(context.texts()
+                        .hiltBaseMissing(module.name(),
+                                info.thisClass().replace('/', '.'), base));
+            }
+            entries.add(new Entree(file, target, base));
+        }
+        if (entries.isEmpty()) {
+            return;
+        }
+        context.logger().info(context.texts()
+                .hiltRewriteDetail(module.name(), entries.size()));
+        context.progress(context.texts()
+                .hiltRewriteDetail(module.name(), entries.size()));
+        for (Entree entry : entries) {
+            context.checkCancelled();
+            SuperclassSwap.rewrite(entry.source(), entry.target(), entry.base());
+        }
+    }
+
+    /** Une classe annotée à réécrire : son original, sa copie, sa base Hilt_. */
+    private record Entree(Path source, Path target, String base) {
+    }
+
+    /**
+     * Le nom interne de la base Hilt_ d'une classe : même paquet, préfixe
+     * {@code Hilt_} du nom simple ({@code demo/MyActivity} →
+     * {@code demo/Hilt_MyActivity} — la convention du processeur hilt).
+     */
+    private static String baseHilt(String internalName) {
+        int slash = internalName.lastIndexOf('/');
+        String pkg = slash < 0 ? "" : internalName.substring(0, slash + 1);
+        String simple = slash < 0 ? internalName : internalName.substring(slash + 1);
+        return pkg + "Hilt_" + simple;
+    }
+
+    /** Vide un répertoire s'il existe (une classe retirée ne laisse pas d'orphelin). */
+    private static void effacer(Path dir) throws IOException {
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder())
+                    .forEach(p -> {
+                        try {
+                            Files.deleteIfExists(p);
+                        } catch (IOException impossible) {
+                            throw new IllegalStateException(p.toString(), impossible);
+                        }
+                    });
+        }
+    }
+}

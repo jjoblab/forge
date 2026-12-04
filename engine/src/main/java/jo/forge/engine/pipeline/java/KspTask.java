@@ -54,6 +54,11 @@ public final class KspTask implements Task {
     private final List<Path> platform;
     private final Path classpathFile;
     private final Path processorsFile;
+    /** Options de processeurs passées au passage (v0.4.5, D-29 : la promesse
+     * Hilt disableAndroidSuperclassValidation quand la réécriture est active). */
+    private final java.util.Map<String, String> processorOptions;
+    /** Répertoire du moteur installé (composant ksp de l'appareil), ou null. */
+    private final Path engineHome;
 
     /**
      * Crée la tâche.
@@ -72,6 +77,32 @@ public final class KspTask implements Task {
                    List<String> dependenciesAnalysis, List<Path> classpathDirs,
                    List<Path> platform, Path classpathFile,
                    Path processorsFile) {
+        this(module, layout, dependenciesAnalysis, classpathDirs, platform,
+                classpathFile, processorsFile, java.util.Map.of(), null);
+    }
+
+    /**
+     * Crée la tâche avec options de processeurs et répertoire du moteur
+     * (v0.4.5) — l'option Hilt {@code disableAndroidSuperclassValidation}
+     * quand la réécriture post-compilation est active (D-29), et le répertoire
+     * installé qui porte le composant {@code ksp} sur l'appareil.
+     *
+     * @param module             module à générer.
+     * @param layout             disposition du projet.
+     * @param dependenciesAnalysis noms des tâches qui produisent les classes
+     *                             de l'analyse, SANS la tâche KSP elle-même.
+     * @param classpathDirs      répertoires de classes des dépendances de projet.
+     * @param platform           bibliothèque de plate-forme ({@code android.jar}).
+     * @param classpathFile      fichier de classpath Maven résolu du module.
+     * @param processorsFile     fichier du chemin de processeurs KSP résolu.
+     * @param processorOptions   options passées aux processeurs.
+     * @param engineHome         répertoire du moteur installé (peut être null).
+     */
+    public KspTask(ForgeModule module, ProjectLayout layout,
+                   List<String> dependenciesAnalysis, List<Path> classpathDirs,
+                   List<Path> platform, Path classpathFile,
+                   Path processorsFile, java.util.Map<String, String> processorOptions,
+                   Path engineHome) {
         this.module = module;
         this.layout = layout;
         this.dependenciesAnalysis = List.copyOf(dependenciesAnalysis);
@@ -79,6 +110,8 @@ public final class KspTask implements Task {
         this.platform = List.copyOf(platform);
         this.classpathFile = classpathFile;
         this.processorsFile = processorsFile;
+        this.processorOptions = java.util.Map.copyOf(processorOptions);
+        this.engineHome = engineHome;
     }
 
     @Override
@@ -99,15 +132,18 @@ public final class KspTask implements Task {
         entries.addAll(classpathDirs);
         List<Path> files = new ArrayList<>(List.of(classpathFile, processorsFile));
         files.addAll(platform);
-        // Les jars du frontal sur le classpath du moteur : le composant qui
-        // change invalide la génération (le jar dexé n'a plus de manifeste —
-        // c'est le fichier qui invalide, motif du compilateur Kotlin).
-        for (Path jar : KspRunner.jarsRunner()) {
+        // Les jars du frontal : le classpath du moteur (JVM de développement
+        // et tests) ou le composant installé (appareil — le jar dexé n'a plus
+        // d'entrées .class, la sonde par classe y rend vide : c'est le FICHIER
+        // qui invalide, motif du compilateur Kotlin).
+        for (Path jar : KspRunner.jarsRunner(engineHome)) {
             files.add(jar);
         }
-        Map<String, String> properties = new java.util.TreeMap<>(Map.of(
-                "processors", String.join("|", module.kspProcessors()),
-                "language", "ksp:2.0"));
+        java.util.Map<String, String> properties = new java.util.TreeMap<>(
+                Map.of(
+                        "processors", String.join("|", module.kspProcessors()),
+                        "language", "ksp:2.0"));
+        properties.putAll(processorOptions);
         return new TaskIO(files, entries, properties,
                 List.of(generatedSourcesDir()), TASK_VERSION);
     }
@@ -162,7 +198,8 @@ public final class KspTask implements Task {
                 layout.existingSourceDirs(module), libraries, processors,
                 generatedSourcesDir(),
                 layout.generatedKspStateDir(module.name()),
-                context.diagnostics(), layout.moduleDir(module.name()));
+                context.diagnostics(), layout.moduleDir(module.name()),
+                processorOptions, engineHome);
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }

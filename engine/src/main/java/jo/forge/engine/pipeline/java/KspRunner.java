@@ -138,6 +138,11 @@ final class KspRunner {
      *                      caches).
      * @param sink          puits des diagnostics structurés.
      * @param projectDir    répertoire du projet (base des chemins relatifs de KSP).
+     * @param options       options passées aux processeurs (v0.4.5 : la promesse
+     *                      Hilt {@code disableAndroidSuperclassValidation} quand
+     *                      la réécriture post-compilation est active, D-29).
+     * @param engineHome    répertoire du moteur installé (composant
+     *                      {@code ksp} de l'appareil), ou null.
      * @return le résultat du passage.
      * @throws IOException si la préparation des répertoires échoue.
      * @throws IllegalStateException si le frontal est absent (mur honnête),
@@ -148,12 +153,14 @@ final class KspRunner {
                        List<Path> sourcesKotlin, List<Path> sourcesJava,
                        List<Path> sourcesRoots, List<Path> libraries,
                        List<Path> jarsProcessors, Path outputDir, Path stateDir,
-                       DiagnosticSink sink, Path projectDir) throws IOException {
-        List<Path> jarsRunner = jarsRunner();
+                       DiagnosticSink sink, Path projectDir,
+                       Map<String, String> options, Path engineHome)
+            throws IOException {
+        List<Path> jarsRunner = jarsRunner(engineHome);
         if (jarsRunner.isEmpty()) {
-            // Le mur honnête : sans frontal sur le classpath du moteur (l'appareil,
-            // où le composant ksp n'est pas encore distribué), la génération ne
-            // peut pas avoir lieu — le message dit la limite, pas un
+            // Le mur honnête : sans frontal sur le classpath du moteur NI en
+            // composant installé (lib/ksp.jar), la génération ne peut pas
+            // avoir lieu — le message dit la limite, pas un
             // NoClassDefFoundError nu trois tâches plus tard.
             throw new IllegalStateException(texts.kspRunnerMissing(module));
         }
@@ -180,11 +187,15 @@ final class KspRunner {
                 urls.add(jar.toUri().toURL());
             }
         }
-        // Le parent porte la stdlib et les classes du moteur ; le frontal porte
-        // sa propre API d'analyse RELOCALISÉE (ksp/…) : aucune collision
-        // parent/enfant, les types du SPI (KSPConfig, fournisseurs, journal)
-        // vivent TOUS côté enfant — la réflexion n'exige aucune identité de
-        // types à travers la frontière.
+        // Le parent porte la stdlib et les classes du moteur ; sur l'appareil il
+        // porte AUSSI le frontal — le composant ksp (lib/ksp.jar, DEXÉ) y est
+        // posé au classpath par la session, et la délégation parente charge ses
+        // classes (jamais les octets .class du jar, qui n'y sont pas définis).
+        // Sur la JVM de développement, le frontal vient du classpath de test.
+        // Côté enfant, le frontal porte sa propre API d'analyse RELOCALISÉE
+        // (ksp/…) : aucune collision parent/enfant, les types du SPI
+        // (KSPConfig, fournisseurs, journal) vivent TOUS côté enfant — la
+        // réflexion n'exige aucune identité de types à travers la frontière.
         try (URLClassLoader chargeur = new URLClassLoader(urls.toArray(new URL[0]),
                 KspRunner.class.getClassLoader())) {
 
@@ -197,7 +208,7 @@ final class KspRunner {
             }
 
             Object config = configuration(module, sourcesRoots, libraries,
-                    outputDir, stateDir, projectDir, chargeur);
+                    outputDir, stateDir, projectDir, chargeur, options);
             Compteur compteur = new Compteur(console, sink);
             Object logger = Proxy.newProxyInstance(chargeur,
                     new Class<?>[]{chargeur.loadClass(
@@ -256,19 +267,23 @@ final class KspRunner {
     }
 
     /**
-     * Les jars du frontal sur le classpath du moteur : l'embarquable de
-     * l'API d'analyse (le frontal), l'API fine, la configuration — trois
-     * sondes {@link KotlinCompiler#jarOfClazz}, le même mécanisme que le
-     * plugin Compilateur Compose. Sur la JVM de développement et dans les
-     * tests ils viennent du classpath ; sur l'appareil, le composant
-     * {@code ksp} (à venir) les portera — son absence rend la liste vide et
-     * la tâche échoue du message honnête.
+     * Les jars du frontal : sur le classpath du moteur d'abord (la JVM de
+     * développement et les tests) — l'embarquable de l'API d'analyse (le
+     * frontal), l'API fine, la configuration, trois sondes
+     * {@link KotlinCompiler#jarOfClazz} — puis, à défaut, le COMPOSANT
+     * installé de l'appareil ({@code lib/ksp.jar}, v0.4.5 : le jar dexé n'a
+     * plus d'entrées {@code .class}, la sonde par classe y rend vide — c'est
+     * le FICHIER qui localise, motif du compilateur Kotlin ; ses classes sont
+     * servies par la délégation parente, le chargeur de la VM moteur porte le
+     * composant). Les DEUX absents : liste vide, la tâche échoue du message
+     * honnête.
      *
+     * @param engineHome répertoire du moteur installé (peut être null).
      * @return les jars (runner, API, configuration), vide si le frontal est
-     *         absent du classpath.
+     *         introuvable.
      * @throws IOException jamais (la sonde avale ses propres échecs).
      */
-    public static List<Path> jarsRunner() {
+    public static List<Path> jarsRunner(Path engineHome) {
         List<Path> jars = new ArrayList<>();
         for (String classe : List.of(CLAZZ_RUNNER, CLAZZ_PROVIDER, CLAZZ_CONFIG)) {
             Path jar = KotlinCompiler.jarOfClazz(classe);
@@ -276,7 +291,31 @@ final class KspRunner {
                 jars.add(jar);
             }
         }
-        return jars.size() == 3 ? jars : List.of();
+        if (jars.size() == 3) {
+            return jars;
+        }
+        // L'appareil : le composant ksp du moteur installé — le jar unique
+        // DEXÉ (classes.dex + ressources conservées) que la session pose au
+        // classpath de la VM moteur.
+        if (engineHome != null) {
+            Path jar = engineHome.resolve("lib").resolve("ksp.jar");
+            if (Files.isRegularFile(jar)) {
+                return List.of(jar);
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * Les jars du frontal sur le classpath du moteur seul (sans moteur
+     * installé) — la sonde historique, utilisée par l'oracle d'up-to-date des
+     * tâches qui ne connaissent pas le répertoire installé.
+     *
+     * @return les jars (runner, API, configuration), vide si le frontal est
+     *         absent du classpath.
+     */
+    public static List<Path> jarsRunner() {
+        return jarsRunner(null);
     }
 
     /**
@@ -320,6 +359,16 @@ final class KspRunner {
                 providers.add(chargeur.loadClass(name)
                         .getDeclaredConstructor().newInstance());
             } catch (ReflectiveOperationException failure) {
+                // Sur l'appareil, les octets .class d'un jar ne se définissent
+                // PAS (le compilateur Kotlin le dit depuis v0.2.14 : le plugin
+                // Compose est servi par délégation parente pour ça) : un
+                // processeur téléchargé échoue TOUJOURS — le message honnête
+                // remplace le NoClassDefFoundError nu (mur des processeurs
+                // bénis, docs/limites-et-suite.md).
+                if (jo.forge.engine.pipeline.java.EcjCompiler.onArt()) {
+                    throw new IllegalStateException(
+                            texts.kspProcessorsOnArt(module));
+                }
                 console.add(texts.kspProviderFailed(name,
                         causeOf(failure).getClass().getSimpleName()));
             }
@@ -337,7 +386,8 @@ final class KspRunner {
     private static Object configuration(String module, List<Path> sourcesRoots,
                                           List<Path> libraries, Path outputDir,
                                           Path stateDir, Path projectDir,
-                                          URLClassLoader chargeur)
+                                          URLClassLoader chargeur,
+                                          Map<String, String> options)
             throws ReflectiveOperationException {
         Class<?> builderClass = chargeur.loadClass(
                 "com.google.devtools.ksp.processing.KSPJvmConfig$Builder");
@@ -368,7 +418,11 @@ final class KspRunner {
         poser(builder, "setApiVersion", LANGUAGE_VERSION);
         poser(builder, "setJvmTarget", "17");
         poser(builder, "setJdkHome", Path.of(System.getProperty("java.home")).toFile());
-        poser(builder, "setProcessorOptions", Map.of());
+        // Les options de processeurs (v0.4.5, D-29) : la promesse Hilt est
+        // tenue PAR LE MOTEUR — la réécriture post-compilation suit le
+        // passage, la validation du processeur verrait une superclasse que
+        // rien ne permute jamais.
+        poser(builder, "setProcessorOptions", new java.util.LinkedHashMap<>(options));
         return builderClass.getMethod("build").invoke(builder);
     }
 

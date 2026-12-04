@@ -1,0 +1,11 @@
+// Exemple « Hilt » : la pile d'injection de dépendances moderne par KSP et
+// la réécriture POST-COMPILATION (décision D-29, v0.4.5) — hilt-compiler
+// tourne à la tâche <module>:kspKotlin (il GENERE les bases Hilt_), et la
+// tâche <module>:rewriteHilt PERMUTE les superclasses des classes
+// @AndroidEntryPoint vers ces bases : le rôle du plugin Gradle de Hilt.
+//
+// Dépôts du build racine : mavenCentral porte Kotlin, google() porte Hilt.
+repositories {
+    mavenCentral()
+    google()
+}

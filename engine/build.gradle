@@ -47,6 +47,17 @@ configurations {
     // du module porte le runtime Compose). Version VERROUILLÉE sur celle du
     // compilateur : la distribution Kotlin les livre ensemble.
     composeCompiler
+    // Frontal KSP2 (v0.4.5, D-29) : les TROIS jars du frontal autonome —
+    // l'embarquable de l'API d'analyse (~59 Mo, relocalisé sous ksp/), l'API
+    // fine, la configuration — résolus À L'EXÉCUTION de la tâche « composants »
+    // (même économie que kotlinCompiler ci-dessus), dexés ENSEMBLE en composant
+    // ksp (lib/ksp.jar). Version 2.1.10-1.0.31 : la ligne qui rend les fichiers
+    // générés au tour N visibles aux requêtes de paquet du tour N+1 (mesuré au
+    // sondage Hilt — la racine agrégée _App) ; celle dont hilt-compiler 2.56.2
+    // dépend lui-même. Le moteur n'y touche que PAR RÉFLEXION (kspFrontend n'est
+    // PAS une dépendance de compilation) et les TESTS la consomment en
+    // testImplementation.
+    kspFrontend
 }
 
 dependencies {
@@ -74,6 +85,12 @@ dependencies {
     // elle vient du classpath du moteur (JVM de test) ou d'une dépendance Maven du
     // module (appareil — voir examples/kotlin-simple/forge.json).
     kotlinCompiler 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.0.21'
+    // Frontal KSP2 (v0.4.5) : trois jars, une seule ligne — la version est
+    // celle du sondage Hilt (2.1.10-1.0.31, voir la note de configuration
+    // kspFrontend ci-dessus).
+    kspFrontend 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.1.10-1.0.31'
+    kspFrontend 'com.google.devtools.ksp:symbol-processing-api:2.1.10-1.0.31'
+    kspFrontend 'com.google.devtools.ksp:symbol-processing-common-deps:2.1.10-1.0.31'
     // StAX pour ART (correctif v0.2.14, rapport appareil v0.2.13 : le cœur
     // IntelliJ embarqué lit ses descripteurs de plugins avec l'API StAX —
     // javax.xml.stream — présente dans le JDK desktop mais absente d'Android,
@@ -99,16 +116,25 @@ dependencies {
     // Le plugin Compose au classpath des TESTS : la sonde de compileKotlin le
     // localise là (jarDeLaClasse), et le test dédié l'applique pour de vrai.
     testImplementation 'org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.0.21'
-    // Le frontal KSP2 au classpath des TESTS (v0.4.4) : KspRunnerTest l'invoque
-    // par la réflexion de production, le test d'exemple kotlin-ksp exécute le
-    // VRAI processeur Room (la CI a le réseau). Version = la ligne Kotlin
-    // 2.0.21 du compilateur embarqué (l'API d'analyse du frontal est
-    // RELOCALISÉE sous ksp/ — aucune collision). Le composant APPAREIL (jar
-    // dexé) est le suivi documenté : la tâche échoue d'un message honnête
-    // tant qu'il n'est pas distribué (docs/limites-et-suite.md).
-    testImplementation 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.0.21-1.0.28'
-    testImplementation 'com.google.devtools.ksp:symbol-processing-api:2.0.21-1.0.28'
-    testImplementation 'com.google.devtools.ksp:symbol-processing-common-deps:2.0.21-1.0.28'
+    // Le frontal KSP2 (v0.4.4 aux tests, composant APPAREIL depuis v0.4.5) :
+    // KspRunnerTest l'invoque par la réflexion de production, le test
+    // d'exemple kotlin-ksp exécute le VRAI processeur Room, kotlin-hilt le
+    // VRAI hilt-compiler (la CI a le réseau). Version 2.1.10-1.0.31 (v0.4.5,
+    // mesuré au sondage Hilt) : la ligne 2.0.21-1.0.28 ne rendait PAS les
+    // fichiers générés au tour N visibles aux requêtes de PAQUET du tour
+    // N+1 — la racine agrégée _App n'était jamais lue, le composant
+    // DaggerApp_HiltComponents_SingletonC jamais généré (constat + mesure :
+    // la sonde du sondage voyait le marqueur au tour 2 sous 2.1.10, jamais
+    // sous 2.0.21) ; l'API d'analyse du frontal reste RELOCALISÉE sous ksp/
+    // (aucune collision avec le compilateur 2.0.21 embarqué, qu'elle n'exige
+    // pas — le frontal est autonome) ; hilt-compiler 2.56.2 dépend lui-même
+    // de la ligne 2.1.10 (le classpath de ses processeurs la porte).
+    // Le composant APPAREIL (jar dexé) est assemblé depuis v0.4.5 (tâche
+    // « composants », --ksp) ; la tâche y échoue d'un message honnête s'il
+    // n'est pas installé (docs/limites-et-suite.md).
+    testImplementation 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.1.10-1.0.31'
+    testImplementation 'com.google.devtools.ksp:symbol-processing-api:2.1.10-1.0.31'
+    testImplementation 'com.google.devtools.ksp:symbol-processing-common-deps:2.1.10-1.0.31'
 
     // aapt2 : sur appareil, le binaire vient du composant installé (par ABI).
     // Depuis v0.2.8, FORGE_AAPT2 pointe le prébuilt Android de ReVanced/aapt2
@@ -358,5 +384,16 @@ tasks.register('assembleComponents', JavaExec) {
                     + "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable "
                     + "inrésolvable")
         }
+        // Frontal KSP (v0.4.5, D-29) : les trois jars du frontal autonome,
+        // résolus ICI, à l'exécution — même économie que l'ensemble Kotlin.
+        def kspJars = configurations.kspFrontend.files
+                .findAll { it.isFile() }.sort { a, b -> a.name <=> b.name }
+        if (kspJars.isEmpty()) {
+            throw new GradleException("configuration kspFrontend vide — "
+                    + "com.google.devtools.ksp:symbol-processing-aa-embeddable "
+                    + "inrésolvable")
+        }
+        args('--ksp')
+        kspJars.each { jar -> args(jar.absolutePath) }
     }
 }

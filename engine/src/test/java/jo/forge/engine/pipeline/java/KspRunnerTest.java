@@ -181,7 +181,7 @@ class KspRunnerTest {
                 List.of(src.resolve("demo/Source.kt")), List.of(),
                 List.of(src), List.of(stdlib),
                 List.of(processorJar(PROCESSOR, "processeurs.GenerateurKspProcessor")),
-                out, etat, sink, tmp);
+                out, etat, sink, tmp, java.util.Map.of(), null);
 
         assertTrue(result.success(), "le passage KSP réussit : " + result);
         assertEquals(0, result.errors(), "aucune erreur comptée");
@@ -214,7 +214,7 @@ class KspRunnerTest {
                 List.of(processorJar(PROCESSOR_ERRONE,
                         "processeurs.GenerateurErroneProcessor")),
                 tmp.resolve("genere-erreur"), tmp.resolve("etat-erreur"),
-                sink, tmp);
+                sink, tmp, java.util.Map.of(), null);
 
         assertFalse(result.success(), "une erreur journalisée échoue le passage");
         assertEquals(1, result.errors(), "l'erreur est comptée");
@@ -245,7 +245,7 @@ class KspRunnerTest {
                         List.of(src.resolve("demo/Source.kt")), List.of(),
                         List.of(src), List.of(stdlib), List.of(jarWithoutService),
                         tmp.resolve("genere-vide"), tmp.resolve("etat-vide"),
-                        sink, tmp),
+                        sink, tmp, java.util.Map.of(), null),
                 "aucun fournisseur découvert");
         assertTrue(failure.getMessage().contains("demo"),
                 "le message cite le module : " + failure.getMessage());

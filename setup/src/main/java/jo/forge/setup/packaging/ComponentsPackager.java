@@ -230,6 +230,22 @@ public final class ComponentsPackager {
             + "restent disponibles sur Maven Central.\n";
 
     /**
+     * Notice KSP embarquée dans le jar du composant ksp (la redistribution
+     * l'exige, distribution.md §7 — Apache-2.0).
+     */
+    private static final String NOTICE_KSP = ""
+            + "Ce fichier contient le frontal autonome Kotlin Symbol Processing\n"
+            + "KSP2 (com.google.devtools.ksp:symbol-processing-aa-embeddable,\n"
+            + "Apache-2.0, Copyright 2020 Google LLC), l'API fine\n"
+            + "(symbol-processing-api) et la configuration\n"
+            + "(symbol-processing-common-deps), dexés (convertis en bytecode\n"
+            + "ART) par Forge : il exécute les processeurs KSP\n"
+            + "(ksp 'g:a:v') d'avant la compilation. L'API d'analyse du frontal est\n"
+            + "relocalisée sous le préfixe ksp/ — aucune collision avec le\n"
+            + "compilateur Kotlin embarqué. Les jars d'origine et leurs sources\n"
+            + "restent disponibles sur Maven Central.\n";
+
+    /**
      * Notice StAX embarquée dans le jar du composant kotlin-compiler
      * (distribution.md §7) : l'API (JSR-173 standalone) est doublement
      * licenciée et l'implémentation aalto/stax2 est Apache-2.0.
@@ -400,6 +416,21 @@ public final class ComponentsPackager {
                     Map.of("META-INF/notice-trove4j.txt", NOTICE_TROVE4J,
                             "META-INF/notice-stax.txt", NOTICE_STAX),
                     filesAdditional));
+        }
+        if (options.containsKey("ksp")) {
+            // Le frontal autonome KSP2 (v0.4.5, D-29) : l'API d'analyse y est
+            // RELOCALISÉE sous ksp/ (aucune collision avec le composant
+            // kotlin-compiler, qui reste requis pour sa stdlib dexée). Le
+            // moteur le localise par convention (lib/ksp.jar — la sonde par
+            // classe du classpath ne voit pas un jar dexé, ses entrées .class
+            // ont disparu au dexage).
+            components.add(componentDexed(output, version, "ksp",
+                    "frontal autonome KSP2 (symbol-processing-aa-embeddable"
+                            + " 2.1.10-1.0.31, API d'analyse relocalisée) — la"
+                            + " génération de code Kotlin/Java d'avant compilation",
+                    List.of("engine-core", "kotlin-compiler"),
+                    of8, androidJar, jars(options, "ksp"),
+                    Map.of("META-INF/notice-ksp.txt", NOTICE_KSP)));
         }
         if (options.containsKey("aapt2") && !withoutToolsAndroid) {
             String abi = options.getOrDefault("abi", List.of("arm64-v8a")).get(0);

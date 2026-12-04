@@ -205,6 +205,12 @@ public final class JavaPipeline {
             List<String> dependencies = new ArrayList<>();
             for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
                 dependencies.add(dep.module() + ":compileJava");
+                // v0.4.5 (D-29) : un frère Android réécrit par Hilt doit finir
+                // sa réécriture avant la compilation du consommateur.
+                ForgeModule brother = perName.get(dep.module());
+                if (brother != null && jo.forge.engine.pipeline.android.RewriteHiltTask.onPath(brother)) {
+                    dependencies.add(jo.forge.engine.pipeline.android.RewriteHiltTask.taskName(brother.name()));
+                }
             }
             LinkedHashSet<Path> classpath = new LinkedHashSet<>();
             closingCompilationPublic(module, perName, classpath,
@@ -219,11 +225,20 @@ public final class JavaPipeline {
             // AVANT les compilations (l'ordre du moteur de référence), les
             // sources générées dans la MÊME compilation jointe. La racine
             // générée rejoint les DEUX compilateurs, la dépendance aussi.
+            // v0.4.5 (D-29) : l'option Hilt quand la sonde la voit (le module
+            // Java pur n'est pas réécrit — il n'a pas de point d'entrée
+            // Android — mais son processeur, lui, exige la promesse tenue).
             boolean ksp = !module.kspProcessors().isEmpty();
             KspTask taskKsp = ksp
                     ? new KspTask(module, layout, dependencies,
                             new ArrayList<>(classpath), platformJava,
-                            resolve.pathClasspath(), resolve.pathClasspathKsp())
+                            resolve.pathClasspath(), resolve.pathClasspathKsp(),
+                            jo.forge.engine.pipeline.android.RewriteHiltTask.onPath(module)
+                                    ? java.util.Map.of(
+                                            "dagger.hilt.android.internal.disableAndroidSuperclassValidation",
+                                            "true")
+                                    : java.util.Map.of(),
+                            engineHome)
                     : null;
             if (ksp) {
                 tasks.add(taskKsp);
@@ -336,7 +351,11 @@ public final class JavaPipeline {
         }
         for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
             ForgeModule target = perName.get(dep.module());
-            accumulator.add(new ProjectLayout(projectRoot).classesDir(target.name()));
+            // v0.4.5 (D-29) : le répertoire EFFECTIF d'un frère — la COPIE
+            // réécrite par Hilt quand sa transformation est active, sa sortie
+            // de compilation sinon (superclasses permutées + bases Hilt_).
+            accumulator.add(jo.forge.engine.pipeline.android.RewriteHiltTask.classesEffective(
+                    new ProjectLayout(projectRoot), target));
             // Les dépendances exportées par la cible (api) deviennent visibles aussi.
             closingApi(target, perName, accumulator, visits, projectRoot);
         }
@@ -355,7 +374,12 @@ public final class JavaPipeline {
             if (dep instanceof ModuleDependency.ProjectDependency project
                     && project.scope().exported()) {
                 ForgeModule target = perName.get(project.module());
-                accumulator.add(new ProjectLayout(projectRoot).classesDir(target.name()));
+                // v0.4.5 (D-29) : le répertoire EFFECTIF, comme la fermeture
+                // directe — l'exemple application-moderne (v0.4.3) l'a mesuré :
+                // un frère exporté invisible du consommateur est un échec de
+                // compilation ET une absence du DEX.
+                accumulator.add(jo.forge.engine.pipeline.android.RewriteHiltTask.classesEffective(
+                        new ProjectLayout(projectRoot), target));
                 closingApi(target, perName, accumulator, visits, projectRoot);
             }
         }

@@ -1,0 +1,21 @@
+// Application Android KOTLIN de l'exemple : l'@HiltAndroidApp et l'activité
+// @AndroidEntryPoint — les bases Hilt_App et Hilt_MainActivity sont GÉNÉRÉES
+// par KSP (ksp 'com.google.dagger:hilt-compiler'), puis les superclasses
+// sont PERMUTÉES par la tâche app:rewriteHilt (D-29) : le rôle du plugin
+// Gradle de Hilt, tenu par le moteur.
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'demo.app'
+    compileSdk 34
+}
+
+dependencies {
+    implementation project(':di')
+    implementation 'com.google.dagger:hilt-android:2.56.2'
+    ksp 'com.google.dagger:hilt-compiler:2.56.2'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}

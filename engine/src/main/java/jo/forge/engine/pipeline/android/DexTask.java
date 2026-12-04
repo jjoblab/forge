@@ -42,7 +42,7 @@ import java.util.Map;
 public final class DexTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "3";
+    static final String TASK_VERSION = "4";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -50,6 +50,12 @@ public final class DexTask implements Task {
     private final Path classpathFile;
     private final Path androidJar;
     private final Path cacheShared;
+    /** Le répertoire de classes du module : la COPIE réécrite par Hilt quand
+     * la transformation est active (D-29), la sortie de compilation sinon. */
+    private final Path classesModule;
+    /** Les dépendances dures de la tâche (compileJava, et rewriteHilt quand
+     * la transformation Hilt est active pour le module). */
+    private final List<String> dependenciesModule;
 
     /**
      * Crée la tâche.
@@ -81,12 +87,41 @@ public final class DexTask implements Task {
     public DexTask(ForgeModule module, ProjectLayout layout,
                    List<Path> programsAdditional, Path classpathFile,
                    Path androidJar, Path cacheShared) {
+        this(module, layout, programsAdditional, classpathFile, androidJar,
+                cacheShared, null, List.of());
+    }
+
+    /**
+     * Crée la tâche complète (cache partagé, répertoire de classes et
+     * dépendances paramétrables — la transformation Hilt active y passe la
+     * COPIE réécrite et sa tâche, v0.4.5).
+     *
+     * @param module      module Android.
+     * @param layout      disposition du projet.
+     * @param programmesSupplémentaires classes des dépendances de projet (répertoires).
+     * @param classpathFile fichier de classpath Maven résolu.
+     * @param androidJar  jar de la plate-forme (bibliothèque de référence d8).
+     * @param cachePartagé racine du cache de seaux partagé (null : cache projet).
+     * @param classesModule répertoire de classes du module (null : sortie de
+     *                      compilation — comportement historique).
+     * @param dependenciesModule dépendances dures (compileJava + rewriteHilt
+     *                           quand Hilt est actif).
+     */
+    public DexTask(ForgeModule module, ProjectLayout layout,
+                   List<Path> programsAdditional, Path classpathFile,
+                   Path androidJar, Path cacheShared, Path classesModule,
+                   List<String> dependenciesModule) {
         this.module = module;
         this.layout = layout;
         this.programsAdditional = List.copyOf(programsAdditional);
         this.classpathFile = classpathFile;
         this.androidJar = androidJar;
         this.cacheShared = cacheShared;
+        this.classesModule = classesModule != null
+                ? classesModule : layout.classesDir(module.name());
+        this.dependenciesModule = dependenciesModule == null
+                ? List.of(module.name() + ":compileJava")
+                : List.copyOf(dependenciesModule);
     }
 
     @Override
@@ -96,13 +131,13 @@ public final class DexTask implements Task {
 
     @Override
     public List<String> dependencies() {
-        return List.of(module.name() + ":compileJava");
+        return dependenciesModule;
     }
 
     @Override
     public TaskIO io() {
         List<Path> entries = new ArrayList<>(programsAdditional);
-        entries.add(layout.classesDir(module.name()));
+        entries.add(classesModule);
         int minSdk = module.android().orElseThrow().minSdk();
         return new TaskIO(List.of(classpathFile), entries,
                 Map.of("minApi", Integer.toString(minSdk),
@@ -113,9 +148,9 @@ public final class DexTask implements Task {
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
+        gardeHilt(context);
         int minSdk = module.android().orElseThrow().minSdk();
         boolean wayFinal = minSdk >= 26; // D-19 : assemblage par copie, sans fusion.
-
         // Les programmes : les classes du module (emballées en jar déterministe),
         // celles des dépendances de projet, puis les bibliothèques Maven du
         // classpath d'exécution (un AAR y contribue par son classes.jar et ses
@@ -128,7 +163,7 @@ public final class DexTask implements Task {
                 programsDeps.add(source);
             }
         }
-        Path jarModule = inJar(layout.classesDir(module.name()), context);
+        Path jarModule = inJar(classesModule, context);
         List<Path> jarsMaven = Files.isRegularFile(classpathFile)
                 ? ClasspathFile.readJarsExecution(classpathFile) : List.of();
 
@@ -217,5 +252,37 @@ public final class DexTask implements Task {
     /** Répertoire de sortie du dex. */
     Path directoryDex() {
         return layout.buildDir(module.name()).resolve("dex");
+    }
+
+    /**
+     * La garde du silence d'injection (v0.4.5, D-29) : des classes
+     * {@code @AndroidEntryPoint}/{@code @HiltAndroidApp} sans processeur hilt
+     * sur le chemin ksp compilerait une application où l'injection n'arrive
+     * JAMAIS ({@code @Inject} à null) — l'option silencieuse que D-28 refuse
+     * d'échanger contre un échec de build. L'avertissement le DIT ; quand la
+     * sonde dit oui, la garde se tait (la réécriture, elle, ÉCHOUE
+     * honnêtement si une base générée manque).
+     */
+    private void gardeHilt(TaskContext context) throws IOException {
+        if (RewriteHiltTask.onPath(module)) {
+            return;
+        }
+        int entries = 0;
+        if (Files.isDirectory(classesModule)) {
+            try (var walk = Files.walk(classesModule)) {
+                for (Path file : walk.filter(Files::isRegularFile)
+                        .filter(f -> f.toString().endsWith(".class"))
+                        .toList()) {
+                    if (jo.forge.engine.pipeline.java.SuperclassSwap
+                            .read(file).entryHilt()) {
+                        entries++;
+                    }
+                }
+            }
+        }
+        if (entries > 0) {
+            context.logger().warn(context.texts()
+                    .hiltEntriesWithoutProcessor(entries));
+        }
     }
 }
