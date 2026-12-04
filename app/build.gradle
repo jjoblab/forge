@@ -99,7 +99,15 @@ android {
 // PARITÉ de l'import (lot L4, décision D-24). Il n'a rien à faire sur
 // l'appareil — sa présence à côté des scripts y déclencherait l'avertissement
 // « forge.json ignoré » à chaque build : il est exclu du zip embarqué.
-def zipExamplesTasks = ['multi-modules-java', 'application-android', 'kotlin-simple', 'application-kotlin', 'application-compose', 'application-bibliotheque', 'kotlin-dsl'].collect { example ->
+// Correctif v0.4.5 : la liste était CODÉE EN DUR et les trois exemples les
+// plus récents (application-moderne, kotlin-hilt, kotlin-ksp) n'y figuraient
+// jamais — la coquille les proposait à l'import sans les embarquer. Elle est
+// désormais DÉRIVÉE du répertoire examples/ : tout exemple présent est
+// embarqué, aucun ajout futur ne peut être oublié.
+def zipExamplesTasks = rootProject.file('examples').listFiles()
+        .findAll { it.isDirectory() }
+        .collect { dossier ->
+    def example = dossier.name
     tasks.register("zipExample-${example}", Zip) {
         group = 'construction'
         description = "Embarque examples/${example} en asset de la coquille."
