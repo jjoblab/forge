@@ -36,6 +36,7 @@ class ExamplesParityTest {
             "application-bibliotheque",
             "kotlin-dsl",
             "application-moderne",
+            "kotlin-ksp",
     })
     void ModelImportedIsEqualAtForgeJson(String example) {
         Path root = ROOT_REPOSITORY.resolve("examples").resolve(example)

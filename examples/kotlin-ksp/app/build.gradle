@@ -1,0 +1,17 @@
+// Application Android KOTLIN de l'exemple : consomme la base générée par KSP
+// de :db — le code GÉNÉRÉ (AppDatabase_Impl) est une classe du module db
+// comme une autre, le Kotlin de l'application la référence franchement.
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'demo.app'
+    compileSdk 34
+}
+
+dependencies {
+    implementation project(':db')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}

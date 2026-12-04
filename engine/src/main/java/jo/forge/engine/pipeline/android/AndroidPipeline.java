@@ -12,6 +12,7 @@ import jo.forge.engine.pipeline.java.JavaPipeline;
 import jo.forge.engine.pipeline.java.JarTask;
 import jo.forge.engine.pipeline.java.KotlinCompiler;
 import jo.forge.engine.pipeline.java.KotlinCompilerTask;
+import jo.forge.engine.pipeline.java.KspTask;
 import jo.forge.engine.pipeline.java.ResolveDependenciesTask;
 import jo.forge.engine.tasks.Task;
 
@@ -140,11 +141,31 @@ public final class AndroidPipeline {
                         + "android-library (chaîne de ressources non livrée — "
                         + "voir limites-et-suite.md)");
             }
+            // v0.4.4 : les processeurs KSP du module — la génération AVANT les
+            // compilations, les sources générées dans la compilation jointe
+            // (android.jar au classpath d'analyse : la plateforme perçue par les
+            // processeurs est Android — Room y admet les DAO non suspendus).
+            boolean ksp = !module.kspProcessors().isEmpty();
+            KspTask taskKsp = ksp
+                    ? new KspTask(module, layout, dependenciesCompilation,
+                            classesDependencies, List.of(androidJar),
+                            resolve.pathClasspath(), resolve.pathClasspathKsp())
+                    : null;
+            if (ksp) {
+                tasks.add(taskKsp);
+                depsJava.add(taskKsp.name());
+            }
+            List<Path> rootsKsp = ksp
+                    ? List.of(taskKsp.generatedSourcesDir()) : List.of();
             if (module.isKotlin()) {
+                List<String> depsKotlin = new ArrayList<>(dependenciesCompilation);
+                if (ksp) {
+                    depsKotlin.add(taskKsp.name());
+                }
                 tasks.add(new KotlinCompilerTask(module, layout,
-                        dependenciesCompilation, classesDependencies,
+                        depsKotlin, classesDependencies,
                         List.of(androidJar), resolve.pathClasspath(),
-                        generated, jarKotlinCompiler, jarPluginComposed));
+                        generated, jarKotlinCompiler, jarPluginComposed, rootsKsp));
                 depsJava.add(module.kotlinCompileTaskName());
                 // Le Java du module compile CONTRE les classes Kotlin fraîches
                 // (même répertoire de sortie — le jar n'y voit qu'un module).
@@ -153,8 +174,10 @@ public final class AndroidPipeline {
                 // d8 sur « defined multiple times ».
                 classpathJava.add(layout.classesDir(module.name()));
             }
+            List<Path> sourcesJava = new ArrayList<>(generated);
+            sourcesJava.addAll(rootsKsp);
             tasks.add(new CompileJavaTask(module, layout, depsJava,
-                    classpathJava, generated, List.of(androidJar),
+                    classpathJava, sourcesJava, List.of(androidJar),
                     resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             tasks.add(new JarTask(module, layout));
             return tasks;
@@ -191,6 +214,22 @@ public final class AndroidPipeline {
             sourcesGenerated.add(viewBinding.exited());
         }
         List<Path> classpathJava = new ArrayList<>(classesDependencies);
+        // v0.4.4 : les processeurs KSP du module d'application — la
+        // génération AVANT les compilations (après processResources : le R.java
+        // participe à l'analyse), les sources générées dans la compilation
+        // jointe (android.jar au classpath d'analyse — plateforme Android).
+        boolean ksp = !module.kspProcessors().isEmpty();
+        KspTask taskKsp = ksp
+                ? new KspTask(module, layout, depsCompilation,
+                        classesDependencies, List.of(androidJar),
+                        resolve.pathClasspath(), resolve.pathClasspathKsp())
+                : null;
+        if (ksp) {
+            tasks.add(taskKsp);
+            depsCompilation.add(taskKsp.name());
+        }
+        List<Path> rootsKsp = ksp
+                ? List.of(taskKsp.generatedSourcesDir()) : List.of();
         if (module.isKotlin()) {
             // Kotlin d'application (v0.2.11) : compileKotlin suit processResources
             // — le R.java généré participe à la compilation jointe — et précède
@@ -199,7 +238,7 @@ public final class AndroidPipeline {
             tasks.add(new KotlinCompilerTask(module, layout, depsCompilation,
                     classesDependencies, List.of(androidJar), resolve.pathClasspath(),
                     sourcesGenerated, jarKotlinCompiler,
-                    jarPluginComposed));
+                    jarPluginComposed, rootsKsp));
             depsCompilation.add(module.kotlinCompileTaskName());
             // Le Java du module compile CONTRE les classes Kotlin fraîches
             // (même répertoire de sortie). Cette entrée reste HORS
@@ -208,8 +247,10 @@ public final class AndroidPipeline {
             // times ».
             classpathJava.add(layout.classesDir(module.name()));
         }
+        List<Path> sourcesCompiled = new ArrayList<>(sourcesGenerated);
+        sourcesCompiled.addAll(rootsKsp);
         tasks.add(new CompileJavaTask(module, layout, depsCompilation,
-                classpathJava, sourcesGenerated,
+                classpathJava, sourcesCompiled,
                 List.of(androidJar), resolve.pathClasspath(),
                 resolve.pathClasspathProcessors()));
 

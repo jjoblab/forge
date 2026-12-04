@@ -42,9 +42,9 @@ import java.util.List;
  * et AUCUN processeur n'est jamais invoqué. C'est posé par
  * {@link HeadlessCompiler}, juste avant l'appel du passeur.</p>
  *
- * <p><b>Limites assumées</b> : les processeurs KOTLIN ({@code kapt}/{@code KSP})
- * ne passent pas ici — voir {@link #checkKaptWall}. Le compilateur est sûr sur
- * ART : lecture par tampons, aucune API au-delà de l'API 28.</p>
+ * <p><b>Limites assumées</b> : KAPT ne passe pas ici — voir
+ * {@link #checkKaptWall} (KSP, lui, vit dans {@link KspTask}). Le compilateur
+ * est sûr sur ART : lecture par tampons, aucune API au-delà de l'API 28.</p>
  */
 final class AnnotationProcessing {
 
@@ -55,11 +55,12 @@ final class AnnotationProcessing {
     static final String TOOL = "annotation-processor";
 
     /**
-     * Le mur honnête des processeurs KOTLIN ({@code kapt}/{@code KSP}) : un
-     * module qui en déclare ne peut PAS se compiler sans la génération de code
-     * qu'ils portent — la tâche échoue ICI, d'un message qui dit la cause, pas
-     * trois tâches plus tard d'un mur de « référence non résolue ». Appelé au
-     * début de chaque tâche de compilation du module.
+     * Le mur honnête de KAPT : un module qui en déclare ne peut PAS se
+     * compiler sans la génération de code qu'il porte (KSP, lui, S'EXÉCUTE
+     * depuis v0.4.4 — tâche {@code <module>:kspKotlin}) — la tâche échoue
+     * ICI, d'un message qui dit la cause et le remède, pas trois tâches plus
+     * tard d'un mur de « référence non résolue ». Appelé au début de chaque
+     * tâche de compilation du module.
      *
      * @param module  le module compilé.
      * @param context le contexte de la tâche (diagnostics, catalogue).

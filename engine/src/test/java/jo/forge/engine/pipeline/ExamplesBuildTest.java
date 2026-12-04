@@ -283,6 +283,55 @@ class ExamplesBuildTest {
                 "le code Dagger généré rejoint le DEX de l'application");
     }
 
+    /**
+     * kotlin-ksp : LA génération de code KOTLIN (v0.4.4) — la base Room 2.7 en
+     * Kotlin vit dans sa bibliothèque Android, sa génération par KSP s'exécute
+     * à la tâche db:kspKotlin (frontal autonome KSP2, chargé par réflexion) :
+     * AppDatabase_Impl.kt et UserDao_Impl.kt sont GÉNÉRÉS sous
+     * generated/sources/ksp/kotlin, compilés par db:compileKotlin (compilation
+     * jointe), et l'application consomme le tout jusqu'à l'APK signé — le
+     * code généré traverse la frontière du module jusqu'au DEX.
+     */
+    @Test
+    @Timeout(600)
+    void kotlinKspBuildsUpToTheApk() throws Exception {
+        assumeAndroidTools();
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = build("kotlin-ksp", events);
+
+        assertTrue(result.success(), "l'exemple kotlin-ksp construit jusqu'à"
+                + " l'APK : " + result.failedTask()
+                + " journal=" + events.allLines + " PILE=" + events.stacks);
+        // La tâche de génération a eu lieu et l'a dit.
+        assertTrue(events.succeeded("db:kspKotlin"),
+                "la tâche db:kspKotlin a exécuté les processeurs : "
+                        + events.states + " PILE=" + events.stacks);
+        assertTrue(events.allLines.stream().anyMatch(line ->
+                        line.contains("Génération KSP (1)")
+                                && line.contains("androidx.room:room-compiler")),
+                "la tâche db:kspKotlin annonce son processeur : "
+                        + events.allLines);
+        // Les sources générées vivent sous la racine KSP.
+        Path generated = root("kotlin-ksp")
+                .resolve("build/db/generated/sources/ksp/kotlin/demo/db");
+        assertTrue(Files.isRegularFile(generated.resolve("AppDatabase_Impl.kt")),
+                "Room a généré AppDatabase_Impl.kt (KSP) : " + generated);
+        assertTrue(Files.isRegularFile(generated.resolve("UserDao_Impl.kt")),
+                "Room a généré UserDao_Impl.kt (KSP)");
+        // Le généré est compilé comme une source du module.
+        assertTrue(Files.isRegularFile(root("kotlin-ksp")
+                        .resolve("build/db/classes/demo/db/AppDatabase_Impl.class")),
+                "le code généré par KSP est compilé dans les classes de db");
+        // L'application consomme la base, l'APK embarque le généré.
+        assertTrue(Files.isRegularFile(root("kotlin-ksp")
+                        .resolve("build/app/classes/demo/app/MainActivity.class")),
+                "l'application Kotlin de l'exemple est compilée");
+        Path apk = root("kotlin-ksp").resolve("build/app/outputs/app-debug.apk");
+        assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
+        assertTrue(dexContains(apk, "demo/db/AppDatabase_Impl"),
+                "le code généré par KSP rejoint le DEX de l'application");
+    }
+
     // ---- Harnais ---------------------------------------------------------
 
     /** Les exemples Android exigent aapt2 + android.jar (ignorés sinon). */

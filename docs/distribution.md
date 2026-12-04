@@ -176,6 +176,15 @@ moteur figé entre deux mises à jour de l'application, perte de l'installation 
     (`NoClassDefFoundError` coroutines, constat v0.2.9) : l'ensemble du POM est
     distribué. Les métadonnées `META-INF/*.kotlin_module` en conflit entre jars
     sont gagnées par le premier jar (même gagnant qu'un classpath de bureau) ;
+  - **frontal KSP2 (v0.4.4 — tests et JVM de développement seulement, pas de
+    composant distribué)** : `com.google.devtools.ksp:symbol-processing-aa-embeddable`
+    2.0.21-1.0.28 (+ `symbol-processing-api`, `symbol-processing-common-deps`, tous
+    trois **Apache-2.0**), chargé par RÉFLEXION (zéro dépendance de compilation,
+    motif du compilateur Kotlin). La version est ÉPINGLÉE sur la ligne Kotlin
+    2.0.21 du compilateur embarqué ; l'API d'analyse du frontal est RELOCALISÉE
+    sous `ksp/` (aucune collision). Le composant dexé pour l'appareil est le
+    suivi consigné (docs/limites-et-suite.md) — jusqu'à sa livraison, RIEN de
+    KSP n'est redistribué : le moteur s'exécute et s'assemble sans ;
   - **StAX du composant kotlin-compiler (v0.2.14)** : le cœur IntelliJ embarqué lit
     ses descripteurs de plugins avec l'API StAX, absente d'Android (rapport appareil
     v0.2.13 : `NoClassDefFoundError javax/xml/stream/XMLStreamException`). Le
