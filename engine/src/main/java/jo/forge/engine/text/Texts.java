@@ -502,26 +502,135 @@ public enum Texts {
     // ------------------------------------------------------------------
 
     /**
-     * Le mur honnête des processeurs Kotlin (kapt/KSP) : jamais exécutés, la
-     * génération de code n'aura pas lieu — la compilation du module échoue ICI,
-     * d'un message qui dit la cause.
+     * Le mur honnête de KAPT : jamais exécuté (il exige le frontal javac et sa
+     * génération de stubs, non livrable ici), la génération de code n'aura pas
+     * lieu — la compilation du module échoue ICI, d'un message qui dit la cause
+     * ET le remède (KSP s'exécute, lui — v0.4.4).
      */
     public String kaptProcessorsNotSupported(String module, String processors) {
         return this == FRENCH
-                ? "module " + module + " : les processeurs d'annotations Kotlin"
-                        + " ne sont pas encore exécutés par Forge (kapt/KSP : "
-                        + processors + ") — la génération de code qu'ils portent"
-                        + " n'aura pas lieu et la compilation échouera ; réécrivez"
-                        + " la partie concernée en Java (annotationProcessor"
-                        + " s'exécute, lui) ou déclarez le module en"
-                        + " annotationProcessor — voir docs/limites-et-suite.md"
-                : "module " + module + ": Kotlin annotation processors are not"
-                        + " executed by Forge yet (kapt/KSP: " + processors
-                        + ") — the code generation they carry will not happen and"
-                        + " compilation will fail; rewrite the concerned part in"
-                        + " Java (annotationProcessor is executed) or declare the"
-                        + " module with annotationProcessor — see"
+                ? "module " + module + " : kapt n'est pas exécuté par Forge"
+                        + " (kapt : " + processors + ") — il exige le frontal"
+                        + " javac et sa génération de stubs, non livrable ici ;"
+                        + " la génération de code n'aura pas lieu et la"
+                        + " compilation échouera — déclarez le processeur en"
+                        + " ksp 'g:a:v' (le chemin KSP s'exécute à la tâche"
+                        + " kspKotlin, lui) ou réécrivez la partie concernée en"
+                        + " Java (annotationProcessor s'exécute aussi) — voir"
+                        + " docs/limites-et-suite.md"
+                : "module " + module + ": kapt is not executed by Forge"
+                        + " (kapt: " + processors + ") — it requires the javac"
+                        + " frontend and its stub generation, not deliverable"
+                        + " here; the code generation will not happen and"
+                        + " compilation will fail — declare the processor as"
+                        + " ksp 'g:a:v' (the KSP path is executed at task"
+                        + " kspKotlin) or rewrite the concerned part in Java"
+                        + " (annotationProcessor is executed too) — see"
                         + " docs/limites-et-suite.md";
+    }
+
+    // ------------------------------------------------------------------
+    // KSP (v0.4.4) — la génération Kotlin s'exécute (tâche kspKotlin).
+    // ------------------------------------------------------------------
+
+    /** Le frontal KSP2 est absent du classpath du moteur (mur honnête, appareil). */
+    public String kspRunnerMissing(String module) {
+        return this == FRENCH
+                ? "module " + module + " : le frontal KSP (symbol-processing,"
+                        + " ~61 Mo) n'est pas sur le classpath du moteur — la"
+                        + " génération KSP s'exécute sur la JVM de développement"
+                        + " et dans les tests ; le composant appareil est le"
+                        + " suivi documenté (docs/limites-et-suite.md)"
+                : "module " + module + ": the KSP frontend (symbol-processing,"
+                        + " ~61 MB) is not on the engine classpath — KSP"
+                        + " generation runs on the development JVM and in tests;"
+                        + " the on-device component is the documented follow-up"
+                        + " (docs/limites-et-suite.md)";
+    }
+
+    /** Aucun fournisseur découvert sur le chemin de processeurs. */
+    public String kspNoProviders(String module, int jars) {
+        return this == FRENCH
+                ? "module " + module + " : aucun SymbolProcessorProvider découvert"
+                        + " sur le chemin de processeurs (" + jars + " jar(s)) —"
+                        + " un des jars ne porte-t-il pas le processeur attendu ?"
+                : "module " + module + ": no SymbolProcessorProvider found on the"
+                        + " processor path (" + jars + " jar(s)) — does one of the"
+                        + " jars not carry the expected processor?";
+    }
+
+    /** Un fournisseur n'a pas pu être instancié (meilleur effort, les autres suivent). */
+    public String kspProviderFailed(String provider, String cause) {
+        return this == FRENCH
+                ? "ksp: fournisseur non instanciable " + provider + " : " + cause
+                : "ksp: provider could not be instantiated " + provider + ": "
+                        + cause;
+    }
+
+    /** La génération KSP DÉTAILLÉE (INFO) : processeurs, sources, classpath d'analyse. */
+    public String kspRunDetail(int processors, String names, int sources,
+                               int libraries) {
+        return this == FRENCH
+                ? "Génération KSP (" + processors + ") : " + names + " — "
+                        + sources + " fichier(s) source(s), analyse "
+                        + libraries + " entrée(s)"
+                : "KSP code generation (" + processors + "): " + names + " — "
+                        + sources + " source file(s), analysis "
+                        + libraries + " entries";
+    }
+
+    /** Les processeurs KSP résolus par Maven (INFO — ce que fait la tâche). */
+    public String kspProcessorsResolved(int count, long downloaded) {
+        return this == FRENCH
+                ? "processeurs KSP résolus : " + count + " jar(s)"
+                        + (downloaded > 0 ? ", " + downloaded + " téléchargé(s)" : "")
+                : "KSP processors resolved: " + count + " jar(s)"
+                        + (downloaded > 0 ? ", " + downloaded + " downloaded" : "");
+    }
+
+    /** L'échec de résolution des processeurs KSP (échec de tâche). */
+    public String kspResolutionFailed(String module, String cause) {
+        return this == FRENCH
+                ? "module " + module + " : résolution des processeurs KSP"
+                        + " échouée : " + cause
+                : "module " + module + ": KSP processors resolution failed: "
+                        + cause;
+    }
+
+    /** Le fichier de chemin de processeurs est absent alors que le module en déclare (échec). */
+    public String kspProcessorsMissing(String module, String processors) {
+        return this == FRENCH
+                ? "module " + module + " : le chemin de processeurs KSP est absent"
+                        + " (" + processors + ") — la résolution a-t-elle eu lieu ?"
+                : "module " + module + ": the KSP processor path is missing"
+                        + " (" + processors + ") — did the resolution run?";
+    }
+
+    /** La génération a produit des fichiers (INFO — ce que la tâche a fait). */
+    public String kspGenerated(int kotlin, int java, int resources) {
+        return this == FRENCH
+                ? "généré par KSP : " + kotlin + " fichier(s) Kotlin, " + java
+                        + " Java" + (resources > 0
+                        ? ", " + resources + " ressource(s)" : "")
+                : "generated by KSP: " + kotlin + " Kotlin file(s), " + java
+                        + " Java" + (resources > 0
+                        ? ", " + resources + " resource(s)" : "");
+    }
+
+    /** La génération KSP échoue (erreurs des processeurs, échec de tâche). */
+    public String kspFailed(String module, int errors) {
+        return this == FRENCH
+                ? "module " + module + " : génération KSP échouée (" + errors
+                        + " erreur(s) rapportée(s))"
+                : "module " + module + ": KSP generation failed (" + errors
+                        + " error(s) reported)";
+    }
+
+    /** Le frontal KSP s'est écrasé (échec de tâche, cause réelle). */
+    public String kspCrashed(String module, String cause) {
+        return this == FRENCH
+                ? "module " + module + " : le frontal KSP s'est écrasé : " + cause
+                : "module " + module + ": the KSP frontend crashed: " + cause;
     }
 
     /** Les processeurs d'annotations exécutés au passage (INFO, ce que fait la tâche). */

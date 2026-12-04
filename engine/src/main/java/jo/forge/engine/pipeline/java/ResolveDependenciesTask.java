@@ -160,6 +160,10 @@ public final class ResolveDependenciesTask implements Task {
         // aval, exactement comme une dépendance de classpath.
         module.annotationProcessors().forEach(coordinate -> properties.put(
                 "processor:" + coordinate, "annotationProcessor"));
+        // v0.4.4 : les processeurs KSP rejoignent l'oracle — même règle que
+        // l'apt : changer un processeur régénère.
+        module.kspProcessors().forEach(coordinate -> properties.put(
+                "processorKsp:" + coordinate, "ksp"));
         List<Path> outputs = new ArrayList<>(List.of(pathClasspath()));
         if (!rootsTest.isEmpty() || Files.isRegularFile(pathClasspathTest())) {
             outputs.add(pathClasspathTest());
@@ -167,6 +171,10 @@ public final class ResolveDependenciesTask implements Task {
         if (!module.annotationProcessors().isEmpty()
                 || Files.isRegularFile(pathClasspathProcessors())) {
             outputs.add(pathClasspathProcessors());
+        }
+        if (!module.kspProcessors().isEmpty()
+                || Files.isRegularFile(pathClasspathKsp())) {
+            outputs.add(pathClasspathKsp());
         }
         return new TaskIO(List.of(), List.of(), properties, outputs, TASK_VERSION);
     }
@@ -183,6 +191,11 @@ public final class ResolveDependenciesTask implements Task {
                     cacheShared != null ? cacheShared.resolve("résolutions")
                             : layout.root().resolve(".forge").resolve("résolutions"));
             resolveProcessors(context,
+                    cacheShared != null ? cacheShared.resolve("maven")
+                            : layout.root().resolve(".forge").resolve("deps"),
+                    cacheShared != null ? cacheShared.resolve("résolutions")
+                            : layout.root().resolve(".forge").resolve("résolutions"));
+            resolveKsp(context,
                     cacheShared != null ? cacheShared.resolve("maven")
                             : layout.root().resolve(".forge").resolve("deps"),
                     cacheShared != null ? cacheShared.resolve("résolutions")
@@ -239,6 +252,7 @@ public final class ResolveDependenciesTask implements Task {
                 execution.size(), aars, downloaded.get()));
         resolveTests(context, rootDeps, rootResolutions);
         resolveProcessors(context, rootDeps, rootResolutions);
+        resolveKsp(context, rootDeps, rootResolutions);
     }
 
     /**
@@ -292,6 +306,57 @@ public final class ResolveDependenciesTask implements Task {
         } catch (Exception failure) {
             throw new IllegalStateException(context.texts()
                     .processorsResolutionFailed(module.name(), failure.getMessage()),
+                    failure);
+        }
+    }
+
+    /**
+     * v0.4.4 : les processeurs KSP du module ({@code ksp 'g:a:v'}) se
+     * résolvent dans un fichier de classpath PROPRE — le même contrat que le
+     * chemin de processeurs apt : un processeur n'est pas une bibliothèque,
+     * il ne rejoint JAMAIS le classpath du module ; la tâche
+     * {@code <module>:kspKotlin} le consomme seule.
+     */
+    private void resolveKsp(TaskContext context, Path rootDeps,
+                            Path rootResolutions) throws IOException {
+        if (module.kspProcessors().isEmpty()) {
+            if (Files.isRegularFile(pathClasspathKsp())) {
+                ClasspathFile.write(pathClasspathKsp(), List.of(), List.of());
+            }
+            return;
+        }
+        List<DependencyResolver.RootDependency> rootsKsp = new ArrayList<>();
+        for (String coordinate : module.kspProcessors()) {
+            String[] parts = coordinate.split(":");
+            rootsKsp.add(new DependencyResolver.RootDependency(
+                    new Coordinate(parts[0], parts[1], parts[2]),
+                    DependencyScope.IMPLEMENTATION));
+        }
+        AtomicLong downloadedKsp = new AtomicLong();
+        DependencyResolver resolverKsp = new DependencyResolver(repositories,
+                new ResolverCache(rootDeps),
+                offline,
+                warning -> context.logger().warn(warning),
+                false, -1,
+                new ResolutionResultCache(rootResolutions),
+                context.cancellation()::isCancelled,
+                progressToEvents(context, downloadedKsp));
+        try {
+            DependencyResolver.Result result = resolverKsp.resolve(
+                    module.name() + "-ksp", rootsKsp,
+                    ConflictPolicy.NEWEST);
+            List<ClasspathFile.Entered> entries = new ArrayList<>();
+            for (var artefact : result.compileClasspath()) {
+                entries.add(new ClasspathFile.Entered(artefact.coordinate().toString(),
+                        artefact.jar(), artefact.sha256(), artefact.packaging(),
+                        artefact.exploded()));
+            }
+            ClasspathFile.write(pathClasspathKsp(), entries, entries);
+            context.logger().info(context.texts()
+                    .kspProcessorsResolved(entries.size(), downloadedKsp.get()));
+        } catch (Exception failure) {
+            throw new IllegalStateException(context.texts()
+                    .kspResolutionFailed(module.name(), failure.getMessage()),
                     failure);
         }
     }
@@ -427,6 +492,18 @@ public final class ResolveDependenciesTask implements Task {
     public Path pathClasspathProcessors() {
         return layout.root().resolve("build").resolve(module.name())
                 .resolve("resolved").resolve("classpath-processors.json");
+    }
+
+    /**
+     * Chemin du fichier du chemin de processeurs KSP du module (v0.4.4) : la
+     * fermeture Maven des {@code ksp}, consommée par la tâche
+     * {@code <module>:kspKotlin}.
+     *
+     * @return {@code build/<module>/resolved/classpath-ksp.json}.
+     */
+    public Path pathClasspathKsp() {
+        return layout.root().resolve("build").resolve(module.name())
+                .resolve("resolved").resolve("classpath-ksp.json");
     }
 
     /**

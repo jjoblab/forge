@@ -1,0 +1,20 @@
+// Bibliothèque Android KOTLIN de l'exemple : la base Room en Kotlin, sa
+// génération par KSP (ksp 'androidx.room:room-compiler') — les DAO non
+// suspendus passent car android.jar est au classpath d'analyse (un module
+// ANDROID : la plateforme perçue par Room est Android, mesuré au sondage
+// v0.4.4).
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'demo.db'
+    compileSdk 34
+}
+
+dependencies {
+    api 'androidx.room:room-runtime:2.7.0'
+    ksp 'androidx.room:room-compiler:2.7.0'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}

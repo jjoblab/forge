@@ -43,11 +43,19 @@ import java.util.Optional;
  *                    à la compilation Java du module, ECJ exécutant en processus
  *                    les processeurs {@code javax.annotation.processing} ; sources
  *                    générées sous {@code build/<module>/generated/sources/annotations}).
- * @param kaptProcessors coordonnées des processeurs KOTLIN ({@code kapt} / KSP) — LUS
- *                    mais JAMAIS EXÉCUTÉS (limite documentée : la génération de
- *                    code depuis du Kotlin exige kapt/KSP, non livrés) ; leur
- *                    présence échoue la compilation du module avec un diagnostic
- *                    honnête plutôt qu'un mur de références non résolues.
+ * @param kaptProcessors coordonnées des processeurs KAPT ({@code kapt 'g:a:v'}) — LUS
+ *                    mais JAMAIS EXÉCUTÉS (limite documentée : kapt exige le
+ *                    frontal javac et sa génération de stubs, non livrable sous
+ *                    Forge) ; leur présence échoue la compilation du module avec
+ *                    un diagnostic honnête plutôt qu'un mur de références non
+ *                    résolues — KSP est le chemin exécuté (v0.4.4).
+ * @param kspProcessors coordonnées des processeurs KSP ({@code ksp 'g:a:v'} — v0.4.4 :
+ *                    ils S'EXÉCUTENT à la tâche {@code <module>:kspKotlin},
+ *                    AVANT les compilations, par le frontal autonome KSP2 chargé
+ *                    par réflexion ; les sources générées vivent sous
+ *                    {@code build/<module>/generated/sources/ksp} et rejoignent
+ *                    la compilation jointe Kotlin comme Java — voir
+ *                    {@link jo.forge.engine.pipeline.java.KspTask}).
  */
 public record ForgeModule(String name, ModuleType type, int javaRelease,
                           List<String> sources, List<String> resources,
@@ -56,7 +64,8 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                           List<String> testSources, List<String> testResources,
                           List<ModuleDependency> testDependencies,
                           List<String> annotationProcessors,
-                          List<String> kaptProcessors) {
+                          List<String> kaptProcessors,
+                          List<String> kspProcessors) {
 
     /** Langage par défaut quand le modèle ne le précise pas. */
     public static final String LANGUAGE_JAVA = "java";
@@ -105,6 +114,37 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                        Optional<AndroidFacet> android, String language) {
         this(name, type, javaRelease, sources, resources, dependencies, android,
                 language, null, null, null, List.of(), List.of());
+    }
+
+    /**
+     * Constructeur historique à treize arguments (processeurs kapt/KSP confondus —
+     * les sites d'avant la v0.4.4) : la liste devient KAPT seul, KSP vide.
+     *
+     * @param name        nom unique du module.
+     * @param type        type du module.
+     * @param javaRelease niveau Java de compilation.
+     * @param sources     répertoires sources.
+     * @param resources   répertoires de ressources.
+     * @param dependencies dépendances du module.
+     * @param android     facette Android (facultative).
+     * @param language    langage principal du module.
+     * @param testSources répertoires sources de TEST.
+     * @param testResources répertoires de ressources de TEST.
+     * @param testDependencies dépendances de TEST.
+     * @param annotationProcessors processeurs d'annotations JAVA.
+     * @param kaptProcessors processeurs KAPT/KSP d'avant la v0.4.4 (KAPT ici).
+     */
+    public ForgeModule(String name, ModuleType type, int javaRelease,
+                       List<String> sources, List<String> resources,
+                       List<ModuleDependency> dependencies,
+                       Optional<AndroidFacet> android, String language,
+                       List<String> testSources, List<String> testResources,
+                       List<ModuleDependency> testDependencies,
+                       List<String> annotationProcessors,
+                       List<String> kaptProcessors) {
+        this(name, type, javaRelease, sources, resources, dependencies, android,
+                language, testSources, testResources, testDependencies,
+                annotationProcessors, kaptProcessors, List.of());
     }
 
     /**
@@ -166,6 +206,8 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                 ? List.of() : List.copyOf(annotationProcessors);
         kaptProcessors = kaptProcessors == null
                 ? List.of() : List.copyOf(kaptProcessors);
+        kspProcessors = kspProcessors == null
+                ? List.of() : List.copyOf(kspProcessors);
         boolean androidType = type == ModuleType.APPLICATION
                 || type == ModuleType.ANDROID_LIBRARY;
         if (!LANGUAGE_JAVA.equals(language) && !LANGUAGE_KOTLIN.equals(language)) {
@@ -241,6 +283,15 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
      */
     public String kotlinCompileTaskName() {
         return name + ":compileKotlin";
+    }
+
+    /**
+     * Nom de la tâche de génération KSP de ce module (v0.4.4).
+     *
+     * @return {@code <module>:kspKotlin}.
+     */
+    public String kspTaskName() {
+        return name + ":kspKotlin";
     }
 
     /**

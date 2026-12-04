@@ -240,11 +240,14 @@ public final class GradleModelBuilder {
         Set<String> plugins = new LinkedHashSet<>();
         List<ModuleDependency> dependencies = new ArrayList<>();
         List<ModuleDependency> testDependencies = new ArrayList<>();
-        // Processeurs d'annotations (v0.4.3) : annotationProcessor → exécutés à la
-        // compilation Java ; kapt/ksp → lus, portés au modèle, jamais exécutés (mur
-        // honnête — voir AnnotationProcessing).
+        // Processeurs d'annotations (v0.4.3, KSP en v0.4.4) :
+        // annotationProcessor → exécutés à la compilation Java (ECJ apt) ;
+        // ksp → exécutés à la tâche <module>:kspKotlin (frontal autonome KSP2) ;
+        // kapt → lus, portés au modèle, jamais exécutés (mur honnête — voir
+        // AnnotationProcessing : KSP est le chemin Kotlin exécuté).
         List<String> annotationProcessors = new ArrayList<>();
         List<String> kaptProcessors = new ArrayList<>();
+        List<String> kspProcessors = new ArrayList<>();
         // Sources par convention, remplaçables par un bloc sourceSets explicite (L3).
         // Le langage est pré-scanné (les plugins précèdent toujours sourceSets
         // dans les scripts réels) : les conventions sont justes dès la boucle —
@@ -266,7 +269,7 @@ public final class GradleModelBuilder {
                     case "repositories" -> readRepositories(block, fileName);
                     case "dependencies" -> readDependencies(block, fileName,
                             dependencies, testDependencies, annotationProcessors,
-                            kaptProcessors);
+                            kaptProcessors, kspProcessors);
                     case "android" -> androidBlocks.add(block);
                     case "java", "compileOptions" -> javaRelease = readCompatibilityBlock(
                             javaRelease, block, fileName);
@@ -302,14 +305,14 @@ public final class GradleModelBuilder {
             return androidModule(name, plugins.contains("com.android.application"),
                     language, javaRelease, dependencies, android, script, fileName,
                     sourcesOfTest, testDependencies, annotationProcessors,
-                    kaptProcessors);
+                    kaptProcessors, kspProcessors);
         }
         return new ForgeModule(name, ModuleType.JAVA_LIBRARY, javaRelease,
                 List.copyOf(mainSources), List.of("src/main/resources"),
                 dependencies, java.util.Optional.empty(), language,
                 List.copyOf(sourcesOfTest), List.of("src/test/resources"),
                 testDependencies, List.copyOf(annotationProcessors),
-                List.copyOf(kaptProcessors));
+                List.copyOf(kaptProcessors), List.copyOf(kspProcessors));
     }
 
     /**
@@ -431,7 +434,8 @@ public final class GradleModelBuilder {
                                    List<ModuleDependency> dependencies,
                                    List<ModuleDependency> testDependencies,
                                    List<String> annotationProcessors,
-                                   List<String> kaptProcessors) {
+                                   List<String> kaptProcessors,
+                                   List<String> kspProcessors) {
         for (GradleScriptParser.Node child : block.children()) {
             if (child instanceof GradleScriptParser.Call call) {
                 if (SCOPES.contains(call.name())) {
@@ -464,12 +468,13 @@ public final class GradleModelBuilder {
                     }
                     continue;
                 }
-                // v0.4.3 : processeurs d'annotations. annotationProcessor s'exécute
-                // vraiment à la compilation Java du module (ECJ apt) ; kapt/ksp est
-                // LU et PORTÉ au modèle mais jamais exécuté — la compilation du
-                // module échoue d'un diagnostic honnête, jamais d'un mur de
-                // références non résolues (avant : « dépendance non reconnue,
-                // ignorée », et l'échec revenait trois tâches plus tard).
+                // v0.4.3→v0.4.4 : processeurs d'annotations. annotationProcessor
+                // s'exécute vraiment à la compilation Java du module (ECJ apt).
+                // ksp s'exécute aussi (v0.4.4, tâche <module>:kspKotlin). kapt,
+                // lui, reste LU et PORTÉ au modèle mais jamais exécuté — la
+                // compilation du module échoue d'un diagnostic honnête, jamais
+                // d'un mur de références non résolues (avant : « dépendance non
+                // reconnue, ignorée », et l'échec revenait trois tâches plus tard).
                 if ("annotationProcessor".equals(call.name())) {
                     String coordinate = processorOf(call, fileName, render(child));
                     if (coordinate != null) {
@@ -487,16 +492,43 @@ public final class GradleModelBuilder {
                                     + render(child));
                     continue;
                 }
-                if (call.name().startsWith("kapt") || call.name().startsWith("ksp")) {
+                // ksp(...) (v0.4.4) : le processeur S'EXÉCUTE — tâche
+                // <module>:kspKotlin, frontal autonome KSP2. Les variantes de
+                // test (kspTest, kspAndroidTest) restent signalées, non
+                // exécutées (aucun source set de test générateur livré).
+                if ("ksp".equals(call.name())) {
+                    String coordinate = processorOf(call, fileName, render(child));
+                    if (coordinate != null) {
+                        kspProcessors.add(coordinate);
+                        report.info(fileName, call.line(), call.column(),
+                                "processeur KSP lu : " + coordinate
+                                        + " (exécuté à la tâche kspKotlin du module)");
+                    }
+                    continue;
+                }
+                if (call.name().startsWith("ksp")) {
+                    String coordinate = processorOf(call, fileName, render(child));
+                    if (coordinate != null) {
+                        report.warn(fileName, call.line(), call.column(),
+                                call.name() + " n'est pas exécuté (pas de génération"
+                                        + " KSP au source set de test — limite"
+                                        + " documentée) : " + coordinate);
+                    }
+                    continue;
+                }
+                if (call.name().startsWith("kapt")) {
                     String coordinate = processorOf(call, fileName, render(child));
                     if (coordinate != null) {
                         kaptProcessors.add(coordinate);
                         report.warn(fileName, call.line(), call.column(),
-                                call.name() + " lu mais jamais exécuté — les"
-                                        + " processeurs Kotlin (kapt/KSP) ne sont pas"
-                                        + " livrés : " + coordinate + " ; la compilation"
-                                        + " du module échouera d'un diagnostic honnête"
-                                        + " (voir docs/limites-et-suite.md)");
+                                call.name() + " lu mais jamais exécuté — kapt"
+                                        + " exige le frontal javac et sa génération de"
+                                        + " stubs, non livrable ici : " + coordinate
+                                        + " ; la compilation du module échouera"
+                                        + " d'un diagnostic honnête — déclarez le"
+                                        + " processeur en ksp(...) (le chemin KSP"
+                                        + " s'exécute, lui) ou voir"
+                                        + " docs/limites-et-suite.md");
                     }
                     continue;
                 }
@@ -1031,7 +1063,8 @@ public final class GradleModelBuilder {
                                       List<String> testSources,
                                       List<ModuleDependency> testDependencies,
                                       List<String> annotationProcessors,
-                                      List<String> kaptProcessors) {
+                                      List<String> kaptProcessors,
+                                      List<String> kspProcessors) {
         if (android == null) {
             throw new ModelException("module " + name + " : ni namespace ni "
                     + "applicationId dans le bloc android — précisez-en un pour "
@@ -1054,7 +1087,7 @@ public final class GradleModelBuilder {
                 dependencies, java.util.Optional.of(android), language,
                 List.copyOf(testSources), List.of("src/test/resources"),
                 testDependencies, List.copyOf(annotationProcessors),
-                List.copyOf(kaptProcessors));
+                List.copyOf(kaptProcessors), List.copyOf(kspProcessors));
     }
 
     // ---- Tri des statements hors périmètre ------------------------------------

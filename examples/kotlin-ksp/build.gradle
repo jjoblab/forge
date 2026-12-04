@@ -1,0 +1,9 @@
+// Exemple « KSP » : un module Kotlin où la génération de code passe par KSP
+// (tâche <module>:kspKotlin, v0.4.4) — Room 2.7 en KOTLIN, la base vivant
+// dans sa propre bibliothèque Android.
+//
+// Dépôts du build racine : mavenCentral porte Kotlin, google() porte Room.
+repositories {
+    mavenCentral()
+    google()
+}
