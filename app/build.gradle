@@ -4,8 +4,18 @@
 // processus séparé.
 
 plugins {
-    id 'com.android.application'
+    // apply false : résolu (version racine) mais pas appliqué ici — l'application
+    // réelle se fait dessous, selon le mode (voir forge.jvmOnly).
+    id 'com.android.application' apply false
 }
+
+// PUBLICATION JVM SEULE (-Pforge.jvmOnly=true) : sans SDK Android (JitPack,
+// publication de la face hôte, CI sans SDK), ce module se désactive ENTIÈREMENT —
+// les artefacts publiés (jo.forge :api, :json, :client, :setup) sont purs JVM et
+// n'en ont pas besoin. La coquille Android reste le build par défaut du dépôt.
+if (providers.gradleProperty('forge.jvmOnly').isPresent()) { return }
+
+apply plugin: 'com.android.application'
 
 android {
     namespace 'jo.forge.app'

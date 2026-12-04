@@ -1,0 +1,11 @@
+# Publication JitPack de la face hôte du moteur (jo.forge:api, :json, :client,
+# :setup) — demande « où est-ce qu'il est publié ? » : ici et sur la branche
+# « maven » du dépôt (lecture anonyme, sans clone préalable de Forge).
+#
+# JitPack n'a pas de SDK Android : la coquille (module app) se désactive via
+# -Pforge.jvmOnly=true (voir app/build.gradle) et seules les bibliothèques JVM
+# sont publiées — ce sont elles que consomment les IDE (JoIDE).
+jdk:
+  - openjdk17
+install:
+  - ./gradlew :api:publishToMavenLocal :json:publishToMavenLocal :client:publishToMavenLocal :setup:publishToMavenLocal -Pforge.jvmOnly=true --no-daemon
