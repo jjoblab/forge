@@ -232,11 +232,11 @@ public final class JavaPipeline {
                 classpathJava.add(layout.classesDir(module.name()));
                 tasks.add(new CompileJavaTask(module, layout, dependenciesJava,
                         classpathJava, List.of(), platformJava,
-                        resolve.pathClasspath()));
+                        resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             } else {
                 tasks.add(new CompileJavaTask(module, layout, dependencies,
                         new ArrayList<>(classpath), List.of(), platformJava,
-                        resolve.pathClasspath()));
+                        resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             }
             tasks.add(new JarTask(module, layout));
             // Source set de test (lot L3, constat F-6) : la compilation des

@@ -100,6 +100,7 @@ public final class CompileTestJavaTask implements Task {
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
+        AnnotationProcessing.checkKaptWall(module, context);
         List<Path> sources = new ArrayList<>();
         for (Path dir : directoriesTest()) {
             try (Stream<Path> walk = Files.walk(dir)) {

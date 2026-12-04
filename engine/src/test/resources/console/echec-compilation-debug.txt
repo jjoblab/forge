@@ -7,7 +7,7 @@
 [INFO] [core:resolveDependencies] aucune dépendance Maven à résoudre
 [LIFECYCLE] > Tâche core:resolveDependencies
 [INFO] > Tâche core:compileJava
-[DEBUG] [core:compileJava] 2 fichiers à compiler
+[INFO] [core:compileJava] Compilation Java avec ECJ inconnue : 2 fichier(s), classpath 0 entrée(s)
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
 [DEBUG] [core:compileJava] ----------
 [DEBUG] [core:compileJava] 1. ERROR in <projet>/core/src/main/java/demo/core/Fautif.java (at line 4)

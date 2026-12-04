@@ -24,7 +24,7 @@ class ExamplesParityTest {
     private static final Path ROOT_REPOSITORY = Path.of("..");
 
     /**
-     * Les sept exemples : scripts Gradle et forge.json disent LE MÊME projet.
+     * Les huit exemples : scripts Gradle et forge.json disent LE MÊME projet.
      */
     @ParameterizedTest
     @ValueSource(strings = {
@@ -35,6 +35,7 @@ class ExamplesParityTest {
             "application-compose",
             "application-bibliotheque",
             "kotlin-dsl",
+            "application-moderne",
     })
     void ModelImportedIsEqualAtForgeJson(String example) {
         Path root = ROOT_REPOSITORY.resolve("examples").resolve(example)
@@ -63,7 +64,7 @@ class ExamplesParityTest {
         for (String example : new String[]{
                 "multi-modules-java", "kotlin-simple", "application-android",
                 "application-kotlin", "application-compose",
-                "application-bibliotheque", "kotlin-dsl"}) {
+                "application-bibliotheque", "kotlin-dsl", "application-moderne"}) {
             Path root = ROOT_REPOSITORY.resolve("examples").resolve(example)
                     .toAbsolutePath().normalize();
             ImportGradle.ResultImport result = ImportGradle.importWarned(root);

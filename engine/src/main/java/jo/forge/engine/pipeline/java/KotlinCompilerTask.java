@@ -158,6 +158,7 @@ public final class KotlinCompilerTask implements Task {
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
+        AnnotationProcessing.checkKaptWall(module, context);
         List<Path> sources = collectionSources();
         if (sources.isEmpty()) {
             Files.createDirectories(layout.classesDir(module.name()));
@@ -165,7 +166,10 @@ public final class KotlinCompilerTask implements Task {
             return;
         }
         List<Path> sourcesJava = collectionSourcesJava();
-        context.logger().debug(context.texts().kotlinSourcesCount(sources.size(),
+        // INFO — ce que fait la tâche, comme le moteur de référence en -i :
+        // le compilateur, les sources Kotlin, la résolution jointe du Java.
+        context.logger().info(context.texts().kotlinCompileDetail(
+                KotlinCompiler.compilerVersion(), sources.size(),
                 sourcesJava.size()));
         List<Path> classpath = new ArrayList<>(classpathDirs);
         if (Files.isRegularFile(classpathFile)) {

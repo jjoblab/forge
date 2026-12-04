@@ -225,6 +225,64 @@ class ExamplesBuildTest {
                         + "dans l'APK de l'application — parité Gradle");
     }
 
+    /**
+     * application-moderne : LA pile moderne multi-module — app Compose
+     * (Kotlin+Java), bibliothèque core Kotlin+Java, base Room JAVA (génération
+     * AppDatabase_Impl/UserDao_Impl par annotationProcessor), graphe Dagger JAVA
+     * (DaggerAppComponent par annotationProcessor) — jusqu'à l'APK signé. C'est
+     * l'épreuve réelle de la v0.4.3 : la génération de code s'exécute à la
+     * compilation, sur les DEUX chemins du compilateur (frontal pour la JVM,
+     * interne pour android.jar).
+     */
+    @Test
+    @Timeout(600)
+    void applicationModerneBuildsTheModernStackUpToTheApk() throws Exception {
+        assumeAndroidTools();
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = build("application-moderne", events);
+
+        assertTrue(result.success(), "l'exemple application-moderne construit la pile"
+                + " moderne jusqu'à l'APK : " + result.failedTask()
+                + " journal=" + events.allLines + " PILE=" + events.stacks);
+        // Room : la génération de code a eu lieu dans le module data.
+        Path generatedData = root("application-moderne")
+                .resolve("build/data/generated/sources/annotations/demo/data");
+        assertTrue(Files.isRegularFile(generatedData.resolve(
+                        "AppDatabase_Impl.java")),
+                "le processeur Room a généré AppDatabase_Impl : " + generatedData);
+        assertTrue(Files.isRegularFile(generatedData.resolve("UserDao_Impl.java")),
+                "le processeur Room a généré UserDao_Impl");
+        assertTrue(Files.isRegularFile(root("application-moderne")
+                        .resolve("build/data/classes/demo/data/AppDatabase_Impl.class")),
+                "le code généré de Room est compilé dans les classes de data");
+        // Dagger : le composant généré rejoint les classes de di.
+        assertTrue(Files.isRegularFile(root("application-moderne")
+                        .resolve("build/di/classes/demo/di/DaggerAppComponent.class")),
+                "le processeur Dagger a généré DaggerAppComponent, compilé dans di");
+        Path generatedDi = root("application-moderne")
+                .resolve("build/di/generated/sources/annotations/demo/di");
+        assertTrue(Files.isRegularFile(generatedDi.resolve(
+                        "DaggerAppComponent.java")),
+                "la source générée de Dagger reste consultable : " + generatedDi);
+        // Le journal du build dit ce que les processeurs ont fait.
+        assertTrue(events.allLines.stream().anyMatch(line ->
+                        line.contains("processeurs d'annotations (1) : androidx.room:room-compiler")),
+                "la tâche data:compileJava annonce son processeur : "
+                        + events.allLines);
+        assertTrue(events.allLines.stream().anyMatch(line ->
+                        line.contains("processeurs d'annotations (1) : com.google.dagger:dagger-compiler")),
+                "la tâche di:compileJava annonce son processeur : "
+                        + events.allLines);
+        // L'APK signé existe.
+        Path apk = root("application-moderne")
+                .resolve("build/app/outputs/app-debug.apk");
+        assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
+        assertTrue(dexContains(apk, "demo/data/AppDatabase_Impl"),
+                "le code Room généré rejoint le DEX de l'application");
+        assertTrue(dexContains(apk, "demo/di/DaggerAppComponent"),
+                "le code Dagger généré rejoint le DEX de l'application");
+    }
+
     // ---- Harnais ---------------------------------------------------------
 
     /** Les exemples Android exigent aapt2 + android.jar (ignorés sinon). */

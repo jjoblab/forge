@@ -33,7 +33,7 @@ atomique, contrat application ↔ moteur) est décrite dans la documentation.
 | `client/` | Supervision du moteur : lancement de VM, poignée de main, reconnexion. |
 | `setup/` | Logique d'installation et de mise à jour du moteur, testable sans interface. |
 | `engine/` | Le moteur : cœur, pipelines Java et Android. Construit comme artefact téléchargeable. |
-| `examples/` | Projets d'exemple construits par le moteur (`forge.json`). |
+| `examples/` | Projets d'exemple construits par le moteur (scripts Gradle source du modèle, `forge.json` en test de parité — D-24). |
 | `tools/` | Scripts de packaging, de publication et hooks de contrôle locaux. |
 | `docs/` | Analyse, revue, conception et suivi du projet. |
 
@@ -212,6 +212,21 @@ vers le SDK comme d'habitude.
   chaque tentative. Au passage : `packageApk` peut enfin passer `À JOUR` (le
   répertoire de dex est une entrée de répertoire, plus un « fichier non régulier »).
   Décisions D-19/D-20 dans `docs/conception.md`.
+- [x] La pile moderne réelle : processeurs d'annotations exécutés (`v0.4.3`) — Room et
+  Dagger en **Java** (`annotationProcessor`) sont générés et compilés par ECJ sur les
+  deux chemins (frontal JVM et compilateur interne android.jar), jusqu'à l'APK signé
+  (exemple `application-moderne` : Compose + Kotlin/Java mélangés + export `api`
+  entre frères) ; **kapt/KSP (Hilt, Kotlin)** restent un mur dit honnêtement — lus,
+  jamais exécutés, la compilation échoue d'un message qui cite les processeurs et la
+  sortie (D-27 ; l'apt sur l'appareil suivra le composant thin-KSP). L'épreuve a
+  corrigé quatre bugs moteur au passage : un `try/finally` Java contre une
+  bibliothèque de plate-forme mourait de « SANITY CHECK: Invalid opcode -88 »
+  (`inlineJsrBytecode` jamais posé — depuis l'origine du compilateur interne), la
+  fermeture `api` des frères manquait aux modules Android, un empaquetage Maven
+  « bundle » (OSGi) était refusé à tort, et la découverte des processeurs
+  héritait celle du compilateur Kotlin embarqué (javaslang, un tisseur de bytecode).
+  L'architecture d'un projet construit est documentée dans
+  `docs/architecture-projet.md` (`.forge/` l'état, `build/` les sorties).
 - [ ] Vérification sur appareil réel (ART) — reste : installation PackageInstaller de
   l'APK produit, validation appareil du `compileKotlin` corrigé (`kotlin-simple`,
   puis `application-kotlin`) ; procédure dans `docs/limites-et-suite.md`.

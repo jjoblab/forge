@@ -133,6 +133,7 @@ public final class KotlinTestCompilerTask implements Task {
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
+        AnnotationProcessing.checkKaptWall(module, context);
         List<Path> sources = collection(KotlinCompiler::isSourceKotlin);
         if (sources.isEmpty()) {
             Files.createDirectories(directoryExited());
