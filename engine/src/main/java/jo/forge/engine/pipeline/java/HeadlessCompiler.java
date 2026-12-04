@@ -97,6 +97,32 @@ final class HeadlessCompiler {
                                               Path exited, int release,
                                               DiagnosticSink sink, Texts texts)
             throws IOException {
+        return compiler(sources, libraries, exited, release, sink, texts,
+                List.of(), null);
+    }
+
+    /**
+     * Compile avec processeurs d'annotations (v0.4.3) : le compilateur interne
+     * d'ECJ exécute les processeurs {@code javax.annotation.processing} du
+     * chemin de processeurs — découverte {@code ServiceLoader}, tours, sources
+     * générées recompilées, messages en diagnostics (voir
+     * {@link AnnotationProcessing}).
+     *
+     * @param sources        fichiers {@code .java} (au moins un).
+     * @param libraries      jars et répertoires (plate-forme et classpath).
+     * @param exited         répertoire des {@code .class}.
+     * @param release        niveau Java cible.
+     * @param sink           puits des diagnostics structurés.
+     * @param texts          le catalogue de la langue du build.
+     * @param processorPath  jars des processeurs (vide : aucun, -proc:none
+     *                       historique).
+     * @param generatedDir   répertoire des sources générées ({@code -s}).
+     */
+    static EcjCompiler.CompileResult compiler(List<Path> sources, List<Path> libraries,
+                                              Path exited, int release,
+                                              DiagnosticSink sink, Texts texts,
+                                              List<Path> processorPath,
+                                              Path generatedDir) throws IOException {
         Files.createDirectories(exited);
 
         List<Path> directories = new ArrayList<>();
@@ -138,7 +164,7 @@ final class HeadlessCompiler {
                     jars, packages);
             List<String> console = new ArrayList<>();
             int errors = compilerInternal(sources, environment, levelJdk(release),
-                    exited, sink, console, texts);
+                    exited, sink, console, texts, processorPath, generatedDir);
             return new EcjCompiler.CompileResult(errors == 0, console, errors);
         } finally {
             for (ZipFile jar : jars) {
@@ -161,8 +187,9 @@ final class HeadlessCompiler {
     private static int compilerInternal(List<Path> sources,
                                        INameEnvironment environment, long level,
                                        Path exited, DiagnosticSink sink,
-                                       List<String> console, Texts texts)
-            throws IOException {
+                                       List<String> console, Texts texts,
+                                       List<Path> processorPath,
+                                       Path generatedDir) throws IOException {
         CompilerOptions options = new CompilerOptions();
         options.complianceLevel = level;
         options.sourceLevel = level;
@@ -175,6 +202,23 @@ final class HeadlessCompiler {
         // jour via sa table d'options ; ici il faut le poser à la main.
         options.originalComplianceLevel = level;
         options.originalSourceLevel = level;
+        // Correctif décisif (v0.4.3, mesuré sur un try/finally minimal) : le
+        // frontal pose inlineJsrBytecode pour toute cible moderne, les options
+        // brutes le laissent désactivé — ECJ émettait alors du jsr/ret pour
+        // les blocs finally et le scanner de tables de pile avortait (« SANITY
+        // CHECK: Invalid opcode -88 », 0xA8 = jsr). Aucune source Java avec
+        // un try/finally ne passait donc le compilateur interne (les modules
+        // Android à cible moderne) — le code de Room généré l'a exposé.
+        options.inlineJsrBytecode = true;
+        // v0.4.3, processeurs d'annotations : storeAnnotations bascule
+        // LookupEnvironment sur AnnotatableTypeSystem — sans lui les tours
+        // voient des racines VIDES et aucun processeur n'est invoqué (mesuré —
+        // c'est le drapeau que le frontal pose avec
+        // OPTION_Process_Annotations).
+        if (!processorPath.isEmpty()) {
+            options.processAnnotations = true;
+            options.storeAnnotations = true;
+        }
         // Miroir du {@code -g} du frontal : attributs de débogage complets.
         options.produceDebugAttributes = ClassFileConstants.ATTR_SOURCE
                 | ClassFileConstants.ATTR_LINES | ClassFileConstants.ATTR_VARS;
@@ -230,6 +274,13 @@ final class HeadlessCompiler {
         Compiler compiler = new Compiler(environment,
                 DefaultErrorHandlingPolicies.proceedWithAllProblems(),
                 options, requester, new DefaultProblemFactory(Locale.getDefault()));
+        if (!processorPath.isEmpty()) {
+            // LE raccord : le gestionnaire d'annotations est posé AVANT
+            // compile() — le compilateur interne pilote alors lui-même les
+            // tours et recompile les unités générées.
+            AnnotationProcessing.mount(compiler, processorPath, generatedDir,
+                    exited, console, sink);
+        }
         compiler.compile(units.toArray(new CompilationUnit[0]));
         return errors[0];
     }

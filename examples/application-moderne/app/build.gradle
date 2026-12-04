@@ -1,0 +1,22 @@
+// Application Android de l'exemple : Kotlin + Compose pour l'interface, un
+// peu de Java dans le même module, la base Room de :data et le graphe Dagger
+// de :di — la pile moderne telle qu'un vrai projet la vit.
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'demo.app'
+    compileSdk 34
+}
+
+dependencies {
+    implementation project(':core')
+    implementation project(':di')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    implementation 'androidx.activity:activity-compose:1.9.2'
+    implementation 'androidx.compose.ui:ui:1.7.1'
+    implementation 'androidx.compose.foundation:foundation:1.7.1'
+    implementation 'androidx.compose.material3:material3:1.3.0'
+}

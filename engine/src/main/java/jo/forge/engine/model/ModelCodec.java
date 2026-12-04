@@ -161,6 +161,14 @@ public final class ModelCodec {
                 }
                 m.put("testDependencies", deps);
             }
+            // Processeurs d'annotations (v0.4.3) : écrits seulement quand présents —
+            // le fichier reste compact et le round-trip stable.
+            if (!module.annotationProcessors().isEmpty()) {
+                m.put("annotationProcessors", module.annotationProcessors());
+            }
+            if (!module.kaptProcessors().isEmpty()) {
+                m.put("kaptProcessors", module.kaptProcessors());
+            }
             module.android().ifPresent(facet -> {
                 Map<String, Object> a = new java.util.LinkedHashMap<>();
                 a.put("manifest", facet.manifest());
@@ -262,6 +270,21 @@ public final class ModelCodec {
                 asObjectList(raw.get("testDependencies"), path + ".testDependencies",
                         List.of()),
                 path + ".testDependencies");
+        // Processeurs d'annotations (v0.4.3) : coordonnées Maven, listes vides par
+        // défaut. Chaque coordonnée doit avoir la forme g:a:v (le résolveur sinon
+        // échouera plus loin avec un message moins précis — le refus ici est le
+        // plus proche du fichier fautif).
+        List<String> annotationProcessors = asStringList(
+                raw.get("annotationProcessors"), path + ".annotationProcessors",
+                List.of());
+        List<String> kaptProcessors = asStringList(
+                raw.get("kaptProcessors"), path + ".kaptProcessors", List.of());
+        for (String coordinate : annotationProcessors) {
+            checkCoordinate(coordinate, path + ".annotationProcessors");
+        }
+        for (String coordinate : kaptProcessors) {
+            checkCoordinate(coordinate, path + ".kaptProcessors");
+        }
         Optional<AndroidFacet> android = raw.containsKey("android")
                 ? Optional.of(readAndroidFacet(
                         asObject(raw.get("android"), path + ".android"), path + ".android"))
@@ -271,7 +294,8 @@ public final class ModelCodec {
         checkRelativePaths(name, testSources, "testSources");
         checkRelativePaths(name, testResources, "testResources");
         return new ForgeModule(name, type, javaRelease, sources, resources, dependencies,
-                android, language, testSources, testResources, testDependencies);
+                android, language, testSources, testResources, testDependencies,
+                annotationProcessors, kaptProcessors);
     }
 
     /**
@@ -439,6 +463,20 @@ public final class ModelCodec {
                 throw new ModelException(owner + " : chemin " + field
                         + " interdit (doit être relatif au module, sans remontée) : " + path);
             }
+        }
+    }
+
+    /**
+     * Valide la forme d'une coordonnée Maven de processeur d'annotations
+     * ({@code g:a:v} — exactement deux deux-points, aucune partie vide) : le refus
+     * au plus près du champ fautif vaut mieux qu'un échec tardif du résolveur.
+     */
+    private static void checkCoordinate(String coordinate, String field) {
+        String[] parts = coordinate == null ? new String[0] : coordinate.split(":");
+        if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank()
+                || parts[2].isBlank()) {
+            throw new ModelException(field + " : coordonnée Maven invalide « "
+                    + coordinate + " » (attendu : groupe:artefact:version)");
         }
     }
 

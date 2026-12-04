@@ -7,20 +7,22 @@
 [INFO] [core:resolveDependencies] aucune dépendance Maven à résoudre
 [LIFECYCLE] > Tâche core:resolveDependencies
 [INFO] > Tâche core:compileJava
+[INFO] [core:compileJava] Compilation Java avec ECJ inconnue : 1 fichier(s), classpath 0 entrée(s)
 [LIFECYCLE] > Tâche core:compileJava
 [INFO] > Tâche app:compileJava
+[INFO] [app:compileJava] Compilation Java avec ECJ inconnue : 1 fichier(s), classpath 1 entrée(s)
 [LIFECYCLE] > Tâche app:compileJava
 [INFO] > Tâche core:compileTestJava
 [INFO] [core:compileTestJava] aucune source de test Java — rien à compiler
 [LIFECYCLE] > Tâche core:compileTestJava
 [INFO] > Tâche core:jar
-[INFO] [core:jar] 2 entrées -> core.jar
+[INFO] [core:jar] 2 entrées (0,8 Ko) -> core.jar
 [LIFECYCLE] > Tâche core:jar
 [INFO] > Tâche app:compileTestJava
 [INFO] [app:compileTestJava] aucune source de test Java — rien à compiler
 [LIFECYCLE] > Tâche app:compileTestJava
 [INFO] > Tâche app:jar
-[INFO] [app:jar] 1 entrées -> app.jar
+[INFO] [app:jar] 1 entrées (0,7 Ko) -> app.jar
 [LIFECYCLE] > Tâche app:jar
 [INFO] > Tâche core:test
 [INFO] [core:test] aucun test — rien à exécuter

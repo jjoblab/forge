@@ -178,6 +178,55 @@ sourceSets.main.resources.srcDir stubsResource
 tasks.named('processResources') { dependsOn 'lambdaStubsJar' }
 
 // ---------------------------------------------------------------------------
+// Passeur d'apt (v0.4.3) : l'exécution des processeurs d'annotations sur le
+// compilateur interne d'ECJ référence l'API java.compiler du JDK
+// (javax.annotation.processing, javax.lang.model, javax.tools) — ABSENTE du
+// runtime Android. L'audit de surface ART (SurfaceArtTest) refuse ces classes
+// dans le code du moteur, à juste titre. Le passeur vit donc dans un
+// JAR-RESSOURCE (/apt-runner.jar, motif du composant compilateur Kotlin) :
+// chargé par réflexion sur la JVM de développement après un précontrôle
+// honnête ; sur l'appareil, le build échoue d'un message qui dit la limite.
+// ---------------------------------------------------------------------------
+
+def aptRunnerSources = files(
+        fileTree('src/aptRunner/java') { include '**/*.java' })
+def aptRunnerClasses = layout.buildDirectory.dir('aptRunner/classes')
+def aptRunnerResource = layout.buildDirectory.dir('aptRunner/resource')
+
+tasks.register('compileAptRunner', JavaExec) {
+    group = 'build'
+    description = "Compile le passeur d'apt (jar-ressource chargé par réflexion)."
+    inputs.files(aptRunnerSources)
+    outputs.dir(aptRunnerClasses)
+    // ECJ compile le passeur (il référence ECJ et les classes du moteur —
+    // CLASSES seules, jamais les ressources : le jar-ressource viendrait
+    // créer une dépendance circulaire) ; l'API java.compiler vient de la
+    // machine hôte.
+    classpath = sourceSets.main.compileClasspath +
+            sourceSets.main.output.classesDirs
+    mainClass = 'org.eclipse.jdt.internal.compiler.batch.Main'
+    args(['-source', '17', '-target', '17', '-nowarn', '-encoding', 'UTF-8',
+          '-d', aptRunnerClasses.get().asFile.absolutePath]
+            + aptRunnerSources.collect { it.absolutePath })
+}
+
+tasks.register('aptRunnerJar', Zip) {
+    group = 'build'
+    description = "Assemble /apt-runner.jar (ressource embarquée du jar du moteur)."
+    dependsOn 'compileAptRunner'
+    archiveFileName = 'apt-runner.jar'
+    destinationDirectory = aptRunnerResource
+    from(aptRunnerClasses)
+    // Jar déterministe : horodatage normalisé (reproductibilité des composants).
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+// La ressource rejoint le jar du moteur.
+sourceSets.main.resources.srcDir aptRunnerResource
+tasks.named('processResources') { dependsOn 'aptRunnerJar' }
+
+// ---------------------------------------------------------------------------
 // Publication (étape 12) : assemblage des composants du moteur et du manifeste.
 // ---------------------------------------------------------------------------
 
