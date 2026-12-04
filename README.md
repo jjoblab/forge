@@ -1,0 +1,37 @@
+# Branche `maven` — le dépôt Maven de la face hôte de Forge
+
+Cette branche n'est **pas du code source** : c'est un dépôt Maven servi en
+lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
+(JoIDE) construisent **sans cloner ni publier Forge localement** au préalable.
+
+- Artefacts servis : `jo.forge:{api,json,client,setup}` — la face hôte du
+  moteur (contrat, supervision VM, installateur signé), purs JVM Java 17.
+- Mise à jour : à chaque version, reconstruire et pousser (voir ci-dessous),
+  ou passer par JitPack (`jitpack.yml` à la racine de `main`).
+- Le moteur lui-même (APK signé + composants d'outils) reste distribué par les
+  [releases GitHub](https://github.com/jjoblab/forge/releases) — il ne vit pas
+  dans les dépendances Maven.
+
+## Consommer depuis Gradle
+
+```kotlin
+repositories {
+    maven(url = "https://raw.githubusercontent.com/jjoblab/forge/maven/") {
+        content { includeGroup("jo.forge") }
+    }
+}
+dependencies {
+    implementation("jo.forge:api:0.4.5")
+    implementation("jo.forge:client:0.4.5")
+    implementation("jo.forge:setup:0.4.5")   // tire json transitivement
+}
+```
+
+## Régénérer cette branche
+
+```bash
+./gradlew :api:publishToMavenLocal :json:publishToMavenLocal \
+          :client:publishToMavenLocal :setup:publishToMavenLocal \
+          -Pforge.jvmOnly=true
+# puis copier ~/.m2/repository/jo/forge/ dans la branche maven et pousser
+```
