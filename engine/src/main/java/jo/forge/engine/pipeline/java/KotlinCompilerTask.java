@@ -28,6 +28,12 @@ import java.util.stream.Stream;
  * les classes Kotlin. La sortie rejoint le MÊME répertoire de classes que la
  * compilation Java : le jar et les modules aval n'y voient qu'un seul module.</p>
  *
+ * <p>Depuis v0.4.4, les sources GÉNÉRÉES par KSP ({@code kspKotlin}) vivent dans
+ * la même compilation jointe : les {@code .kt} générés compilent comme des
+ * sources du module, les {@code .java} générés rejoignent la résolution jointe
+ * (et la compilation Java aval) — un {@code AppDatabase_Impl.kt} de Room est une
+ * source du module à part entière.</p>
+ *
  * <p>Entrées de l'oracle d'up-to-date : répertoires sources du module (contenu
  * haché — {@code .kt} ET {@code .java}, la compilation jointe dépend des deux),
  * répertoires de classes des dépendances, bibliothèque de plate-forme,
@@ -59,6 +65,7 @@ public final class KotlinCompilerTask implements Task {
     private final List<Path> rootsJavaAdditional;
     private final Path jarCompiler;
     private final Path jarComposedPlugin;
+    private final List<Path> rootsKsp;
 
     /**
      * Crée la tâche.
@@ -90,6 +97,25 @@ public final class KotlinCompilerTask implements Task {
                               List<Path> platform, Path classpathFile,
                               List<Path> rootsJavaAdditional,
                               Path jarCompiler, Path jarComposedPlugin) {
+        this(module, layout, compileDependencies, classpathDirs, platform,
+                classpathFile, rootsJavaAdditional, jarCompiler, jarComposedPlugin,
+                List.of());
+    }
+
+    /**
+     * Constructeur complet (v0.4.4) : ajoute la racine des sources générées KSP.
+     *
+     * @param racinesKsp racines des sources générées KSP (une au plus
+     *                   aujourd'hui — {@code generated/sources/ksp}), vide si
+     *                   le module n'a pas de processeur KSP.
+     * @see #KotlinCompilerTask(ForgeModule, ProjectLayout, List, List, List, Path, List, Path, Path)
+     */
+    public KotlinCompilerTask(ForgeModule module, ProjectLayout layout,
+                              List<String> compileDependencies, List<Path> classpathDirs,
+                              List<Path> platform, Path classpathFile,
+                              List<Path> rootsJavaAdditional,
+                              Path jarCompiler, Path jarComposedPlugin,
+                              List<Path> racinesKsp) {
         this.module = module;
         this.layout = layout;
         this.compileDependencies = List.copyOf(compileDependencies);
@@ -99,6 +125,7 @@ public final class KotlinCompilerTask implements Task {
         this.rootsJavaAdditional = List.copyOf(rootsJavaAdditional);
         this.jarCompiler = jarCompiler;
         this.jarComposedPlugin = jarComposedPlugin;
+        this.rootsKsp = List.copyOf(racinesKsp);
     }
 
     @Override
@@ -118,6 +145,9 @@ public final class KotlinCompilerTask implements Task {
         List<Path> entries = new ArrayList<>(layout.existingSourceDirs(module));
         entries.addAll(classpathDirs);
         entries.addAll(rootsJavaAdditional);
+        // v0.4.4 : les sources générées KSP participent à l'empreinte PAR LEUR
+        // CONTENU — un processeur qui régénère différemment recompile le module.
+        entries.addAll(rootsKsp);
         List<Path> files = new ArrayList<>(List.of(classpathFile));
         files.addAll(platform);
         Map<String, String> properties = new java.util.TreeMap<>(
@@ -209,7 +239,11 @@ public final class KotlinCompilerTask implements Task {
      * des diagnostics et de l'ordre de compilation).
      */
     private List<Path> collectionSources() throws IOException {
-        return collection(KotlinCompiler::isSourceKotlin, layout.existingSourceDirs(module));
+        List<Path> roots = new ArrayList<>(layout.existingSourceDirs(module));
+        // v0.4.4 : les sources KOTLIN générées par KSP compilent comme des
+        // sources du module.
+        roots.addAll(rootsKsp);
+        return collection(KotlinCompiler::isSourceKotlin, roots);
     }
 
     /**
@@ -221,6 +255,10 @@ public final class KotlinCompilerTask implements Task {
     private List<Path> collectionSourcesJava() throws IOException {
         List<Path> roots = new ArrayList<>(layout.existingSourceDirs(module));
         roots.addAll(rootsJavaAdditional);
+        // v0.4.4 : les sources JAVA générées par KSP rejoignent la résolution
+        // jointe (le Kotlin du module peut les référencer) — ECJ les compile
+        // ensuite comme sources du module.
+        roots.addAll(rootsKsp);
         return collection(KotlinCompiler::isSourceJava, roots);
     }
 

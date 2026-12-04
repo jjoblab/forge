@@ -61,6 +61,16 @@ build/
 │   ├── libs/data.jar
 │   └── resolved/…
 │
+├── db/                              ← une android-library KOTLIN avec Room (KSP)
+│   ├── classes/                     ← vos .class + les .class GÉNÉRÉS
+│   │   └── demo/db/AppDatabase_Impl.class…
+│   ├── generated/sources/ksp/       ← sources générées par KSP (v0.4.4)
+│   │   ├── kotlin/demo/db/AppDatabase_Impl.kt, UserDao_Impl.kt…
+│   │   └── java/, resources/        ← (les processeurs Java ou à ressources)
+│   ├── generated/ksp-état/           ← caches + classes du frontal — HORS sources
+│   ├── libs/db.jar
+│   └── resolved/classpath-ksp.json  ← chemin des processeurs KSP (jamais classpath)
+│
 └── app/                             ← l'application Android
     ├── generated/r/                 ← le R.java du module (résolution aapt2)
     ├── classes/                     ← classes du module (R + BuildConfig + vôtres)
@@ -79,7 +89,13 @@ Règles :
 - **Les classes générées rejoignent les vôtres.** Le code d'un processeur
   d'annotations (`annotationProcessor`, v0.4.3) est compilé DANS
   `classes/` — comme javac ; ses SOURCES restent consultables sous
-  `generated/sources/annotations/`.
+  `generated/sources/annotations/`. Pareil pour KSP (`ksp`, v0.4.4) : la
+  tâche `<module>:kspKotlin` précède les compilations et ses sources
+  générées vivent sous `generated/sources/ksp/{kotlin,java,resources}` —
+  la racine collectée par la compilation jointe (les `.kt` générés
+  compilent comme les vôtres, les `.java` générés compilent par ECJ) ; les
+  caches du frontal vivent à part (`generated/ksp-état/`), jamais
+  collectés comme sources.
 - **La résolution est un fichier, pas un secret.** `resolved/*.json` dit
   exactement quels jars (et quels AAR explosés) composent chaque classpath —
   c'est aussi l'entrée d'empreinte : changer une version de dépendance

@@ -169,6 +169,10 @@ public final class ModelCodec {
             if (!module.kaptProcessors().isEmpty()) {
                 m.put("kaptProcessors", module.kaptProcessors());
             }
+            // v0.4.4 : les processeurs KSP s'exécutent (tâche <module>:kspKotlin).
+            if (!module.kspProcessors().isEmpty()) {
+                m.put("kspProcessors", module.kspProcessors());
+            }
             module.android().ifPresent(facet -> {
                 Map<String, Object> a = new java.util.LinkedHashMap<>();
                 a.put("manifest", facet.manifest());
@@ -279,11 +283,17 @@ public final class ModelCodec {
                 List.of());
         List<String> kaptProcessors = asStringList(
                 raw.get("kaptProcessors"), path + ".kaptProcessors", List.of());
+        // v0.4.4 : les processeurs KSP s'exécutent (tâche <module>:kspKotlin).
+        List<String> kspProcessors = asStringList(
+                raw.get("kspProcessors"), path + ".kspProcessors", List.of());
         for (String coordinate : annotationProcessors) {
             checkCoordinate(coordinate, path + ".annotationProcessors");
         }
         for (String coordinate : kaptProcessors) {
             checkCoordinate(coordinate, path + ".kaptProcessors");
+        }
+        for (String coordinate : kspProcessors) {
+            checkCoordinate(coordinate, path + ".kspProcessors");
         }
         Optional<AndroidFacet> android = raw.containsKey("android")
                 ? Optional.of(readAndroidFacet(
@@ -295,7 +305,7 @@ public final class ModelCodec {
         checkRelativePaths(name, testResources, "testResources");
         return new ForgeModule(name, type, javaRelease, sources, resources, dependencies,
                 android, language, testSources, testResources, testDependencies,
-                annotationProcessors, kaptProcessors);
+                annotationProcessors, kaptProcessors, kspProcessors);
     }
 
     /**

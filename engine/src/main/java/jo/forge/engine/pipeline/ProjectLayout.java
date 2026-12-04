@@ -135,6 +135,34 @@ public final class ProjectLayout {
     }
 
     /**
+     * Répertoire des sources GÉNÉRÉES par les processeurs KSP d'un module
+     * (v0.4.4) — la racine collectée par les compilations aval
+     * ({@code compileKotlin} y prend les {@code .kt} et les {@code .java} de
+     * la résolution jointe, {@code compileJava} y prend les {@code .java}).
+     * Sous-répertoires : {@code kotlin/}, {@code java/}, {@code resources/}.
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/build/<module>/generated/sources/ksp}.
+     */
+    public Path generatedKspSourcesDir(String moduleName) {
+        return buildDir(moduleName).resolve("generated").resolve("sources")
+                .resolve("ksp");
+    }
+
+    /**
+     * Répertoire des états KSP d'un module, HORS de la racine des sources
+     * générées (v0.4.4) : les classes générées ({@code classOutputDir} de
+     * KSP) et les caches du frontal — jamais collectés comme sources, jamais
+     * dans l'empreinte des compilations.
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/build/<module>/generated/ksp-état}.
+     */
+    public Path generatedKspStateDir(String moduleName) {
+        return buildDir(moduleName).resolve("generated").resolve("ksp-état");
+    }
+
+    /**
      * Répertoires sources Java existants d'un module (les répertoires déclarés mais
      * absents sont omis : un module peut n'avoir que des ressources).
      *

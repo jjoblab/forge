@@ -1,0 +1,46 @@
+{
+  "modelVersion": 1,
+  "repositories": [
+    "https://repo.maven.apache.org/maven2",
+    "https://dl.google.com/dl/android/maven2"
+  ],
+  "modules": [
+    {
+      "name": "db",
+      "type": "android-library",
+      "language": "kotlin",
+      "dependencies": [
+        { "maven": "androidx.room:room-runtime:2.7.0", "scope": "api" },
+        { "maven": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21" }
+      ],
+      "kspProcessors": [
+        "androidx.room:room-compiler:2.7.0"
+      ],
+      "android": {
+        "manifest": "src/main/AndroidManifest.xml",
+        "res": ["src/main/res"],
+        "assets": ["src/main/assets"],
+        "minSdk": 28,
+        "targetSdk": 34,
+        "namespace": "demo.db"
+      }
+    },
+    {
+      "name": "app",
+      "type": "application",
+      "language": "kotlin",
+      "dependencies": [
+        { "project": "db" },
+        { "maven": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21" }
+      ],
+      "android": {
+        "manifest": "src/main/AndroidManifest.xml",
+        "res": ["src/main/res"],
+        "assets": ["src/main/assets"],
+        "minSdk": 28,
+        "targetSdk": 34,
+        "namespace": "demo.app"
+      }
+    }
+  ]
+}

@@ -93,8 +93,9 @@ class AnnotationProcessorsTest {
     }
 
     /**
-     * kapt et ksp se lisent et se portent au modèle — avec un AVERTISSEMENT
-     * qui dit la vérité : jamais exécutés, le build échouera honnêtement.
+     * kapt et ksp se lisent et se portent au modèle SÉPARÉMENT (v0.4.4) :
+     * kapt reste l'AVERTISSEMENT du mur (jamais exécuté, le build échouera
+     * honnêtement), ksp est lu en INFO — il S'EXÉCUTE à la tâche kspKotlin.
      */
     @Test
     void importReadsKaptAsDocumentedWall() throws IOException {
@@ -120,9 +121,10 @@ class AnnotationProcessorsTest {
                 jo.forge.engine.gradle.GradleModelBuilder.on(tmp);
         ForgeModule app = builder.build().module("app").orElseThrow();
 
-        assertEquals(List.of("com.google.dagger:hilt-android-compiler:2.52",
-                        "androidx.room:room-compiler:2.6.1"),
-                app.kaptProcessors(), "kapt et ksp lus, dans l'ordre du script");
+        assertEquals(List.of("com.google.dagger:hilt-android-compiler:2.52"),
+                app.kaptProcessors(), "kapt lu seul dans kaptProcessors (le mur)");
+        assertEquals(List.of("androidx.room:room-compiler:2.6.1"),
+                app.kspProcessors(), "ksp lu dans kspProcessors (exécuté)");
         assertTrue(app.annotationProcessors().isEmpty(),
                 "jamais confondus avec annotationProcessor");
         assertTrue(builder.report().entries().stream()
@@ -130,7 +132,14 @@ class AnnotationProcessorsTest {
                                 == jo.forge.engine.gradle.ImportReport.Severity.WARN)
                         .anyMatch(entry -> entry.message().contains("kapt")
                                 && entry.message().contains("jamais exécuté")),
-                "l'avertissement du mur est localisé et dit la vérité : "
+                "l'avertissement du mur kapt est localisé et dit la vérité : "
+                        + builder.report().entries());
+        assertTrue(builder.report().entries().stream()
+                        .filter(entry -> entry.severity()
+                                == jo.forge.engine.gradle.ImportReport.Severity.INFO)
+                        .anyMatch(entry -> entry.message().contains("processeur KSP lu")
+                                && entry.message().contains("kspKotlin")),
+                "ksp est annoncé en INFO comme exécuté : "
                         + builder.report().entries());
     }
 

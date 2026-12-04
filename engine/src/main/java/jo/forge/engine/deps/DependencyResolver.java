@@ -127,6 +127,15 @@ public final class DependencyResolver {
                          boolean optional) {
     }
 
+    /**
+     * Dépendance SANS version rencontrée en marche (v0.4.4) : résolue en fin de
+     * marche par adoption de la version du graphe — la cible est une identité
+     * (groupe:artefact), pas une coordonnée : la version n'existe pas encore.
+     */
+    private record Deferred(Coordinate since, Gav target, String carriedMaven,
+                             boolean optional) {
+    }
+
     /** Demande en file d'attente de la marche. */
     private record Request(Coordinate coordinate, int distance, Set<Gav> exclusions,
                            List<String> path) {
@@ -443,11 +452,17 @@ public final class DependencyResolver {
 
         List<ResolvedJar> jarsCompilation = new ArrayList<>();
         for (Coordinate c : compilation) {
-            jarsCompilation.add(downloadArtefact(c));
+            ResolvedJar jar = downloadArtefact(c);
+            if (jar != null) {
+                jarsCompilation.add(jar);
+            }
         }
         List<ResolvedJar> jarsExecution = new ArrayList<>();
         for (Coordinate c : execution) {
-            jarsExecution.add(downloadArtefact(c));
+            ResolvedJar jar = downloadArtefact(c);
+            if (jar != null) {
+                jarsExecution.add(jar);
+            }
         }
         return new Result(jarsCompilation, jarsExecution);
     }
@@ -501,15 +516,29 @@ public final class DependencyResolver {
         // les classes en double.
         Map<Gav, Gav> families = new LinkedHashMap<>();
         Deque<Request> file = new ArrayDeque<>();
+        // Les racines sont des POURVOYEUSES de versions (v0.4.4) — une
+        // dépendance SANS version (les métadonnées de module KMP : Room 2.7
+        // exige kotlin-stdlib sans version, la version « vient d'ailleurs »)
+        // adopte la version déjà choisie pour le même groupe:artefact, la
+        // sémantique Gradle. Elles vivent HORS de « developed » : ce dernier
+        // ne doit porter que les coordonnées DÉVELOPPÉES (le contrôle de
+        // divergence le compare aux versions méditées — une racine passerelle
+        // de relogement y déclencherait une seconde passe forcée qui changerait
+        // sa version au lieu de suivre son relogement).
+        Map<Gav, String> versionsRoots = new LinkedHashMap<>();
         for (RootDependency root : roots) {
             Coordinate c = root.coordinate();
             if (forced != null && forced.containsKey(c.gav())) {
                 c = new Coordinate(c.group(), c.artifact(), forced.get(c.gav()));
             }
             file.add(new Request(c, 0, new HashSet<>(), List.of(c.toString())));
+            versionsRoots.putIfAbsent(c.gav(), c.version());
         }
         int nœuds = 0;
         Set<Coordinate> seen = new HashSet<>();
+        // Arêtes sans version en attente d'adoption (v0.4.4) : résolues en fin
+        // de marche, quand le graphe entier a dit ses versions.
+        List<Deferred> withoutVersion = new ArrayList<>();
         while (!file.isEmpty()) {
             verifyCancellation();
             Request request = file.poll();
@@ -573,9 +602,23 @@ public final class DependencyResolver {
                 // le POM) : la fermeture d'exécution les ignore, la médiation les voit.
                 String version = versionEffective(dependency, forced, target);
                 if (version == null) {
-                    throw new ResolverException("Dépendance sans version et sans entrée"
-                            + " de gestion pour " + target + " (requise par "
-                            + coordinate + ") : ajoutez une version ou une nomenclature");
+                    // v0.4.4 : une dépendance sans version adopte la version
+                    // déjà choisie pour ce groupe:artefact dans le graphe (les
+                    // racines y sont dès le départ). Sinon elle reste DÉFÉRÉE :
+                    // une arête résolue en fin de marche, quand tout le graphe
+                    // a pu dire sa version — le refus reste le message actuel.
+                    version = developed.get(target);
+                    if (version == null) {
+                        version = versionsRoots.get(target);
+                    }
+                    if (version == null) {
+                        withoutVersion.add(new Deferred(coordinate, target,
+                                carried, dependency.optional()));
+                        continue;
+                    }
+                    warnings.accept("dépendance sans version " + target
+                            + " (requise par " + coordinate + ") : version "
+                            + version + " adoptée du graphe");
                 }
                 Coordinate to = new Coordinate(target.group(), target.artifact(), version);
                 edges.add(new Edge(coordinate, to, carried, dependency.optional()));
@@ -593,6 +636,27 @@ public final class DependencyResolver {
                 }
                 file.add(new Request(to, request.distance() + 1, exclusions, path));
             }
+        }
+        // Les arêtes sans version adoptent la version du graphe complet ; une
+        // arête sans version nulle part reste l'échec honnête d'avant : le
+        // message cite la dépendance fautive et son requérant.
+        for (Deferred deferred : withoutVersion) {
+            Gav target = deferred.target();
+            String version = developed.get(target);
+            if (version == null) {
+                version = versionsRoots.get(target);
+            }
+            if (version == null) {
+                throw new ResolverException("Dépendance sans version et sans entrée"
+                        + " de gestion pour " + target + " (requise par "
+                        + deferred.since() + ") : ajoutez une version ou une nomenclature");
+            }
+            warnings.accept("dépendance sans version " + target
+                    + " (requise par " + deferred.since() + ") : version "
+                    + version + " adoptée du graphe");
+            edges.add(new Edge(deferred.since(), new Coordinate(
+                    target.group(), target.artifact(), version),
+                    deferred.carriedMaven(), deferred.optional()));
         }
         return new Walk(developed, finales, families);
     }
@@ -685,6 +749,15 @@ public final class DependencyResolver {
                                 constraint.name()), versionExact(constraint.version()));
                     }
                 }
+                // v0.4.4 : une dépendance de variante SANS version (les
+                // métadonnées multiplateformes — Room 2.7 exige kotlin-stdlib
+                // sans version — y mettent la version « ailleurs » : une
+                // plateforme, une contrainte, la racine du graphe) prend la
+                // version du POM : le pont que l'éditeur publie pour les
+                // consommateurs Maven la porte toujours. Le repli est par
+                // DÉPENDANCE, jamais global : une seule absence ne doit pas
+                // faire perdre la variante entière (le POM n'est qu'un repli).
+                dependencies = versionsOfPom(coordinate, dependencies);
                 String file = firstFile(variant);
                 String packaging = file != null && file.endsWith(".aar")
                         ? "aar" : "jar";
@@ -695,6 +768,50 @@ public final class DependencyResolver {
         PomEffective pom = pomEffective(coordinate, new HashSet<>(), 0);
         return new Descriptor(coordinate, packagingEffective(pom.packaging()),
                 pom.dependencies(), Map.of(), pom.relocation(), null);
+    }
+
+    /**
+     * Les dépendances de variante sans version, portées par la version du POM
+     * (v0.4.4) : une par une — le POM est un REPLI, une dépendance absente du
+     * POM reste sans version (la marche l'adoptera du graphe ou la refusera).
+     */
+    private List<RawPom.PomDep> versionsOfPom(Coordinate coordinate,
+                                                List<RawPom.PomDep> dependencies) {
+        boolean without = false;
+        for (RawPom.PomDep dependency : dependencies) {
+            if (dependency.version() == null) {
+                without = true;
+                break;
+            }
+        }
+        if (!without) {
+            return dependencies;
+        }
+        Map<Gav, String> versionsPom = new LinkedHashMap<>();
+        for (RawPom.PomDep dep
+                : pomEffective(coordinate, new HashSet<>(), 0).dependencies()) {
+            versionsPom.putIfAbsent(dep.gav(), dep.version());
+        }
+        List<RawPom.PomDep> with = new ArrayList<>(dependencies.size());
+        for (RawPom.PomDep dependency : dependencies) {
+            if (dependency.version() != null) {
+                with.add(dependency);
+                continue;
+            }
+            String versionPom = versionsPom.get(dependency.gav());
+            if (versionPom == null) {
+                with.add(dependency);
+                continue;
+            }
+            warnings.accept(coordinate + " : dépendance sans version "
+                    + dependency.gav() + " — version " + versionPom
+                    + " du POM");
+            with.add(new RawPom.PomDep(dependency.gav().group(),
+                    dependency.gav().artifact(), versionPom,
+                    dependency.scope(), dependency.optional(),
+                    dependency.exclusions()));
+        }
+        return with;
     }
 
     /**
@@ -760,6 +877,7 @@ public final class DependencyResolver {
         if (offline || cache.markedIntrouvableRecently(coordinate, "module")) {
             return null;
         }
+        int misses = 0;
         for (String repository : repositories) {
             String url = repository + pathResource(coordinate, ".module");
             try {
@@ -767,12 +885,20 @@ public final class DependencyResolver {
                         url + ".sha1");
                 return readModule(cache.pathModule(coordinate));
             } catch (HttpTransport.Introuvable introuvable) {
-                cache.markIntrouvable(coordinate, "module");
+                misses++;
             } catch (HttpTransport.Cancelled cancelled) {
                 throw cancelled(cancelled);
             } catch (IOException e) {
                 warnings.accept(url + " : " + e.getMessage());
             }
+        }
+        if (misses == repositories.size()) {
+            // Absence PARTOUT (le fichier .module est légitimement absent de
+            // la plupart des artefacts Maven — le repli POM est le chemin
+            // normal) : seul ce cas marqué, jamais un 404 isolé d'un dépôt
+            // pendant qu'un autre fil télécharge le fichier (course des
+            // résolutions parallèles d'un même projet, correctif v0.4.4).
+            cache.markIntrouvable(coordinate, "module");
         }
         return null;
     }
@@ -989,6 +1115,14 @@ public final class DependencyResolver {
             descriptor = descriptorEffective(coordinate);
         }
         String packaging = descriptor.packaging();
+        // v0.4.4 : empaquetage « pom » — le porte-métadonnées KMP (kotlin-stdlib-
+        // common, exigé par les variante -android des bibliothèques multiplate-
+        // formes, Room 2.7 compris). Gradle le consomme comme un porteur de
+        // DÉPENDANCES sans artefact : la marche a déjà lu sa descente, AUCUNE
+        // classe ne rejoint un classpath. Renvoyer null — l'appelant l'écarte.
+        if ("pom".equals(packaging)) {
+            return null;
+        }
         if (!"jar".equals(packaging) && !"aar".equals(packaging)) {
             throw new ResolverException(coordinate + " : empaquetage « " + packaging
                     + " » non supporté (jar ou aar seulement)");
@@ -1019,7 +1153,10 @@ public final class DependencyResolver {
                             cache.pathArtefact(coordinate, extension), url + ".sha1");
                     return completeArtefact(coordinate, packaging);
                 } catch (HttpTransport.Introuvable introuvable) {
-                    cache.markIntrouvable(coordinate, packaging);
+                    // Correctif v0.4.4 (courses parallèles) : le marqueur
+                    // négatif se pose à la FIN, sur l'absence PARTOUT — jamais
+                    // au premier 404 d'un dépôt pendant qu'un autre fil
+                    // télécharge le même fichier du dépôt suivant.
                     errors.append(introuvable.getMessage()).append(" ; ");
                 } catch (HttpTransport.Cancelled cancelled) {
                     throw cancelled(cancelled);
@@ -1029,6 +1166,7 @@ public final class DependencyResolver {
                 }
             }
             if (trial == names.size() - 1) {
+                cache.markIntrouvable(coordinate, packaging);
                 throw new ResolverException("Artefact " + packaging + " introuvable pour "
                         + coordinate + " — dépôts essayés : " + errors);
             }
@@ -1195,6 +1333,13 @@ public final class DependencyResolver {
         }
         StringBuilder errors = new StringBuilder();
         boolean downloadedButInvalid = false;
+        // Correctif v0.4.4 (course des résolutions parallèles) : le marqueur
+        // négatif se pose seulement quand TOUTES les dépôts ont manqué le
+        // fichier — un marqueur posé au PREMIER 404 (Central manque presque
+        // tout l'androidx) empoisonnait une résolution SŒUR en cours : elle
+        // échouait « récemment introuvable » alors que l'autre fil était en
+        // train de le télécharger du dépôt suivant.
+        int misses = 0;
         for (String repository : repositories) {
             String url = repository + pathResource(coordinate, ".pom");
             try {
@@ -1202,7 +1347,7 @@ public final class DependencyResolver {
                         url + ".sha1");
                 return PomParser.parse(cache.pathPom(coordinate), coordinate);
             } catch (HttpTransport.Introuvable introuvable) {
-                cache.markIntrouvable(coordinate, "pom");
+                misses++;
                 errors.append(introuvable.getMessage()).append(" ; ");
             } catch (HttpTransport.Cancelled cancelled) {
                 throw cancelled(cancelled);
@@ -1221,6 +1366,10 @@ public final class DependencyResolver {
             } catch (IOException e) {
                 errors.append(url).append(" : ").append(e.getMessage()).append(" ; ");
             }
+        }
+        if (misses == repositories.size()) {
+            // Absence PARTOUT : c'est elle que le cache négatif mémorise.
+            cache.markIntrouvable(coordinate, "pom");
         }
         throw new ResolverException((downloadedButInvalid
                 ? "POM invalide pour " + coordinate

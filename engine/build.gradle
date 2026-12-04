@@ -99,6 +99,16 @@ dependencies {
     // Le plugin Compose au classpath des TESTS : la sonde de compileKotlin le
     // localise là (jarDeLaClasse), et le test dédié l'applique pour de vrai.
     testImplementation 'org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.0.21'
+    // Le frontal KSP2 au classpath des TESTS (v0.4.4) : KspRunnerTest l'invoque
+    // par la réflexion de production, le test d'exemple kotlin-ksp exécute le
+    // VRAI processeur Room (la CI a le réseau). Version = la ligne Kotlin
+    // 2.0.21 du compilateur embarqué (l'API d'analyse du frontal est
+    // RELOCALISÉE sous ksp/ — aucune collision). Le composant APPAREIL (jar
+    // dexé) est le suivi documenté : la tâche échoue d'un message honnête
+    // tant qu'il n'est pas distribué (docs/limites-et-suite.md).
+    testImplementation 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.0.21-1.0.28'
+    testImplementation 'com.google.devtools.ksp:symbol-processing-api:2.0.21-1.0.28'
+    testImplementation 'com.google.devtools.ksp:symbol-processing-common-deps:2.0.21-1.0.28'
 
     // aapt2 : sur appareil, le binaire vient du composant installé (par ABI).
     // Depuis v0.2.8, FORGE_AAPT2 pointe le prébuilt Android de ReVanced/aapt2

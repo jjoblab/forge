@@ -1076,3 +1076,75 @@ honnêtement. Le moteur de référence exécute trois familles : `annotationProc
   documente), quand le moteur de référence s'en passe. La parité complète
   exigerait un mode paresseux qu'ECJ n'offre pas ; l'explicitation est la
   sortie honnête.
+
+---
+
+### D-28 — KSP s'exécute : le frontal autonome KSP2, chargé par réflexion (v0.4.4)
+
+Le mur de la v0.4.3 tombait par ce qu'il disait attendre : la génération de
+code KOTLIN (« kapt/KSP non livrés »). La v0.4.4 l'exécute — par la même
+architecture que le moteur de référence (registre REF-167 et suivants) ;
+le sondage v0.4.4 l'a rejouée : Room 2.7.0 réel, sortie OK,
+`AppDatabase_Impl.kt` généré.
+
+- **KSP2 autonome, pas kapt — jamais kapt.** kapt exige le frontal javac et
+  sa génération de talons : invivable sous un moteur qui compile par ECJ et
+  kotlinc embarqués (la référence a tranché pareil). KSP2, lui, expose une
+  entrée autonome de BIBLIOTHÈQUE —
+  `KotlinSymbolProcessing(KSPConfig, fournisseurs, journal).execute()` — qui
+  analyse Kotlin et Java par sa propre copie RELOCALISÉE de l'API d'analyse
+  (préfixe `ksp/` : aucune collision avec le compilateur embarqué, chargé
+  dans un chargeur ISOLÉ). Le modèle sépare désormais `kaptProcessors` (le
+  mur, message qui dit le remède : `ksp(...)`) de `kspProcessors` (exécutés).
+- **La tâche `<module>:kspKotlin`, avant les compilations.** L'ordre du
+  moteur de référence : la génération AVANT la compilation, les sources
+  générées sont des sources du module à part entière —
+  `build/<module>/generated/sources/ksp/{kotlin,java,resources}` que
+  `compileKotlin` (compilation jointe : `.kt` générés compilés, `.java`
+  générés parsés) et `compileJava` (ECJ compile les `.java` générés)
+  collectent ; classes et caches du frontal HORS de la racine
+  (`generated/ksp-état/`), jamais collectés, jamais dans l'empreinte.
+  `android.jar` rejoint le classpath d'ANALYSE : c'est lui qui dit la
+  plateforme cible aux processeurs (Room y admet les DAO non suspendus — sur
+  une plateforme JVM seule, il les exige : la sémantique KMP réelle, mesurée
+  au sondage).
+- **Le chargeur isolé et la réflexion — zéro dépendance de compilation.** Le
+  moteur ne connaît AUCUNE classe KSP : le frontal (~61 Mo,
+  `symbol-processing-aa-embeddable` 2.0.21-1.0.28, la ligne du compilateur
+  embarqué), l'API fine et la configuration sont localisés sur le classpath
+  du moteur (la sonde de classe du plugin Compose), puis chargés AVEC les
+  jars de processeurs du module dans un chargeur enfant. Trois leçons de
+  l'architecture observée, toutes implémentées : la découverte
+  `META-INF/services` lit les jars ORIGINAUX (jamais `ServiceLoader` : le
+  dexage des ressources perd les descripteurs), le journal COMPTE les
+  erreurs (KSP2 peut rendre OK d'un passage qu'un processeur a avorté — une
+  erreur comptée échoue la tâche), la locale FORMAT est épinglée sur
+  `Locale.ROOT` le temps du passage (KotlinPoet formule les littéraux avec
+  la locale par défaut — une locale à chiffres non latins produit du code
+  que kotlinc refuse).
+- **Le chemin de processeurs n'est pas un classpath.** Les `ksp 'g:a:v'` se
+  résolvent par Maven dans `build/<module>/resolved/classpath-ksp.json`, la
+  tâche les consomme seule — le module ne voit jamais ses processeurs.
+- **L'appareil reste un mur honnête.** Le frontal n'est pas encore distribué
+  en composant dexé : la tâche échoue du PREMIER message qui dit la limite
+  (même précontrôle que l'apt v0.4.3), jamais d'un `NoClassDefFoundError`
+  nu. Le suivi est consigné (limites-et-suite.md) : composant dexé, puis le
+  « thin KSP » sur l'API d'analyse déjà embarquée.
+- **Hilt suit, pas encore.** Son processeur KSP tournerait (il est un
+  processeur comme un autre), mais son insertion exige en plus la
+  réécriture POST-COMPILATION des classes `@AndroidEntryPoint` (l'option
+  `disableAndroidSuperclassValidation` est une PROMESSE que quelqu'un
+  réécrit la superclasse — la poser sans la réécrire échange un échec de
+  build contre une application qui n'injecte jamais rien, silencieusement).
+  La tâche-copie de transformation est spécifiée, pas livrée : le mur reste
+  dit, honnêtement.
+- **L'épreuve a encore corrigé le moteur au passage** : (1) les dépendances
+  de variante SANS version (métadonnées KMP : Room 2.7 exige kotlin-stdlib
+  sans version) adoptent la version du POM quand il la porte, sinon celle
+  du graphe — la sémantique Gradle, en deux replis bornés ; (2) un
+  empaquetage « pom » est un PORTE-MÉTADONNÉES (kotlin-stdlib-common) : sa
+  descente est lue, AUCUNE classe ne rejoint un classpath ; (3) le cache
+  négatif se marque à l'absence PARTOUT — un marqueur posé au premier 404
+  (Central manque presque tout l'androidx) empoisonnait une résolution
+  sœur PARALLÈLE en train de télécharger le même fichier du dépôt suivant
+  (course mesurée sur l'exemple).

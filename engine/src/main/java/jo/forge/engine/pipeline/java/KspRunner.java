@@ -1,0 +1,508 @@
+package jo.forge.engine.pipeline.java;
+
+import jo.forge.api.BuildEvent;
+import jo.forge.api.BuildEvent;
+import jo.forge.engine.diag.Diagnostic;
+import jo.forge.engine.diag.DiagnosticSink;
+import jo.forge.engine.text.Texts;
+
+import java.io.IOException;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipFile;
+
+/**
+ * Passeur KSP2 : le frontal autonome de Kotlin Symbol Processing, chargé par
+ * RÉFLEXION dans un chargeur ISOLÉ — le motif du composant compilateur Kotlin
+ * (D-24). C'est le mur de la v0.4.3 qui tombe : les processeurs Kotlin
+ * ({@code ksp 'g:a:v'}) S'EXÉCUTENT, avant les compilations, et leurs sources
+ * générées rejoignent la compilation jointe du module.
+ *
+ * <p><b>Pourquoi le frontal AUTONOME et pas kapt</b> (décision D-28, l'architecture
+ * du moteur de référence — REF-167 et suivants) : kapt exige le frontal javac et
+ * sa génération de stubs — invivable
+ * sous un moteur qui compile par ECJ et kotlinc embarqués, et lent partout
+ * ailleurs. KSP2, lui, expose une entrée autonome de BIBLIOTHÈQUE —
+ * {@code KotlinSymbolProcessing(KSPConfig, providers, logger).execute()} — qui
+ * analyse Kotlin et Java par sa propre copie RELOCALISÉE de l'API d'analyse
+ * (préfixe {@code ksp/} : aucune collision avec le compilateur embarqué du
+ * moteur). Une seule mécanique, tout l'écosystème moderne : Room, Moshi,
+ * kotlin-inject…</p>
+ *
+ * <p><b>Le chargeur isolé</b> : le passeur ne connaît AUCUNE classe KSP à la
+ * compilation — ni l'API fine ({@code symbol-processing-api}),
+ * {@code KSPConfig} ({@code symbol-processing-common-deps}), ni le frontal
+ * ({@code symbol-processing-aa-embeddable}, ~61 Mo) ne sont des dépendances du
+ * moteur. Les trois jars sont localisés sur le classpath du moteur
+ * ({@link KotlinCompiler#jarOfClazz} — même sonde que le plugin Compilateur
+ * Compose), le chargeur enfant les porte AVEC les jars de processeurs du
+ * module, et tout passe par la réflexion : la découverte des fournisseurs,
+ * la construction du {@code KSPJvmConfig}, le journal proxyfié, l'appel
+ * d'{@code execute()}. Sur l'appareil, où le composant n'est pas encore
+ * distribué, la tâche échoue du PREMIER message honnête (jamais d'un
+ * {@code NoClassDefFoundError} nu) — voir {@link #jarsRunner()}.</p>
+ *
+ * <p><b>Trois leçons mesurées</b> (sondage v0.4.4 sur Room 2.7.0 + KSP
+ * 2.0.21-1.0.28, confirmées par l'architecture observée) :
+ * <ul>
+ *   <li>la découverte des fournisseurs lit {@code META-INF/services} des jars
+ *       ORIGINAUX (jamais {@code ServiceLoader} : le dexage des ressources
+ *       d8 abandonne les descripteurs — la lecture directe y survivra) ;</li>
+ *   <li>le {@code KSPLogger} COMPTE les erreurs : KSP2 peut rendre un code de
+ *       sortie OK alors qu'un processeur a journalisé une erreur (et donc
+ *       avorté sa génération) — une erreur comptée échoue la tâche même si
+ *       le code dit OK ;</li>
+ *   <li>la locale FORMAT est épinglée sur {@code Locale.ROOT} le temps du
+ *       passage : KotlinPoet formate les littéraux numériques avec la locale
+ *       par défaut — une locale à chiffres non latins produit du code que
+ *       kotlinc refuse ligne par ligne.</li>
+ * </ul></p>
+ *
+ * <p><b>La sortie</b> : les sources générées vivent sous
+ * {@code build/<module>/generated/sources/ksp/{kotlin,java,resources}} — la
+ * racine des sources du module s'agrandit, les compilations aval la
+ * collectent. Le répertoire des classes générées et les caches vivent HORS
+ * de cette racine ({@code generated/ksp-état/}) : jamais collectés comme
+ * sources, jamais dans l'empreinte des compilations.</p>
+ */
+final class KspRunner {
+
+    private KspRunner() {
+    }
+
+    /** L'outil émetteur des diagnostics des processeurs. */
+    static final String TOOL = "ksp";
+
+    /** La version du language analysée par le frontal (celle du compilateur embarqué). */
+    private static final String LANGUAGE_VERSION = "2.0";
+
+    /** La classe d'entrée du frontal autonome (jamais référencée en dur). */
+    private static final String CLAZZ_RUNNER =
+            "com.google.devtools.ksp.impl.KotlinSymbolProcessing";
+
+    /** La classe fine du SPI, portée par symbol-processing-api. */
+    private static final String CLAZZ_PROVIDER =
+            "com.google.devtools.ksp.processing.SymbolProcessorProvider";
+
+    /** La classe de configuration, portée par symbol-processing-common-deps. */
+    private static final String CLAZZ_CONFIG =
+            "com.google.devtools.ksp.processing.KSPConfig";
+
+    /** Le plafond de lignes de pile rendues à un écrasement du frontal. */
+    private static final int MAX_LINES_CRASH = 40;
+
+    /** Le résultat d'un passage KSP. */
+    record Result(boolean success, int errors, int warnings,
+                  int generatedKotlin, int generatedJava, int generatedResources,
+                  List<String> consoleLines) {
+
+        /** Le nombre total de fichiers générés (Kotlin, Java, ressources). */
+        int generatedTotal() {
+            return generatedKotlin + generatedJava + generatedResources;
+        }
+    }
+
+    /**
+     * Exécute KSP2 sur les sources d'un module.
+     *
+     * @param module        nom du module (le {@code moduleName} de KSP, les messages).
+     * @param texts         le catalogue de messages de la langue du build.
+     * @param sourcesKotlin fichiers {@code .kt} du module.
+     * @param sourcesJava   fichiers {@code .java} du module.
+     * @param sourcesRoots  répertoires sources RACINES du module (KSP analyse des
+     *                      RACINES, pas des listes de fichiers — inférence de
+     *                      paquet et parcours de répertoires).
+     * @param libraries     le classpath d'analyse (classes des frères + jars
+     *                      Maven résolus + bibliothèque de plate-forme :
+     *                      {@code android.jar} d'un module Android change la
+     *                      plateforme cible perçue par les processeurs — mesuré
+     *                      sur Room, les DAO non suspendus n'y passent QUE
+     *                      sur une plateforme Android).
+     * @param jarsProcessors jars du chemin de processeurs (résolus par Maven).
+     * @param outputDir     la racine des sources générées
+     *                      ({@code generated/sources/ksp}).
+     * @param stateDir      répertoire des états hors sources (classes générées,
+     *                      caches).
+     * @param sink          puits des diagnostics structurés.
+     * @param projectDir    répertoire du projet (base des chemins relatifs de KSP).
+     * @return le résultat du passage.
+     * @throws IOException si la préparation des répertoires échoue.
+     * @throws IllegalStateException si le frontal est absent (mur honnête),
+     *                               si aucun fournisseur n'est découvert, ou si
+     *                               le passage échoue.
+     */
+    static Result run(String module, Texts texts,
+                       List<Path> sourcesKotlin, List<Path> sourcesJava,
+                       List<Path> sourcesRoots, List<Path> libraries,
+                       List<Path> jarsProcessors, Path outputDir, Path stateDir,
+                       DiagnosticSink sink, Path projectDir) throws IOException {
+        List<Path> jarsRunner = jarsRunner();
+        if (jarsRunner.isEmpty()) {
+            // Le mur honnête : sans frontal sur le classpath du moteur (l'appareil,
+            // où le composant ksp n'est pas encore distribué), la génération ne
+            // peut pas avoir lieu — le message dit la limite, pas un
+            // NoClassDefFoundError nu trois tâches plus tard.
+            throw new IllegalStateException(texts.kspRunnerMissing(module));
+        }
+        if (sourcesKotlin.isEmpty() && sourcesJava.isEmpty()) {
+            return new Result(true, 0, 0, 0, 0, 0, List.of());
+        }
+
+        Path kotlinOut = outputDir.resolve("kotlin");
+        Path javaOut = outputDir.resolve("java");
+        Path resourcesOut = outputDir.resolve("resources");
+        effacer(outputDir);
+        effacer(stateDir);
+        Files.createDirectories(kotlinOut);
+        Files.createDirectories(javaOut);
+        Files.createDirectories(resourcesOut);
+        Files.createDirectories(stateDir);
+
+        List<URL> urls = new ArrayList<>();
+        for (Path jar : jarsRunner) {
+            urls.add(jar.toUri().toURL());
+        }
+        for (Path jar : jarsProcessors) {
+            if (Files.isRegularFile(jar)) {
+                urls.add(jar.toUri().toURL());
+            }
+        }
+        // Le parent porte la stdlib et les classes du moteur ; le frontal porte
+        // sa propre API d'analyse RELOCALISÉE (ksp/…) : aucune collision
+        // parent/enfant, les types du SPI (KSPConfig, fournisseurs, journal)
+        // vivent TOUS côté enfant — la réflexion n'exige aucune identité de
+        // types à travers la frontière.
+        try (URLClassLoader chargeur = new URLClassLoader(urls.toArray(new URL[0]),
+                KspRunner.class.getClassLoader())) {
+
+            List<String> console = new ArrayList<>();
+            List<Object> providers = fournisseurs(module, jarsProcessors,
+                    chargeur, console, texts);
+            if (providers.isEmpty()) {
+                throw new IllegalStateException(texts.kspNoProviders(module,
+                        (int) jarsProcessors.stream().filter(Files::isRegularFile).count()));
+            }
+
+            Object config = configuration(module, sourcesRoots, libraries,
+                    outputDir, stateDir, projectDir, chargeur);
+            Compteur compteur = new Compteur(console, sink);
+            Object logger = Proxy.newProxyInstance(chargeur,
+                    new Class<?>[]{chargeur.loadClass(
+                            "com.google.devtools.ksp.processing.KSPLogger")},
+                    compteur);
+
+            // L'invocation du frontal — sous l'épinglage de locale FORMAT : les
+            // générateurs formulent des littéraux avec la locale par défaut, une
+            // locale à chiffres non latins produit du code incompilable.
+            Locale saved = Locale.getDefault(Locale.Category.FORMAT);
+            Locale.setDefault(Locale.Category.FORMAT, Locale.ROOT);
+            Object exit;
+            try {
+                Class<?> classeRunner = chargeur.loadClass(CLAZZ_RUNNER);
+                Object runner = classeRunner.getConstructors()[0]
+                        .newInstance(config, providers, logger);
+                exit = classeRunner.getMethod("execute").invoke(runner);
+            } finally {
+                Locale.setDefault(Locale.Category.FORMAT, saved);
+            }
+
+            boolean exitOk = exit instanceof Enum<?> code
+                    && "OK".equals(code.name());
+            int generatedKotlin = count(kotlinOut);
+            int generatedJava = count(javaOut);
+            int generatedResources = count(resourcesOut);
+            boolean success = exitOk && compteur.errors == 0;
+            if (!exitOk) {
+                console.add("ksp: exit=" + (exit == null ? "null"
+                        : ((Enum<?>) exit).name()));
+            }
+            return new Result(success, compteur.errors, compteur.warnings,
+                    generatedKotlin, generatedJava, generatedResources,
+                    List.copyOf(console));
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            // L'écrasement DU frontal traverse : la cause réelle (dépouillée de
+            // son habillage réflexif, dont le message est nul), la pile
+            // complète rendue UNE LIGNE PAR ENTRÉE — la console du moteur n'aﬃche
+            // que la première ligne d'une entrée multi-lignes.
+            Throwable cause = causeOf(failure);
+            List<String> lines = lignesOf(failure);
+            for (String line : lines) {
+                sink.report(Diagnostic.error(TOOL, line));
+            }
+            throw new IllegalStateException(texts.kspCrashed(module,
+                    cause.getMessage() == null || cause.getMessage().isBlank()
+                            ? "(" + cause.getClass().getName() + ")"
+                            : cause.getMessage()),
+                    cause);
+        } catch (IllegalStateException | IOException failure) {
+            throw failure;
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(texts.kspCrashed(module,
+                    failure.getMessage()), failure);
+        }
+    }
+
+    /**
+     * Les jars du frontal sur le classpath du moteur : l'embarquable de
+     * l'API d'analyse (le frontal), l'API fine, la configuration — trois
+     * sondes {@link KotlinCompiler#jarOfClazz}, le même mécanisme que le
+     * plugin Compilateur Compose. Sur la JVM de développement et dans les
+     * tests ils viennent du classpath ; sur l'appareil, le composant
+     * {@code ksp} (à venir) les portera — son absence rend la liste vide et
+     * la tâche échoue du message honnête.
+     *
+     * @return les jars (runner, API, configuration), vide si le frontal est
+     *         absent du classpath.
+     * @throws IOException jamais (la sonde avale ses propres échecs).
+     */
+    public static List<Path> jarsRunner() {
+        List<Path> jars = new ArrayList<>();
+        for (String classe : List.of(CLAZZ_RUNNER, CLAZZ_PROVIDER, CLAZZ_CONFIG)) {
+            Path jar = KotlinCompiler.jarOfClazz(classe);
+            if (jar != null && !jars.contains(jar)) {
+                jars.add(jar);
+            }
+        }
+        return jars.size() == 3 ? jars : List.of();
+    }
+
+    /**
+     * Découverte des fournisseurs : {@code META-INF/services} lu sur les jars
+     * ORIGINAUX de processeurs — jamais {@code ServiceLoader} sur le chargeur
+     * (les descripteurs de services ne survivent pas au dexage des
+     * ressources : la lecture directe des jars est le chemin qui marchera
+     * partout). Chaque classe est ensuite chargée et instanciée dans le
+     * chargeur isolé.
+     */
+    private static List<Object> fournisseurs(String module, List<Path> jarsProcessors,
+                                              URLClassLoader chargeur,
+                                              List<String> console, Texts texts) {
+        String service = "META-INF/services/" + CLAZZ_PROVIDER;
+        Set<String> names = new LinkedHashSet<>();
+        for (Path jar : jarsProcessors) {
+            if (!Files.isRegularFile(jar)) {
+                continue;
+            }
+            try (ZipFile zip = new ZipFile(jar.toFile())) {
+                var entry = zip.getEntry(service);
+                if (entry == null) {
+                    continue;
+                }
+                try (var in = zip.getInputStream(entry)) {
+                    for (String line : new String(in.readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+                        String name = line.split("#", 2)[0].trim();
+                        if (!name.isEmpty()) {
+                            names.add(name);
+                        }
+                    }
+                }
+            } catch (IOException unreadable) {
+                console.add("ksp: jar de processeur illisible : " + jar);
+            }
+        }
+        List<Object> providers = new ArrayList<>();
+        for (String name : names) {
+            try {
+                providers.add(chargeur.loadClass(name)
+                        .getDeclaredConstructor().newInstance());
+            } catch (ReflectiveOperationException failure) {
+                console.add(texts.kspProviderFailed(name,
+                        causeOf(failure).getClass().getSimpleName()));
+            }
+        }
+        return providers;
+    }
+
+    /**
+     * Construit le {@code KSPJvmConfig} par réflexion — les répertoires
+     * racines du module, le classpath d'analyse (le {@code android.jar} d'un
+     * module Android compris : la plateforme perçue par les processeurs en
+     * DÉPEND), les sorties Kotlin/Java/ressources sous la racine des sources
+     * générées, les classes et caches HORS de cette racine.
+     */
+    private static Object configuration(String module, List<Path> sourcesRoots,
+                                          List<Path> libraries, Path outputDir,
+                                          Path stateDir, Path projectDir,
+                                          URLClassLoader chargeur)
+            throws ReflectiveOperationException {
+        Class<?> builderClass = chargeur.loadClass(
+                "com.google.devtools.ksp.processing.KSPJvmConfig$Builder");
+        Object builder = builderClass.getDeclaredConstructor().newInstance();
+        poser(builder, "setModuleName", module.replace(':', '_'));
+        List<java.io.File> roots = new ArrayList<>();
+        for (Path root : sourcesRoots) {
+            roots.add(root.toFile());
+        }
+        List<java.io.File> filesLibraries = new ArrayList<>();
+        for (Path library : libraries) {
+            if (Files.exists(library)) {
+                filesLibraries.add(library.toFile());
+            }
+        }
+        poser(builder, "setSourceRoots", roots);
+        poser(builder, "setJavaSourceRoots", roots);
+        poser(builder, "setLibraries", filesLibraries);
+        poser(builder, "setProjectBaseDir", projectDir.toFile());
+        poser(builder, "setOutputBaseDir", outputDir.toFile());
+        poser(builder, "setCachesDir", stateDir.resolve("caches").toFile());
+        poser(builder, "setKotlinOutputDir", outputDir.resolve("kotlin").toFile());
+        poser(builder, "setJavaOutputDir", outputDir.resolve("java").toFile());
+        poser(builder, "setClassOutputDir", stateDir.resolve("classes").toFile());
+        poser(builder, "setResourceOutputDir",
+                outputDir.resolve("resources").toFile());
+        poser(builder, "setLanguageVersion", LANGUAGE_VERSION);
+        poser(builder, "setApiVersion", LANGUAGE_VERSION);
+        poser(builder, "setJvmTarget", "17");
+        poser(builder, "setJdkHome", Path.of(System.getProperty("java.home")).toFile());
+        poser(builder, "setProcessorOptions", Map.of());
+        return builderClass.getMethod("build").invoke(builder);
+    }
+
+    /** Invoque un poseur une valeur du constructeur de configuration. */
+    private static void poser(Object builder, String method, Object value)
+            throws ReflectiveOperationException {
+        for (Method candidate : builder.getClass().getMethods()) {
+            if (candidate.getName().equals(method)
+                    && candidate.getParameterCount() == 1) {
+                candidate.invoke(builder, value);
+                return;
+            }
+        }
+        throw new IllegalStateException("ksp: poseur introuvable : " + method);
+    }
+
+    /**
+     * Le journal proxyfié : chaque message du frontal et des processeurs
+     * devient une ligne de console ET, pour les erreurs, un diagnostic
+     * structuré. Le COMPTE des erreurs est le cœur du contrat : une erreur
+     * journalisée échoue la tâche même quand le code de sortie dit OK —
+     * KSP2 peut rendre OK d'un passage qu'un processeur a avorté (mesuré).
+     */
+    private static final class Compteur implements InvocationHandler {
+
+        private final List<String> console;
+        private final DiagnosticSink sink;
+        int errors;
+        int warnings;
+
+        Compteur(List<String> console, DiagnosticSink sink) {
+            this.console = console;
+            this.sink = sink;
+        }
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] arguments) {
+            String name = method.getName();
+            String message = arguments == null || arguments.length == 0
+                    ? "" : String.valueOf(arguments[0]);
+            switch (name) {
+                case "error" -> {
+                    errors++;
+                    console.add("ksp error: " + message);
+                    sink.report(Diagnostic.error(TOOL, message));
+                }
+                case "exception" -> {
+                    errors++;
+                    String detail = arguments != null && arguments.length > 0
+                            && arguments[0] instanceof Throwable thrown
+                            ? thrown.toString() : message;
+                    console.add("ksp error: " + detail);
+                    sink.report(Diagnostic.error(TOOL, detail));
+                }
+                case "warn" -> {
+                    warnings++;
+                    console.add("ksp warning: " + message);
+                    sink.report(new Diagnostic(BuildEvent.Severity.WARNING,
+                            "", 0, 0, null, message, TOOL));
+                }
+                case "info" -> console.add("ksp: " + message);
+                default -> { /* logging : verbeux, silencieux */ }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Dépouille un écrasement de ses habillages réflexifs —
+     * {@code InvocationTargetException}, {@code UndeclaredThrowableException},
+     * {@code ExceptionInInitializerError} — dont le message propre est nul :
+     * la cause réelle porte la vérité.
+     */
+    private static Throwable causeOf(Throwable failure) {
+        Throwable cause = failure;
+        while (cause.getCause() != null && cause.getCause() != cause
+                && (cause instanceof java.lang.reflect.InvocationTargetException
+                || cause instanceof java.lang.reflect.UndeclaredThrowableException
+                || cause instanceof ExceptionInInitializerError)) {
+            cause = cause.getCause();
+        }
+        return cause;
+    }
+
+    /**
+     * La chaîne de causes entière, une entrée par ligne, plafonnée : la
+     * console du moteur n'affiche que la première ligne d'une entrée
+     * multi-lignes — chaque cadre de pile DOIT être sa propre ligne.
+     */
+    private static List<String> lignesOf(Throwable failure) {
+        List<String> lines = new ArrayList<>();
+        Set<Throwable> seen = Collections.newSetFromMap(
+                new java.util.IdentityHashMap<>());
+        Throwable current = failure;
+        boolean first = true;
+        while (current != null && seen.add(current)
+                && lines.size() < MAX_LINES_CRASH) {
+            lines.add((first ? "" : "Caused by: ") + current.getClass().getName()
+                    + ": " + current.getMessage());
+            first = false;
+            var frames = current.getStackTrace();
+            for (int i = 0; i < frames.length && lines.size() < MAX_LINES_CRASH
+                    && i < 15; i++) {
+                lines.add("    at " + frames[i]);
+            }
+            current = current.getCause();
+        }
+        return lines;
+    }
+
+    /** Compte les fichiers réguliers d'un répertoire (0 si absent). */
+    private static int count(Path dir) throws IOException {
+        if (!Files.isDirectory(dir)) {
+            return 0;
+        }
+        try (var walk = Files.walk(dir)) {
+            return (int) walk.filter(Files::isRegularFile).count();
+        }
+    }
+
+    /** Vide un répertoire s'il existe (un processeur retiré ne laisse pas d'orphelin). */
+    private static void effacer(Path dir) throws IOException {
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder())
+                    .forEach(p -> {
+                        try {
+                            Files.deleteIfExists(p);
+                        } catch (IOException impossible) {
+                            throw new IllegalStateException(p.toString(), impossible);
+                        }
+                    });
+        }
+    }
+}

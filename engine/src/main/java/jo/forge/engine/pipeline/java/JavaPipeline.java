@@ -215,6 +215,21 @@ public final class JavaPipeline {
                     ResolveDependenciesTask.rootsTestOf(module),
                     model.repositories(), offline, cachesShared);
             tasks.add(resolve);
+            // v0.4.4 : les processeurs KSP du module — la tâche de génération
+            // AVANT les compilations (l'ordre du moteur de référence), les
+            // sources générées dans la MÊME compilation jointe. La racine
+            // générée rejoint les DEUX compilateurs, la dépendance aussi.
+            boolean ksp = !module.kspProcessors().isEmpty();
+            KspTask taskKsp = ksp
+                    ? new KspTask(module, layout, dependencies,
+                            new ArrayList<>(classpath), platformJava,
+                            resolve.pathClasspath(), resolve.pathClasspathKsp())
+                    : null;
+            if (ksp) {
+                tasks.add(taskKsp);
+            }
+            List<Path> rootsKsp = ksp
+                    ? List.of(taskKsp.generatedSourcesDir()) : List.of();
             if (module.isKotlin()) {
                 // Module Kotlin (v0.2.9) : le Kotlin compile d'abord — en
                 // compilation JOINTE depuis v0.2.11 (les .java du module sont
@@ -222,20 +237,28 @@ public final class JavaPipeline {
                 // du module compile ensuite CONTRE ses classes (même répertoire
                 // de sortie — le jar n'y voit qu'un module). Un module sans
                 // source .kt passe sa compileKotlin sans rien faire.
-                tasks.add(new KotlinCompilerTask(module, layout, dependencies,
+                List<String> dependenciesKotlin = new ArrayList<>(dependencies);
+                if (ksp) {
+                    dependenciesKotlin.add(taskKsp.name());
+                }
+                tasks.add(new KotlinCompilerTask(module, layout, dependenciesKotlin,
                         new ArrayList<>(classpath), platformJava,
                         resolve.pathClasspath(), List.of(), jarKotlinCompiler,
-                        jarPluginComposed));
+                        jarPluginComposed, rootsKsp));
                 List<String> dependenciesJava = new ArrayList<>(dependencies);
                 dependenciesJava.add(module.kotlinCompileTaskName());
                 List<Path> classpathJava = new ArrayList<>(classpath);
                 classpathJava.add(layout.classesDir(module.name()));
                 tasks.add(new CompileJavaTask(module, layout, dependenciesJava,
-                        classpathJava, List.of(), platformJava,
+                        classpathJava, rootsKsp, platformJava,
                         resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             } else {
-                tasks.add(new CompileJavaTask(module, layout, dependencies,
-                        new ArrayList<>(classpath), List.of(), platformJava,
+                List<String> dependenciesJava = new ArrayList<>(dependencies);
+                if (ksp) {
+                    dependenciesJava.add(taskKsp.name());
+                }
+                tasks.add(new CompileJavaTask(module, layout, dependenciesJava,
+                        new ArrayList<>(classpath), rootsKsp, platformJava,
                         resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             }
             tasks.add(new JarTask(module, layout));
