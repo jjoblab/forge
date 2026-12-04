@@ -95,7 +95,8 @@ public final class JarTask implements Task {
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         context.logger().info(context.texts().jarAssembled(contenu.size(),
-                jar.getFileName().toString()));
+                jar.getFileName().toString(),
+                context.texts().readableSize(Files.size(jar))));
     }
 
     /**

@@ -124,7 +124,8 @@ public final class PackageApkTask implements Task {
             Files.move(temporary, exited, StandardCopyOption.REPLACE_EXISTING);
         }
         context.logger().info(context.texts().apkAssembled(
-                exited.getFileName().toString()));
+                exited.getFileName().toString(),
+                context.texts().readableSize(Files.size(exited))));
     }
 
     /** APK non signé. */

@@ -155,9 +155,18 @@ public final class ResolveDependenciesTask implements Task {
         rootsTest.forEach(root -> properties.put(
                 "dépTest:" + root.coordinate(),
                 root.scope().wireName()));
+        // v0.4.3 : les processeurs d'annotations font partie de l'oracle —
+        // changer un processeur (version, ajout, retrait) invalide la compilation
+        // aval, exactement comme une dépendance de classpath.
+        module.annotationProcessors().forEach(coordinate -> properties.put(
+                "processor:" + coordinate, "annotationProcessor"));
         List<Path> outputs = new ArrayList<>(List.of(pathClasspath()));
         if (!rootsTest.isEmpty() || Files.isRegularFile(pathClasspathTest())) {
             outputs.add(pathClasspathTest());
+        }
+        if (!module.annotationProcessors().isEmpty()
+                || Files.isRegularFile(pathClasspathProcessors())) {
+            outputs.add(pathClasspathProcessors());
         }
         return new TaskIO(List.of(), List.of(), properties, outputs, TASK_VERSION);
     }
@@ -169,6 +178,11 @@ public final class ResolveDependenciesTask implements Task {
             ClasspathFile.write(pathClasspath(), List.of(), List.of());
             context.logger().info(context.texts().noMavenDependencies());
             resolveTests(context,
+                    cacheShared != null ? cacheShared.resolve("maven")
+                            : layout.root().resolve(".forge").resolve("deps"),
+                    cacheShared != null ? cacheShared.resolve("résolutions")
+                            : layout.root().resolve(".forge").resolve("résolutions"));
+            resolveProcessors(context,
                     cacheShared != null ? cacheShared.resolve("maven")
                             : layout.root().resolve(".forge").resolve("deps"),
                     cacheShared != null ? cacheShared.resolve("résolutions")
@@ -224,6 +238,62 @@ public final class ResolveDependenciesTask implements Task {
         context.logger().info(context.texts().dependenciesResolved(compilation.size(),
                 execution.size(), aars, downloaded.get()));
         resolveTests(context, rootDeps, rootResolutions);
+        resolveProcessors(context, rootDeps, rootResolutions);
+    }
+
+    /**
+     * v0.4.3 : les processeurs d'annotations JAVA du module
+     * ({@code annotationProcessor 'g:a:v'}) se résolvent dans un fichier de
+     * classpath PROPRE — jamais sur le classpath de compilation du module (un
+     * processeur n'est pas une bibliothèque) : c'est le chemin de processeurs
+     * ({@code -processorpath}) d'ECJ.
+     *
+     * <p>Les processeurs Kotlin ({@code kapt}/{@code KSP}) ne se résolvent PAS :
+     * ils ne s'exécutent jamais (limite documentée) et la compilation du module
+     * échoue d'un diagnostic honnête avant d'en avoir besoin.</p>
+     */
+    private void resolveProcessors(TaskContext context, Path rootDeps,
+                                    Path rootResolutions) throws IOException {
+        if (module.annotationProcessors().isEmpty()) {
+            if (Files.isRegularFile(pathClasspathProcessors())) {
+                ClasspathFile.write(pathClasspathProcessors(), List.of(), List.of());
+            }
+            return;
+        }
+        List<DependencyResolver.RootDependency> rootsProcessors = new ArrayList<>();
+        for (String coordinate : module.annotationProcessors()) {
+            String[] parts = coordinate.split(":");
+            rootsProcessors.add(new DependencyResolver.RootDependency(
+                    new Coordinate(parts[0], parts[1], parts[2]),
+                    DependencyScope.IMPLEMENTATION));
+        }
+        AtomicLong downloadedProcessors = new AtomicLong();
+        DependencyResolver resolverProcessors = new DependencyResolver(repositories,
+                new ResolverCache(rootDeps),
+                offline,
+                warning -> context.logger().warn(warning),
+                false, -1,
+                new ResolutionResultCache(rootResolutions),
+                context.cancellation()::isCancelled,
+                progressToEvents(context, downloadedProcessors));
+        try {
+            DependencyResolver.Result result = resolverProcessors.resolve(
+                    module.name() + "-processors", rootsProcessors,
+                    ConflictPolicy.NEWEST);
+            List<ClasspathFile.Entered> entries = new ArrayList<>();
+            for (var artefact : result.compileClasspath()) {
+                entries.add(new ClasspathFile.Entered(artefact.coordinate().toString(),
+                        artefact.jar(), artefact.sha256(), artefact.packaging(),
+                        artefact.exploded()));
+            }
+            ClasspathFile.write(pathClasspathProcessors(), entries, entries);
+            context.logger().info(context.texts()
+                    .processorsResolved(entries.size(), downloadedProcessors.get()));
+        } catch (Exception failure) {
+            throw new IllegalStateException(context.texts()
+                    .processorsResolutionFailed(module.name(), failure.getMessage()),
+                    failure);
+        }
     }
 
     /**
@@ -345,6 +415,18 @@ public final class ResolveDependenciesTask implements Task {
     public Path pathClasspathTest() {
         return layout.root().resolve("build").resolve(module.name())
                 .resolve("resolved").resolve("classpath-test.json");
+    }
+
+    /**
+     * Chemin du fichier du chemin de PROCESSEURS du module (v0.4.3) : la fermeture
+     * Maven des {@code annotationProcessor}, consommée comme
+     * {@code -processorpath} par la compilation Java.
+     *
+     * @return {@code build/<module>/resolved/classpath-processors.json}.
+     */
+    public Path pathClasspathProcessors() {
+        return layout.root().resolve("build").resolve(module.name())
+                .resolve("resolved").resolve("classpath-processors.json");
     }
 
     /**

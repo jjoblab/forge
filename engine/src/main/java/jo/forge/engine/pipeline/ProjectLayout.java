@@ -122,6 +122,19 @@ public final class ProjectLayout {
     }
 
     /**
+     * Répertoire des sources GÉNÉRÉES par les processeurs d'annotations d'un
+     * module (v0.4.3) — la trace lisible de ce que l'apt a produit (les classes
+     * générées vivent dans le répertoire de classes du module, comme javac).
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/build/<module>/generated/sources/annotations}.
+     */
+    public Path generatedAnnotationsDir(String moduleName) {
+        return buildDir(moduleName).resolve("generated").resolve("sources")
+                .resolve("annotations");
+    }
+
+    /**
      * Répertoires sources Java existants d'un module (les répertoires déclarés mais
      * absents sont omis : un module peut n'avoir que des ressources).
      *

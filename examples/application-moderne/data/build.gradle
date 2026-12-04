@@ -1,0 +1,24 @@
+// Bibliothèque Android JAVA de l'exemple : Room en PUR JAVA avec
+// annotationProcessor — la génération de code (AppDatabase_Impl,
+// UserDao_Impl) s'exécute à la compilation du module, sur la JVM de
+// développement comme sur l'appareil (v0.4.3).
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'demo.data'
+    compileSdk 34
+}
+
+dependencies {
+    // api : la base et ses types (RoomDatabase, SupportSQLite) sont la
+    // surface du module — les frères les voient à la compilation.
+    api 'androidx.room:room-runtime:2.6.1'
+    // ECJ complète les types REFERENCÉS (javac est paresseux, lui) :
+    // InvalidationTracker, dans room-runtime, expose androidx.lifecycle.LiveData
+    // — la génération de code exige la classe au classpath, un projet réel
+    // sous Forge la déclare donc explicitement.
+    api 'androidx.lifecycle:lifecycle-livedata-core:2.8.7'
+    annotationProcessor 'androidx.room:room-compiler:2.6.1'
+}

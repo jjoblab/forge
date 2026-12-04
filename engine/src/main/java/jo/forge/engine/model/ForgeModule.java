@@ -38,13 +38,25 @@ import java.util.Optional;
  *                    {@code src/test/resources}).
  * @param testDependencies dépendances de TEST ({@code testImplementation} et sœurs —
  *                    jamais sur le classpath de la compilation principale).
+ * @param annotationProcessors coordonnées Maven des processeurs d'annotations JAVA
+ *                    ({@code annotationProcessor 'g:a:v'} — v0.4.3 : ils s'exécutent
+ *                    à la compilation Java du module, ECJ exécutant en processus
+ *                    les processeurs {@code javax.annotation.processing} ; sources
+ *                    générées sous {@code build/<module>/generated/sources/annotations}).
+ * @param kaptProcessors coordonnées des processeurs KOTLIN ({@code kapt} / KSP) — LUS
+ *                    mais JAMAIS EXÉCUTÉS (limite documentée : la génération de
+ *                    code depuis du Kotlin exige kapt/KSP, non livrés) ; leur
+ *                    présence échoue la compilation du module avec un diagnostic
+ *                    honnête plutôt qu'un mur de références non résolues.
  */
 public record ForgeModule(String name, ModuleType type, int javaRelease,
                           List<String> sources, List<String> resources,
                           List<ModuleDependency> dependencies,
                           Optional<AndroidFacet> android, String language,
                           List<String> testSources, List<String> testResources,
-                          List<ModuleDependency> testDependencies) {
+                          List<ModuleDependency> testDependencies,
+                          List<String> annotationProcessors,
+                          List<String> kaptProcessors) {
 
     /** Langage par défaut quand le modèle ne le précise pas. */
     public static final String LANGUAGE_JAVA = "java";
@@ -92,7 +104,34 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                        List<ModuleDependency> dependencies,
                        Optional<AndroidFacet> android, String language) {
         this(name, type, javaRelease, sources, resources, dependencies, android,
-                language, null, null, null);
+                language, null, null, null, List.of(), List.of());
+    }
+
+    /**
+     * Constructeur historique à onze arguments (source set de test, sans processeurs
+     * d'annotations) — les sites d'avant la v0.4.3.
+     *
+     * @param name        nom unique du module.
+     * @param type        type du module.
+     * @param javaRelease niveau Java de compilation.
+     * @param sources     répertoires sources.
+     * @param resources   répertoires de ressources.
+     * @param dependencies dépendances du module.
+     * @param android     facette Android (facultative).
+     * @param language    langage principal du module.
+     * @param testSources répertoires sources de TEST.
+     * @param testResources répertoires de ressources de TEST.
+     * @param testDependencies dépendances de TEST.
+     */
+    public ForgeModule(String name, ModuleType type, int javaRelease,
+                       List<String> sources, List<String> resources,
+                       List<ModuleDependency> dependencies,
+                       Optional<AndroidFacet> android, String language,
+                       List<String> testSources, List<String> testResources,
+                       List<ModuleDependency> testDependencies) {
+        this(name, type, javaRelease, sources, resources, dependencies, android,
+                language, testSources, testResources, testDependencies,
+                List.of(), List.of());
     }
 
     /**
@@ -123,6 +162,10 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                 ? List.of("src/test/resources") : List.copyOf(testResources);
         testDependencies = testDependencies == null
                 ? List.of() : List.copyOf(testDependencies);
+        annotationProcessors = annotationProcessors == null
+                ? List.of() : List.copyOf(annotationProcessors);
+        kaptProcessors = kaptProcessors == null
+                ? List.of() : List.copyOf(kaptProcessors);
         boolean androidType = type == ModuleType.APPLICATION
                 || type == ModuleType.ANDROID_LIBRARY;
         if (!LANGUAGE_JAVA.equals(language) && !LANGUAGE_KOTLIN.equals(language)) {

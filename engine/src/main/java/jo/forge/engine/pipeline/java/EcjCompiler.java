@@ -55,6 +55,10 @@ public final class EcjCompiler {
     /** Options de compilation fixes (politique documentée ci-dessus). */
     private static final List<String> OPTIONS_FIXES = List.of("-proc:none", "-nowarn", "-g");
 
+    /** Options sans {@code -proc:none} : des processeurs d'annotations sont
+     * actifs (v0.4.3) — le frontal exécute lui aussi les processeurs. */
+    private static final List<String> OPTIONS_FIXED_PROCESSORS = List.of("-nowarn", "-g");
+
     /** Niveau à partir duquel le frontal par lots refuse un -bootclasspath. */
     private static final int LEVEL_FRONTEND_CLASSIQUE_MAX = 8;
 
@@ -176,7 +180,39 @@ public final class EcjCompiler {
                                         int release, DiagnosticSink sink, Texts texts)
             throws IOException {
         return compile(sources, classpath, platform, outputDir, release, sink, onArt(),
-                texts);
+                texts, List.of(), null);
+    }
+
+    /**
+     * Compile avec processeurs d'annotations (v0.4.3), dans la langue du build.
+     *
+     * <p>Deux chemins, un même service : sans plate-forme, le frontal par lots
+     * reçoit {@code -processorpath}/{@code -s} ; avec plate-forme (android.jar —
+     * appareil ou niveau {@code >= 9}), la compilation passe par le compilateur
+     * interne où {@link AnnotationProcessing} pose le gestionnaire
+     * d'annotations. Les sources générées vivent sous {@code generatedDir}
+     * (informatives : elles sont AUSSI compilées en processus, comme javac).</p>
+     *
+     * @param sources       fichiers {@code .java} à compiler.
+     * @param classpath     entrées du classpath de compilation.
+     * @param platform      bibliothèque de plate-forme (vide sur JVM de bureau).
+     * @param outputDir     répertoire de sortie des {@code .class}.
+     * @param release      niveau Java cible.
+     * @param sink          puits des diagnostics structurés.
+     * @param texts         le catalogue de la langue du build.
+     * @param processorPath jars des processeurs d'annotations
+     *                      ({@code -processorpath}).
+     * @param generatedDir  répertoire des sources générées ({@code -s}).
+     * @return le résultat : succès, lignes de console et nombre d'erreurs.
+     * @throws IOException si la préparation du répertoire de sortie échoue.
+     */
+    public static CompileResult compile(List<Path> sources, List<Path> classpath,
+                                        List<Path> platform, Path outputDir,
+                                        int release, DiagnosticSink sink, Texts texts,
+                                        List<Path> processorPath, Path generatedDir)
+            throws IOException {
+        return compile(sources, classpath, platform, outputDir, release, sink, onArt(),
+                texts, processorPath, generatedDir);
     }
 
     /**
@@ -185,6 +221,18 @@ public final class EcjCompiler {
     static CompileResult compile(List<Path> sources, List<Path> classpath,
                                  List<Path> platform, Path outputDir, int release,
                                  DiagnosticSink sink, boolean onArt, Texts texts)
+            throws IOException {
+        return compile(sources, classpath, platform, outputDir, release, sink, onArt,
+                texts, List.of(), null);
+    }
+
+    /**
+     * Forme complète et testable : processeurs d'annotations compris.
+     */
+    static CompileResult compile(List<Path> sources, List<Path> classpath,
+                                 List<Path> platform, Path outputDir, int release,
+                                 DiagnosticSink sink, boolean onArt, Texts texts,
+                                 List<Path> processorPath, Path generatedDir)
             throws IOException {
         Files.createDirectories(outputDir);
         if (sources.isEmpty()) {
@@ -195,7 +243,7 @@ public final class EcjCompiler {
         if (platform.isEmpty()) {
             if (!onArt) {
                 return compilerPerFrontend(sources, classpath, List.of(),
-                        outputDir, release, sink);
+                        outputDir, release, sink, processorPath, generatedDir);
             }
             // Sur ART sans plate-forme, ne laissons pas trente diagnostics
             // « cannot be resolved » noyer la cause : un échec net, actionnable.
@@ -207,14 +255,15 @@ public final class EcjCompiler {
 
         if (release > LEVEL_FRONTEND_CLASSIQUE_MAX) {
             // Le frontal par lots ne sait pas employer android.jar au-delà de
-            // Java 8 : compilateur interne, environnement classique.
+            // Java 8 : compilateur interne, environnement classique — où les
+            // processeurs d'annotations s'exécutent aussi (v0.4.3).
             List<Path> libraries = new ArrayList<>(platform);
             libraries.addAll(classpath);
             return HeadlessCompiler.compiler(sources, libraries,
-                    outputDir, release, sink, texts);
+                    outputDir, release, sink, texts, processorPath, generatedDir);
         }
         return compilerPerFrontend(sources, classpath, platform,
-                outputDir, release, sink);
+                outputDir, release, sink, processorPath, generatedDir);
     }
 
     /**
@@ -226,7 +275,9 @@ public final class EcjCompiler {
                                                     List<Path> classpath,
                                                     List<Path> platform,
                                                     Path outputDir, int release,
-                                                    DiagnosticSink sink) throws IOException {
+                                                    DiagnosticSink sink,
+                                                    List<Path> processorPath,
+                                                    Path generatedDir) throws IOException {
         List<String> args = new ArrayList<>();
         if (platform.isEmpty() && releaseAvailable()) {
             args.add("--release");
@@ -237,9 +288,23 @@ public final class EcjCompiler {
             args.add("-target");
             args.add(Integer.toString(release));
         }
-        args.addAll(OPTIONS_FIXES);
+        // v0.4.3 : avec des processeurs d'annotations, PAS de -proc:none — le
+        // frontal découvre et exécute les processeurs du -processorpath, comme
+        // javac ; les sources générées vivent sous -s.
+        args.addAll(processorPath.isEmpty()
+                ? OPTIONS_FIXES : OPTIONS_FIXED_PROCESSORS);
         args.add("-d");
         args.add(outputDir.toString());
+        if (!processorPath.isEmpty()) {
+            args.add("-processorpath");
+            args.add(String.join(File.pathSeparator,
+                    processorPath.stream().map(Path::toString).toList()));
+            if (generatedDir != null) {
+                java.nio.file.Files.createDirectories(generatedDir);
+                args.add("-s");
+                args.add(generatedDir.toString());
+            }
+        }
         if (!platform.isEmpty()) {
             args.add("-bootclasspath");
             args.add(String.join(File.pathSeparator,
@@ -363,6 +428,44 @@ public final class EcjCompiler {
         /** Nombre d'erreurs relevées pendant le passage. */
         int errorsCounted() {
             return errors;
+        }
+
+        /**
+         * v0.4.3 : les problèmes des processeurs d'annotations (messager) passent
+         * par ici, pas par le requêteur — chaque message devient un diagnostic
+         * structuré ET reste dans la console du frontal.
+         */
+        @Override
+        public void addExtraProblems(CategorizedProblem problem) {
+            if (problem != null) {
+                if (problem.isError()) {
+                    errors++;
+                }
+                sink.report(toDiagnosticWithoutResult(problem));
+            }
+            super.addExtraProblems(problem);
+        }
+
+        /**
+         * Un diagnostic sans résultat porteur : le messager d'apt ne fournit ni
+         * positions de fins de lignes ni contexte — la colonne reste 0, la
+         * sévérité et la localisation sont exactes. Un message SANS élément
+         * (global) n'a pas de fichier : la forme sans fichier du diagnostic.
+         */
+        private static Diagnostic toDiagnosticWithoutResult(CategorizedProblem problem) {
+            jo.forge.api.BuildEvent.Severity severity = problem.isError()
+                    ? jo.forge.api.BuildEvent.Severity.ERROR
+                    : problem.isWarning()
+                    ? jo.forge.api.BuildEvent.Severity.WARNING
+                    : jo.forge.api.BuildEvent.Severity.INFO;
+            if (problem.getOriginatingFileName() == null) {
+                return new Diagnostic(severity, "", 0, 0,
+                        "ecj:" + problem.getID(), problem.getMessage(), TOOL);
+            }
+            String file = new String(problem.getOriginatingFileName());
+            return new Diagnostic(severity, file,
+                    Math.max(0, problem.getSourceLineNumber()), 0,
+                    "ecj:" + problem.getID(), problem.getMessage(), TOOL);
         }
 
         @Override

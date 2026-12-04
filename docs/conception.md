@@ -1011,3 +1011,68 @@ livre le premier build réel ; l'étape 10 le premier APK.
    ART connues : `ProcessBuilder` + permissions d'exécution, comportement d'`app_process` par
    OEM, JIT sur les classes chargées par classpath (contournement connu côté référence,
    REF-133 — à réévaluer sur nos propres exécutions).
+
+### D-27 — Les processeurs d'annotations : exécuter Java, dire le mur Kotlin (v0.4.3)
+
+Constat de l'épreuve réelle (demande du 4 décembre 2026 : « éprouver le moteur
+sur un projet réel multi-module avec Hilt Dagger, Room, Compose, Java ») :
+la pile moderne vit de la génération de code à la compilation — la question
+n'était pas SI le moteur devait parler aux processeurs, mais où s'arrêter
+honnêtement. Le moteur de référence exécute trois familles : `annotationProcessor`
+(Java, API `javax.annotation.processing`), kapt (Kotlin, par talons) et KSP
+(Kotlin, Symbol Processing). Deux familles, un mur et un passeur.
+
+- **`annotationProcessor` S'EXÉCUTE, sur les deux chemins du compilateur.** ECJ
+  porte toute la plomberie d'apt en processus ; le frontal par lots la branche
+  par `-processorpath`/`-s` (chemin JVM), et le compilateur INTERNE — celui
+  d'une bibliothèque de plate-forme (android.jar) et de l'appareil — l'active
+  par son champ public `annotationProcessorManager`. Le passeur (`AptRunner`)
+  fournit le gestionnaire (découverte `ServiceLoader` sur le chemin de
+  processeurs résolu par Maven, isolement délibéré du classpath hôte),
+  l'environnement (rélié au vrai compilateur : le modèle d'éléments lit les
+  liaisons du build en cours) et le messager (messages des processeurs en
+  diagnostics structurés, jamais avalés — un `[Dagger/MissingBinding]` est une
+  erreur de build comme chez le moteur de référence). Le drapeau décisif,
+  mesuré : `CompilerOptions.storeAnnotations` — sans lui, la fermeture
+  `AnnotatableTypeSystem` n'a pas lieu, les tours voient des racines vides et
+  AUCUN processeur n'est jamais invoqué.
+- **Le passeur est un JAR-RESSOURCE chargé par réflexion** (`/apt-runner.jar`,
+  motif du composant compilateur Kotlin) : il référence l'API `java.compiler`
+  du JDK, ABSENTE du runtime Android — l'audit de surface ART le refuse dans
+  les classes du moteur, à juste titre (un build appareil mourrait de
+  `Failed resolution of: Ljavax/annotation/processing/Processor;`). Sur
+  l'appareil, un PRÉCONTRÔL échoue le premier : le build s'arrête d'un message
+  qui dit la limite, jamais d'une classe introuvable.
+- **kapt et KSP sont LUS et JAMAIS exécutés — le mur est dit au moment juste.**
+  La génération depuis du Kotlin exige des talons que le moteur ne livre pas ;
+  les déclarer ne doit pas produire un mur de « références non résolues » trois
+  tâches plus tard. L'import les porte au modèle (`kaptProcessors`) avec un
+  avertissement localisé ; la compilation du module échoue D'ABORD d'un
+  message qui cite les processeurs et la sortie honnête (réécrire la partie en
+  Java — `annotationProcessor` s'exécute — ou attendre la livraison de KSP).
+  `testAnnotationProcessor` est signalé, pas exécuté (pas d'apt au source set
+  de test — écart documenté).
+- **Les sources générées restent lisibles** : `build/<module>/generated/sources/annotations/`
+  (comme le moteur de référence), classes compilées dans `classes/` du module,
+  répertoire nettoyé avant chaque passage (un processeur retiré ne laisse pas
+  d'orphelin), chemin de processeurs résolu dans
+  `build/<module>/resolved/classpath-processors.json` — un processeur n'est pas
+  une dépendance : jamais sur le classpath du module.
+- **L'épreuve a corrigé le moteur au passage** : (1) un empaquetage Maven
+  « bundle » (OSGi : guava par Room) est un jar — refusé à tort, il tuait la
+  résolution du chemin de processeurs ; (2) `inlineJsrBytecode` — les options
+  brutes du compilateur interne le laissaient désactivé : tout `try/finally`
+  Java compilé contre une bibliothèque de plate-forme mourait de « SANITY
+  CHECK: Invalid opcode -88 » (jsr émis, scanner de tables de pile égaré) ;
+  (3) la fermeture `api` des frères manquait aux modules ANDROID (un frère
+  exportant un frère, le consommateur ne voyait pas ses classes — échec de
+  compilation ET classes absentes du DEX) ; (4) l'isolement du chargeur de
+  découvertes (le compilateur Kotlin embarqué porte un processeur javaslang,
+  tisseur de bytecode, qui corrompait les unités générées).
+- **L'écart assumé d'ECJ** : il COMPLÈTE les types référencés là où javac est
+  paresseux — une classe de bibliothèque exposant `androidx.lifecycle.LiveData`
+  dans une signature doit la voir au classpath : un projet réel sous Forge
+  déclare la dépendance explicitement (l'exemple `application-moderne` le
+  documente), quand le moteur de référence s'en passe. La parité complète
+  exigerait un mode paresseux qu'ECJ n'offre pas ; l'explicitation est la
+  sortie honnête.

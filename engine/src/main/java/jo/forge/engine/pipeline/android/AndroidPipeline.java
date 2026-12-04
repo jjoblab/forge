@@ -103,8 +103,16 @@ public final class AndroidPipeline {
             // compris, n'existent qu'après lui) : dépendre du seul compileKotlin
             // laissait le consommateur compiler contre un répertoire INCOMPLET.
             dependenciesCompilation.add(dep.module() + ":compileJava");
-            classesDependencies.add(layout.classesDir(dep.module()));
         }
+        // Correctif v0.4.3 (mesuré sur l'exemple application-moderne) : la
+        // fermeture des dépendances de projet — un frère exporte (`api`) un
+        // autre frère, le consommateur VOIT ses classes. Seuls les frères
+        // DIRECTS étaient servis : l'application qui consomme :di (qui exporte
+        // :data en api) ne voyait PAS les classes de :data — « Unresolved
+        // reference » à la compilation Kotlin, classes absentes du DEX (un
+        // NoClassDefFoundError à l'exécution). Même fermeture que le pipeline
+        // JVM (déjà la sémantique des modules java-library).
+        classesDependencies.addAll(closing(module, perName, projectRoot));
         Path jarKotlinCompiler = KotlinCompiler.jarComponent(engineHome);
         Path jarPluginComposed = KotlinCompiler.jarComposedPlugin(engineHome);
 
@@ -147,7 +155,7 @@ public final class AndroidPipeline {
             }
             tasks.add(new CompileJavaTask(module, layout, depsJava,
                     classpathJava, generated, List.of(androidJar),
-                    resolve.pathClasspath()));
+                    resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             tasks.add(new JarTask(module, layout));
             return tasks;
         }
@@ -202,7 +210,8 @@ public final class AndroidPipeline {
         }
         tasks.add(new CompileJavaTask(module, layout, depsCompilation,
                 classpathJava, sourcesGenerated,
-                List.of(androidJar), resolve.pathClasspath()));
+                List.of(androidJar), resolve.pathClasspath(),
+                resolve.pathClasspathProcessors()));
 
         DexTask dex = new DexTask(module, layout, classesDependencies,
                 resolve.pathClasspath(), androidJar,

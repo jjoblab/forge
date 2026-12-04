@@ -20,11 +20,21 @@ import java.util.stream.Stream;
  * Tâche {@code <module>:compileJava} : compile les sources Java du module avec le
  * compilateur embarqué, classpath des modules frères en entrée.
  *
+ * <p>Depuis v0.4.3, la tâche exécute aussi les PROCESSEURS D'ANNOTATIONS JAVA du
+ * module ({@code annotationProcessor 'g:a:v'}) : la compilation les découvre sur
+ * le chemin de processeurs résolu par {@code resolveDependencies}, génère et
+ * recompile les sources issues des processeurs — Room, Dagger et les autres
+ * processeurs {@code javax.annotation.processing} tournent, sur la JVM de
+ * développement comme sur l'appareil (voir {@link AnnotationProcessing}).
+ * Les sources générées restent consultables sous
+ * {@code build/<module>/generated/sources/annotations}.</p>
+ *
  * <p>Entrées de l'oracle d'up-to-date : répertoires sources du module (contenu haché
  * récursivement), répertoires de classes des dépendances (le changement d'une classe
  * amont invalide la compilation — c'est l'incrémentalité par contenu, décision D-12),
  * bibliothèque de plate-forme (contenu — changer de composant platform recompile),
- * niveau Java, version du compilateur. Sortie : le répertoire de classes.</p>
+ * niveau Java, version du compilateur, chemin de processeurs. Sortie : le répertoire
+ * de classes et le répertoire des sources générées.</p>
  *
  * <p>Les diagnostics de compilation (erreurs localisées fichier/ligne/colonne) sont
  * déposés dans le puits du contexte AVANT l'échec : l'éditeur les reçoit même si la
@@ -33,7 +43,7 @@ import java.util.stream.Stream;
 public final class CompileJavaTask implements Task {
 
     /** Version du code de cette tâche (invalide les passages précédents si elle change). */
-    static final String TASK_VERSION = "3";
+    static final String TASK_VERSION = "4";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -42,9 +52,10 @@ public final class CompileJavaTask implements Task {
     private final List<Path> sourcesAdditional;
     private final List<Path> platform;
     private final Path classpathFile;
+    private final Path processorFile;
 
     /**
-     * Crée la tâche.
+     * Crée la tâche, sans processeurs d'annotations (forme historique).
      *
      * @param module            module à compiler.
      * @param layout            disposition du projet.
@@ -64,6 +75,30 @@ public final class CompileJavaTask implements Task {
                            List<String> compileDependencies, List<Path> classpathDirs,
                            List<Path> sourcesAdditional,
                            List<Path> platform, Path classpathFile) {
+        this(module, layout, compileDependencies, classpathDirs, sourcesAdditional,
+                platform, classpathFile, null);
+    }
+
+    /**
+     * Crée la tâche, forme complète (v0.4.3) : le fichier du chemin de
+     * processeurs ({@code null} ou absent : aucun).
+     *
+     * @param module            module à compiler.
+     * @param layout            disposition du projet.
+     * @param compileDependencies noms des tâches de compilation des dépendances de
+     *                            projet visibles à la compilation.
+     * @param classpathDirs     répertoires de classes des dépendances de projet.
+     * @param sourcesSupplémentaires répertoires de sources générées à compiler aussi.
+     * @param plateforme        bibliothèque de plate-forme de la compilation.
+     * @param classpathFile     fichier de classpath Maven résolu.
+     * @param processorFile     fichier du chemin de processeurs d'annotations
+     *                          ({@code build/<module>/resolved/classpath-processors.json}).
+     */
+    public CompileJavaTask(ForgeModule module, ProjectLayout layout,
+                           List<String> compileDependencies, List<Path> classpathDirs,
+                           List<Path> sourcesAdditional,
+                           List<Path> platform, Path classpathFile,
+                           Path processorFile) {
         this.module = module;
         this.layout = layout;
         this.compileDependencies = List.copyOf(compileDependencies);
@@ -71,6 +106,7 @@ public final class CompileJavaTask implements Task {
         this.sourcesAdditional = List.copyOf(sourcesAdditional);
         this.platform = List.copyOf(platform);
         this.classpathFile = classpathFile;
+        this.processorFile = processorFile;
     }
 
     @Override
@@ -100,15 +136,29 @@ public final class CompileJavaTask implements Task {
         // platform mis à jour recompile les modules qui l'utilisent.
         List<Path> files = new ArrayList<>(List.of(classpathFile));
         files.addAll(platform);
-        return new TaskIO(files, entries,
+        // v0.4.3 : le chemin de processeurs (ses JARS, par contenu) et les
+        // sources générées participent à l'oracle — changer de version de
+        // processeur ou d'entrée générée recompile.
+        Map<String, String> properties = new java.util.TreeMap<>(
                 Map.of("release", Integer.toString(module.javaRelease()),
-                        "compilateur", "ecj:" + EcjCompiler.compilerVersion()),
-                List.of(layout.classesDir(module.name())), TASK_VERSION);
+                        "compilateur", "ecj:" + EcjCompiler.compilerVersion()));
+        if (processorFile != null) {
+            files.add(processorFile);
+            properties.put("processors", String.join("|",
+                    module.annotationProcessors()));
+        }
+        List<Path> outputs = new ArrayList<>(List.of(
+                layout.classesDir(module.name())));
+        if (!module.annotationProcessors().isEmpty()) {
+            outputs.add(layout.generatedAnnotationsDir(module.name()));
+        }
+        return new TaskIO(files, entries, properties, outputs, TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
+        AnnotationProcessing.checkKaptWall(module, context);
         List<Path> sources = collectionSources();
         // Sources générées (R d'un module Android) : collectées comme les sources
         // propres, si elles existent déjà (premier build : la tâche génératrice
@@ -129,14 +179,33 @@ public final class CompileJavaTask implements Task {
             context.logger().info(context.texts().noJavaSources());
             return;
         }
-        context.logger().debug(context.texts().javaSourcesCount(sources.size()));
         List<Path> classpath = new ArrayList<>(classpathDirs);
         if (Files.isRegularFile(classpathFile)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFile));
         }
+        // INFO — ce que fait la tâche, comme le moteur de référence en -i :
+        // le compilateur, les sources, le classpath.
+        context.logger().info(context.texts().javaCompileDetail(
+                EcjCompiler.compilerVersion(), sources.size(),
+                classpath.size() + platform.size()));
+        // v0.4.3 : les processeurs d'annotations du module. Le répertoire des
+        // sources générées est NETTOYÉ avant le passage : un processeur retiré
+        // ne laisse pas de fichier orphelin dans le build.
+        List<Path> processors = processorsOf(context);
+        Path generatedDir = null;
+        if (!processors.isEmpty()) {
+            generatedDir = layout.generatedAnnotationsDir(module.name());
+            deleteContent(generatedDir);
+            context.logger().info(context.texts().annotationProcessorsRun(
+                    module.annotationProcessors().size(),
+                    String.join(", ", module.annotationProcessors())));
+            context.progress(context.texts().annotationProcessorsRun(
+                    module.annotationProcessors().size(),
+                    String.join(", ", module.annotationProcessors())));
+        }
         EcjCompiler.CompileResult result = EcjCompiler.compile(sources, classpath,
                 platform, exited, module.javaRelease(), context.diagnostics(),
-                context.texts());
+                context.texts(), processors, generatedDir);
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }
@@ -145,6 +214,50 @@ public final class CompileJavaTask implements Task {
             throw new IllegalStateException(context.texts()
                     .javaCompileFailed(module.name(), result.errorCount()));
         }
+        if (generatedDir != null) {
+            int generated = AnnotationProcessing.countGenerated(generatedDir);
+            context.logger().info(context.texts()
+                    .annotationProcessorsGenerated(generated,
+                            layout.root().relativize(generatedDir).toString()));
+        }
+    }
+
+    /**
+     * Les jars du chemin de processeurs, lus du fichier résolu par
+     * {@code resolveDependencies} — vide si le module n'en déclare pas.
+     */
+    private List<Path> processorsOf(TaskContext context) throws IOException {
+        if (module.annotationProcessors().isEmpty()
+                || processorFile == null || !Files.isRegularFile(processorFile)) {
+            return List.of();
+        }
+        return ClasspathFile.readJarsCompilation(processorFile);
+    }
+
+    /**
+     * Supprime le CONTENU d'un répertoire (le répertoire reste) : le build
+     * régénère tout ce qu'il contient.
+     */
+    private static void deleteContent(Path dir) throws IOException {
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.list(dir)) {
+            for (Path child : walk.toList()) {
+                deleteRecursively(child);
+            }
+        }
+    }
+
+    private static void deleteRecursively(Path path) throws IOException {
+        if (Files.isDirectory(path)) {
+            try (Stream<Path> walk = Files.list(path)) {
+                for (Path child : walk.toList()) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        Files.deleteIfExists(path);
     }
 
     /**

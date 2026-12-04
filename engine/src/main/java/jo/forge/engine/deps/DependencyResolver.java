@@ -693,8 +693,19 @@ public final class DependencyResolver {
             }
         }
         PomEffective pom = pomEffective(coordinate, new HashSet<>(), 0);
-        return new Descriptor(coordinate, pom.packaging(), pom.dependencies(),
-                Map.of(), pom.relocation(), null);
+        return new Descriptor(coordinate, packagingEffective(pom.packaging()),
+                pom.dependencies(), Map.of(), pom.relocation(), null);
+    }
+
+    /**
+     * Empaquetage EFFECTIF d'un POM Maven : un « bundle » OSGi est un jar —
+     * même extension .jar sur le dépôt, même contenu pour le classpath
+     * (Gradle l'accepte tel quel ; guava et bien d'autres bibliothèques
+     * publient en {@code <packaging>bundle</packaging>}). Les autres valeurs
+     * exotiques restent refusées plus loin, au téléchargement.
+     */
+    private static String packagingEffective(String packaging) {
+        return "bundle".equals(packaging) ? "jar" : packaging;
     }
 
     /** Une dépendance de VARIANTE est-elle une plateforme (nomenclature Gradle :

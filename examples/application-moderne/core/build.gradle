@@ -1,0 +1,11 @@
+// Bibliothèque Kotlin+Java de l'exemple : le Kotlin compile d'abord, le Java
+// du module compile CONTRE ses classes (compilation jointe) — un scénario
+// réel des projets modernes, où les deux langages cohabitent.
+plugins {
+    id 'java-library'
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}
