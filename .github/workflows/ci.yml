@@ -190,19 +190,28 @@ jobs:
         # sérialise les calculs, le maximum lu couvre l'historique ENTIER
         # (une séquence plus haute publiée par une course plus ancienne reste
         # la barre à dépasser).
+        # Correctif v0.4.5 : la première mouture collait un `\` de
+        # continuation après `|| echo 0` — le `done` de la boucle devenait un
+        # ARGUMENT d'echo, le `do` restait ouvert et bash rejetait le script
+        # (« syntax error near unexpected token ) ») : la publication v0.4.5
+        # n'a jamais eu lieu. Le corps de boucle n'utilise plus de continuation.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           MAX=$(gh api --paginate repos/jjoblab/forge/releases --jq '.[].tag_name' \
-            | while read -r ETIQ; do \
+            | while read -r ETIQ; do
                 curl -fsSL "https://github.com/jjoblab/forge/releases/download/$ETIQ/manifest.json" \
                   | python3 -c 'import json,sys
           m = json.load(sys.stdin)
-          print(m.get("séquence", m.get("sequence", 0)))' 2>/dev/null || echo 0 \
+          print(m.get("séquence", m.get("sequence", 0)))' 2>/dev/null || echo 0
               done | sort -n | tail -1)
-          SEQ=$(( ${MAX:-0} + 1 ))
-          test "$SEQ" -gt "${MAX:-0}" || { echo "séquence calculée invalide"; exit 1; }
-          echo "Séquence signée : $SEQ (maximum publié : ${MAX:-0})"
+          # Garde : au moins un manifeste publié doit être LISIBLE. Sans elle,
+          # un échec réseau ou API complet (MAX vide) signerait la séquence 1 —
+          # une régression anti-recul silencieuse. Ici, on refuse.
+          test "${MAX:-0}" -ge 1 || { echo "aucun manifeste publié lisible — publication refusée"; exit 1; }
+          SEQ=$(( MAX + 1 ))
+          test "$SEQ" -gt "$MAX" || { echo "séquence calculée invalide"; exit 1; }
+          echo "Séquence signée : $SEQ (maximum publié : $MAX)"
           echo "FORGE_MANIFEST_SEQUENCE=$SEQ" >> "$GITHUB_ENV"
 
       - name: Assembler les composants et signer le manifeste
