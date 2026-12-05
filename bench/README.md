@@ -15,7 +15,9 @@ le contrat du module `client` — exactement comme la coquille.
 ./gradlew :bench:run --args="--projets multi-modules-java --scenarios S2,S3"
 
 # Le mode CI (S2-S5 sur multi-modules-java et kotlin-hilt, comparaison à la
-# référence, sortie 1 si régression > 20 %, 2 si un scénario échoue) :
+# référence, sortie 1 si régression > 20 % ET > 400 ms absolus — sous ce
+# plancher c'est la variance d'un exécutant partagé, pas le build ;
+# 2 si un scénario échoue) :
 ./gradlew :bench:run --args="--ci"
 ```
 

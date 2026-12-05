@@ -22,6 +22,17 @@ public final class Comparaison {
     /** La tolérance de régression sur la durée d'un scénario (%). */
     public static final int TOLERANCE_POURCENT = 20;
 
+    /**
+     * Le plancher d'écart ABSOLU sous lequel un écart relatif ne fait pas
+     * échouer le job (mesuré sur la CI de GitHub, exécutants partagés :
+     * multi-modules-java S3 a rendu 60, 141, 154 puis 246 ms d'un run à
+     * l'autre SUR LE MÊME CODE — et kotlin-hilt S4 5,2 à 10,3 s selon
+     * l'heure du run). Sous quelques centaines de millisecondes, un seuil
+     * relatif de 20 % mesure la charge de la machine, pas le build :
+     * l'écart se VOIT (verdict « bruit ») mais n'alerte pas.
+     */
+    public static final long PLANCHER_ECART_MS = 400;
+
     private Comparaison() {
     }
 
@@ -79,7 +90,9 @@ public final class Comparaison {
             long ecart = mesure.dureeMs() - dureeReference;
             double pourcent = dureeReference == 0 ? 0
                     : ecart * 100.0 / dureeReference;
-            boolean regression = pourcent > TOLERANCE_POURCENT;
+            boolean auDelaTolerance = pourcent > TOLERANCE_POURCENT;
+            boolean sousPlancher = ecart <= PLANCHER_ECART_MS;
+            boolean regression = auDelaTolerance && !sousPlancher;
             String verdict;
             if (regression) {
                 verdict = "RÉGRESSION (+" + String.format("%.0f", pourcent) + " %)";
@@ -87,6 +100,12 @@ public final class Comparaison {
                         + " : " + dureeReference + " ms → " + mesure.dureeMs()
                         + " ms (+" + String.format("%.0f", pourcent) + " %, tolérance "
                         + TOLERANCE_POURCENT + " %)");
+            } else if (auDelaTolerance && sousPlancher) {
+                // L'écart dépasse la tolérance RELATIVE mais reste sous le
+                // plancher ABSOLU : la variance d'un exécutant partagé, pas
+                // une régression du build — il se voit, il n'alerte pas.
+                verdict = "bruit (+" + String.format("%.0f", pourcent)
+                        + " %, sous le plancher de " + PLANCHER_ECART_MS + " ms)";
             } else {
                 verdict = String.format("%+.0f %%", pourcent);
             }

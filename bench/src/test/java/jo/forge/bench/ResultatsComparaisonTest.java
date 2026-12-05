@@ -82,13 +82,13 @@ class ResultatsComparaisonTest {
     }
 
     @Test
-    void laComparaisonAlerteAuDelaDeVingtPourCent() {
+    void laComparaisonAlerteAuDelaDeVingtPourCentEtDuPlancher() {
         MesureScenario.Rapport reference = new MesureScenario.Rapport(
                 "ci-jvm", "2026-11-01", "0.4.8",
                 List.of(mesure("multi-modules-java", CodeScenario.S2, true, 1000)));
-        // +25 % : régression signalée.
+        // +50 % ET +500 ms (au-delà du plancher) : régression signalée.
         Comparaison.Verdict lent = Comparaison.comparer(reference,
-                List.of(mesure("multi-modules-java", CodeScenario.S2, true, 1250)));
+                List.of(mesure("multi-modules-java", CodeScenario.S2, true, 1500)));
         assertTrue(lent.enEchec());
         assertEquals(1, lent.comparees());
         // +20 % exactement : toléré (le seuil est strictement AU-DELÀ de 20 %).
@@ -104,5 +104,38 @@ class ResultatsComparaisonTest {
                 List.of(mesure("kotlin-hilt", CodeScenario.S4, true, 99999)));
         assertFalse(inconnu.enEchec());
         assertEquals(1, inconnu.ignorees());
+    }
+
+    /**
+     * Le plancher ABSOLU (constat du 2026-12-05, exécutants partagés de la
+     * CI) : un écart relatif énorme sur une durée minuscule (60 ms → 246 ms,
+     * mesuré sur le MÊME code d'un run à l'autre) est la variance de la
+     * machine, pas une régression — verdict « bruit », le job ne tombe pas.
+     */
+    @Test
+    void unEcartRelatifSurUneDureeMinusculeEstDuBruitPasUneRegression() {
+        MesureScenario.Rapport reference = new MesureScenario.Rapport(
+                "ci-jvm", "2026-11-01", "0.4.8",
+                List.of(mesure("multi-modules-java", CodeScenario.S3, true, 60)));
+        Comparaison.Verdict bruit = Comparaison.comparer(reference,
+                List.of(mesure("multi-modules-java", CodeScenario.S3, true, 246)));
+        assertFalse(bruit.enEchec(),
+                "+310 % sur 60 ms = +186 ms absolus, sous le plancher : bruit");
+        assertEquals(1, bruit.comparees());
+        assertTrue(bruit.lignes().stream().anyMatch(l -> l.contains("bruit")),
+                "l'écart se VOIT quand même (verdict bruit) : " + bruit.lignes());
+        // Au-delà du plancher en ABSOLU, la régression alerte même petite en
+        // relatif : 4 000 ms → 4 500 ms = +12,5 % mais +500 ms — pas de bruit
+        // ici (sous la tolérance relative) ; 4 000 → 5 000 ms = +25 % ET
+        // +1 000 ms : régression.
+        MesureScenario.Rapport grosse = new MesureScenario.Rapport(
+                "ci-jvm", "2026-11-01", "0.4.8",
+                List.of(mesure("kotlin-hilt", CodeScenario.S4, true, 4000)));
+        assertTrue(Comparaison.comparer(grosse, List.of(
+                mesure("kotlin-hilt", CodeScenario.S4, true, 5000))).enEchec(),
+                "+25 % ET +1 000 ms : régression franche");
+        assertFalse(Comparaison.comparer(grosse, List.of(
+                mesure("kotlin-hilt", CodeScenario.S4, true, 4500))).enEchec(),
+                "+12,5 % reste dans la tolérance relative");
     }
 }

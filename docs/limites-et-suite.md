@@ -756,7 +756,11 @@ optimise.
   départ dans [`performances.md`](performances.md).
 - **CI** : job `bench` (S2-S5 sur `multi-modules-java` et `kotlin-hilt` à
   chaque poussée) contre la référence `bench/resultats/reference-ci.json`
-  (alerte au-delà de 20 %) ; la référence se régénère sur le matériel de la
+  (alerte au-delà de 20 % ET au-delà d'un plancher ABSOLU de 400 ms — le
+  constat du 2026-12-06 : S3 multi-modules-java a rendu 60, 141, 154 puis
+  246 ms d'un run à l'autre SUR LE MÊME code, la variance d'un exécutant
+  partagé dépassait la tolérance relative sur les scénarios courts) ; la
+  référence se régénère sur le matériel de la
   CI par le job manuel `bench-baseline` (workflow `bench-baseline.yml`) —
   jamais sur la machine d'un développeur.
 - **Bogues tombés au passage** :
