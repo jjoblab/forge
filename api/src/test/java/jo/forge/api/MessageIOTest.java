@@ -63,6 +63,43 @@ class MessageIOTest {
                 MessageIO::readBuildRequest));
     }
 
+    /**
+     * Protocole 10 (constats C1-C2) : {@code --refresh-dependencies} survit à
+     * l'aller-retour ; une charge de coquille plus ancienne (sans le booléen)
+     * se lit avec FAUX — les dépendances suivent le cache, la forme d'alors.
+     */
+    @Test
+    void buildRequestRefreshDependenciesRoundTripAndLegacy() throws IOException {
+        BuildRequest refresh = new BuildRequest("build-8", "/projets/demo",
+                new BuildOptions(3, false, false, false, 4096, "arm64-v8a",
+                        BuildEvent.LogEvent.LogLevel.LIFECYCLE, List.of(), "fr", true));
+        BuildRequest relue = roundTrip(refresh, MessageIO::writeBuildRequest,
+                MessageIO::readBuildRequest);
+        assertTrue(relue.options().refreshDependencies(),
+                "--refresh-dependencies survit à l'aller-retour");
+
+        // Charge d'une coquille protocole 8 : la langue est le DERNIER champ.
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            MessageIO.writeString(out, "build-9");
+            MessageIO.writeString(out, "/p");
+            out.writeInt(2);
+            out.writeBoolean(false);
+            out.writeBoolean(false);
+            out.writeBoolean(false);
+            out.writeLong(4096);
+            MessageIO.writeString(out, "arm64-v8a");
+            out.writeInt(BuildEvent.LogEvent.LogLevel.LIFECYCLE.wireCode());
+            MessageIO.writeStringList(out, List.of());
+            MessageIO.writeString(out, "fr");
+            // RIEN de plus : le rafraîchissement n'existait pas.
+        }
+        BuildRequest old = MessageIO.readBuildRequest(new DataInputStream(
+                new ByteArrayInputStream(bytes.toByteArray())));
+        assertFalse(old.options().refreshDependencies(),
+                "une charge d'avant le protocole 10 rafraîchit : jamais");
+    }
+
     @Test
     void buildRequestWithLevelOfConsole() throws IOException {
         for (BuildEvent.LogEvent.LogLevel level : BuildEvent.LogEvent.LogLevel.values()) {

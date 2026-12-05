@@ -353,7 +353,8 @@ public final class BuildEngineServer {
             ForgeModel model = loaded.model();
             List<jo.forge.engine.tasks.Task> tasks = JavaPipeline.tasksFor(model, root,
                     request.options().offline(), request.options().abi(), engineHome,
-                    cachesShared());
+                    cachesShared(), jo.forge.engine.pipeline.java.EcjCompiler.onArt(),
+                    request.options().refreshDependencies());
             if (sync) {
                 tasks = tasks.stream()
                         .filter(task -> task.name().endsWith(":resolveDependencies"))

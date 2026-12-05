@@ -34,6 +34,13 @@ import java.util.List;
  * moteur suivre SON défaut de processus ({@code --lang}, {@code FORGE_LANG},
  * puis le français historique) : aucune sortie ne change sans demande.</p>
  *
+ * <p>{@code refreshDependencies} (protocole 10) est l'équivalent de
+ * {@code --refresh-dependencies} : le cache négatif est IGNORÉ (chaque absence
+ * est re-sondée) et les artefacts déjà en cache sont RE-VÉRIFIÉS contre les
+ * sommes publiées par les dépôts — un artefact corrompu ou remplacé est
+ * re-téléchargé (constats C1-C2 du rapport d'analyse : ajouter un dépôt doit
+ * débloquer une dépendance, pas attendre l'expiration du marqueur).</p>
+ *
  * @param parallelism  nombre maximal de tâches exécutées en parallèle souhaité ;
  *                     le moteur peut le plafonner selon son propre budget.
  * @param lowMemory    mode basse mémoire : tas et budgets réduits, une seule travailleuse.
@@ -53,12 +60,14 @@ import java.util.List;
  *                     (défaut historique) ou {@code "en"} ; {@code null} accepté —
  *                     le moteur suit alors son défaut de processus
  *                     ({@code --lang}, {@code FORGE_LANG}, français).
+ * @param refreshDependencies {@code --refresh-dependencies} : ignorer le cache
+ *                     négatif et re-vérifier les artefacts en cache (protocole 10).
  */
 public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
                            boolean verbose, long totalRamMb, String abi,
                            BuildEvent.LogEvent.LogLevel consoleLevel,
                            List<String> tasks,
-                           String language) {
+                           String language, boolean refreshDependencies) {
 
     /**
      * Construit les options avec le niveau de console, les tâches explicites et
@@ -74,6 +83,28 @@ public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
         // La langue reste TELLE QUELLE quand elle est absente (null) : c'est le
         // moteur qui suit son défaut de processus dans ce cas — le traduire en
         // « fr » ici volerait le choix d'un moteur lancé --lang=en.
+    }
+
+    /**
+     * Construit les options SANS rafraîchissement (protocoles 2 à 9 — la
+     * forme des coquilles actuelles : {@code refreshDependencies} faux).
+     *
+     * @param parallelism parallélisme souhaité.
+     * @param lowMemory   mode basse mémoire.
+     * @param offline     mode hors ligne.
+     * @param verbose     journal détaillé demandé (dérivé du niveau).
+     * @param totalRamMb  mémoire totale de l'appareil en Mo.
+     * @param abi         ABI de l'appareil.
+     * @param consoleLevel niveau de console demandé (null → LIFECYCLE).
+     * @param tasks       tâches demandées (null → graphe complet).
+     * @param language    langue des sorties (null → défaut du moteur).
+     */
+    public BuildOptions(int parallelism, boolean lowMemory, boolean offline,
+                        boolean verbose, long totalRamMb, String abi,
+                        BuildEvent.LogEvent.LogLevel consoleLevel, List<String> tasks,
+                        String language) {
+        this(parallelism, lowMemory, offline, verbose, totalRamMb, abi,
+                consoleLevel, tasks, language, false);
     }
 
     /**

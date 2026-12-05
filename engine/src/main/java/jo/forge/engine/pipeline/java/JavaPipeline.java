@@ -169,6 +169,30 @@ public final class JavaPipeline {
     static List<Task> tasksFor(ForgeModel model, Path projectRoot,
                                boolean offline, String abi, Path engineHome,
                                Path cachesShared, boolean onArt) {
+        return tasksFor(model, projectRoot, offline, abi, engineHome, cachesShared,
+                onArt, false);
+    }
+
+    /**
+     * Construit les tâches de tous les modules du projet, forme complète avec
+     * détection ART injectée, caches partagés (D-18) et rafraîchissement
+     * ({@code --refresh-dependencies}, constats C1-C2, protocole 10).
+     *
+     * @param model         modèle validé.
+     * @param projectRoot   racine du projet.
+     * @param horsLigne     mode hors ligne : la résolution n'utilise que le cache.
+     * @param abi           ABI de l'appareil (ex. {@code arm64-v8a}).
+     * @param engineHome    répertoire du moteur installé (outils Android embarqués :
+     *                   aapt2 par ABI, android.jar par API), ou {@code null} sur
+     *                   machine de développement (SDK local).
+     * @param cachesPartagés racine des caches partagés (null : cache projet).
+     * @param surArt        le moteur tourne sur l'ART d'un appareil.
+     * @param rafraîchir    équivalent {@code --refresh-dependencies}.
+     * @return les tâches, dans un ordre quelconque (le graphe les ordonne).
+     */
+    public static List<Task> tasksFor(ForgeModel model, Path projectRoot,
+                               boolean offline, String abi, Path engineHome,
+                               Path cachesShared, boolean onArt, boolean refresh) {
         Map<String, ForgeModule> perName = model.modules().stream()
                 .collect(Collectors.toMap(ForgeModule::name, Function.identity()));
 
@@ -190,7 +214,7 @@ public final class JavaPipeline {
             if (module.type() != ModuleType.JAVA_LIBRARY) {
                 tasks.addAll(jo.forge.engine.pipeline.android.AndroidPipeline
                         .tasksOf(module, model, projectRoot, offline, abi, engineHome,
-                                cachesShared));
+                                cachesShared, refresh));
                 continue;
             }
             ProjectLayout layout = new ProjectLayout(projectRoot);
@@ -219,7 +243,7 @@ public final class JavaPipeline {
             ResolveDependenciesTask resolve = new ResolveDependenciesTask(module, layout,
                     ResolveDependenciesTask.rootsOf(perName, module),
                     ResolveDependenciesTask.rootsTestOf(module),
-                    model.repositories(), offline, cachesShared);
+                    model.repositories(), offline, cachesShared, refresh);
             tasks.add(resolve);
             // v0.4.4 : les processeurs KSP du module — la tâche de génération
             // AVANT les compilations (l'ordre du moteur de référence), les

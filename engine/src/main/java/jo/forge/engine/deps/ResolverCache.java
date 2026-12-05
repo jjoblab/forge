@@ -19,14 +19,25 @@ import java.util.List;
  * avec une durée de vie : un dépôt qui n'a pas l'artefact n'est pas réinterrogé en
  * boucle, mais un artefact publié entre-temps finit par être vu.</p>
  *
+ * <p><b>Constat C1 du rapport d'analyse</b> : le marqueur porte désormais
+ * l'EMPREINTE de la liste des dépôts essayés — ajouter un dépôt (ex.
+ * {@code maven { url "https://jitpack.io" }}) débloque la dépendance
+ * IMMÉDIATEMENT, plus sept jours plus tard. La durée de vie passe de 7 jours
+ * à 24 heures, l'alignement du moteur de référence pour les modules
+ * manquants.</p>
+ *
  * <p>Différence assumée avec le moteur de référence : notre cache est conforme à la
  * disposition Maven (la leur aussi), mais chaque artefact pose un marqueur d'intégrité
  * (somme vérifiée au téléchargement) — voir {@code HttpTransport}.</p>
  */
 public final class ResolverCache {
 
-    /** Durée de vie d'un marqueur « introuvable » avant nouvel essai. */
-    static final Duration TTL_NEGATIVE = Duration.ofDays(7);
+    /**
+     * Durée de vie d'un marqueur « introuvable » avant nouvel essai (constat C1 :
+     * 24 h, l'alignement du moteur de référence — 7 jours laissaient un dépôt
+     * ajouté inopérant pendant une semaine).
+     */
+    static final Duration TTL_NEGATIVE = Duration.ofHours(24);
 
     private final Path root;
 
@@ -187,11 +198,31 @@ public final class ResolverCache {
     }
 
     /**
-     * Mémorise un échec définitif (introuvable) pour cette coordonnée.
+     * Mémorise un échec définitif (introuvable) pour cette coordonnée, LIÉ à la
+     * liste des dépôts essayés (constat C1) : le marqueur porte leur empreinte
+     * — une AUTRE liste de dépôts (un dépôt ajouté) ne le lit pas.
      *
      * @param coordonnée la coordonnée.
      * @param sorte      {@code "pom"}, {@code "module"} ou {@code "jar"}
      *                   (marqueurs distincts).
+     * @param dépôts     les dépôts essayés (l'empreinte les mémorise).
+     */
+    public void markIntrouvable(Coordinate coordinate, String kind,
+                                List<String> repositories) {
+        try {
+            Files.createDirectories(directory(coordinate));
+            Files.writeString(directory(coordinate).resolve("introuvable-" + kind),
+                    Instant.now().toEpochMilli() + "\n" + fingerprint(repositories));
+        } catch (IOException ignored) {
+            // Le marqueur est une optimisation, pas une obligation.
+        }
+    }
+
+    /**
+     * Mémorise un échec définitif SANS liaison de dépôts (forme héritée).
+     *
+     * @param coordonnée la coordonnée.
+     * @param sorte      {@code "pom"}, {@code "module"} ou {@code "jar"}.
      */
     public void markIntrouvable(Coordinate coordinate, String kind) {
         try {
@@ -204,24 +235,59 @@ public final class ResolverCache {
     }
 
     /**
-     * Indique si la coordonnée a été marquée introuvable récemment.
+     * Indique si la coordonnée a été marquée introuvable récemment POUR CES
+     * DÉPÔTS (constat C1) : un marqueur posé avec une AUTRE liste de dépôts
+     * (avant l'ajout de jitpack, par exemple) ne bloque pas la nouvelle
+     * tentative.
+     *
+     * @param coordonnée la coordonnée.
+     * @param sorte      {@code "pom"}, {@code "module"} ou {@code "jar"}.
+     * @param dépôts     les dépôts de la résolution courante.
+     * @return {@code true} si un marqueur récent, POSÉ POUR CES DÉPÔTS, existe.
+     */
+    public boolean markedIntrouvableRecently(Coordinate coordinate, String kind,
+                                              List<String> repositories) {
+        Path marker = directory(coordinate).resolve("introuvable-" + kind);
+        if (!Files.isRegularFile(marker)) {
+            return false;
+        }
+        try {
+            String[] lines = Files.readString(marker).trim().split("\n");
+            Instant timestamp = Instant.ofEpochMilli(Long.parseLong(lines[0].trim()));
+            if (!Instant.now().isBefore(timestamp.plus(TTL_NEGATIVE))) {
+                return false; // Expiré : on retente.
+            }
+            // Marqueur AVEC empreinte (C1) : il ne lie que sa propre liste.
+            if (lines.length >= 2
+                    && !lines[1].trim().equals(fingerprint(repositories))) {
+                return false; // Autre liste (dépôt ajouté) : on retente.
+            }
+            return true;
+        } catch (Exception unreadable) {
+            return false; // Marqueur illisible : on retente.
+        }
+    }
+
+    /**
+     * Indique si la coordonnée a été marquée introuvable récemment (forme
+     * héritée, sans liaison de dépôts).
      *
      * @param coordonnée la coordonnée.
      * @param sorte      {@code "pom"}, {@code "module"} ou {@code "jar"}.
      * @return {@code true} si un marqueur récent existe.
      */
     public boolean markedIntrouvableRecently(Coordinate coordinate, String kind) {
-        Path marker = directory(coordinate).resolve("introuvable-" + kind);
-        if (!Files.isRegularFile(marker)) {
-            return false;
-        }
-        try {
-            Instant timestamp = Instant.ofEpochMilli(
-                    Long.parseLong(Files.readString(marker).trim()));
-            return Instant.now().isBefore(timestamp.plus(TTL_NEGATIVE));
-        } catch (Exception unreadable) {
-            return false; // Marqueur illisible : on retente.
-        }
+        return markedIntrouvableRecently(coordinate, kind, List.of());
+    }
+
+    /**
+     * L'empreinte d'une liste de dépôts (constat C1) : les dépôts joints,
+     * triés — une liste réordonnée est la MÊME liste de résolution.
+     */
+    private static String fingerprint(List<String> repositories) {
+        List<String> sorted = new java.util.ArrayList<>(repositories);
+        java.util.Collections.sort(sorted);
+        return Integer.toHexString(String.join("\n", sorted).hashCode());
     }
 
     /**
