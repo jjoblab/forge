@@ -248,9 +248,12 @@ public final class BuildEngineServer {
             ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(root);
             // Avertissements d'import (constructions Gradle non comprises) : le
             // répertoire de tâches n'a pas de journal de build — le journal du
-            // moteur les garde (diagnostics, stderr côté client).
+            // moteur les garde (diagnostics, stderr côté client). Les entrées
+            // INFO suivent (constat F1 : rien du rapport n'est jeté).
             loaded.warnings().forEach(warning ->
                     diagnostics.println(Texts.engineDefault().modelImport(warning)));
+            loaded.infos().forEach(info ->
+                    diagnostics.println(Texts.engineDefault().modelImport(info)));
             ForgeModel model = loaded.model();
             // L'ABI ne change PAS les noms de tâches : la valeur dominante sert
             // d'instance pour l'assemblage (les descripteurs sont indifférents).
@@ -336,9 +339,16 @@ public final class BuildEngineServer {
             // Avertissements d'import (lot L0) : journalisés en WARN — une
             // construction Gradle non comprise n'est JAMAIS une disparition
             // silencieuse ; le rédacteur de secrets (R1) passe avant le canal.
+            // Entrées INFO (constat F1 du rapport d'analyse) : au niveau INFO
+            // du canal — invisibles par défaut, TOUJOURS dans la trace (le
+            // journal reçoit la ligne avant le tri par niveau).
             for (String warning : loaded.warnings()) {
                 events.log(BuildEvent.LogEvent.LogLevel.WARN,
                         texts.modelImport(warning));
+            }
+            for (String info : loaded.infos()) {
+                events.log(BuildEvent.LogEvent.LogLevel.INFO,
+                        texts.modelImport(info));
             }
             ForgeModel model = loaded.model();
             List<jo.forge.engine.tasks.Task> tasks = JavaPipeline.tasksFor(model, root,

@@ -50,19 +50,28 @@ public final class ImportGradle {
     }
 
     /**
-     * Importe en retournant aussi les avertissements (constructions non
-     * reconnues, rendus localisés {@code fichier:ligne:colonne — message}).
+     * Importe en retournant aussi les avertissements et les entrées d'information
+     * (constructions non reconnues ou hors périmètre, rendus localisés
+     * {@code fichier:ligne:colonne — message}) — RIEN du rapport n'est jeté
+     * (constat F1 : les entrées INFO partent au niveau INFO du build).
      *
      * @param racineGradle racine du projet Gradle.
-     * @return le modèle et les avertissements.
+     * @return le modèle, les avertissements et les entrées d'information.
      */
     public static ResultImport importWarned(Path rootGradle) {
         GradleModelBuilder builder = GradleModelBuilder.on(rootGradle);
         ForgeModel model = builder.build();
-        return new ResultImport(model, builder.report().warnings());
+        return new ResultImport(model, builder.report().warnings(),
+                builder.report().infos());
     }
 
-    /** Résultat d'un import avec avertissements localisés. */
-    public record ResultImport(ForgeModel model, List<String> warnings) {
+    /** Résultat d'un import avec avertissements et entrées d'information localisés. */
+    public record ResultImport(ForgeModel model, List<String> warnings,
+                               List<String> infos) {
+
+        /** Compatibilité : le résultat sans entrées d'information. */
+        public ResultImport(ForgeModel model, List<String> warnings) {
+            this(model, warnings, List.of());
+        }
     }
 }

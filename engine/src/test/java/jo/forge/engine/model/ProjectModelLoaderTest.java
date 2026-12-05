@@ -148,6 +148,37 @@ class ProjectModelLoaderTest {
                 "aucun avertissement : le strict passe : " + loaded.warnings());
     }
 
+    /**
+     * Constat F1 du rapport d'analyse : les entrées INFO de l'import (blocs
+     * neutres — group, version…) remontent AUSSI — au niveau INFO, jamais comme
+     * avertissements — et survivent au cache dérivé. Le mode strict les ignore
+     * (seuls les WARN échouent).
+     */
+    @Test
+    void InfosOfImportRemontentAndSurviventAuCache() throws IOException {
+        write("settings.gradle", "include ':a'\n");
+        write("a/build.gradle", """
+                plugins { id 'java-library' }
+                group = 'com.exemple'
+                version = '1.0'
+                """);
+        ProjectModelLoader.LoadedModel first = ProjectModelLoader.load(temporary);
+        assertTrue(first.warnings().isEmpty(),
+                "les blocs neutres ne crient pas : " + first.warnings());
+        assertTrue(first.infos().stream().anyMatch(i -> i.contains("group")),
+                "group est tracé en INFO : " + first.infos());
+
+        // Le cache dérivé rend les MÊMES infos au second chargement.
+        ProjectModelLoader.LoadedModel second = ProjectModelLoader.load(temporary);
+        assertEquals(first.infos(), second.infos(),
+                "les infos reviennent du cache : " + second.infos());
+
+        // Le mode strict n'échoue PAS sur des infos — seuls les WARN comptent.
+        write("gradle.properties", "forge.strict=true\n");
+        ProjectModelLoader.LoadedModel strict = ProjectModelLoader.load(temporary);
+        assertEquals("a", strict.model().modules().get(0).name());
+    }
+
     private void write(String path, String contenu) throws IOException {
         Path file = temporary.resolve(path);
         if (file.getParent() != null) {

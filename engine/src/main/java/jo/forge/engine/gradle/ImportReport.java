@@ -13,7 +13,8 @@ import java.util.List;
  * <p>Le rendu d'une entrée cite le fichier RELATIF à la racine du projet et
  * sa position : {@code engine/build.gradle:42:9 — message}. Les entrées INFO
  * (constructions lues mais hors périmètre documenté) ne remontent PAS comme
- * avertissements : seules WARN et ERROR partent sur le canal du build.</p>
+ * avertissements : elles partent au niveau INFO du build et dans la trace
+ * (constat F1 du rapport d'analyse — RIEN du rapport n'est jeté).</p>
  */
 public final class ImportReport {
 
@@ -92,9 +93,25 @@ public final class ImportReport {
      * @return les messages rendus, dans l'ordre.
      */
     public List<String> warnings() {
+        return rendered(Severity.WARN);
+    }
+
+    /**
+     * Les entrées d'information (constructions neutres hors périmètre), rendues
+     * avec leur position — elles partent au niveau INFO du build et TOUJOURS
+     * dans la trace (constat F1 : plus jamais une disparition silencieuse).
+     *
+     * @return les messages rendus, dans l'ordre.
+     */
+    public List<String> infos() {
+        return rendered(Severity.INFO);
+    }
+
+    /** Les entrées d'une gravité, rendues, dans l'ordre du script. */
+    private List<String> rendered(Severity severity) {
         List<String> rendered = new ArrayList<>();
         for (Entry entered : entries) {
-            if (entered.severity() != Severity.INFO) {
+            if (entered.severity() == severity) {
                 rendered.add(entered.render());
             }
         }
