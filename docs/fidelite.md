@@ -17,8 +17,8 @@ Page GÉNÉRÉE par le banc de fidélité (chantier 5) — le corpus, la méthod
 | ÉQUIVALENT | 0 |
 | ÉCART | 0 |
 | NON_PRIS_EN_CHARGE_SIGNALÉ | 0 |
-| ÉCHEC | 2 |
-| RÉFÉRENCE_EN_ÉCHEC | 0 |
+| ÉCHEC | 0 |
+| RÉFÉRENCE_EN_ÉCHEC | 1 |
 
 **Taux `IDENTIQUE` + `ÉQUIVALENT` : 0 %** (cible 70 %) — **écarts non expliqués : 0** (cible 0 : tout APK différent sans signal est un bug bloquant).
 
@@ -26,13 +26,11 @@ Page GÉNÉRÉE par le banc de fidélité (chantier 5) — le corpus, la méthod
 
 | Projet | Catégories | Classement | Classes (réf./Forge) | Détail |
 |---|---|---|---|---|
-| markor | java | ÉCHEC | 0 / 0 | 2 tâches actionnables : 1 du cache, 1 échouée, 2 sautées (non actionnables) ; dernières l… |
-| architecture-samples | kotlin, dsl-groovy | ÉCHEC | 0 / 0 | 5 tâches actionnables : 2 exécutées, 2 du cache, 1 échouée, 12 sautées (non actionnables)… |
+| compose-rally | kotlin, compose | RÉFÉRENCE_EN_ÉCHEC | 0 / 0 | build Gradle en échec : pas de wrapper Gradle (gradlew) — projet non constructible en réf… |
 
 ## Par catégorie
 
 | Catégorie | Projets | Identique+Équivalent | Signalés | Écart | Échec |
 |---|---|---|---|---|---|
-| java | 1 | 0 | 0 | 0 | 1 |
-| kotlin | 1 | 0 | 0 | 0 | 1 |
-| dsl-groovy | 1 | 0 | 0 | 0 | 1 |
+| kotlin | 1 | 0 | 0 | 0 | 0 |
+| compose | 1 | 0 | 0 | 0 | 0 |
