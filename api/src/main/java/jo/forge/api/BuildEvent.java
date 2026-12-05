@@ -14,7 +14,8 @@ public sealed interface BuildEvent permits
         BuildEvent.ProgressEvent,
         BuildEvent.DownloadEvent,
         BuildEvent.HeartbeatEvent,
-        BuildEvent.BuildFinished {
+        BuildEvent.BuildFinished,
+        BuildEvent.OperationEvent {
 
     /**
      * Identifiant du build auquel se rattache l'événement.
@@ -358,5 +359,212 @@ public sealed interface BuildEvent permits
                              String failedTask, long durationMs, String message) {
             this(buildId, timestamp, success, failedTask, durationMs, message, false);
         }
+    }
+
+    /** Nature d'une opération de l'arbre (protocole 12, §10 du rapport d'analyse). */
+    enum OperationKind {
+        /** Le build entier (racine de l'arbre). */
+        BUILD(1),
+        /** Une tâche du graphe. */
+        TASK(2),
+        /** La résolution d'une configuration de dépendances. */
+        RESOLVE(3),
+        /** Le téléchargement d'un fichier Maven. */
+        DOWNLOAD(4),
+        /** Un outil invoqué par une tâche (ECJ, d8, aapt2…). */
+        TOOL(5);
+
+        private final int wireCode;
+
+        OperationKind(int wireCode) {
+            this.wireCode = wireCode;
+        }
+
+        /** Code filaire stable de la nature. */
+        public int wireCode() {
+            return wireCode;
+        }
+
+        /**
+         * Retrouve la nature depuis son code filaire.
+         *
+         * @param wireCode code lu sur le canal.
+         * @return la nature correspondante.
+         * @throws ProtocolException si le code est inconnu.
+         */
+        public static OperationKind fromWire(int wireCode) {
+            for (OperationKind kind : values()) {
+                if (kind.wireCode == wireCode) {
+                    return kind;
+                }
+            }
+            throw new ProtocolException("Nature d'opération inconnue : " + wireCode);
+        }
+    }
+
+    /** Issue d'une opération terminée (protocole 12). */
+    enum OperationOutcome {
+        /** L'opération a réussi. */
+        SUCCESS(1),
+        /** L'opération a échoué (la cause accompagne l'événement). */
+        FAILED(2),
+        /** L'opération a été interrompue par l'annulation du build. */
+        CANCELLED(3),
+        /** La tâche était à jour : aucun travail nécessaire. */
+        UP_TO_DATE(4),
+        /** La tâche s'est exécutée en relisant un cache. */
+        FROM_CACHE(5),
+        /** L'opération n'a pas tourné (non demandée, bloquée). */
+        SKIPPED(6);
+
+        private final int wireCode;
+
+        OperationOutcome(int wireCode) {
+            this.wireCode = wireCode;
+        }
+
+        /** Code filaire stable de l'issue. */
+        public int wireCode() {
+            return wireCode;
+        }
+
+        /**
+         * Retrouve l'issue depuis son code filaire.
+         *
+         * @param wireCode code lu sur le canal.
+         * @return l'issue correspondante.
+         * @throws ProtocolException si le code est inconnu.
+         */
+        public static OperationOutcome fromWire(int wireCode) {
+            for (OperationOutcome outcome : values()) {
+                if (outcome.wireCode == wireCode) {
+                    return outcome;
+                }
+            }
+            throw new ProtocolException("Issue d'opération inconnue : " + wireCode);
+        }
+    }
+
+    /** Unité de la grandeur progressée d'une opération (protocole 12). */
+    enum ProgressUnit {
+        /** La progression se compte en octets. */
+        BYTES(1),
+        /** La progression se compte en éléments (fichiers, bibliothèques…). */
+        ITEMS(2);
+
+        private final int wireCode;
+
+        ProgressUnit(int wireCode) {
+            this.wireCode = wireCode;
+        }
+
+        /** Code filaire stable de l'unité. */
+        public int wireCode() {
+            return wireCode;
+        }
+
+        /**
+         * Retrouve l'unité depuis son code filaire.
+         *
+         * @param wireCode code lu sur le canal.
+         * @return l'unité correspondante.
+         * @throws ProtocolException si le code est inconnu.
+         */
+        public static ProgressUnit fromWire(int wireCode) {
+            for (ProgressUnit unit : values()) {
+                if (unit.wireCode == wireCode) {
+                    return unit;
+                }
+            }
+            throw new ProtocolException("Unité de progression inconnue : " + wireCode);
+        }
+    }
+
+    /**
+     * Événement d'une opération de l'arbre de build (protocole 12, §10 du
+     * rapport d'analyse — constats B1-B8) : le moteur expose un ARBRE
+     * d'opérations typé — {@code BUILD → TASK → RESOLVE → DOWNLOAD} — chaque
+     * nœud avec un début, une progression cadencée et une issue GARANTIE. Une
+     * application peut afficher « Build › app:resolveDependencies ›
+     * ui-android-1.7.1.aar — 2,1/4,2 Mio », plusieurs barres en parallèle, un
+     * débit — sans dépendre de l'analyse du texte.
+     *
+     * <p>Règles du contrat : tout {@code OperationStarted} a EXACTEMENT UN
+     * {@code OperationFinished}, même en échec ou en annulation ; la
+     * progression est cadencée dans le temps (au plus 250 ms entre deux
+     * émissions) et close par l'issue ; chaque événement porte l'identifiant
+     * de SON opération (règle 3, constat B1-B2).</p>
+     *
+     * <p>Hiérarchie fermée des trois moments d'une opération. Les coquilles
+     * plus anciennes ne reçoivent AUCUN de ces événements (le moteur ne les
+     * émet qu'après négociation du protocole 12) : le {@link DownloadEvent}
+     * existant continue d'être dérivé des mêmes opérations pour elles.</p>
+     */
+    sealed interface OperationEvent extends BuildEvent permits
+            OperationStarted, OperationProgress, OperationFinished {
+
+        /**
+         * Identifiant de l'opération concernée — unique dans le flux du build.
+         *
+         * @return l'identifiant (jamais 0).
+         */
+        long id();
+    }
+
+    /**
+     * Début d'une opération de l'arbre.
+     *
+     * @param buildId   identifiant du build.
+     * @param timestamp horodatage côté moteur.
+     * @param id        identifiant unique de l'opération.
+     * @param parentId  identifiant de l'opération PARENT (0 : la racine, le
+     *                  build lui-même).
+     * @param kind      nature de l'opération (build, tâche, résolution,
+     *                  téléchargement, outil).
+     * @param label     libellé court (ex. {@code app:compileJava},
+     *                  {@code compileClasspath}, {@code ui-android-1.7.1.aar}).
+     * @param taskName  tâche à laquelle l'opération se rattache (vide pour le
+     *                  build lui-même).
+     * @param details   résumé du contexte (coordonnée Maven et dépôt pour un
+     *                  téléchargement, compte de nœuds pour une résolution).
+     */
+    record OperationStarted(String buildId, long timestamp, long id, long parentId,
+                            OperationKind kind, String label, String taskName,
+                            String details) implements OperationEvent {
+    }
+
+    /**
+     * Progression d'une opération — émise au plus toutes les 250 ms, et
+     * toujours close par l'issue de l'opération.
+     *
+     * @param buildId   identifiant du build.
+     * @param timestamp horodatage côté moteur.
+     * @param id        identifiant de l'opération progressée.
+     * @param done      grandeur atteinte (octets ou éléments).
+     * @param total     grandeur totale attendue, ou {@code -1} si inconnue.
+     * @param unit      unité de la grandeur.
+     * @param message   message de progression (peut être vide) — ex.
+     *                  {@code dexage : 12/41 bibliothèques}.
+     */
+    record OperationProgress(String buildId, long timestamp, long id, long done,
+                             long total, ProgressUnit unit, String message)
+            implements OperationEvent {
+    }
+
+    /**
+     * Issue d'une opération : GARANTIE pour tout début, même en échec ou en
+     * annulation (règle 1, constat B3 — plus jamais de barre orpheline).
+     *
+     * @param buildId    identifiant du build.
+     * @param timestamp  horodatage côté moteur.
+     * @param id         identifiant de l'opération close.
+     * @param outcome    l'issue (réussite, échec, annulation, à jour, du
+     *                   cache, sautée).
+     * @param durationMs durée de l'opération en millisecondes.
+     * @param failure    cause lisible d'un échec (vide sinon).
+     */
+    record OperationFinished(String buildId, long timestamp, long id,
+                             OperationOutcome outcome, long durationMs, String failure)
+            implements OperationEvent {
     }
 }

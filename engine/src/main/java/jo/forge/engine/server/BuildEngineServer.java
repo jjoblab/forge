@@ -22,6 +22,7 @@ import jo.forge.api.TasksResponse;
 import jo.forge.engine.EngineVersion;
 import jo.forge.engine.diag.Diagnostic;
 import jo.forge.engine.diag.SevereErrorMessages;
+import jo.forge.engine.exec.OperationIds;
 import jo.forge.engine.exec.TaskExecutor;
 import jo.forge.engine.graph.GraphException;
 import jo.forge.engine.graph.TaskGraph;
@@ -399,7 +400,7 @@ public final class BuildEngineServer {
             int parallelism = request.options().lowMemory()
                     ? 1 : request.options().parallelism();
             TaskExecutor executor = new TaskExecutor(graph, events, cancellation, store,
-                    parallelism, root, texts);
+                    parallelism, root, texts, events.idOperationBuild());
             // Remarque de contrat : le BuildFinished émis par l'exécuteur est TOUJOURS
             // le dernier événement du build — rien ne doit être journalisé après.
             executor.execute();
@@ -493,6 +494,13 @@ public final class BuildEngineServer {
         private final Map<String, Long> diagnosticsPerSeverity =
                 new java.util.concurrent.ConcurrentHashMap<>();
 
+        /**
+         * L'opération de BUILD racine de l'arbre (protocole 12, §10) : ouverte
+         * au premier événement, close JUSTE AVANT la trame de fin — les tâches
+         * s'y rattachent comme enfants (leur parent à elles).
+         */
+        private final long idOperationBuild;
+
         EventsToFrames(String buildId, Path rootProject, int protocol,
                              BuildEvent.LogEvent.LogLevel consoleLevel, Texts texts) {
             this.buildId = buildId;
@@ -500,6 +508,19 @@ public final class BuildEngineServer {
             this.protocol = protocol;
             this.texts = java.util.Objects.requireNonNull(texts, "texts");
             this.console = new BuildConsole(consoleLevel, texts);
+            this.idOperationBuild = OperationIds.next();
+            // Protocole 12 : la RACINE de l'arbre — le build lui-même. Émise
+            // ICI, avant toute tâche : les opérations qui suivent (tâches,
+            // résolutions, téléchargements) s'y rattachent de proche en proche.
+            operation(new BuildEvent.OperationStarted(buildId,
+                    System.currentTimeMillis(), idOperationBuild, 0,
+                    BuildEvent.OperationKind.BUILD,
+                    rootProject.getFileName().toString(), "", ""));
+        }
+
+        /** L'identifiant de l'opération de BUILD racine (parent des tâches). */
+        long idOperationBuild() {
+            return idOperationBuild;
         }
 
         @Override
@@ -614,6 +635,19 @@ public final class BuildEngineServer {
             // vivante).
         }
 
+        /**
+         * Protocole 12 (§10) : les événements de l'arbre d'opérations ne
+         * partent qu'aux coquilles qui les connaissent — une coquille plus
+         * ancienne n'en reçoit AUCUN (elle a le {@code DownloadEvent} et la
+         * pulsation, qui continuent d'être dérivés des mêmes opérations).
+         */
+        @Override
+        public void operation(BuildEvent.OperationEvent operation) {
+            if (protocol >= 12) {
+                event(BuildEvent.OperationEvent.class, operation);
+            }
+        }
+
         /** Journalise ET émet une entrée de journal (réduction des secrets appliquée). */
         private void logAndFrame(BuildEvent.LogEvent.LogLevel level, String message) {
             String cleaned = jo.forge.engine.diag.SecretRedactor.write(message);
@@ -686,6 +720,18 @@ public final class BuildEngineServer {
             // déjà été composés ci-dessus, AVANT l'écriture de la trace (journal
             // complet) — le contrat « BuildFinished toujours dernier » tient : le
             // verdict précède, il n'a pas de successeur.
+            //
+            // Protocole 12 : la RACINE de l'arbre se ferme ici — l'opération de
+            // build reçoit son issue AVANT la trame de fin (règle 1 : tout début
+            // a exactement une issue ; la trame de fin reste le DERNIER événement).
+            operation(new BuildEvent.OperationFinished(buildId,
+                    System.currentTimeMillis(), idOperationBuild,
+                    finished.cancelled()
+                            ? BuildEvent.OperationOutcome.CANCELLED
+                            : finished.success()
+                                    ? BuildEvent.OperationOutcome.SUCCESS
+                                    : BuildEvent.OperationOutcome.FAILED,
+                    finished.durationMs(), ""));
             event(BuildEvent.BuildFinished.class, finished);
         }
 

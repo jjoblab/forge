@@ -105,7 +105,30 @@ public final class TaskExecutor {
                         UpToDateOracle oracle, int parallelism,
                         java.nio.file.Path projectRoot, Texts texts) {
         this(graph, events, cancellation, oracle, parallelism, projectRoot,
-                PERIOD_HEARTBEAT_MS, texts);
+                PERIOD_HEARTBEAT_MS, texts, 0L);
+    }
+
+    /**
+     * Crée l'exécuteur avec PARENT d'arbre (protocole 12, §10) : les opérations
+     * de TÂCHE référencent l'opération de BUILD qui les contient — le serveur,
+     * qui émet cette opération racine, lui passe son identifiant ici. La période
+     * de pulsation reste celle de production (30 s).
+     *
+     * @param graph         graphe validé à exécuter.
+     * @param events        puits d'événements du build.
+     * @param cancellation  jeton d'annulation partagé.
+     * @param oracle        oracle d'up-to-date (empreintes).
+     * @param parallelism   parallélisme demandé (plafonné, minimum 1).
+     * @param projectRoot   racine du projet construit.
+     * @param texts         le catalogue des messages de la langue du build.
+     * @param idParentBuild identifiant de l'opération de BUILD parente (0 : aucune).
+     */
+    public TaskExecutor(TaskGraph graph, BuildEvents events, CancellationFlag cancellation,
+                        UpToDateOracle oracle, int parallelism,
+                        java.nio.file.Path projectRoot, Texts texts,
+                        long idParentBuild) {
+        this(graph, events, cancellation, oracle, parallelism, projectRoot,
+                PERIOD_HEARTBEAT_MS, texts, idParentBuild);
     }
 
     /**
@@ -143,6 +166,31 @@ public final class TaskExecutor {
     TaskExecutor(TaskGraph graph, BuildEvents events, CancellationFlag cancellation,
                  UpToDateOracle oracle, int parallelism,
                  java.nio.file.Path projectRoot, long periodHeartbeatMs, Texts texts) {
+        this(graph, events, cancellation, oracle, parallelism, projectRoot,
+                periodHeartbeatMs, texts, 0L);
+    }
+
+    /**
+     * Crée l'exécuteur complet avec PARENT d'arbre (protocole 12, §10) : les
+     * opérations de TÂCHE référencent l'opération de BUILD qui les contient —
+     * une coquille récente affiche « Build › tâche › … » ; le serveur, qui
+     * émet l'opération de build, lui passe son identifiant ici. 0 : sans
+     * parent (exécutions hors serveur — les tâches sont alors des racines).
+     *
+     * @param graph             graphe validé à exécuter.
+     * @param events            puits d'événements du build.
+     * @param cancellation      jeton d'annulation partagé.
+     * @param oracle            oracle d'up-to-date (empreintes).
+     * @param parallelism       parallélisme demandé (plafonné, minimum 1).
+     * @param projectRoot       racine du projet construit.
+     * @param periodHeartbeatMs période de la pulsation des tâches longues (D-17).
+     * @param texts             le catalogue des messages de la langue du build.
+     * @param idParentBuild     identifiant de l'opération de BUILD parente (0 : aucune).
+     */
+    TaskExecutor(TaskGraph graph, BuildEvents events, CancellationFlag cancellation,
+                 UpToDateOracle oracle, int parallelism,
+                 java.nio.file.Path projectRoot, long periodHeartbeatMs, Texts texts,
+                 long idParentBuild) {
         this.graph = graph;
         this.events = events;
         this.cancellation = cancellation;
@@ -151,13 +199,37 @@ public final class TaskExecutor {
         this.projectRoot = java.util.Objects.requireNonNull(projectRoot, "projectRoot");
         this.periodHeartbeatMs = Math.max(1, periodHeartbeatMs);
         this.texts = java.util.Objects.requireNonNull(texts, "texts");
+        this.idParentBuild = idParentBuild;
     }
 
     /** Période de la pulsation des tâches longues (décision D-17), en millisecondes. */
     static final long PERIOD_HEARTBEAT_MS = 30000;
 
+    /**
+     * Période de la PROGRESSION continue des tâches (constat B8, §10) : le
+     * message posé par {@code context.progress()} part sur le canal au plus
+     * toutes les 250 ms — la pulsation de 30 s reste le SIGNE DE VIE, la
+     * progression devient CONTINUE. Un message qui arrive plus vite est
+     * retardé au prochain battement ; le DERNIER part toujours avant l'issue.
+     */
+    static final long PERIOD_PROGRESS_MS = 250;
+
     /** Période effective de la pulsation (30 s, raccourcie par les tests). */
     private final long periodHeartbeatMs;
+
+    /**
+     * L'opération de BUILD parente de toutes les opérations de tâche (protocole
+     * 12) : 0 quand l'exécuteur tourne hors serveur (les tâches sont racines).
+     */
+    private final long idParentBuild;
+
+    /**
+     * Opérations de tâche OUVERTES (protocole 12) : nom → identifiant. Ferme
+     * proprement (règle 1 : tout début a une issue) l'opération d'une tâche
+     * écroulée HORS zone protégée — le contexte y est perdu, le nom reste.
+     */
+    private final Map<String, Long> operationsOpen =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Exécute le graphe entier et produit le résultat du build.
@@ -361,6 +433,19 @@ public final class TaskExecutor {
             // Le puits d'événements est lui-même écroulé : la comptabilité ci-dessous
             // reste notre seule obligation.
         }
+        // Protocole 12 : l'opération de tâche ouverte au moment de l'écroulement
+        // est close (règle 1 — tout début a une issue, même ici) ; le contexte est
+        // perdu hors zone protégée, la table des opérations ouvertes tient le nom.
+        Long operationOrphan = operationsOpen.remove(task.name());
+        if (operationOrphan != null) {
+            try {
+                events.operation(new BuildEvent.OperationFinished(events.buildId(),
+                        System.currentTimeMillis(), operationOrphan,
+                        BuildEvent.OperationOutcome.FAILED, 0, cause));
+            } catch (Throwable sinkInFailure) {
+                // L'arbre est un confort : jamais une obligation.
+            }
+        }
         finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                 finished, blocked, issues, tasksInProgress, false);
     }
@@ -410,6 +495,11 @@ public final class TaskExecutor {
                     BuildEvent.TaskState.STARTED, 0));
             // Inscription pour l'interruption immédiate à l'annulation (décision D-08).
             cancellation.registerCurrent();
+            // Protocole 12 (§10) : la tâche rejoint l'ARBRE D'OPÉRATIONS — son
+            // identifiant devient le parent des sous-opérations qu'elle émet
+            // (résolution, téléchargements) ; l'issue est garantie sur CHAQUE
+            // chemin de sortie ci-dessous.
+            context.startOperation();
             task.execute(context);
             if (cancellation.isCancelled()) {
                 // Réussie mais annulation demandée pendant l'exécution : annulée.
@@ -423,6 +513,10 @@ public final class TaskExecutor {
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(), stateFinal,
                     System.currentTimeMillis() - start));
+            context.finishOperation(context.sinceCache()
+                    ? BuildEvent.OperationOutcome.FROM_CACHE
+                    : BuildEvent.OperationOutcome.SUCCESS,
+                    System.currentTimeMillis() - start, "");
             // Constat §3 : les lignes de la tâche suivent son en-tête unique.
             context.flush();
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
@@ -434,6 +528,8 @@ public final class TaskExecutor {
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start, true));
             events.log(BuildEvent.LogEvent.LogLevel.INFO,
                     texts.taskCancelled(task.name()));
+            context.finishOperation(BuildEvent.OperationOutcome.CANCELLED,
+                    System.currentTimeMillis() - start, "");
             context.flush();
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, false);
@@ -449,6 +545,8 @@ public final class TaskExecutor {
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
             events.log(BuildEvent.LogEvent.LogLevel.ERROR,
                     texts.taskFailed(task.name(), cause));
+            context.finishOperation(BuildEvent.OperationOutcome.FAILED,
+                    System.currentTimeMillis() - start, cause);
             context.flush();
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, false);
@@ -467,6 +565,8 @@ public final class TaskExecutor {
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
+            context.finishOperation(BuildEvent.OperationOutcome.FAILED,
+                    System.currentTimeMillis() - start, message);
             events.log(BuildEvent.LogEvent.LogLevel.ERROR, message);
             events.diagnostic(Diagnostic.error(task.name(), message));
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
@@ -675,6 +775,18 @@ public final class TaskExecutor {
         }
 
         /**
+         * Émet un événement de l'ARBRE D'OPÉRATIONS (protocole 12, §10 — constats
+         * B7-B8) : début, progression cadencée ou issue d'une opération (tâche,
+         * résolution, téléchargement). Le serveur ne les fait passer sur le canal
+         * qu'après négociation du protocole 12 ; une coquille plus ancienne n'en
+         * reçoit AUCUN. Implémentation par défaut : ignore (tests sans canal).
+         *
+         * @param operation l'événement d'opération.
+         */
+        default void operation(BuildEvent.OperationEvent operation) {
+        }
+
+        /**
          * Pile d'exception d'une tâche échouée (R2, constat L-2) : l'équivalent du
          * {@code --stacktrace} de Gradle — chaque ligne part au niveau DEBUG
          * (console détaillée) et la pile entière rejoint la trace JSON (post-mortem
@@ -738,6 +850,16 @@ public final class TaskExecutor {
         private volatile boolean sinceCache;
 
         /**
+         * Identifiant de l'opération de TÂCHE dans l'arbre (protocole 12) : 0
+         * avant le démarrage, jamais après — les sous-opérations de la tâche
+         * (résolution, téléchargements) s'y rattachent comme parent.
+         */
+        private volatile long idOperation;
+
+        /** Dernière émission de progression continue (constat B8 : 250 ms). */
+        private volatile long lastEmissionProgress;
+
+        /**
          * Le tampon des lignes de console de la tâche (constat §3 du rapport
          * d'analyse) : elles partent SOUS l'en-tête unique de la tâche, à sa
          * FIN — jamais orphelines sous la tâche précédente. La trace les
@@ -788,6 +910,11 @@ public final class TaskExecutor {
         }
 
         @Override
+        public java.util.function.Consumer<BuildEvent.OperationEvent> operations() {
+            return events::operation;
+        }
+
+        @Override
         public String buildId() {
             return events.buildId();
         }
@@ -797,9 +924,80 @@ public final class TaskExecutor {
             sinceCache = true;
         }
 
+        /**
+         * Ouvre l'opération de la tâche dans l'arbre (protocole 12, §10) —
+         * appelé par l'exécuteur juste avant {@link Task#execute}.
+         */
+        void startOperation() {
+            idOperation = OperationIds.next();
+            operationsOpen.put(task.name(), idOperation);
+            try {
+                events.operation(new BuildEvent.OperationStarted(events.buildId(),
+                        System.currentTimeMillis(), idOperation, idParentBuild,
+                        BuildEvent.OperationKind.TASK, task.name(), task.name(), ""));
+            } catch (Throwable sinkInFailure) {
+                // Le puits est en panne : l'arbre est un confort, jamais une
+                // obligation — le build continue.
+            }
+        }
+
+        /**
+         * Clos l'opération de la tâche : la DERNIÈRE progression part avant
+         * l'issue (règle 2 : close par une valeur finale), l'issue est typée —
+         * réussite, du cache, annulation ou échec avec sa cause (règle 1).
+         */
+        void finishOperation(BuildEvent.OperationOutcome outcome, long durationMs,
+                             String failure) {
+            long opened = idOperation;
+            idOperation = 0;
+            operationsOpen.remove(task.name(), opened);
+            if (opened == 0) {
+                return;
+            }
+            try {
+                String last = messageProgress;
+                if (!last.isEmpty()) {
+                    events.operation(new BuildEvent.OperationProgress(events.buildId(),
+                            System.currentTimeMillis(), opened, -1, -1,
+                            BuildEvent.ProgressUnit.ITEMS, last));
+                }
+                events.operation(new BuildEvent.OperationFinished(events.buildId(),
+                        System.currentTimeMillis(), opened, outcome, durationMs,
+                        failure == null ? "" : failure));
+            } catch (Throwable sinkInFailure) {
+                // idem : l'arbre ne doit jamais faire échouer une tâche.
+            }
+        }
+
+        /** L'identifiant de l'opération de la tâche (0 : pas encore ouverte). */
+        @Override
+        public long operationId() {
+            return idOperation;
+        }
+
         @Override
         public void progress(String message) {
             messageProgress = message == null ? "" : message;
+            // Constat B8 (§10) : la progression de la tâche part EN CONTINU — au
+            // plus toutes les 250 ms, sans attendre la pulsation de 30 s (qui
+            // reste le signe de vie). La grandeur est inconnue (-1) : le message
+            // porte le détail (« dexage : 12/41 bibliothèques »).
+            long opened = idOperation;
+            if (opened == 0 || messageProgress.isEmpty()) {
+                return;
+            }
+            long now = System.currentTimeMillis();
+            if (now - lastEmissionProgress < PERIOD_PROGRESS_MS) {
+                return;
+            }
+            lastEmissionProgress = now;
+            try {
+                events.operation(new BuildEvent.OperationProgress(events.buildId(),
+                        System.currentTimeMillis(), opened, -1, -1,
+                        BuildEvent.ProgressUnit.ITEMS, messageProgress));
+            } catch (Throwable sinkInFailure) {
+                // idem : jamais une obligation.
+            }
         }
 
         @Override
