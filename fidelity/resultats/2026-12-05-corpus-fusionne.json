@@ -14,6 +14,19 @@
         "compose"
       ],
       "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
+    },
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : pas de wrapper Gradle (gradlew) — projet non constructible en référence",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "compose-rally",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
     }
   ]
 }
