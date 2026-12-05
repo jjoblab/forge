@@ -563,9 +563,14 @@ class ImportGradleTest {
                         + result.warnings());
         assertTrue(result.warnings().stream()
                         .allMatch(a -> a.contains("test") || a.contains("kotlinCompiler")
-                                || a.contains("composeCompiler")),
-                "seuls test* et les configurations propres sont signalés (jusqu'au "
-                        + "lot L3) : " + result.warnings());
+                                || a.contains("composeCompiler")
+                                // La garde de publication JVM de la coquille
+                                // (if (providers.gradleProperty('forge.jvmOnly')…) { return })
+                                // : jamais évaluée par l'import statique — la
+                                // limite D-24 documentée, signalée honnêtement.
+                                || a.contains("jamais évaluée")),
+                "seuls test*, les configurations propres et la garde D-24 de la "
+                        + "coquille sont signalés (jusqu'au lot L3) : " + result.warnings());
         ForgeModule app = result.model().module("app").orElseThrow();
         assertEquals(ModuleType.APPLICATION, app.type());
         assertEquals("jo.forge.app", app.android().orElseThrow().namespace());
