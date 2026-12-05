@@ -69,11 +69,41 @@ final class AnnotationProcessing {
         if (module.kaptProcessors().isEmpty()) {
             return;
         }
+        // Constat F6 : quand le processeur existe AUSSI en KSP (Room, Moshi,
+        // Dagger/Hilt, Glide), la ligne EXACTE de migration accompagne le mur —
+        // la coordonnée ne change pas, seul le mot-clé change.
+        StringBuilder migration = new StringBuilder();
+        for (String processor : module.kaptProcessors()) {
+            if (processorExistsInKsp(processor)) {
+                migration.append(" ; migration : kapt '").append(processor)
+                        .append("' → ksp '").append(processor).append("'");
+            }
+        }
         String message = context.texts().kaptProcessorsNotSupported(
-                module.name(), String.join(", ", module.kaptProcessors()));
+                module.name(), String.join(", ", module.kaptProcessors()),
+                migration.toString());
         context.diagnostics().report(
                 jo.forge.engine.diag.Diagnostic.error(TOOL, message));
         throw new IllegalStateException(message);
+    }
+
+    /**
+     * Un processeur kapt existe-t-il aussi en KSP ? (constat F6 — les
+     * publications connues : Room, Moshi, Dagger/Hilt, Glide publient le MÊME
+     * artefact pour les deux frontaux.)
+     */
+    private static boolean processorExistsInKsp(String coordinate) {
+        String[] parts = coordinate.split(":");
+        if (parts.length < 2) {
+            return false;
+        }
+        return switch (parts[1]) {
+            case "room-compiler", "room-compiler-android", "moshi-kotlin-codegen",
+                    "hilt-compiler", "dagger-compiler", "dagger-spi",
+                    "glide-compiler", "glide-annotation-processor" -> true;
+            default -> parts[0].equals("com.google.dagger")
+                    && parts[1].startsWith("hilt-");
+        };
     }
 
     /**

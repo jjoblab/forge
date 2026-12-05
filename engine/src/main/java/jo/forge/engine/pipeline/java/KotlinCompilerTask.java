@@ -174,6 +174,27 @@ public final class KotlinCompilerTask implements Task {
     }
 
     /**
+     * La version du runtime Compose du classpath résolu (constat F5) : la
+     * coordonnée {@code androidx.compose.runtime:runtime(-android):x.y.z} de la
+     * fermeture — null si absente (la sonde a pourtant vu Composable.class :
+     * un jar isolé, la version ne se devine pas).
+     */
+    private String versionRuntimeCompose() throws IOException {
+        if (!Files.isRegularFile(classpathFile)) {
+            return null;
+        }
+        for (ClasspathFile.Entered entered
+                : ClasspathFile.readEntriesCompilation(classpathFile)) {
+            String coordinate = entered.coordinate();
+            if (coordinate.startsWith("androidx.compose.runtime:")) {
+                String[] parts = coordinate.split(":");
+                return parts.length >= 3 ? parts[parts.length - 1] : null;
+            }
+        }
+        return null;
+    }
+
+    /**
      * La sonde Compose du module : classpath de compilation (dossiers frères +
  *     jars Maven résolus) parcouru à la recherche du runtime.
      */
@@ -217,8 +238,12 @@ public final class KotlinCompilerTask implements Task {
                         .kotlinCompileFailedWith(module.name(), message));
             }
             plugins = List.of(jarComposedPlugin);
+            // Constat F5 : la ligne dit la VERSION — le runtime détecté par la
+            // sonde (androidx.compose.runtime du classpath résolu), pas juste
+            // « plugin appliqué ».
             context.logger().info(context.texts().composePluginApplied(
-                    jarComposedPlugin.getFileName().toString()));
+                    jarComposedPlugin.getFileName().toString(),
+                    versionRuntimeCompose()));
         }
         KotlinCompiler.CompileResult result = KotlinCompiler.compiler(sources,
                 sourcesJava, classpath, platform, jarCompiler, plugins,

@@ -491,10 +491,14 @@ public enum Texts {
     }
 
     /** Le module Compose détecté, plugin appliqué (INFO). */
-    public String composePluginApplied(String plugin) {
+    public String composePluginApplied(String plugin, String runtimeVersion) {
+        String runtime = runtimeVersion == null ? "" : " — runtime Compose "
+                + runtimeVersion + " détecté par sonde";
         return this == FRENCH
-                ? "module Compose détecté — plugin compilateur appliqué (" + plugin + ")"
-                : "Compose module detected — compiler plugin applied (" + plugin + ")";
+                ? "module Compose détecté — plugin compilateur appliqué ("
+                        + plugin + ")" + runtime
+                : "Compose module detected — compiler plugin applied ("
+                        + plugin + ")" + runtime;
     }
 
     // ------------------------------------------------------------------
@@ -507,7 +511,9 @@ public enum Texts {
      * lieu — la compilation du module échoue ICI, d'un message qui dit la cause
      * ET le remède (KSP s'exécute, lui — v0.4.4).
      */
-    public String kaptProcessorsNotSupported(String module, String processors) {
+    public String kaptProcessorsNotSupported(String module, String processors,
+                                             String migration) {
+        String suggestion = migration == null || migration.isBlank() ? "" : migration;
         return this == FRENCH
                 ? "module " + module + " : kapt n'est pas exécuté par Forge"
                         + " (kapt : " + processors + ") — il exige le frontal"
@@ -516,8 +522,8 @@ public enum Texts {
                         + " compilation échouera — déclarez le processeur en"
                         + " ksp 'g:a:v' (le chemin KSP s'exécute à la tâche"
                         + " kspKotlin, lui) ou réécrivez la partie concernée en"
-                        + " Java (annotationProcessor s'exécute aussi) — voir"
-                        + " docs/limites-et-suite.md"
+                        + " Java (annotationProcessor s'exécute aussi)"
+                        + suggestion + " — voir docs/limites-et-suite.md"
                 : "module " + module + ": kapt is not executed by Forge"
                         + " (kapt: " + processors + ") — it requires the javac"
                         + " frontend and its stub generation, not deliverable"
@@ -525,6 +531,7 @@ public enum Texts {
                         + " compilation will fail — declare the processor as"
                         + " ksp 'g:a:v' (the KSP path is executed at task"
                         + " kspKotlin) or rewrite the concerned part in Java"
+                        + suggestion
                         + " (annotationProcessor is executed too) — see"
                         + " docs/limites-et-suite.md";
     }
@@ -1046,6 +1053,38 @@ public enum Texts {
         return this == FRENCH
                 ? "Ressources Java embarquées : " + count + " entrées"
                 : "Java resources packaged: " + count + " entries";
+    }
+
+    /**
+     * Le refus dédié de bundleDebug (constat F9) : Forge construit l'APK,
+     * jamais l'AAB — le message dit quoi demander.
+     *
+     * @param asked le nom demandé (bundleDebug, bundle).
+     * @return le refus honnête.
+     */
+    public String taskBundleNotBuilt(String asked) {
+        return this == FRENCH
+                ? asked + " : Forge construit l'APK (variante debug), pas le"
+                + " bundle .aab — demandez assembleDebug"
+                : asked + ": Forge builds the APK (debug variant), never the"
+                + " .aab bundle — ask for assembleDebug";
+    }
+
+    /**
+     * Le refus dédié de installDebug (constat F9) : l'installation est le
+     * rôle de la coquille, pas du moteur.
+     *
+     * @param asked le nom demandé (installDebug, install).
+     * @return le refus honnête.
+     */
+    public String taskInstallIsShell(String asked) {
+        return this == FRENCH
+                ? asked + " : l'installation sur l'appareil est le rôle de la"
+                + " coquille (bouton Installer) — demandez assembleDebug puis"
+                + " installez l'APK produit"
+                : asked + ": installing on the device is the shell's job"
+                + " (Install button) — ask for assembleDebug, then install the"
+                + " produced APK";
     }
 
     /**

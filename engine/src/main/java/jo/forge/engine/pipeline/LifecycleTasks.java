@@ -184,6 +184,22 @@ public final class LifecycleTasks {
         if (requested == null || requested.isEmpty()) {
             return concrete;
         }
+        // Constat F9 : les habitudes de l'IDE. assembleDebug est l'ALIAS honnête
+        // d'assemble (Forge construit la variante debug — la seule) ; bundle et
+        // install ont un refus DÉDIÉ qui dit quoi demander, pas le mur des
+        // candidats.
+        List<String> normalized = new ArrayList<>(requested.size());
+        for (String asked : requested) {
+            switch (asked) {
+                case "assembleDebug" -> normalized.add(ASSEMBLE);
+                case "bundleDebug", "bundle", "bundleRelease" ->
+                        throw new GraphException(texts.taskBundleNotBuilt(asked));
+                case "installDebug", "install" ->
+                        throw new GraphException(texts.taskInstallIsShell(asked));
+                default -> normalized.add(asked);
+            }
+        }
+        requested = normalized;
         Set<String> namesConcrete = new java.util.HashSet<>();
         for (Task task : concrete) {
             namesConcrete.add(task.name());
