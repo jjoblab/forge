@@ -50,8 +50,17 @@ public final class HttpTransport {
     /** Taille de la mémoire tampon de flux. */
     private static final int SIZE_BUFFER = 64 * 1024;
 
-    /** Écart minimal entre deux émissions d'avancement (128 Kio). */
-    private static final long THRESHOLD_AVANCEMENT = 128 * 1024;
+    /**
+     * Période minimale entre deux émissions d'avancement (constat B5 : la
+     * cadence est calée sur le TEMPS, pas sur les octets — à 20 Ko/s un seuil
+     * d'octets laisse l'application paraître figée, à 10 Mo/s il inonde le
+     * canal d'environ 80 événements par seconde et par fichier).
+     */
+    static final long PERIOD_AVANCEMENT_MS = 250;
+
+    /** Séquence des identifiants de téléchargement (unique par processus). */
+    private static final java.util.concurrent.atomic.AtomicLong SEQUENCE =
+            new java.util.concurrent.atomic.AtomicLong();
 
     private final Consumer<String> warnings;
     private final BooleanSupplier cancellation;
@@ -118,6 +127,29 @@ public final class HttpTransport {
      */
     public String downloadToFile(String url, Path destination, String urlSum)
             throws IOException {
+        return downloadToFile(url, destination, urlSum, "", "");
+    }
+
+    /**
+     * Télécharge une ressource vers un fichier, avec SON CONTEXTE (constats
+     * B1-B3) : la coordonnée Maven et le dépôt d'origine accompagnent chaque
+     * événement de progression — l'application peut dire « depuis dl.google.com »
+     * et rattacher chaque avancement à son fichier. Tout téléchargement DÉBUTÉ
+     * a exactement une issue — {@code end} en succès, {@code failed} sinon.
+     *
+     * @param url           URL complète de la ressource.
+     * @param destination   fichier de destination (écrasé).
+     * @param urlSomme      URL du fichier {@code .sha1} (ou null : aucune somme
+     *                      publiée).
+     * @param coordonnée    coordonnée Maven ({@code g:a:v}), ou chaîne vide.
+     * @param dépôt         dépôt d'origine (URL), ou chaîne vide.
+     * @return le digest SHA-256 du contenu reçu (pour la trace de build).
+     * @throws IOException       erreur réseau ou d'écriture.
+     * @throws ResolverException si la somme publiée ne correspond pas au contenu reçu.
+     */
+    public String downloadToFile(String url, Path destination, String urlSum,
+                                 String coordinate, String repository)
+            throws IOException {
         verifyCancellation(url);
         // Constat B-5 : la somme la plus FORTE publiée gagne — .sha256 d'abord
         // (de plus en plus de dépôts le publient), .sha1 (Maven classique) ensuite.
@@ -150,33 +182,70 @@ public final class HttpTransport {
         Path temporary = Files.createTempFile(destination.getParent(),
                 destination.getFileName().toString(), ".part");
         long read = 0;
-        long lastAvancement = 0;
-        progress.start(resource, total);
+        // Constat B1-B3 : le téléchargement est IDENTIFIÉ (id unique, ressource
+        // remplie, coordonnée et dépôt portés) et son issue est GARANTIE — end
+        // en succès, failed en échec, jamais un orphelin « en cours ».
+        DownloadProgress.Download download = new DownloadProgress.Download(
+                SEQUENCE.incrementAndGet(), coordinate, repository, resource, total);
+        progress.start(download);
+        try {
+            transfer(connection, temporary, download, buffer, sha1, sha256);
+            read = Files.size(temporary);
+            verifySum(url, sum256, sumExpected, sha1, sha256);
+            try {
+                Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException stepAtomic) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException | ResolverException failure) {
+            Files.deleteIfExists(temporary);
+            // Constat B3 : l'échec EST un événement — l'application ferme la
+            // barre, le message dit pourquoi (annulation, réseau, intégrité).
+            progress.failed(download, read, causeReadable(failure));
+            throw failure;
+        }
+        progress.end(download, read);
+        return hex(sha256.digest());
+    }
+
+    /** Lit le flux vers le temporaire : avancement cadencé dans le temps (B5). */
+    private void transfer(HttpURLConnection connection, Path temporary,
+                          DownloadProgress.Download download, byte[] buffer,
+                          MessageDigest sha1, MessageDigest sha256) throws IOException {
+        long lastEmission = 0;
+        long read = 0;
         try (InputStream entered = connection.getInputStream();
              OutputStream exited = Files.newOutputStream(temporary)) {
             int readBuffer;
             while ((readBuffer = entered.read(buffer)) >= 0) {
                 if (cancellation != null && cancellation.getAsBoolean()) {
-                    throw new Cancelled(url);
+                    throw new Cancelled(download.resource());
                 }
                 sha1.update(buffer, 0, readBuffer);
                 sha256.update(buffer, 0, readBuffer);
                 exited.write(buffer, 0, readBuffer);
                 read += readBuffer;
-                if (read - lastAvancement >= THRESHOLD_AVANCEMENT || (total >= 0
-                        && read == total)) {
-                    lastAvancement = read;
-                    progress.ahead(read, total);
+                // Cadence TEMPORELLE (B5) : au plus un événement tous les 250 ms,
+                // toujours le DERNIER octet (l'issue arrive complète) — plus
+                // jamais 80 événements/s sur un lien rapide, plus jamais 6 s
+                // de silence sur un lien lent.
+                long now = System.currentTimeMillis();
+                if (read == download.totalExpected()
+                        || now - lastEmission >= PERIOD_AVANCEMENT_MS) {
+                    lastEmission = now;
+                    progress.ahead(download, read);
                 }
             }
-        } catch (IOException failure) {
-            Files.deleteIfExists(temporary);
-            throw failure;
         }
+    }
+
+    /** Vérifie la somme publiée contre le contenu reçu (refus = échec, B3). */
+    private void verifySum(String url, String sum256, String sumExpected,
+                           MessageDigest sha1, MessageDigest sha256) {
         if (sum256 != null) {
             String sumComputed = hex(sha256.digest());
             if (!sum256.equalsIgnoreCase(sumComputed)) {
-                Files.deleteIfExists(temporary);
                 throw new ResolverException("Intégrité refusée pour " + url
                         + " : sha256 attendu " + sum256 + ", calculé "
                         + sumComputed);
@@ -184,7 +253,6 @@ public final class HttpTransport {
         } else if (sumExpected != null) {
             String sumComputed = hex(sha1.digest());
             if (!sumExpected.equalsIgnoreCase(sumComputed)) {
-                Files.deleteIfExists(temporary);
                 throw new ResolverException("Intégrité refusée pour " + url
                         + " : sha1 attendu " + sumExpected + ", calculé "
                         + sumComputed);
@@ -193,14 +261,15 @@ public final class HttpTransport {
             warnings.accept("aucune somme publiée pour " + url
                     + " — intégrité assurée par HTTPS seul");
         }
-        try {
-            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException stepAtomic) {
-            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** La cause lisible d'un échec de téléchargement (B3 : le message dit pourquoi). */
+    private static String causeReadable(Exception failure) {
+        if (failure instanceof Cancelled) {
+            return "annulé";
         }
-        progress.end(resource, read);
-        return hex(sha256.digest());
+        return failure.getMessage() == null
+                ? failure.getClass().getSimpleName() : failure.getMessage();
     }
 
     /** Le fichier court d'une URL (dernier segment — lisible dans une console). */

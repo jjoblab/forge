@@ -203,7 +203,7 @@ public final class ResolveDependenciesTask implements Task {
             return;
         }
         AtomicLong downloaded = new AtomicLong();
-        DownloadProgress progress = progressToEvents(context,
+        DownloadProgress progress = progressToEvents(context, name(),
                 downloaded);
         // D-18 : réplique et résultats sous le cache partagé du moteur quand il
         // existe (survit à une réimportation du projet), sinon dans le projet
@@ -289,7 +289,7 @@ public final class ResolveDependenciesTask implements Task {
                 false, -1,
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progressToEvents(context, downloadedProcessors));
+                progressToEvents(context, name(), downloadedProcessors));
         try {
             DependencyResolver.Result result = resolverProcessors.resolve(
                     module.name() + "-processors", rootsProcessors,
@@ -340,7 +340,7 @@ public final class ResolveDependenciesTask implements Task {
                 false, -1,
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progressToEvents(context, downloadedKsp));
+                progressToEvents(context, name(), downloadedKsp));
         try {
             DependencyResolver.Result result = resolverKsp.resolve(
                     module.name() + "-ksp", rootsKsp,
@@ -382,10 +382,11 @@ public final class ResolveDependenciesTask implements Task {
                         .orElse(-1),
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                new DownloadProgress() {
-                    // Résolution de test : silencieuse sur le canal — les
-                    // téléchargements des dépendances principales l'ont déjà dit.
-                });
+                // Constat B4 : la résolution de test n'est plus muette — ses
+                // téléchargements émettent les MÊMES événements identifiés que
+                // les principaux (des minutes de silence sur un premier build
+                // de tests, c'était un plantage présumé).
+                progressToEvents(context, name(), new AtomicLong()));
         try {
             DependencyResolver.Result result = resolverTest.resolve(
                     module.name() + "-test", rootsTest, ConflictPolicy.NEWEST);
@@ -434,30 +435,55 @@ public final class ResolveDependenciesTask implements Task {
 
     /**
      * Adapte la progression des téléchargements en événements structurés vers la
-     * coquille — chaque fichier vu passer, jamais de silence réseau long.
+     * coquille (constats B1-B3) : chaque transfert est IDENTIFIÉ (id, tâche,
+     * coordonnée, dépôt), la ressource est remplie à CHAQUE événement (deux
+     * téléchargements parallèles se rattachent), et l'issue est GARANTIE — end
+     * en succès, failed (done+failed) en échec, jamais d'orphelin.
+     *
+     * @param context     le contexte du build (puits d'événements).
+     * @param taskName    le nom de LA tâche qui télécharge.
+     * @param downloaded  compteur de téléchargements réussis (résumé de tâche).
+     * @return l'observateur branché sur le puits.
      */
     private static DownloadProgress progressToEvents(
-            TaskContext context, AtomicLong downloaded) {
+            TaskContext context, String taskName, AtomicLong downloaded) {
         String buildId = context.buildId();
         Consumer<BuildEvent.DownloadEvent> sink = context.downloads();
         return new DownloadProgress() {
             @Override
-            public void start(String resource, long totalExpected) {
+            public void start(Download download) {
                 sink.accept(new BuildEvent.DownloadEvent(buildId,
-                        System.currentTimeMillis(), resource, 0, totalExpected, false));
+                        System.currentTimeMillis(), download.resource(),
+                        0, download.totalExpected(), false,
+                        download.id(), taskName, download.coordinate(), false));
             }
 
             @Override
-            public void ahead(long read, long total) {
+            public void ahead(Download download, long read) {
                 sink.accept(new BuildEvent.DownloadEvent(buildId,
-                        System.currentTimeMillis(), "", read, total, false));
+                        System.currentTimeMillis(), download.resource(),
+                        read, download.totalExpected(), false,
+                        download.id(), taskName, download.coordinate(), false));
             }
 
             @Override
-            public void end(String resource, long bytes) {
+            public void end(Download download, long bytes) {
                 downloaded.incrementAndGet();
                 sink.accept(new BuildEvent.DownloadEvent(buildId,
-                        System.currentTimeMillis(), resource, bytes, bytes, true));
+                        System.currentTimeMillis(), download.resource(),
+                        bytes, bytes, true,
+                        download.id(), taskName, download.coordinate(), false));
+            }
+
+            @Override
+            public void failed(Download download, long read, String cause) {
+                // Constat B3 : l'échec EST une fin — done=true, failed=true —
+                // l'application ferme la barre ; la cause part au journal du
+                // résolveur (warnings), l'événement porte l'issue TYPÉE.
+                sink.accept(new BuildEvent.DownloadEvent(buildId,
+                        System.currentTimeMillis(), download.resource(),
+                        read, download.totalExpected(), true,
+                        download.id(), taskName, download.coordinate(), true));
             }
         };
     }

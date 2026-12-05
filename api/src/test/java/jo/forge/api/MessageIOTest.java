@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -291,6 +292,58 @@ class MessageIOTest {
             assertEquals(event, roundTrip(event, MessageIO::writeBuildEvent,
                     MessageIO::readBuildEvent));
         }
+    }
+
+    /**
+     * Protocole 9 (constats B1-B3) : le téléchargement identifié fait SON
+     * aller-retour complet — id, tâche, coordonnée, dépôt et issue d'échec.
+     */
+    @Test
+    void downloadEventProtocole9IdentifieRoundTrip() throws IOException {
+        BuildEvent.DownloadEvent event = new BuildEvent.DownloadEvent("b1", 7,
+                "ui-android-1.7.1.aar", 2202009, 4000_000, false,
+                42, "app:resolveDependencies",
+                "androidx.compose.ui:ui-android:1.7.1", false);
+        assertEquals(event, roundTrip(event, MessageIO::writeBuildEvent,
+                MessageIO::readBuildEvent));
+
+        // L'issue d'échec aussi (B3) : done + failed ferment le téléchargement.
+        BuildEvent.DownloadEvent failed = new BuildEvent.DownloadEvent("b1", 8,
+                "runtime-android-1.7.1.aar", 1200, -1, true,
+                43, "app:resolveDependencies",
+                "androidx.compose.runtime:runtime-android:1.7.1", true);
+        assertEquals(failed, roundTrip(failed, MessageIO::writeBuildEvent,
+                MessageIO::readBuildEvent));
+    }
+
+    /**
+     * Protocole 9 (additif) : une charge d'ANCIEN moteur — sans les quatre
+     * champs de fin — se lit SANS ERREUR, avec les défauts (id 0, sans tâche,
+     * sans coordonnée, non échoué) : la dégradation est propre dans les deux
+     * sens, comme l'annulation typée du protocole 7.
+     */
+    @Test
+    void downloadEventOldChargeSeLitAvecDefaultValues() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            MessageIO.writeString(out, "b1");
+            out.writeByte(6); // KIND_DOWNLOAD
+            out.writeLong(7);
+            MessageIO.writeString(out, "ui-android-1.7.1.aar");
+            out.writeLong(0);
+            out.writeLong(4000_000);
+            out.writeBoolean(false);
+            // RIEN de plus : la charge d'un moteur protocole 2 à 8 s'arrête là.
+        }
+        BuildEvent.DownloadEvent read = (BuildEvent.DownloadEvent)
+                MessageIO.readBuildEvent(new DataInputStream(
+                        new ByteArrayInputStream(bytes.toByteArray())));
+        assertEquals("ui-android-1.7.1.aar", read.resource());
+        assertEquals(0, read.id(), "sans identifiant : le défaut est 0");
+        assertEquals("", read.taskName(), "sans tâche : chaîne vide");
+        assertEquals("", read.coordinate(), "sans coordonnée : chaîne vide");
+        assertFalse(read.failed(), "sans issue : non échoué");
+        assertFalse(read.done());
     }
 
     @Test
