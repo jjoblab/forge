@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -125,6 +124,20 @@ final class HeadlessCompiler {
                                               Path generatedDir) throws IOException {
         Files.createDirectories(exited);
 
+        // v0.4.7 (rapport appareil v0.4.6 : OOM au parsing dans un tas de 256
+        // Mo, 47 sources et 62 bibliothèques) : sur ART, le passage se joue
+        // d'abord dans un processus enfant app_process à tas dédié — le
+        // compilateur interne retient chaque ClassFileReader consulté dans son
+        // LookupEnvironment, ce qu'un tas réduit ne porte pas, et le moteur ne
+        // peut pas agrandir son propre tas après son lancement. Le fourche
+        // rend null (repli ici, dans le processus du moteur) hors ART ou au
+        // lancement impossible.
+        EcjCompiler.CompileResult forked = HeadlessCompilerFork.compiler(sources,
+                libraries, exited, release, sink, texts, processorPath, generatedDir);
+        if (forked != null) {
+            return forked;
+        }
+
         List<Path> directories = new ArrayList<>();
         List<ZipFile> jars = new ArrayList<>();
         for (Path library : libraries) {
@@ -143,11 +156,12 @@ final class HeadlessCompiler {
         try {
             Set<String> packages = new HashSet<>();
             for (ZipFile jar : jars) {
-                for (ZipEntry entered : jar.stream()
+                // v0.4.7 : plus de liste matérialisée d'entrées ZipEntry —
+                // seuls les NOMS de paquets comptent, chaque entrée tenue ne
+                // faisait que charger le tas.
+                jar.stream()
                         .filter(e -> !e.isDirectory())
-                        .collect(Collectors.toList())) {
-                    notePkg(packages, entered.getName());
-                }
+                        .forEach(e -> notePkg(packages, e.getName()));
             }
             for (Path directory : directories) {
                 try (Stream<Path> walk = Files.walk(directory)) {

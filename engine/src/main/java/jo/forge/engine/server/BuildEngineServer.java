@@ -368,8 +368,15 @@ public final class BuildEngineServer {
             FingerprintStore store = new FingerprintStore(layout.stateDir(), root,
                     warning -> events.log(BuildEvent.LogEvent.LogLevel.WARN,
                             texts.fingerprintStore(warning)));
+            // v0.4.7 (rapport appareil v0.4.6 : OOM au parsing ECJ dans un tas de
+            // 256 Mo, deux travailleuses) : le mode basse mémoire tient enfin sa
+            // promesse documentée (BuildOptions.lowMemory — « tas et budgets
+            // réduits, une seule travailleuse ») : le moteur ne le lisait JAMAIS,
+            // deux compilations ECJ pouvaient cohabiter dans un tas réduit.
+            int parallelism = request.options().lowMemory()
+                    ? 1 : request.options().parallelism();
             TaskExecutor executor = new TaskExecutor(graph, events, cancellation, store,
-                    request.options().parallelism(), root, texts);
+                    parallelism, root, texts);
             // Remarque de contrat : le BuildFinished émis par l'exécuteur est TOUJOURS
             // le dernier événement du build — rien ne doit être journalisé après.
             executor.execute();
