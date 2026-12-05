@@ -208,7 +208,9 @@ jobs:
 
       - name: Fusionner et régénérer le tableau de bord
         run: |
-          ls lots/*.json >/dev/null 2>&1 || { echo "aucun résultat de lot — tableau inchangé"; exit 0; }
+          # Les artefacts téléchargés CONSERVENT leur structure (resultats/, build/) :
+          # chercher les JSON en profondeur, pas à plat.
+          find lots -name "*.json" -print -quit | grep -q . || { echo "aucun résultat de lot — tableau inchangé"; exit 0; }
           ./gradlew --no-daemon :fidelity:installDist -q
           fidelity/build/install/fidelity/bin/fidelity --fusionner lots/
 
