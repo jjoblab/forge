@@ -219,11 +219,12 @@ class ConsoleGoldenTest {
      * levé prouve le drapeau posé — jamais une course réseau, jamais une
      * erreur de transport dans la transcription. Le test interrompu se termine
      * proprement, l'issue vient du champ TYPÉ : la transcription verrouille la
-     * tâche dite ÉCHOUÉE, la tâche PRÊTE après l'annulation dite SAUTÉE (constat
-     * B-2), le verdict BUILD ANNULÉ — émis en ERROR (constat §2 : aucune fin
-     * non réussie ne se tait au niveau « Silencieux ») — et l'ABSENCE de bloc
-     * d'échec : une annulation n'est pas un échec, elle n'a pas de cause à
-     * expliquer.
+     * tâche interrompue dite ANNULÉE (constat §5, protocole 11 — le badge
+     * honnête : une annulation n'est pas un échec), la tâche PRÊTE après
+     * l'annulation dite SAUTÉE (constat B-2), le verdict BUILD ANNULÉ — émis
+     * en ERROR (constat §2 : aucune fin non réussie ne se tait au niveau
+     * « Silencieux ») — et l'ABSENCE de bloc d'échec : une annulation n'est
+     * pas un échec, elle n'a pas de cause à expliquer.
      */
     @Test
     @Timeout(120)

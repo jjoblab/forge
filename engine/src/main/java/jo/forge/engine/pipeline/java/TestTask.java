@@ -283,9 +283,11 @@ public final class TestTask implements Task {
                     .invoke(failure);
             Throwable cause = (Throwable) typeFailure.getMethod("getException")
                     .invoke(failure);
+            // Constat §4 : UNE seule voie, le diagnostic structuré — la
+            // console le rend (ligne d'erreur), l'éditeur saute à l'échec ;
+            // le doublon logger().error() est supprimé.
             context.diagnostics().report(Diagnostic.error("test",
                     header + " : " + (cause == null ? "" : cause.getMessage())));
-            context.logger().error(header + " : " + (cause == null ? "" : cause.getMessage()));
         }
         return new ResultTrial((int) (succeeded + failures), (int) failures, (int) ignored);
     }
@@ -314,7 +316,6 @@ public final class TestTask implements Task {
                     .invoke(failure);
             context.diagnostics().report(Diagnostic.error("test",
                     header + " : " + (message == null ? "" : message)));
-            context.logger().error(header + " : " + (message == null ? "" : message));
         }
         return new ResultTrial(executed, failures, ignored);
     }

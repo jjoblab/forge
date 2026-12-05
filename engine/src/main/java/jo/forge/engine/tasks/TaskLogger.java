@@ -39,4 +39,17 @@ public interface TaskLogger {
      * @param message le message.
      */
     void error(String message);
+
+    /**
+     * Journalise un RÉSULTAT UTILE À L'UTILISATEUR, visible au niveau PAR DÉFAUT
+     * (constat §4 du rapport d'analyse) : le chemin de l'APK signé, le livrable
+     * d'une tâche. Sans lui, une tâche ne pouvait RIEN dire au niveau LIFECYCLE —
+     * même pas où trouver sa sortie. Implémentation par défaut : INFO (les
+     * contextes de test hors exécuteur).
+     *
+     * @param message le résultat (ex. « APK : build/app/outputs/… (2,8 Mio) »).
+     */
+    default void lifecycle(String message) {
+        info(message);
+    }
 }

@@ -502,6 +502,9 @@ public final class MessageIO {
             writeString(out, task.taskName());
             out.writeInt(task.state().wireCode());
             out.writeLong(task.durationMs());
+            // Protocole 11 (additif, fin de charge — constat §5) : l'annulation
+            // typée de la tâche ; un lecteur ancien ignore l'excédent.
+            out.writeBoolean(task.cancelled());
         } else if (event instanceof BuildEvent.ProgressEvent progress) {
             out.writeByte(KIND_PROGRESS);
             out.writeLong(progress.timestamp());
@@ -563,8 +566,11 @@ public final class MessageIO {
                         in.readInt(), in.readInt(), readString(in), readString(in),
                         readString(in));
             case KIND_TASK_STATE:
+                // Protocole 11 (additif) : l'annulation en fin de charge —
+                // absente d'un moteur ancien, le défaut y vaut « non ».
                 return new BuildEvent.TaskStateEvent(buildId, timestamp, readString(in),
-                        BuildEvent.TaskState.fromWire(in.readInt()), in.readLong());
+                        BuildEvent.TaskState.fromWire(in.readInt()), in.readLong(),
+                        readCancelledField(in));
             case KIND_PROGRESS:
                 return new BuildEvent.ProgressEvent(buildId, timestamp,
                         in.readInt(), in.readInt());
