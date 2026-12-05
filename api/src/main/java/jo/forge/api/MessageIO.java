@@ -501,6 +501,13 @@ public final class MessageIO {
             out.writeLong(download.bytesDownloaded());
             out.writeLong(download.bytesTotal());
             out.writeBoolean(download.done());
+            // Protocole 9 (additif, fin de charge — constats B1-B3) : identifiant,
+            // tâche, coordonnée et issue d'échec — un lecteur plus ancien ignore
+            // l'excédent, un moteur plus ancien ne l'écrit pas (lecture tolérante).
+            out.writeLong(download.id());
+            writeString(out, download.taskName());
+            writeString(out, download.coordinate());
+            out.writeBoolean(download.failed());
         } else if (event instanceof BuildEvent.HeartbeatEvent heartbeat) {
             out.writeByte(KIND_HEARTBEAT);
             out.writeLong(heartbeat.timestamp());
@@ -549,8 +556,13 @@ public final class MessageIO {
                 return new BuildEvent.ProgressEvent(buildId, timestamp,
                         in.readInt(), in.readInt());
             case KIND_DOWNLOAD:
+                // Protocole 9 (additif) : id, tâche, coordonnée et issue d'échec
+                // terminent la charge — absents d'un moteur plus ancien, les
+                // défauts y valent « sans contexte, non échoué ».
                 return new BuildEvent.DownloadEvent(buildId, timestamp, readString(in),
-                        in.readLong(), in.readLong(), in.readBoolean());
+                        in.readLong(), in.readLong(), in.readBoolean(),
+                        readIdField(in), readStringField(in), readStringField(in),
+                        readCancelledField(in));
             case KIND_HEARTBEAT:
                 return new BuildEvent.HeartbeatEvent(buildId, timestamp, readString(in),
                         readString(in), in.readLong());
@@ -582,6 +594,24 @@ public final class MessageIO {
             return in.readBoolean();
         } catch (java.io.EOFException loadExhausted) {
             return false;
+        }
+    }
+
+    /** Champ additif long (protocole 9) : 0 si la charge d'un moteur ancien s'arrête. */
+    private static long readIdField(DataInput in) throws IOException {
+        try {
+            return in.readLong();
+        } catch (java.io.EOFException loadExhausted) {
+            return 0;
+        }
+    }
+
+    /** Champ additif chaîne (protocole 9) : vide si la charge d'un moteur ancien s'arrête. */
+    private static String readStringField(DataInput in) throws IOException {
+        try {
+            return readString(in);
+        } catch (java.io.EOFException loadExhausted) {
+            return "";
         }
     }
 

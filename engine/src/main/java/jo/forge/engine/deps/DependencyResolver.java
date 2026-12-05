@@ -882,7 +882,7 @@ public final class DependencyResolver {
             String url = repository + pathResource(coordinate, ".module");
             try {
                 transport.downloadToFile(url, cache.pathModule(coordinate),
-                        url + ".sha1");
+                        url + ".sha1", coordinate.toString(), repository);
                 return readModule(cache.pathModule(coordinate));
             } catch (HttpTransport.Introuvable introuvable) {
                 misses++;
@@ -1150,7 +1150,8 @@ public final class DependencyResolver {
                 String url = repository + pathDirectory(coordinate) + "/" + name;
                 try {
                     transport.downloadToFile(url,
-                            cache.pathArtefact(coordinate, extension), url + ".sha1");
+                            cache.pathArtefact(coordinate, extension), url + ".sha1",
+                            coordinate.toString(), repository);
                     return completeArtefact(coordinate, packaging);
                 } catch (HttpTransport.Introuvable introuvable) {
                     // Correctif v0.4.4 (courses parallèles) : le marqueur
@@ -1344,7 +1345,7 @@ public final class DependencyResolver {
             String url = repository + pathResource(coordinate, ".pom");
             try {
                 transport.downloadToFile(url, cache.pathPom(coordinate),
-                        url + ".sha1");
+                        url + ".sha1", coordinate.toString(), repository);
                 return PomParser.parse(cache.pathPom(coordinate), coordinate);
             } catch (HttpTransport.Introuvable introuvable) {
                 misses++;

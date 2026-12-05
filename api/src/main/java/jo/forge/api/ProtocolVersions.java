@@ -94,8 +94,17 @@ public final class ProtocolVersions {
      * Les textes français par défaut sont STRICTEMENT inchangés : aucune
      * coquille installée ne voit ses sorties changer sans demander
      * {@code "en"}.</p>
+     * <p>Version 9 (additive) : le contrat du téléchargement se complète (constats
+     * B1-B3 du rapport d'analyse) — chaque {@code DownloadEvent} porte l'identifiant
+     * unique du transfert (la ressource n'est plus jamais vide en cours de transfert :
+     * deux téléchargements parallèles se distinguent), la tâche qui télécharge, la
+     * coordonnée Maven et le dépôt d'origine (vides si inconnus), et une issue
+     * {@code failed} : tout transfert DÉBUTÉ est CLOS — succès ou échec (réseau,
+     * intégrité refusée, annulation) — une coquille ne garde plus jamais une barre
+     * « en cours » orpheline. Champs additifs en fin de charge : un lecteur plus
+     * ancien les ignore, un moteur plus ancien ne les écrit pas.</p>
      */
-    public static final int PROTOCOL_MAX = 8;
+    public static final int PROTOCOL_MAX = 9;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

@@ -235,6 +235,17 @@ public sealed interface BuildEvent permits
      * La ressource est identifiée par son fichier court (lisible dans une console) ;
      * {@code bytesTotal} vaut {@code -1} quand le serveur ne l'annonce pas.</p>
      *
+     * <p><b>Protocole 9 (additif, constats B1-B3 du rapport d'analyse)</b> : chaque
+     * événement porte l'{@code id} unique du téléchargement (rattachement fiable quand
+     * plusieurs transferts tournent en parallèle — la ressource n'est plus jamais
+     * vide en cours de transfert), la {@code taskName} qui le télécharge, sa
+     * {@code coordinate} Maven et son {@code repository} d'origine (vides si
+     * inconnus), et {@code failed} : un téléchargement {{@code done} et
+     * {@code failed}} est CLOS sur échec (réseau, intégrité refusée, annulation) —
+     * une application ne garde plus jamais une barre orpheline. Les quatre champs
+     * sont additifs en fin de charge : un lecteur plus ancien les ignore, un moteur
+     * plus ancien ne les écrit pas (valeurs par défaut).</p>
+     *
      * @param buildId         identifiant du build.
      * @param timestamp       horodatage côté moteur.
      * @param resource        fichier téléchargé (ex. {@code ui-android-1.7.1.aar}),
@@ -242,10 +253,32 @@ public sealed interface BuildEvent permits
      * @param bytesDownloaded octets reçus à ce stade.
      * @param bytesTotal      taille totale annoncée, ou {@code -1} si inconnue.
      * @param done            {@code true} quand le téléchargement est terminé.
+     * @param id              identifiant unique du téléchargement (protocole 9).
+     * @param taskName        tâche qui télécharge (ex. {@code app:resolveDependencies}).
+     * @param coordinate      coordonnée Maven ({@code g:a:v}), vide si inconnue.
+     * @param failed          {@code true} : le téléchargement est clos sur ÉCHEC.
      */
     record DownloadEvent(String buildId, long timestamp, String resource,
-                         long bytesDownloaded, long bytesTotal, boolean done)
+                         long bytesDownloaded, long bytesTotal, boolean done,
+                         long id, String taskName, String coordinate, boolean failed)
             implements BuildEvent {
+
+        /**
+         * Forme héritée (protocoles 2 à 8) : sans identifiant, tâche, coordonnée
+         * ni issue d'échec.
+         *
+         * @param buildId         identifiant du build.
+         * @param timestamp       horodatage côté moteur.
+         * @param resource        fichier téléchargé.
+         * @param bytesDownloaded octets reçus à ce stade.
+         * @param bytesTotal      taille totale annoncée, ou {@code -1} si inconnue.
+         * @param done            {@code true} quand le téléchargement est terminé.
+         */
+        public DownloadEvent(String buildId, long timestamp, String resource,
+                             long bytesDownloaded, long bytesTotal, boolean done) {
+            this(buildId, timestamp, resource, bytesDownloaded, bytesTotal, done,
+                    0, "", "", false);
+        }
     }
 
     /**

@@ -765,16 +765,24 @@ class DependencyResolverTest {
 
         final List<String> events = new ArrayList<>();
         int finished;
+        int failed;
 
         @Override
-        public void start(String resource, long totalExpected) {
-            events.add("début " + resource + " total=" + totalExpected);
+        public void start(Download download) {
+            events.add("début " + download.resource() + " total=" + download.totalExpected()
+                    + " coord=" + download.coordinate());
         }
 
         @Override
-        public void end(String resource, long bytes) {
+        public void end(Download download, long bytes) {
             finished++;
-            events.add("fin " + resource + " octets=" + bytes);
+            events.add("fin " + download.resource() + " octets=" + bytes);
+        }
+
+        @Override
+        public void failed(Download download, long read, String cause) {
+            failed++;
+            events.add("échec " + download.resource() + " cause=" + cause);
         }
     }
 
@@ -876,7 +884,7 @@ class DependencyResolverTest {
                     new java.util.concurrent.atomic.AtomicBoolean(false);
             DownloadProgress hourglass = new DownloadProgress() {
                 @Override
-                public void start(String resource, long totalExpected) {
+                public void start(Download download) {
                     cancelled.set(true);
                 }
             };
