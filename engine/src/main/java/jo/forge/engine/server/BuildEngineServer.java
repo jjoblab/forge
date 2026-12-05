@@ -246,7 +246,8 @@ public final class BuildEngineServer {
     private void replyTasks(Frame frame, TasksRequest request) {
         java.nio.file.Path root = Path.of(request.projectRoot());
         try {
-            ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(root);
+            ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(
+                    root, Texts.engineDefault());
             // Avertissements d'import (constructions Gradle non comprises) : le
             // répertoire de tâches n'a pas de journal de build — le journal du
             // moteur les garde (diagnostics, stderr côté client). Les entrées
@@ -336,7 +337,7 @@ public final class BuildEngineServer {
                     sync ? texts.syncing(request.projectRoot())
                             : texts.building(request.projectRoot()));
 
-            ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(root);
+            ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(root, texts);
             // Avertissements d'import (lot L0) : journalisés en WARN — une
             // construction Gradle non comprise n'est JAMAIS une disparition
             // silencieuse ; le rédacteur de secrets (R1) passe avant le canal.
@@ -493,6 +494,8 @@ public final class BuildEngineServer {
                 new java.util.concurrent.ConcurrentHashMap<>();
         private final Map<String, Long> diagnosticsPerSeverity =
                 new java.util.concurrent.ConcurrentHashMap<>();
+        /** La première erreur structurée du build (la CAUSE du bloc d'échec, §7). */
+        private volatile String firstErrorDiagnostic;
 
         /**
          * L'opération de BUILD racine de l'arbre (protocole 12, §10) : ouverte
@@ -659,6 +662,10 @@ public final class BuildEngineServer {
         @Override
         public void diagnostic(Diagnostic diagnostic) {
             diagnosticsPerSeverity.merge(diagnostic.severity().name(), 1L, Long::sum);
+            if (diagnostic.severity() == BuildEvent.Severity.ERROR
+                    && firstErrorDiagnostic == null) {
+                firstErrorDiagnostic = diagnostic.message();
+            }
             BuildEvent.DiagnosticEvent emitted = new BuildEvent.DiagnosticEvent(buildId,
                     System.currentTimeMillis(), diagnostic.severity(), diagnostic.file(),
                     diagnostic.line(), diagnostic.column(), diagnostic.code(),
@@ -687,7 +694,7 @@ public final class BuildEngineServer {
                 // build rompu sans verdict. Le verdict de réussite reste LIFECYCLE.
                 if (!finished.success() && !finished.cancelled()) {
                     for (String line : console.blockFailure(finished,
-                            diagnosticsPerSeverity)) {
+                            diagnosticsPerSeverity, firstErrorDiagnostic)) {
                         consoleLine(BuildEvent.LogEvent.LogLevel.ERROR, line);
                     }
                 }

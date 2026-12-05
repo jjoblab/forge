@@ -84,6 +84,8 @@ public final class DependencyResolver {
     private final ResolverCache cache;
     private final boolean offline;
     private final HttpTransport transport;
+    /** La langue des messages (constat §6 : plus de français codé en dur). */
+    private final jo.forge.engine.text.Texts texts;
     private final Consumer<String> warnings;
     private final boolean targetAndroid;
     private final int apiTarget;
@@ -211,6 +213,33 @@ public final class DependencyResolver {
     }
 
     /**
+     * Crée le résolveur avec rafraîchissement et LANGUE du build (constat §6 :
+     * les avertissements et les échecs du résolveur se composent dans la
+     * langue demandée, comme le reste de la console).
+     *
+     * @param dépôts        dépôts Maven (URLs, HTTPS exigé ou boucle locale).
+     * @param cache         réplique Maven locale.
+     * @param horsLigne     mode hors ligne (cache seul, jamais de réseau).
+     * @param avertissements consommateur d'avertissements.
+     * @param cibleAndroid  la résolution cible Android (variante -android des artefacts).
+     * @param apiCible      niveau d'API cible (choix de android.jar).
+     * @param cacheRésolution cache des résultats de résolution (D-13).
+     * @param annulation    fournisseur d'annulation (null : jamais annulé).
+     * @param progression   observateur des téléchargements (null : silencieux).
+     * @param rafraîchir    équivalent {@code --refresh-dependencies}.
+     * @param texts         le catalogue de la langue du build.
+     */
+    public DependencyResolver(List<String> repositories, ResolverCache cache, boolean offline,
+                               Consumer<String> warnings, boolean targetAndroid,
+                               int apiTarget, ResolutionResultCache cacheResolution,
+                               BooleanSupplier cancellation,
+                               DownloadProgress progress, boolean refresh,
+                               jo.forge.engine.text.Texts texts) {
+        this(repositories, cache, offline, warnings, targetAndroid, apiTarget,
+                cacheResolution, cancellation, progress, refresh, texts, false);
+    }
+
+    /**
      * Crée le résolveur avec rafraîchissement ({@code --refresh-dependencies},
      * constats C1-C2, protocole 10) : le cache négatif est IGNORÉ (chaque
      * absence re-sondée) et les artefacts déjà en cache sont RE-VÉRIFIÉS
@@ -233,7 +262,20 @@ public final class DependencyResolver {
                                int apiTarget, ResolutionResultCache cacheResolution,
                                BooleanSupplier cancellation,
                                DownloadProgress progress, boolean refresh) {
+        this(repositories, cache, offline, warnings, targetAndroid, apiTarget,
+                cacheResolution, cancellation, progress, refresh,
+                jo.forge.engine.text.Texts.FRENCH, false);
+    }
+
+    /** Le constructeur maître (langue en dernier — voir la surcharge documentée). */
+    private DependencyResolver(List<String> repositories, ResolverCache cache, boolean offline,
+                               Consumer<String> warnings, boolean targetAndroid,
+                               int apiTarget, ResolutionResultCache cacheResolution,
+                               BooleanSupplier cancellation,
+                               DownloadProgress progress, boolean refresh,
+                               jo.forge.engine.text.Texts texts, boolean marker) {
         this.refresh = refresh;
+        this.texts = texts == null ? jo.forge.engine.text.Texts.FRENCH : texts;
         this.repositories = repositories.stream()
                 .map(repository -> repository.endsWith("/") && repository.length() > 1
                         ? repository.substring(0, repository.length() - 1) : repository)
@@ -248,8 +290,8 @@ public final class DependencyResolver {
         this.progress = progress == null
                 ? new DownloadProgress() { } : progress;
         this.transport = new HttpTransport(this.warnings, cancellation,
-                this.progress);
-        this.repositories.forEach(HttpTransport::verifyUrlRepository);
+                this.progress, texts);
+        this.repositories.forEach(this.transport::verifyUrlRepository);
         if (this.repositories.isEmpty()) {
             throw new ResolverException(
                     "Aucun dépôt déclaré : ajoutez « repositories » dans forge.json");
@@ -448,8 +490,8 @@ public final class DependencyResolver {
                     root.coordinate().gav(), root.coordinate()).gav();
             Coordinate c = retenues.get(identityRoot);
             if (c == null) {
-                throw new ResolverException("Dépendance racine non résolue : "
-                        + root.coordinate());
+                throw new ResolverException(texts.rootDependencyUnresolved(
+                        root.coordinate().toString()));
             }
             switch (root.scope()) {
                 case API -> {
@@ -580,9 +622,8 @@ public final class DependencyResolver {
                 continue;
             }
             if (++nœuds > BOUNDED_NODES) {
-                throw new ResolverException("Dépendances : borne de " + BOUNDED_NODES
-                        + " nœuds dépassée (graphe trop large ou cyclique) — "
-                        + "dernières coordonnées : " + extract(file));
+                throw new ResolverException(texts.nodesBounded(BOUNDED_NODES,
+                        String.join(", ", extract(file))));
             }
             Descriptor descriptor = descriptorEffective(coordinate);
             // Relogement (relocation POM ou redirection available-at des
@@ -591,8 +632,8 @@ public final class DependencyResolver {
             int relocations = 0;
             while (descriptor.relocation() != null
                     && relocations++ < BOUNDED_RELOCATIONS) {
-                warnings.accept("relogement : " + coordinate + " -> "
-                        + descriptor.relocation());
+                warnings.accept(texts.relocation(coordinate.toString(),
+                        descriptor.relocation().toString()));
                 families.put(coordinate.gav(), descriptor.relocation().gav());
                 coordinate = descriptor.relocation();
                 descriptor = descriptorEffective(coordinate);
@@ -649,9 +690,8 @@ public final class DependencyResolver {
                                 carried, dependency.optional()));
                         continue;
                     }
-                    warnings.accept("dépendance sans version " + target
-                            + " (requise par " + coordinate + ") : version "
-                            + version + " adoptée du graphe");
+                    warnings.accept(texts.dependencyWithoutVersion(
+                            target.toString(), coordinate.toString(), version));
                 }
                 Coordinate to = new Coordinate(target.group(), target.artifact(), version);
                 edges.add(new Edge(coordinate, to, carried, dependency.optional()));
@@ -663,9 +703,8 @@ public final class DependencyResolver {
                 List<String> path = new ArrayList<>(request.path());
                 path.add(to.toString());
                 if (path.size() > BOUNDED_DEPTH) {
-                    throw new ResolverException("Dépendances : profondeur "
-                            + BOUNDED_DEPTH + " dépassée à " + to
-                            + " — chaîne : " + path);
+                    throw new ResolverException(texts.depthExceeded(BOUNDED_DEPTH,
+                            to.toString(), path.toString()));
                 }
                 file.add(new Request(to, request.distance() + 1, exclusions, path));
             }
@@ -680,13 +719,11 @@ public final class DependencyResolver {
                 version = versionsRoots.get(target);
             }
             if (version == null) {
-                throw new ResolverException("Dépendance sans version et sans entrée"
-                        + " de gestion pour " + target + " (requise par "
-                        + deferred.since() + ") : ajoutez une version ou une nomenclature");
+                throw new ResolverException(texts.versionlessWithoutEntry(
+                        target.toString(), deferred.since().toString()));
             }
-            warnings.accept("dépendance sans version " + target
-                    + " (requise par " + deferred.since() + ") : version "
-                    + version + " adoptée du graphe");
+            warnings.accept(texts.dependencyWithoutVersion(
+                    target.toString(), deferred.since().toString(), version));
             edges.add(new Edge(deferred.since(), new Coordinate(
                     target.group(), target.artifact(), version),
                     deferred.carriedMaven(), deferred.optional()));
@@ -696,11 +733,11 @@ public final class DependencyResolver {
 
     /** Version effective d'une dépendance (forcée par la médiation si fournie,
      * plage exacte « [v] » réduite à v). */
-    private static String versionEffective(RawPom.PomDep dependency,
-                                           Map<Gav, String> forced, Gav target) {
+    private String versionEffective(RawPom.PomDep dependency,
+                                     Map<Gav, String> forced, Gav target) {
         String version = forced != null && forced.containsKey(target)
                 ? forced.get(target) : dependency.version();
-        return version == null ? null : versionExact(version);
+        return version == null ? null : versionExact(version, texts);
     }
 
     /**
@@ -709,7 +746,7 @@ public final class DependencyResolver {
      * Maven (androidx notamment) ; toute autre forme de plage (bornes,
      * intervalles) est refusée nommément : déclarez une version exacte.
      */
-    static String versionExact(String version) {
+    static String versionExact(String version, jo.forge.engine.text.Texts texts) {
         if (!version.startsWith("[")) {
             return version;
         }
@@ -717,8 +754,7 @@ public final class DependencyResolver {
                 && version.length() > 2) {
             return version.substring(1, version.length() - 1);
         }
-        throw new ResolverException("plage de versions Maven non supportée : "
-                + version + " — déclarez une version exacte de la dépendance");
+        throw new ResolverException(texts.mavenRangeUnsupported(version));
     }
 
     /**
@@ -779,7 +815,7 @@ public final class DependencyResolver {
                 for (GradleMetadata.Dependency constraint : variant.constraints()) {
                     if (constraint.version() != null) {
                         constraints.putIfAbsent(new Gav(constraint.groupe(),
-                                constraint.name()), versionExact(constraint.version()));
+                                constraint.name()), versionExact(constraint.version(), texts));
                     }
                 }
                 // v0.4.4 : une dépendance de variante SANS version (les
@@ -866,11 +902,11 @@ public final class DependencyResolver {
     }
 
     /** Enregistre une contrainte d'alignement (version résoluble). */
-    private static void constraint(Map<Gav, String> constraints,
-                                    GradleMetadata.Dependency dependency) {
+    private void constraint(Map<Gav, String> constraints,
+                            GradleMetadata.Dependency dependency) {
         if (dependency.version() != null) {
             constraints.putIfAbsent(new Gav(dependency.groupe(), dependency.name()),
-                    versionExact(dependency.version()));
+                    versionExact(dependency.version(), texts));
         }
     }
 
@@ -1203,11 +1239,11 @@ public final class DependencyResolver {
             }
             if (trial == names.size() - 1) {
                 cache.markIntrouvable(coordinate, packaging, repositories);
-                throw new ResolverException("Artefact " + packaging + " introuvable pour "
-                        + coordinate + " — dépôts essayés : " + errors);
+                throw new ResolverException(texts.artifactNotFound(packaging,
+                        coordinate.toString(), errors.toString()));
             }
         }
-        throw new ResolverException("Artefact introuvable pour " + coordinate);
+        throw new ResolverException(texts.artifactNotFound(coordinate.toString()));
     }
 
     /**
@@ -1267,17 +1303,17 @@ public final class DependencyResolver {
         Set<Coordinate> seen = new HashSet<>(guardParents);
         while (current != null) {
             if (!seen.add(coordinateOf(current, identity))) {
-                throw new ResolverException("Cycle de parents POM à "
-                        + coordinate + " — chaîne : " + chain);
+                throw new ResolverException(texts.pomParentCycle(
+                        coordinate.toString(), chain.toString()));
             }
             if (chain.size() > 20) {
-                throw new ResolverException("Chaîne de parents PON trop longue (> 20) à "
-                        + coordinate);
+                throw new ResolverException(texts.pomParentChainTooLong(
+                        coordinate.toString()));
             }
             chain.add(current);
             if (depthParents++ > 20) {
-                throw new ResolverException("Profondeur de parents POM trop grande à "
-                        + coordinate);
+                throw new ResolverException(texts.pomParentsTooDeep(
+                        coordinate.toString()));
             }
             Coordinate parent = current.parent();
             current = parent == null ? null : loadPom(parent);
@@ -1298,8 +1334,7 @@ public final class DependencyResolver {
                             managedDep.version().substring("import:".length()));
                     PomEffective pomBom = pomEffective(bom, new HashSet<>(seen), 0);
                     if (pomBom.relocation != null) {
-                        throw new ResolverException("Nomenclature " + bom
-                                + " relogée — non supporté");
+                        throw new ResolverException(texts.bomRelocated(bom.toString()));
                     }
                     for (Map.Entry<Gav, String> entered : pomBom.managed.entrySet()) {
                         managed.putIfAbsent(entered.getKey(), entered.getValue());
@@ -1409,8 +1444,7 @@ public final class DependencyResolver {
             return PomParser.parse(cache.pathPom(coordinate), coordinate);
         }
         if (offline) {
-            throw new ResolverException("POM de " + coordinate + " absent du cache et"
-                    + " mode hors ligne actif");
+            throw new ResolverException(texts.pomAbsentOffline(coordinate.toString()));
         }
         if (!refresh && cache.markedIntrouvableRecently(coordinate, "pom", repositories)) {
             throw new ResolverException(coordinate + " : POM récemment introuvable"
@@ -1519,8 +1553,7 @@ public final class DependencyResolver {
             current = result.toString();
             if (!changed) {
                 if (current.contains("${")) {
-                    warnings.accept("propriété POM inconnue laissée telle quelle : "
-                            + current);
+                    warnings.accept(texts.pomUnknownProperty(current));
                 }
                 return current;
             }

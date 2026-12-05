@@ -9,4 +9,4 @@
 [LIFECYCLE] > Tâche beta:jar
 [LIFECYCLE] > Tâche alpha:test — ANNULÉE
 [LIFECYCLE] > Tâche beta:test — SAUTÉE
-[ERROR] BUILD ANNULÉ en <durée> — 9 tâches : 8 exécutées, 1 échouée, 1 sautée (non actionnables)
+[ERROR] BUILD ANNULÉ en <durée> — 9 tâches actionnables : 8 exécutées, 1 échouée, 1 sautée (non actionnables)

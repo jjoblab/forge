@@ -1,9 +1,9 @@
-[WARN] model import: forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
+[WARN] model import: forge.json is deprecated since v0.3.0: the Gradle scripts (settings.gradle, build.gradle) are the source of the model; forge.json will stop being read at v0.5.0 — migrate
 [LIFECYCLE] > Task app:resolveDependencies
 [LIFECYCLE] > Task core:resolveDependencies
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
 [LIFECYCLE] > Task core:compileJava — FAILED
-[ERROR] core:compileJava failed: core compilation failed: 1 error(s) — see the diagnostics
+[ERROR] core:compileJava failed: core compilation failed: 1 error — see the diagnostics
 [LIFECYCLE] > Task app:compileJava — SKIPPED
 [LIFECYCLE] > Task app:compileTestJava — SKIPPED
 [LIFECYCLE] > Task app:test — SKIPPED
@@ -12,6 +12,6 @@
 [LIFECYCLE] > Task core:test — SKIPPED
 [LIFECYCLE] > Task core:jar — SKIPPED
 [ERROR] FAILURE: Build failed with task core:compileJava.
-[ERROR] * What went wrong: task core:compileJava — 1 error, 0 warning
-[ERROR] * Try: rerun with the verbose (INFO) or full (DEBUG) console level to get the stack — the full trace stays in .forge/traces/
-[ERROR] BUILD FAILED at task core:compileJava in <durée> — 3 tasks: 2 executed, 1 failed, 7 skipped (non-actionable)
+[ERROR] * What went wrong: inconnu cannot be resolved to a variable — task core:compileJava, 1 error, 0 warning
+[ERROR] * Try: rerun with the verbose (INFO) console level for context, the full (DEBUG) level for the stack — the complete trace stays in .forge/traces/
+[ERROR] BUILD FAILED at task core:compileJava in <durée> — 3 actionable tasks: 2 executed, 1 failed, 7 skipped (non-actionable)

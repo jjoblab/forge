@@ -151,13 +151,17 @@ public final class BuildConsole {
      * @return les lignes du bloc, dans l'ordre d'affichage.
      */
     public java.util.List<String> blockFailure(BuildEvent.BuildFinished end,
-                                               java.util.Map<String, Long> diagnosticsPerSeverity) {
+                                               java.util.Map<String, Long> diagnosticsPerSeverity,
+                                               String firstError) {
         java.util.List<String> lines = new java.util.ArrayList<>();
         long errors = diagnosticsPerSeverity.getOrDefault("ERROR", 0L);
         long warnings = diagnosticsPerSeverity.getOrDefault("WARNING", 0L);
         if (end.failedTask() != null) {
             lines.add(texts.failureAtTask(end.failedTask()));
-            lines.add(texts.whatHappenedTask(end.failedTask(), errors, warnings));
+            // Constat §7 : la CAUSE (la première erreur structurée), pas
+            // seulement le décompte — comme Gradle.
+            lines.add(texts.whatHappenedTask(end.failedTask(), firstError,
+                    errors, warnings));
         } else {
             lines.add(texts.failureBeforeTasks());
             lines.add(texts.whatHappenedMessage(end.message()));

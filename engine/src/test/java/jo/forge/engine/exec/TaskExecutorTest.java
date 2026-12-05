@@ -318,7 +318,7 @@ class TaskExecutorTest {
                 "la pile de la tâche échouée est émise : " + log.stacks);
         assertTrue(stack.get(0).contains("IllegalStateException"),
                 "la première ligne cite l'exception : " + stack.get(0));
-        assertTrue(stack.stream().anyMatch(l -> l.startsWith("    à ")),
+        assertTrue(stack.stream().anyMatch(l -> l.startsWith("    at ")),
                 "les cadres sont dans la pile : " + stack);
     }
 
@@ -476,7 +476,7 @@ class TaskExecutorTest {
                 "le résumé compte les à jour : " + log.end.message());
         assertTrue(log.end.message().contains("1 du cache"),
                 "le résumé compte les relues du cache : " + log.end.message());
-        assertTrue(log.end.message().startsWith("3 tâches : ")
+        assertTrue(log.end.message().startsWith("3 tâches actionnables : ")
                         && !log.end.message().contains("sautée"),
                 "les sautées n'entrent pas dans les actionnables, le message est le"
                         + " décompte seul (R3, sans préfixe de verdict) : "

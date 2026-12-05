@@ -3,7 +3,7 @@
 [LIFECYCLE] > Tâche core:resolveDependencies
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
 [LIFECYCLE] > Tâche core:compileJava — ÉCHOUÉE
-[ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur(s) — voir les diagnostics
+[ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur — voir les diagnostics
 [LIFECYCLE] > Tâche app:compileJava — SAUTÉE
 [LIFECYCLE] > Tâche app:compileTestJava — SAUTÉE
 [LIFECYCLE] > Tâche app:test — SAUTÉE
@@ -12,6 +12,6 @@
 [LIFECYCLE] > Tâche core:test — SAUTÉE
 [LIFECYCLE] > Tâche core:jar — SAUTÉE
 [ERROR] ÉCHEC : le build a échoué à la tâche core:compileJava.
-[ERROR] * Ce qui s'est passé : tâche core:compileJava — 1 erreur, 0 avertissement
-[ERROR] * Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
-[ERROR] BUILD ÉCHOUÉ à la tâche core:compileJava en <durée> — 3 tâches : 2 exécutées, 1 échouée, 7 sautées (non actionnables)
+[ERROR] * Ce qui s'est passé : inconnu cannot be resolved to a variable — tâche core:compileJava, 1 erreur, 0 avertissement
+[ERROR] * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
+[ERROR] BUILD ÉCHOUÉ à la tâche core:compileJava en <durée> — 3 tâches actionnables : 2 exécutées, 1 échouée, 7 sautées (non actionnables)

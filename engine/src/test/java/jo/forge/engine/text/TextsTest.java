@@ -28,7 +28,11 @@ class TextsTest {
             "downloadLine",
             // Millisecondes, secondes, minutes : les unités courtes sont
             // universelles.
-            "durationReadable");
+            "durationReadable",
+            // Piles d'exception (§7) : « at » et « Caused by: » sont le format
+            // STANDARD de la JVM — mêmes textes dans toutes les langues, pour
+            // que les outils reconnaissent les cadres.
+            "stackCausedBy", "stackFrameAt");
 
     @Test
     void everyMessageDiffersBetweenFrenchAndEnglish() {
@@ -37,7 +41,8 @@ class TextsTest {
             // values() et les synthétiques ne sont pas des messages (leur
             // retour n'est pas une chaîne) ; les neutres sont listés.
             if (method.isSynthetic() || NEUTRAL.contains(method.getName())
-                    || method.getReturnType() != String.class) {
+                    || method.getReturnType() != String.class
+                    || !java.lang.reflect.Modifier.isPublic(method.getModifiers())) {
                 continue;
             }
             Object[] arguments = argumentsOf(method);
@@ -73,6 +78,8 @@ class TextsTest {
                 arguments[i] = true;
             } else if (type == List.class) {
                 arguments[i] = List.of("x");
+            } else if (type.isEnum()) {
+                arguments[i] = type.getEnumConstants()[0];
             } else {
                 throw new IllegalStateException("paramètre non factice : " + type);
             }
@@ -135,9 +142,14 @@ class TextsTest {
                 Texts.ENGLISH.buildSuccess("12 s", "done"));
         assertEquals("FAILURE: Build failed with task :app:compileKotlin.",
                 Texts.ENGLISH.failureAtTask(":app:compileKotlin"));
-        assertEquals("* What went wrong: task :app:compileKotlin — 3 errors, 1 warning",
-                Texts.ENGLISH.whatHappenedTask(":app:compileKotlin", 3, 1));
-        assertEquals("8 tasks: 7 up-to-date, 1 failed, 4 skipped (non-actionable)",
+        assertEquals("* What went wrong: task :app:compileKotlin, 3 errors, 1 warning",
+                Texts.ENGLISH.whatHappenedTask(":app:compileKotlin", "", 3, 1));
+        assertEquals("* What went wrong: symbol not found — task :app:compileKotlin,"
+                        + " 3 errors, 1 warning",
+                Texts.ENGLISH.whatHappenedTask(":app:compileKotlin",
+                        "symbol not found", 3, 1));
+        assertEquals("8 actionable tasks: 7 up-to-date, 1 failed,"
+                        + " 4 skipped (non-actionable)",
                 Texts.ENGLISH.summaryCounts(0, 7, 0, 1, 4));
         assertEquals("4.2 MiB", Texts.ENGLISH.sizeReadable(4 * 1024 * 1024 + 200 * 1024));
         assertEquals("4,2 Mio", Texts.FRENCH.sizeReadable(4 * 1024 * 1024 + 200 * 1024));

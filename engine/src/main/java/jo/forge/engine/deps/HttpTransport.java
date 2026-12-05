@@ -1,6 +1,7 @@
 package jo.forge.engine.deps;
 
 import jo.forge.engine.EngineVersion;
+import jo.forge.engine.text.Texts;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -85,6 +86,8 @@ public final class HttpTransport {
     private final Consumer<String> warnings;
     private final BooleanSupplier cancellation;
     private final DownloadProgress progress;
+    /** La langue des messages (constat §6 : plus de français codé en dur). */
+    private final Texts texts;
 
     /**
      * Crée le transport.
@@ -93,6 +96,22 @@ public final class HttpTransport {
      */
     public HttpTransport(Consumer<String> warnings) {
         this(warnings, null, null);
+    }
+
+    /**
+     * Crée le transport dans la LANGUE du build (constat §6).
+     *
+     * @param avertissements consommateur d'avertissements (journal du build).
+     * @param annulation     fournisseur d'annulation (null : jamais annulé).
+     * @param progression    observateur des transferts (null : silencieux).
+     * @param texts          le catalogue de la langue du build.
+     */
+    public HttpTransport(Consumer<String> warnings, BooleanSupplier cancellation,
+                         DownloadProgress progress, Texts texts) {
+        this.warnings = warnings == null ? message -> { } : warnings;
+        this.cancellation = cancellation;
+        this.progress = progress == null ? new DownloadProgress() { } : progress;
+        this.texts = texts == null ? Texts.FRENCH : texts;
     }
 
     /**
@@ -105,9 +124,7 @@ public final class HttpTransport {
      */
     public HttpTransport(Consumer<String> warnings, BooleanSupplier cancellation,
                          DownloadProgress progress) {
-        this.warnings = warnings == null ? message -> { } : warnings;
-        this.cancellation = cancellation;
-        this.progress = progress == null ? new DownloadProgress() { } : progress;
+        this(warnings, cancellation, progress, Texts.FRENCH);
     }
 
     /**
@@ -116,7 +133,7 @@ public final class HttpTransport {
      * @param url l'URL du dépôt.
      * @throws ResolverException si le protocole est refusé.
      */
-    public static void verifyUrlRepository(String url) {
+    public void verifyUrlRepository(String url) {
         try {
             URI uri = URI.create(url);
             String schema = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
@@ -124,13 +141,12 @@ public final class HttpTransport {
             boolean loopLocale = host.equals("localhost") || host.equals("127.0.0.1")
                     || host.equals("::1") || host.equals("[::1]");
             if (!"https".equals(schema) && !("http".equals(schema) && loopLocale)) {
-                throw new ResolverException("Dépôt refusé (HTTPS exigé, HTTP toléré "
-                        + "uniquement en boucle locale) : " + url);
+                throw new ResolverException(texts.repositoryRefused(url));
             }
         } catch (ResolverException e) {
             throw e;
         } catch (Exception e) {
-            throw new ResolverException("URL de dépôt invalide : " + url, e);
+            throw new ResolverException(texts.repositoryUrlInvalid(url), e);
         }
     }
 
@@ -187,9 +203,8 @@ public final class HttpTransport {
                     throw failure;
                 }
                 lastFailure = failure;
-                warnings.accept("tentative " + attempt + "/" + ATTEMPTS_MAX
-                        + " échouée pour " + nameShort(url) + " ("
-                        + causeReadable(failure) + ") — nouvelle tentative");
+                warnings.accept(texts.retryAttempt(attempt, ATTEMPTS_MAX,
+                        nameShort(url), causeReadable(failure)));
                 sleepBackoff(url, attempt);
             }
         }
@@ -247,7 +262,7 @@ public final class HttpTransport {
             throw new Introuvable(url);
         }
         if (code != HttpURLConnection.HTTP_OK) {
-            throw new IOException("HTTP " + code + " pour " + url);
+            throw new IOException(texts.httpCode(code, url));
         }
         long total = connection.getContentLengthLong();
         Files.createDirectories(destination.getParent());
@@ -326,20 +341,17 @@ public final class HttpTransport {
         if (sum256 != null) {
             String sumComputed = hex(sha256.digest());
             if (!sum256.equalsIgnoreCase(sumComputed)) {
-                throw new ResolverException("Intégrité refusée pour " + url
-                        + " : sha256 attendu " + sum256 + ", calculé "
-                        + sumComputed);
+                throw new ResolverException(texts.integrityRefused(url, "sha256",
+                        sum256, sumComputed));
             }
         } else if (sumExpected != null) {
             String sumComputed = hex(sha1.digest());
             if (!sumExpected.equalsIgnoreCase(sumComputed)) {
-                throw new ResolverException("Intégrité refusée pour " + url
-                        + " : sha1 attendu " + sumExpected + ", calculé "
-                        + sumComputed);
+                throw new ResolverException(texts.integrityRefused(url, "sha1",
+                        sumExpected, sumComputed));
             }
         } else {
-            warnings.accept("aucune somme publiée pour " + url
-                    + " — intégrité assurée par HTTPS seul");
+            warnings.accept(texts.noChecksumPublished(url));
         }
     }
 
@@ -395,8 +407,8 @@ public final class HttpTransport {
                 return sum;
             }
         } catch (IOException | RuntimeException e) {
-            warnings.accept("somme illisible pour " + urlSum
-                    + " (" + e.getMessage() + ") — téléchargement non vérifié");
+            warnings.accept(texts.checksumUnreadable(urlSum,
+                    String.valueOf(e.getMessage())));
             return null;
         }
     }
@@ -424,7 +436,7 @@ public final class HttpTransport {
      * DÉGRADATION HTTPS → HTTP (le transport exige HTTPS hors boucle locale).
      * Les redirections relatives se résolvent contre l'URL courante.
      */
-    private static HttpURLConnection open(String url) throws IOException {
+    private HttpURLConnection open(String url) throws IOException {
         String target = url;
         for (int redirect = 0; redirect <= REDIRECTS_MAX; redirect++) {
             HttpURLConnection connection = connect(target);
@@ -438,27 +450,26 @@ public final class HttpTransport {
             String location = connection.getHeaderField("Location");
             if (location == null || location.isBlank()) {
                 connection.disconnect();
-                throw new IOException("HTTP " + code + " sans Location pour " + target);
+                throw new IOException(texts.redirectWithoutLocation(target, code));
             }
             String next = resolveRedirect(target, location);
             connection.disconnect();
             if (redirect == REDIRECTS_MAX) {
-                throw new IOException("plus de " + REDIRECTS_MAX
-                        + " redirections pour " + url + " (dernière : " + next + ")");
+                throw new IOException(texts.tooManyRedirects(url, next));
             }
             target = next;
         }
-        throw new IOException("plus de " + REDIRECTS_MAX + " redirections pour " + url);
+        throw new IOException(texts.tooManyRedirects(url, url));
     }
 
     /** Résout une redirection (absolue ou relative) et refuse la dégradation. */
-    private static String resolveRedirect(String from, String location)
+    private String resolveRedirect(String from, String location)
             throws IOException {
         String next;
         try {
             next = URI.create(from).resolve(location).toString();
         } catch (Exception unreadable) {
-            throw new IOException("redirection illisible pour " + from + " : " + location);
+            throw new IOException(texts.redirectUnreadable(from, location));
         }
         String schema;
         String host;
@@ -467,20 +478,18 @@ public final class HttpTransport {
             schema = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
             host = uri.getHost() == null ? "" : uri.getHost();
         } catch (Exception unreadable) {
-            throw new IOException("redirection illisible pour " + from + " : " + next);
+            throw new IOException(texts.redirectUnreadable(from, next));
         }
         boolean loopLocale = host.equals("localhost") || host.equals("127.0.0.1")
                 || host.equals("::1") || host.equals("[::1]");
         if (!"https".equals(schema) && !("http".equals(schema) && loopLocale)) {
-            throw new IOException("redirection refusée pour " + from
-                    + " : « " + next + " » dégrade le transport (HTTPS exigé,"
-                    + " HTTP toléré uniquement en boucle locale)");
+            throw new IOException(texts.redirectRefused(from, next));
         }
         return next;
     }
 
     /** La connexion nue : temporisations et identité du moteur (constat B10). */
-    private static HttpURLConnection connect(String url) throws IOException {
+    private HttpURLConnection connect(String url) throws IOException {
         URL target = new URL(url);
         HttpURLConnection connection = (HttpURLConnection) target.openConnection();
         connection.setConnectTimeout((int) TIMEOUT_CONNECTION.toMillis());

@@ -416,7 +416,7 @@ public final class TestTask implements Task {
             return clazz.isInterface() || java.lang.reflect.Modifier.isAbstract(
                     clazz.getModifiers()) ? null : clazz;
         } catch (ClassNotFoundException | NoClassDefFoundError unreadable) {
-            context.logger().warn("classe de test non chargeable : " + name);
+            context.logger().warn(context.texts().testClassUnloadable(name));
             return null;
         }
     }

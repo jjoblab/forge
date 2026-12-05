@@ -88,11 +88,13 @@ public final class EcjCompiler {
      * Version du compilateur embarqué (pour les empreintes : recompiler quand l'outil
      * change).
      *
-     * @return la version lue du jar, ou {@code "inconnue"}.
+     * @return la version lue du jar, ou la chaîne VIDE (constat §7 : la
+     *         version absente ne s'affiche plus — « ECJ inconnue » ne disait
+     *         rien, « ECJ » suffit).
      */
     public static String compilerVersion() {
         String version = EcjCompiler.class.getPackage().getImplementationVersion();
-        return version == null || version.isBlank() ? "inconnue" : version;
+        return version == null || version.isBlank() ? "" : version;
     }
 
     /**

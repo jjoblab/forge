@@ -139,7 +139,7 @@ class ExamplesBuildTest {
                 "la tâche core:test a exécuté les tests : " + events.states
                         + " PILE=" + events.stacks);
         assertTrue(events.allLines.stream()
-                        .anyMatch(line -> line.contains("2 test(s) exécuté(s)")),
+                        .anyMatch(line -> line.contains("2 tests exécutés")),
                 "les deux tests Jupiter ont tourné : " + events.allLines);
     }
 

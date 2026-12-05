@@ -471,12 +471,22 @@ public final class TaskExecutor {
             return;
         }
 
-        // Oracle d'up-to-date : rien à faire si les entrées n'ont pas changé.
-        if (oracle.isUpToDate(task)) {
+        // Oracle d'up-to-date (constat §5) : rien à faire si les entrées n'ont
+        // pas changé — et la RAISON de la décision se dit en INFO, comme
+        // Gradle (« Task ':x' is not up-to-date because: … »).
+        UpToDateOracle.Decision decision = oracle.decisionOf(task);
+        if (decision.upToDate()) {
             issues.count(BuildEvent.TaskState.UP_TO_DATE);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.UP_TO_DATE, 0));
+            // La raison d'être À JOUR aussi se dit (E.5 : la ligne suit
+            // l'en-tête, indentée — tamponnée puis vidée, comme une tâche qui
+            // tourne).
+            ContextTask contextUpToDate = new ContextTask(task, events,
+                    cancellation, projectRoot);
+            contextUpToDate.logger().info(texts.reasonUpToDate());
+            contextUpToDate.flush();
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, true);
             return;
@@ -493,6 +503,9 @@ public final class TaskExecutor {
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.STARTED, 0));
+            // Constat §5 : la raison de l'exécution, PREMIÈRE ligne de la tâche —
+            // tamponnée, elle paraîtra sous l'en-tête unique (E.5).
+            context.logger().info(texts.reasonRun(decision.cause(), decision.detail()));
             // Inscription pour l'interruption immédiate à l'annulation (décision D-08).
             cancellation.registerCurrent();
             // Protocole 12 (§10) : la tâche rejoint l'ARBRE D'OPÉRATIONS — son

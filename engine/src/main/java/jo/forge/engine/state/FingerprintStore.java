@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 
 /**
  * Magasin persistant des empreintes de tâches : un fichier par tâche sous
@@ -33,8 +34,8 @@ public final class FingerprintStore implements UpToDateOracle {
     /** Magie d'en-tête des enregistrements. */
     private static final int MAGIC = 0x46525354; // "FRST"
 
-    /** Version courante du format d'enregistrement. */
-    private static final int FORMAT_VERSION = 1;
+    /** Version courante du format d'enregistrement (2 : sections, constat §5). */
+    private static final int FORMAT_VERSION = 2;
 
     private final Path tasksDir;
     private final Path projectRoot;
@@ -83,37 +84,77 @@ public final class FingerprintStore implements UpToDateOracle {
 
     @Override
     public boolean isUpToDate(Task task) {
+        return decisionOf(task).upToDate();
+    }
+
+    /**
+     * La décision COMPLÈTE (constat §5 du rapport d'analyse) : à jour ou non,
+     * et la CAUSE lue dans la comparaison SECTION PAR SECTION — première
+     * exécution, entrée modifiée (laquelle), propriété modifiée (laquelle),
+     * sortie absente. L'oracle ne dit plus juste « non ».
+     */
+    @Override
+    public Decision decisionOf(Task task) {
         Path rec = fileOf(task.name());
         if (!Files.exists(rec)) {
-            return false;
+            return Decision.run(Cause.FIRST_RUN, "");
         }
         Enregistrement read = read(rec, task.name());
         if (read == null) {
-            return false; // Corrompu : périmé par sécurité.
+            return Decision.run(Cause.FIRST_RUN, "");
         }
-        String current;
+        List<jo.forge.engine.state.TaskFingerprints.Section> current;
         try {
-            current = TaskFingerprints.compute(task.io(), projectRoot);
+            current = TaskFingerprints.sections(task.io(), projectRoot);
         } catch (IllegalStateException unreadable) {
             warnings.warn(texts.fingerprintUnreadable(task.name(),
                     unreadable.getMessage()));
-            return false;
+            return Decision.run(Cause.FIRST_RUN, "");
         }
-        if (!read.fingerprint.equals(current)) {
-            return false;
+        // Première section qui diffère : la RAISON. Une étiquette absente de
+        // l'ancien passage (une NOUVELLE entrée, une NOUVELLE propriété) compte
+        // aussi comme différence.
+        String reason = difference(read.sections, current);
+        if (reason != null) {
+            if (reason.startsWith("prop:")) {
+                return Decision.run(Cause.PROPERTY_CHANGED,
+                        reason.substring("prop:".length()));
+            }
+            if (reason.startsWith("file:") || reason.startsWith("dir:")) {
+                return Decision.run(Cause.INPUT_CHANGED,
+                        reason.substring(reason.indexOf(':') + 1));
+            }
+            return Decision.run(Cause.PROPERTY_CHANGED, reason);
         }
         if (!TaskFingerprints.outputsExist(task.io(), projectRoot)) {
             warnings.warn(texts.fingerprintOutputsMissing(task.name()));
-            return false;
+            return Decision.run(Cause.OUTPUT_MISSING, "");
         }
-        return true;
+        return Decision.ready();
+    }
+
+    /** La première étiquette dont l'empreinte diffère (null : identiques). */
+    private static String difference(List<TaskFingerprints.Section> before,
+                                     List<TaskFingerprints.Section> current) {
+        TreeMap<String, String> digestsBefore = new TreeMap<>();
+        for (TaskFingerprints.Section section : before) {
+            digestsBefore.put(section.label(), section.digest());
+        }
+        for (TaskFingerprints.Section section : current) {
+            String ancient = digestsBefore.remove(section.label());
+            if (ancient == null || !ancient.equals(section.digest())) {
+                return section.label();
+            }
+        }
+        // Étiquettes de l'ancien passage disparues du courant (entrée retirée).
+        return digestsBefore.isEmpty() ? null : digestsBefore.firstKey();
     }
 
     @Override
     public void recordSuccess(Task task) {
-        String fingerprint;
+        List<TaskFingerprints.Section> sections;
         try {
-            fingerprint = TaskFingerprints.compute(task.io(), projectRoot);
+            sections = TaskFingerprints.sections(task.io(), projectRoot);
         } catch (IllegalStateException unreadable) {
             // Le succès est enregistré sans empreinte exploitable : prochain passage
             // ré-exécuté (sûr, jamais faux up-to-date).
@@ -124,7 +165,7 @@ public final class FingerprintStore implements UpToDateOracle {
         List<String> outputs = new ArrayList<>();
         task.io().outputPaths().forEach(exited ->
                 outputs.add(exited.toString().replace('\\', '/')));
-        write(fileOf(task.name()), new Enregistrement(fingerprint, outputs));
+        write(fileOf(task.name()), new Enregistrement(sections, outputs));
     }
 
     /**
@@ -170,7 +211,13 @@ public final class FingerprintStore implements UpToDateOracle {
             }
             DataInputStream loadIn = new DataInputStream(
                     new ByteArrayInputStream(load));
-            return new Enregistrement(loadIn.readUTF(), readList(loadIn));
+            List<TaskFingerprints.Section> sections = new ArrayList<>();
+            int count = loadIn.readInt();
+            for (int i = 0; i < count; i++) {
+                sections.add(new TaskFingerprints.Section(
+                        loadIn.readUTF(), loadIn.readUTF()));
+            }
+            return new Enregistrement(sections, readList(loadIn));
         } catch (IOException | RuntimeException failure) {
             warnings.warn(texts.fingerprintUnreadableRecord(nameTask,
                     failure.getClass().getSimpleName()));
@@ -186,7 +233,11 @@ public final class FingerprintStore implements UpToDateOracle {
         try {
             ByteArrayOutputStream load = new ByteArrayOutputStream();
             DataOutputStream loadOut = new DataOutputStream(load);
-            loadOut.writeUTF(rec.fingerprint);
+            loadOut.writeInt(rec.sections.size());
+            for (TaskFingerprints.Section section : rec.sections) {
+                loadOut.writeUTF(section.label());
+                loadOut.writeUTF(section.digest());
+            }
             loadOut.writeInt(rec.outputs.size());
             for (String exited : rec.outputs) {
                 loadOut.writeUTF(exited);
@@ -243,6 +294,7 @@ public final class FingerprintStore implements UpToDateOracle {
     }
 
     /** Enregistrement sérialisé d'un passage réussi. */
-    private record Enregistrement(String fingerprint, List<String> outputs) {
+    private record Enregistrement(List<TaskFingerprints.Section> sections,
+                                  List<String> outputs) {
     }
 }

@@ -94,6 +94,19 @@ public final class ProjectModelLoader {
      *                        avertissement d'import.
      */
     public static LoadedModel load(Path projectRoot) {
+        return load(projectRoot, jo.forge.engine.text.Texts.FRENCH);
+    }
+
+    /**
+     * Charge le modèle du projet dans la LANGUE du build (constat §6 : même
+     * l'avertissement de dépréciation de forge.json se compose dans la langue
+     * demandée — le golden anglais en contenait une ligne française).
+     *
+     * @param projectRoot racine du projet (contient forge.json ou les scripts).
+     * @param texts       le catalogue de la langue du build.
+     * @return le modèle chargé, avec ses avertissements.
+     */
+    public static LoadedModel load(Path projectRoot, jo.forge.engine.text.Texts texts) {
         if (settingsFile(projectRoot) != null) {
             return loadFromGradleScripts(projectRoot);
         }
@@ -101,9 +114,7 @@ public final class ProjectModelLoader {
         // cessera d'être lu à la v0.5.0 ; l'avertissement le dit, jamais un
         // silence.
         List<String> warnings = new ArrayList<>();
-        warnings.add("forge.json est déprécié depuis v0.3.0 : les scripts Gradle"
-                + " (settings.gradle, build.gradle) sont la source du modèle ;"
-                + " forge.json cessera d'être lu à la v0.5.0 — migrez");
+        warnings.add(texts.forgeJsonDeprecated());
         return new LoadedModel(ModelCodec.read(projectRoot), warnings);
     }
 
