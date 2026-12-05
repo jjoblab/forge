@@ -86,6 +86,16 @@ public final class AndroidToolsLocator {
     /**
      * Localise le jar de la plate-forme Android.
      *
+     * <p>Résolution tolérante (v0.4.8, rapport atelier : un projet configuré
+     * pour l'API 35 sur un moteur dont seul platform-34 est installé échouait
+     * NETTEMENT avant toute tâche) : la plate-forme EXACTE d'abord, sinon la
+     * plus petite installée AU-DESSUS du niveau voulu (compiler contre une
+     * plate-forme plus récente est sûr), sinon la plus haute installée
+     * EN-DESSOUS — le projet continue de se construire, la tâche qui consomme
+     * le jar signale la substitution (voir
+     * {@link #levelOfJar(Path)}). L'échec franc ne reste que lorsqu'AUCUNE
+     * plate-forme n'est installée.</p>
+     *
      * @param api       niveau d'API cible.
      * @param engineHome racine du moteur installé (peut être null).
      * @return le chemin du jar.
@@ -102,6 +112,12 @@ public final class AndroidToolsLocator {
             if (Files.isRegularFile(component)) {
                 return component;
             }
+            // v0.4.8 : la plus petite installée au-dessus, sinon la plus haute
+            // en-dessous — le composant exact manquant ne bloque plus le build.
+            Path nearest = nearestPlatform(engineHome.resolve("components"), api);
+            if (nearest != null) {
+                return nearest;
+            }
         }
         Path sdk = sdk();
         if (sdk != null) {
@@ -113,10 +129,116 @@ public final class AndroidToolsLocator {
                     return jar;
                 }
             }
+            // v0.4.8 : …sinon la plus haute installée en dessous (machine de
+            // développement : le gestionnaire de SDK reste la vraie réponse).
+            Path nearest = nearestPlatform(sdk.resolve("platforms"), api);
+            if (nearest != null) {
+                return nearest;
+            }
         }
         throw new IllegalStateException("android.jar (API " + api + ") introuvable — "
                 + "installez le composant platform-" + api + " ou définissez "
                 + "forge.androidJar / ANDROID_HOME");
+    }
+
+    /**
+     * La plate-forme installée la plus PROCHE d'un niveau voulu : la plus
+     * petite STRICTEMENT AU-DESSUS (compiler contre plus récent est sûr),
+     * sinon la plus haute en dessous. Retourne le fichier {@code android.jar}
+     * ou null si le répertoire n'en contient aucune.
+     *
+     * <p>Le répertoire peut être celui des composants du moteur
+     * ({@code platform-<api>/android.jar}) ou celui d'un SDK
+     * ({@code android-<api>/android.jar}) : les deux nommages sont lus.</p>
+     */
+    private static Path nearestPlatform(Path platformsDir, int api) {
+        if (!Files.isDirectory(platformsDir)) {
+            return null;
+        }
+        int above = Integer.MAX_VALUE;
+        int below = -1;
+        try (var directories = Files.list(platformsDir)) {
+            for (Path directory : directories.filter(Files::isDirectory).toList()) {
+                if (!Files.isRegularFile(directory.resolve("android.jar"))) {
+                    continue;
+                }
+                int level = levelOfDir(directory);
+                if (level < 0) {
+                    continue;
+                }
+                if (level > api && level < above) {
+                    above = level;
+                } else if (level <= api && level > below) {
+                    below = level;
+                }
+            }
+        } catch (Exception ignored) {
+            // Répertoire illisible : aucune plate-forme retenue.
+            return null;
+        }
+        if (above != Integer.MAX_VALUE) {
+            return platformsDir.resolve(prefixOf(platformsDir) + above)
+                    .resolve("android.jar");
+        }
+        if (below >= 0) {
+            return platformsDir.resolve(prefixOf(platformsDir) + below)
+                    .resolve("android.jar");
+        }
+        return null;
+    }
+
+    /** Le préfixe de nommage des répertoires de plateformes du dossier
+     * ({@code platform-} pour les composants du moteur, {@code android-} pour
+     * un SDK) — déduit du premier répertoire conforme. */
+    private static String prefixOf(Path platformsDir) {
+        try (var directories = Files.list(platformsDir)) {
+            for (Path directory : directories.filter(Files::isDirectory).toList()) {
+                String name = directory.getFileName().toString();
+                if (name.startsWith("platform-")
+                        && Files.isRegularFile(directory.resolve("android.jar"))) {
+                    return "platform-";
+                }
+            }
+        } catch (Exception ignored) {
+            // Illisible : le nommage SDK par défaut.
+        }
+        return "android-";
+    }
+
+    /**
+     * Le niveau d'API d'un répertoire de plate-forme ({@code platform-34} ou
+     * {@code android-34}), ou {@code -1} si le nom n'est pas conforme.
+     */
+    private static int levelOfDir(Path platformDir) {
+        String name = platformDir.getFileName().toString();
+        String number = null;
+        if (name.startsWith("platform-")) {
+            number = name.substring("platform-".length());
+        } else if (name.startsWith("android-")) {
+            number = name.substring("android-".length());
+        }
+        if (number == null) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(number);
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
+    /**
+     * Le niveau d'API d'un {@code android.jar} résolu, quand il vit dans un
+     * répertoire de plate-forme nommé ({@code components/platform-34/} du
+     * moteur ou {@code platforms/android-34/} d'un SDK) — {@code -1} sinon
+     * (propriété système, chemin exotique : pas de substitution à signaler).
+     *
+     * <p>Sert à la tâche qui consomme le jar pour SIGNALER la substitution
+     * (v0.4.8) : le build continue, l'utilisateur sait pourquoi.</p>
+     */
+    public static int levelOfJar(Path androidJar) {
+        Path parent = androidJar != null ? androidJar.getParent() : null;
+        return parent == null ? -1 : levelOfDir(parent);
     }
 
     /**

@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -73,5 +74,128 @@ class AndroidToolsLocatorTest {
                 "l'action à mener est citée");
         assertTrue(message.contains("forge.aapt2"),
                 "le repli machine de développement est cité");
+    }
+
+    /**
+     * v0.4.8 (rapport atelier : « android.jar (API 35) introuvable » tuait le
+     * build AVANT toute tâche sur un moteur où seul platform-34 est installé) :
+     * la plate-forme exacte manque, la plus proche installée AU-DESSUS sert —
+     * compiler contre plus récent est sûr.
+     */
+    @Test
+    void platformAbsentExactTheNearestAboveServes() throws IOException {
+        String oldJar = System.clearProperty("forge.androidJar");
+        try {
+            Path home = temporary.resolve("engines/0.4.8");
+            writePlatform(home, 34);
+            writePlatform(home, 36);
+
+            Path jar = AndroidToolsLocator.androidJar(35, home);
+
+            assertTrue(jar.endsWith("platform-36/android.jar"),
+                    "la plus petite installée au-dessus de 35 : " + jar);
+            assertEquals(36, AndroidToolsLocator.levelOfJar(jar));
+        } finally {
+            restoreProperty("forge.androidJar", oldJar);
+        }
+    }
+
+    /**
+     * v0.4.8 : rien au-dessus du niveau voulu, la plus haute installée
+     * EN-DESSOUS sert — le build continue, la tâche signale la substitution.
+     */
+    @Test
+    void nothingAboveTheHighestBelowServes() throws IOException {
+        String oldJar = System.clearProperty("forge.androidJar");
+        try {
+            Path home = temporary.resolve("engines/0.4.8");
+            writePlatform(home, 33);
+            writePlatform(home, 34);
+
+            Path jar = AndroidToolsLocator.androidJar(35, home);
+
+            assertTrue(jar.endsWith("platform-34/android.jar"),
+                    "la plus haute installée en dessous de 35 : " + jar);
+            assertEquals(34, AndroidToolsLocator.levelOfJar(jar));
+        } finally {
+            restoreProperty("forge.androidJar", oldJar);
+        }
+    }
+
+    /** La plate-forme exacte reste la réponse quand elle existe. */
+    @Test
+    void exactPlatformStillWins() throws IOException {
+        String oldJar = System.clearProperty("forge.androidJar");
+        try {
+            Path home = temporary.resolve("engines/0.4.8");
+            writePlatform(home, 34);
+            writePlatform(home, 35);
+
+            Path jar = AndroidToolsLocator.androidJar(35, home);
+
+            assertTrue(jar.endsWith("platform-35/android.jar"),
+                    "le composant exact d'abord : " + jar);
+        } finally {
+            restoreProperty("forge.androidJar", oldJar);
+        }
+    }
+
+    /**
+     * Aucune plate-forme installée : l'échec franc reste (message
+     * actionnable) — la tolérance n'invente pas de composant. Sauté quand la
+     * machine de test porte un SDK local (ANDROID_HOME : la résolution de
+     * secours y réussit, le chemin d'exception n'y est jamais pris — même
+     * discipline que messageAapt2Introuvable, voir la javadod du localisateur).
+     */
+    @Test
+    void noPlatformAtAllStillFailsFrankly() throws IOException {
+        org.junit.jupiter.api.Assumptions.assumeFalse(localSdkPresent(),
+                "la machine porte un SDK local : le repli y réussit");
+        String oldJar = System.clearProperty("forge.androidJar");
+        try {
+            Path home = temporary.resolve("engines/0.4.8");
+            Files.createDirectories(home.resolve("components"));
+
+            IllegalStateException rejection = assertThrows(
+                    IllegalStateException.class,
+                    () -> AndroidToolsLocator.androidJar(35, home));
+            assertTrue(rejection.getMessage().contains("platform-35"),
+                    "l'échec cite le composant exact : " + rejection.getMessage());
+        } finally {
+            restoreProperty("forge.androidJar", oldJar);
+        }
+    }
+
+    /** Le niveau lu d'un jar hors répertoire nommé : -1, rien à signaler. */
+    @Test
+    void levelOfJarOutsideNamedDirectory() throws IOException {
+        assertEquals(-1, AndroidToolsLocator.levelOfJar(
+                temporary.resolve("android.jar")));
+        assertEquals(-1, AndroidToolsLocator.levelOfJar(null));
+    }
+
+    private void writePlatform(Path home, int api) throws IOException {
+        Path component = home.resolve("components/platform-" + api);
+        Files.createDirectories(component);
+        Files.write(component.resolve("android.jar"),
+                new byte[]{0x50, 0x4b, 0x03, 0x04});
+    }
+
+    /** La machine de test porte-t-elle un SDK local lisible (ANDROID_HOME) ? */
+    private static boolean localSdkPresent() {
+        for (String variable : java.util.List.of("ANDROID_HOME", "ANDROID_SDK_ROOT")) {
+            String value = System.getenv(variable);
+            if (value != null && !value.isBlank()
+                    && Files.isDirectory(Path.of(value).resolve("platforms"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void restoreProperty(String name, String value) {
+        if (value != null) {
+            System.setProperty(name, value);
+        }
     }
 }

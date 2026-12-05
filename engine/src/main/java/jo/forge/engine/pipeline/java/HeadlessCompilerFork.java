@@ -14,7 +14,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
  * La compilation interne d'ECJ dans un PROCESSUS ENFANT {@code app_process} à
@@ -30,16 +32,39 @@ import java.util.List;
  * mémoire isolée), appliqué au compilateur hôte. L'atelier garde son tas pour
  * le reste (résolution, dexage borné par bibliothèque).</p>
  *
+ * <p><b>L'échelle des tas (v0.4.8, rapport atelier v0.4.7)</b> : l'enfant
+ * d'origine demandait le tas du PARENT ({@code max(512, parent)}) — sur un
+ * appareil qui porte déjà l'atelier ET le moteur (1024 Mo), ART réservait
+ * alors DEUX gigaoctets d'espace d'adressage pour un deuxième tas de cette
+ * taille : la compilation mourait de « mémoire vive épuisée au niveau du
+ * système » après avoir tourné. Le comportement désormais :</p>
+ * <ul>
+ *   <li>le tas demandé est PLAFONNÉ (un enfant de compilation n'a pas besoin
+ *       du tas dimensionné pour le dexage du moteur) ;</li>
+ *   <li>chaque tas est SONDÉ avant emploi : un enfant jetable
+ *       ({@code --probe}) démarre, écrit sa marque et meurt — une VM qui ne
+ *       peut pas obtenir son tas meurt là, en une seconde, et non au bout de
+ *       trente secondes de compilation ;</li>
+ *   <li>les tas que la mémoire vive DISPONIBLE ne peut pas porter sont écartés
+ *       d'avance (une VM ART réserve environ deux fois son {@code -Xmx} au
+ *       démarrage : la réservation doit tenir dans la moitié de la mémoire
+ *       disponible, le reste du système doit vivre) ;</li>
+ *   <li>un enfant mort de mémoire à un tas est RELANCÉ au tas inférieur —
+ *       moins de réservation demandée au système ;</li>
+ *   <li>à l'épuisement de l'échelle, si le tas DU MOTEUR (déjà réservé) est
+ *       plus grand que le dernier enfant mort, la compilation retombe DANS le
+ *       moteur : zéro réservation nouvelle. La garde
+ *       {@link HeadlessCompiler} attrape alors un éventuel épuisement et le
+ *       rapporte proprement.</li>
+ * </ul>
+ *
  * <p><b>Le protocole est un fichier, pas des arguments</b> : un module réel
  * dépasse la ligne de commande (47 sources + 62 bibliothèques). Le parent
  * écrit un fichier d'arguments à côté des classes, lance l'enfant, l'enfant
  * écrit un fichier de résultat (succès, erreurs, console, diagnostics) et
  * meurt. Repli honnête : hors ART (JVM de bureau, CI) ou lancement impossible,
  * {@link #compiler} rend {@code null} et l'appelant compile dans SON
- * processus. Un enfant qui a TOURNÉ puis planté par manque de mémoire n'a pas
- * droit au repli — il avait un tas au moins aussi grand, recompiler en
- * interne ne ferait que brûler des minutes pour échouer pareil : l'échec est
- * rapporté tel quel, avec la queue de sa sortie d'erreurs.</p>
+ * processus.</p>
  *
  * <p><b>Sûr sur ART (API 28)</b> : lecture par {@code BufferedReader} (jamais
  * {@code Files.readString}, API 33+) ; le parent draine les sorties de
@@ -53,6 +78,38 @@ public final class HeadlessCompilerFork {
     private static final String MARKER_RESULT = "forge-ecj-result 1";
     private static final String FILE_ARGS = "forge-ecj-fork-args.txt";
     private static final String FILE_RESULT = "forge-ecj-fork-result.txt";
+    private static final String FILE_PROBE = "forge-ecj-fork-probe.txt";
+
+    /** Le plancher du tas enfant (v0.4.7 : 47 sources + 62 bibliothèques ne
+     * tiennent pas dans 256 Mo — le plancher de l'échelle reste le dernier
+     * recours, pas une norme). */
+    static final int HEAP_MIN_MB = 256;
+
+    /** Le standard du tas enfant (v0.4.7 : le minimum historique). */
+    static final int HEAP_STD_MB = 512;
+
+    /** Le plafond du tas enfant (v0.4.8) : un enfant de compilation n'a pas
+     * besoin du tas dimensionné pour le DEXAGE du moteur (D-02) — et chaque
+     * gigaoctet demandé en plus est un gigaoctet que l'appareil, qui porte
+     * déjà l'atelier et le moteur, doit pouvoir prêter. */
+    static final int HEAP_CAP_MB = 768;
+
+    /**
+     * Une VM ART réserve environ DEUX FOIS son {@code -Xmx} d'espace
+     * d'adressage pour son espace de régions au démarrage : c'est cette
+     * réservation, pas le {@code -Xmx} lui-même, qui échoue sur un appareil.
+     */
+    static final int HEAP_RESERVATION_FACTOR = 2;
+
+    /**
+     * La part de la mémoire vive DISPONIBLE que la réservation de l'enfant
+     * peut revendiquer : la moitié — le moteur, l'atelier hôte et le reste du
+     * système doivent vivre avec l'autre.
+     */
+    static final double BUDGET_FRACTION = 0.5;
+
+    /** Le délai de la sonde de lancement (une VM froide charge ses classes). */
+    private static final long PROBE_TIMEOUT_S = 20;
 
     /**
      * La marque de l'enfant : posée par {@link #main}, lue par
@@ -96,10 +153,222 @@ public final class HeadlessCompilerFork {
         writeArgs(fileArgs, sources, libraries, exited, release, texts,
                 processorPath, generatedDir);
 
+        int heapEngine = (int) (Runtime.getRuntime().maxMemory() / (1024 * 1024));
+        int desired = heapMbChild(Runtime.getRuntime().maxMemory());
+        long available = memAvailableMb();
+        int diedOfMemoryAt = 0;
+        String detailOfDeath = "";
+        for (int rung : ladder(desired)) {
+            Files.deleteIfExists(fileResult);
+            if (rung != HEAP_MIN_MB && !affordable(rung, available)) {
+                // v0.4.8 : demander un tas que la mémoire vive ne peut pas
+                // porter, c'est offrir à la VM un démarrage avorté — écarté.
+                sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
+                        null, texts.ecjForkHeapSkipped(rung, available),
+                        EcjCompiler.TOOL));
+                continue;
+            }
+            if (!probe(rung, fileArgs, classpath)) {
+                // La sonde : une seconde pour apprendre que la VM ne peut pas
+                // avoir CE tas, plutôt que trente secondes de compilation
+                // vouée.
+                sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
+                        null, texts.ecjForkHeapRefused(rung), EcjCompiler.TOOL));
+                continue;
+            }
+            ChildOutcome outcome = launch(rung, fileArgs, fileResult, classpath,
+                    sink, texts);
+            if (outcome.result() != null) {
+                Files.deleteIfExists(fileArgs);
+                return outcome.result();
+            }
+            if (!outcome.diedOfMemory()) {
+                // Lancement ou exécution impossible (pas un manque de
+                // mémoire) : avertissement franc, puis repli dans le
+                // processus du moteur (v0.4.7).
+                Files.deleteIfExists(fileArgs);
+                sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
+                        null, texts.ecjForkFallback(outcome.detail()),
+                        EcjCompiler.TOOL));
+                return null;
+            }
+            // L'enfant a TOURNÉ puis planté par manque de mémoire à CE tas :
+            // un tas PLUS PETIT demande moins de réservation au système —
+            // l'échelle continue (v0.4.8 : la panne constatée en atelier était
+            // une mémoire vive SYSTÈME épuisée, pas un tas de compilation
+            // trop petit).
+            diedOfMemoryAt = rung;
+            detailOfDeath = outcome.detail();
+            sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
+                    null, texts.ecjForkHeapSteppedDown(rung), EcjCompiler.TOOL));
+        }
+        Files.deleteIfExists(fileArgs);
+        Files.deleteIfExists(fileResult);
+        if (diedOfMemoryAt == 0) {
+            // Aucun tas n'a même pu être sondé (app_process injoignable) :
+            // repli honnête, comme v0.4.7 pour un lancement impossible.
+            sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
+                    null, texts.ecjForkFallback("no heap"), EcjCompiler.TOOL));
+            return null;
+        }
+        if (heapEngine > diedOfMemoryAt) {
+            // v0.4.8 : plus AUCUN tas enfant n'a tenu. Le tas du moteur est
+            // déjà réservé et plus grand que le dernier enfant mort —
+            // recompiler dedans ne demande RIEN de plus au système.
+            sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
+                    null, texts.ecjForkInProcessFallback(diedOfMemoryAt,
+                            heapEngine), EcjCompiler.TOOL));
+            return null;
+        }
+        // Le tas du moteur n'est pas plus grand que le dernier enfant mort :
+        // recompiler en interne ne ferait que brûler des minutes pour
+        // échouer pareil. Rapport franc (v0.4.7).
+        String message = texts.ecjForkCrashed(detailOfDeath);
+        sink.report(Diagnostic.error(EcjCompiler.TOOL, message));
+        return new EcjCompiler.CompileResult(false,
+                List.of(texts.ecjError() + message), 1);
+    }
+
+    /**
+     * Le tas de l'enfant : le tas du parent, PLAFONNÉ (v0.4.8) — un enfant de
+     * compilation n'a pas besoin du tas dimensionné pour le dexage du moteur,
+     * et son plancher reste le standard de v0.4.7 (le constat « 47 sources +
+     * 62 bibliothèques ne tiennent pas dans 256 Mo »).
+     */
+    static int heapMbChild(long maxMemoryBytes) {
+        long mb = maxMemoryBytes / (1024 * 1024);
+        return (int) Math.max(HEAP_STD_MB, Math.min(HEAP_CAP_MB, mb));
+    }
+
+    /**
+     * L'échelle des tas candidats, décroissante, sans doublon : le souhaité,
+     * puis les marches descendantes jusqu'au plancher.
+     */
+    static List<Integer> ladder(int desired) {
+        LinkedHashSet<Integer> rungs = new LinkedHashSet<>();
+        rungs.add(Math.max(HEAP_MIN_MB, desired));
+        for (int rung : new int[]{HEAP_STD_MB, 384, HEAP_MIN_MB}) {
+            if (rung < desired) {
+                rungs.add(rung);
+            }
+        }
+        return new ArrayList<>(rungs);
+    }
+
+    /**
+     * Un tas est-il abordable ? La réservation de la VM enfant (environ deux
+     * fois le {@code -Xmx}) doit tenir dans la MOITIÉ de la mémoire vive
+     * disponible. Information absente (0) : l'appareil reste l'autorité — le
+     * tas n'est pas écarté, la sonde décidera.
+     */
+    static boolean affordable(int heapMb, long availableMb) {
+        if (availableMb <= 0) {
+            return true;
+        }
+        return (long) heapMb * HEAP_RESERVATION_FACTOR
+                <= (long) (availableMb * BUDGET_FRACTION);
+    }
+
+    /**
+     * La mémoire vive disponible du système, en Mo — {@code MemAvailable} de
+     * {@code /proc/meminfo} (la seule source lisible depuis un processus
+     * {@code app_process} sans API Android). {@code 0} si illisible :
+     * information absente, jamais une réponse fausse.
+     */
+    static long memAvailableMb() {
+        try {
+            return memAvailableMb(Files.readAllBytes(Path.of("/proc/meminfo")));
+        } catch (Exception unreadable) {
+            // Lecture impossible : 0, l'appareil reste l'autorité.
+            return 0;
+        }
+    }
+
+    /** Le parse de {@code MemAvailable} (testable sur une chaîne). */
+    static long memAvailableMb(byte[] meminfo) {
+        try {
+            for (String line : new String(meminfo, StandardCharsets.UTF_8)
+                    .split("\n")) {
+                if (!line.startsWith("MemAvailable:")) {
+                    continue;
+                }
+                // « MemAvailable:  1403212 kB »
+                String[] parts = line.trim().split("\\s+");
+                if (parts.length >= 2) {
+                    return Long.parseLong(parts[1]) / 1024;
+                }
+            }
+        } catch (Exception malformed) {
+            // Valeur absente ou non numérique : information absente.
+        }
+        return 0;
+    }
+
+    /**
+     * La SONDE de lancement (v0.4.8) : un enfant jetable démarre avec CE tas,
+     * écrit sa marque et meurt. Succès = la VM a obtenu son tas, chargé les
+     * classes du compilateur et écrit — le tout pour une seconde, au lieu de
+     * découvrir au bout de trente secondes de compilation que le tas ne
+     * pouvait pas être accordé.
+     */
+    private static boolean probe(int rung, Path fileArgs, String classpath) {
+        Path marker = fileArgs.resolveSibling(FILE_PROBE);
+        try {
+            Files.deleteIfExists(marker);
+        } catch (IOException unreadable) {
+            return false;
+        }
         Process child;
         try {
             ProcessBuilder builder = new ProcessBuilder(APP_PROCESS,
-                    "-Xmx" + heapMbChild(Runtime.getRuntime().maxMemory()) + "m", "/",
+                    "-Xmx" + rung + "m", "/",
+                    HeadlessCompilerFork.class.getName(), fileArgs.toString(),
+                    "--probe");
+            builder.environment().put("CLASSPATH", classpath);
+            builder.redirectErrorStream(false);
+            child = builder.start();
+        } catch (IOException impossibleToLaunch) {
+            return false;
+        }
+        List<String> errors = new ArrayList<>();
+        List<String> ignored = new ArrayList<>();
+        Thread readErrors = read(child.getErrorStream(), errors);
+        Thread readExited = read(child.getInputStream(), ignored);
+        readErrors.start();
+        readExited.start();
+        try {
+            if (!child.waitFor(PROBE_TIMEOUT_S, TimeUnit.SECONDS)) {
+                child.destroyForcibly();
+                return false;
+            }
+            return child.exitValue() == 0 && Files.isRegularFile(marker);
+        } catch (InterruptedException cancellation) {
+            // Pas d'orphelin : la sonde meurt avec le build.
+            child.destroyForcibly();
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            try {
+                Files.deleteIfExists(marker);
+            } catch (IOException ignoredCleanup) {
+                // La marque partira avec le répertoire des classes.
+            }
+            waitQuietly(readErrors);
+            waitQuietly(readExited);
+        }
+    }
+
+    /**
+     * Le lancement RÉEL de l'enfant à un tas donné : rend son verdict s'il a
+     * tourné, ou la cause de son absence de verdict.
+     */
+    private static ChildOutcome launch(int rung, Path fileArgs, Path fileResult,
+                                       String classpath, DiagnosticSink sink,
+                                       Texts texts) throws IOException {
+        Process child;
+        try {
+            ProcessBuilder builder = new ProcessBuilder(APP_PROCESS,
+                    "-Xmx" + rung + "m", "/",
                     HeadlessCompilerFork.class.getName(), fileArgs.toString());
             // Le CLASSPATH explicite (miroir du lancement de la coquille) :
             // l'enfant doit voir EXACTEMENT les classes du parent.
@@ -107,7 +376,7 @@ public final class HeadlessCompilerFork {
             builder.redirectErrorStream(false);
             child = builder.start();
         } catch (IOException impossibleToLaunch) {
-            return null;
+            return new ChildOutcome(null, false, "launch");
         }
         List<String> errors = new ArrayList<>();
         List<String> ignored = new ArrayList<>();
@@ -126,46 +395,36 @@ public final class HeadlessCompilerFork {
             // il la voit aujourd'hui.
             child.destroyForcibly();
             Thread.currentThread().interrupt();
-            return null;
+            return new ChildOutcome(null, false, "cancelled");
         }
         waitQuietly(readErrors);
         waitQuietly(readExited);
-        Files.deleteIfExists(fileArgs);
+        // NB : le fichier d'arguments n'est PAS supprimé ici — l'échelle peut
+        // relancer un tas plus petit avec les MÊMES arguments (v0.4.8) ; le
+        // fichier d'ARGUMENTS vit aussi longtemps que la boucle du fourche,
+        // c'est l'appelant qui le supprime sur chaque issue.
         if (exit == 0 && Files.isRegularFile(fileResult)) {
             ForkResult result = readResult(fileResult);
             if (result != null) {
                 for (Diagnostic diagnostic : result.diagnostics) {
                     sink.report(diagnostic);
                 }
-                return new EcjCompiler.CompileResult(result.success,
-                        result.consoleLines, result.errors);
+                return new ChildOutcome(new EcjCompiler.CompileResult(
+                        result.success, result.consoleLines, result.errors),
+                        false, "");
             }
         }
         Files.deleteIfExists(fileResult);
         if (exit != 0 && saysOutOfMemory(errors)) {
-            // L'enfant avait au moins le tas du parent : recompiler en interne
-            // échouerait pareil pour le double du temps. Rapport franc.
-            String detail = tail(errors, 4);
-            String message = texts.ecjForkCrashed(detail);
-            sink.report(Diagnostic.error(EcjCompiler.TOOL, message));
-            return new EcjCompiler.CompileResult(false,
-                    List.of(texts.ecjError() + message), 1);
+            return new ChildOutcome(null, true, tail(errors, 4));
         }
-        // Lancement ou exécution impossible (pas un manque de mémoire) :
-        // avertissement franc, puis repli dans le processus du moteur.
-        sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0, null,
-                texts.ecjForkFallback(exit == 0 ? "no result" : "exit " + exit),
-                EcjCompiler.TOOL));
-        return null;
+        return new ChildOutcome(null, false,
+                exit == 0 ? "no result" : "exit " + exit);
     }
 
-    /**
-     * Le tas de l'enfant : au moins 512 Mo, sinon le tas du parent — le
-     * compilateur reçoit un tas ENTIER qui meurt avec lui.
-     */
-    static int heapMbChild(long maxMemoryBytes) {
-        long mb = maxMemoryBytes / (1024 * 1024);
-        return (int) Math.max(512, mb);
+    /** Ce que le lancement d'un enfant a donné : son verdict, ou sa mort. */
+    private record ChildOutcome(EcjCompiler.CompileResult result,
+                                boolean diedOfMemory, String detail) {
     }
 
     /**
@@ -173,12 +432,21 @@ public final class HeadlessCompilerFork {
      * écrit le fichier de résultat, meurt. Toute sortie non nulle est une
      * panne franche (la pile part sur la sortie d'erreurs, le parent la
      * rapporte).
+     *
+     * <p>La SONDE ({@code --probe}, v0.4.8) : l'enfant écrit sa marque et
+     * meurt — il prouve que CE tas démarre une VM, charge les classes et
+     * écrit, sans compiler.</p>
      */
     public static void main(String[] args) {
         // La marque d'enfant AVANT tout : ce processus compile en interne,
         // il ne re-fourche pas.
         System.setProperty(MARK_CHILD, "1");
         try {
+            if (args.length > 1 && "--probe".equals(args[1])) {
+                Files.write(Path.of(args[0]).resolveSibling(FILE_PROBE),
+                        new byte[]{'1'});
+                System.exit(0);
+            }
             ForkArgs parsed = readArgs(Path.of(args[0]));
             List<Diagnostic> diagnostics = new ArrayList<>();
             EcjCompiler.CompileResult result = HeadlessCompiler.compiler(
@@ -387,7 +655,8 @@ public final class HeadlessCompilerFork {
 
     private static boolean saysOutOfMemory(List<String> errors) {
         for (String line : errors) {
-            if (line.contains("OutOfMemoryError") || line.contains("out of memory")) {
+            if (line.contains("OutOfMemoryError") || line.contains("out of memory")
+                    || line.contains("Failed to allocate")) {
                 return true;
             }
         }
