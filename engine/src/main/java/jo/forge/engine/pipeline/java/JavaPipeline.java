@@ -257,11 +257,7 @@ public final class JavaPipeline {
                     ? new KspTask(module, layout, dependencies,
                             new ArrayList<>(classpath), platformJava,
                             resolve.pathClasspath(), resolve.pathClasspathKsp(),
-                            jo.forge.engine.pipeline.android.RewriteHiltTask.onPath(module)
-                                    ? java.util.Map.of(
-                                            "dagger.hilt.android.internal.disableAndroidSuperclassValidation",
-                                            "true")
-                                    : java.util.Map.of(),
+                            optionsKsp(module),
                             engineHome)
                     : null;
             if (ksp) {
@@ -361,6 +357,20 @@ public final class JavaPipeline {
     /**
      * Fermeture de classpath (visible du pipeline Android — même sémantique).
      */
+    /**
+     * Les options de la tâche KSP (constat F7) : les {@code ksp { arg(...) }}
+     * du script, FUSIONNÉS avec l'option interne de Hilt quand sa sonde la
+     * voit — les options du module ne l'écrasent JAMAIS.
+     */
+    private static Map<String, String> optionsKsp(ForgeModule module) {
+        Map<String, String> options = new java.util.LinkedHashMap<>(module.kspOptions());
+        if (jo.forge.engine.pipeline.android.RewriteHiltTask.onPath(module)) {
+            options.put("dagger.hilt.android.internal.disableAndroidSuperclassValidation",
+                    "true");
+        }
+        return options;
+    }
+
     public static void closingCompilationPublic(ForgeModule module,
             Map<String, ForgeModule> perName, LinkedHashSet<Path> accumulator,
             Set<String> visits, Path projectRoot) {

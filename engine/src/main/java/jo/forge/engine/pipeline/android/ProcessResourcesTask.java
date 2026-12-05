@@ -97,7 +97,9 @@ public final class ProcessResourcesTask implements Task {
                         "versionCode", Integer.toString(facet.versionCode()),
                         "versionName", facet.versionName(),
                         "applicationId", facet.applicationIdEffective(),
-                        "aapt2", aapt2.binary().toString()),
+                        "aapt2", aapt2.binary().toString(),
+                        // Constat F4 : les resValue participent à l'empreinte.
+                        "resValues", resValuesSerialized(facet)),
                 List.of(apkBase(), sourcesR()), TASK_VERSION);
     }
 
@@ -132,6 +134,19 @@ public final class ProcessResourcesTask implements Task {
             archivesModule.add(archive);
             context.logger().debug(context.texts().resourcesCompiled(
                     resDir.getFileName().toString()));
+        }
+        // 2 bis. Constat F4 : les resValue ('string', 'env', 'dev') deviennent
+        // des entrées values du R — générées comme AGP (generated/res/resValues),
+        // compilées en PRIORITÉ MAXIMALE (la resValue du module ombrage les
+        // bibliothèques).
+        if (!facet.resValues().isEmpty()) {
+            context.checkCancelled();
+            Path generated = writeResValues(facet);
+            Path archive = compiled.resolve("res-" + index++ + ".zip");
+            aapt2.compiler(generated, archive, context.diagnostics());
+            archivesModule.add(archive);
+            context.logger().info(context.texts()
+                    .resValuesGenerated(facet.resValues().size()));
         }
         context.checkCancelled();
         // 3. Manifeste fusionné (bibliothèques) et paquets additionnels (R).
@@ -215,6 +230,54 @@ public final class ProcessResourcesTask implements Task {
     Path manifest() {
         return layout.moduleDir(module.name())
                 .resolve(module.android().orElseThrow().manifest());
+    }
+
+    /**
+     * Écrit les {@code values} des resValue (constat F4) :
+     * {@code generated/res/resValues/values/gradleResValues.xml}, le même nom
+     * de fichier qu'AGP — une entrée par resValue, échappée pour XML.
+     *
+     * @return le répertoire racine à compiler par aapt2.
+     */
+    private Path writeResValues(jo.forge.engine.model.AndroidFacet facet)
+            throws IOException {
+        Path dir = layout.buildDir(module.name()).resolve("generated")
+                .resolve("res").resolve("resValues");
+        Path values = dir.resolve("values");
+        Files.createDirectories(values);
+        StringBuilder xml = new StringBuilder();
+        xml.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n");
+        for (jo.forge.engine.model.AndroidFacet.ResValue resValue : facet.resValues()) {
+            xml.append("  <").append(resValue.type())
+                    .append(" name=\"").append(escaped(resValue.name()))
+                    .append("\">").append(escaped(resValue.value()))
+                    .append("</").append(resValue.type()).append(">\n");
+        }
+        xml.append("</resources>\n");
+        Files.writeString(values.resolve("gradleResValues.xml"), xml);
+        return dir;
+    }
+
+    /** L'échappement XML d'une valeur de resValue. */
+    private static String escaped(String raw) {
+        return raw.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;");
+    }
+
+    /** Les resValue sérialisées pour l'empreinte (déterministe, lue du modèle). */
+    private static String resValuesSerialized(jo.forge.engine.model.AndroidFacet facet) {
+        if (facet.resValues().isEmpty()) {
+            return "";
+        }
+        StringBuilder serialized = new StringBuilder();
+        for (jo.forge.engine.model.AndroidFacet.ResValue resValue : facet.resValues()) {
+            if (!serialized.isEmpty()) {
+                serialized.append(';');
+            }
+            serialized.append(resValue.type()).append(':')
+                    .append(resValue.name()).append('=').append(resValue.value());
+        }
+        return serialized.toString();
     }
 
     /** APK de base (ressources + manifeste, sans dex). */

@@ -1,6 +1,7 @@
 package jo.forge.engine.model;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -49,6 +50,10 @@ import java.util.Optional;
  *                    Forge) ; leur présence échoue la compilation du module avec
  *                    un diagnostic honnête plutôt qu'un mur de références non
  *                    résolues — KSP est le chemin exécuté (v0.4.4).
+ * @param kspOptions   options des processeurs KSP ({@code ksp { arg("clef",
+ *                    "valeur") }} — constat F7 : {@code room.schemaLocation} et
+ *                    compagnie rejoignent la tâche {@code <module>:kspKotlin}),
+ *                    statiques, lues de l'import.
  * @param kspProcessors coordonnées des processeurs KSP ({@code ksp 'g:a:v'} — v0.4.4 :
  *                    ils S'EXÉCUTENT à la tâche {@code <module>:kspKotlin},
  *                    AVANT les compilations, par le frontal autonome KSP2 chargé
@@ -65,7 +70,8 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                           List<ModuleDependency> testDependencies,
                           List<String> annotationProcessors,
                           List<String> kaptProcessors,
-                          List<String> kspProcessors) {
+                          List<String> kspProcessors,
+                          Map<String, String> kspOptions) {
 
     /** Langage par défaut quand le modèle ne le précise pas. */
     public static final String LANGUAGE_JAVA = "java";
@@ -144,7 +150,7 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                        List<String> kaptProcessors) {
         this(name, type, javaRelease, sources, resources, dependencies, android,
                 language, testSources, testResources, testDependencies,
-                annotationProcessors, kaptProcessors, List.of());
+                annotationProcessors, kaptProcessors, List.of(), Map.of());
     }
 
     /**
@@ -208,6 +214,7 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                 ? List.of() : List.copyOf(kaptProcessors);
         kspProcessors = kspProcessors == null
                 ? List.of() : List.copyOf(kspProcessors);
+        kspOptions = kspOptions == null ? Map.of() : Map.copyOf(kspOptions);
         boolean androidType = type == ModuleType.APPLICATION
                 || type == ModuleType.ANDROID_LIBRARY;
         if (!LANGUAGE_JAVA.equals(language) && !LANGUAGE_KOTLIN.equals(language)) {

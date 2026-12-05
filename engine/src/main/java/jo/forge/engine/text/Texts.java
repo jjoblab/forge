@@ -1048,6 +1048,18 @@ public enum Texts {
                 : "Java resources packaged: " + count + " entries";
     }
 
+    /**
+     * Les resValue générées (constat F4) : entrées values du R.
+     *
+     * @param count nombre de ressources générées.
+     * @return la ligne INFO.
+     */
+    public String resValuesGenerated(int count) {
+        return this == FRENCH
+                ? "Ressources générées (resValue) : " + count
+                : "Generated resources (resValue): " + count;
+    }
+
     /** L'APK signé. */
     public String apkSigned(String name) {
         return this == FRENCH ? "APK signé (v1+v2) : " + name
