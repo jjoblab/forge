@@ -146,7 +146,31 @@ final class PipelineFidelite {
                 "FETCH_HEAD"}, 60);
         executer(travail, new String[]{
                 "git", "-C", depot.toString(), "clean", "-fd"}, 120);
+        if (!racine) {
+            // Matérialisation DÉTERMINISTE du wrapper de la racine (second
+            // constat CI du 2026-12-05 : les règles sparse actualisées ne
+            // re-matérialisaient PAS le working tree d'un clone restauré du
+            // cache — la sémantique varie avec la version de git, et
+            // `git checkout <commit> -- <chemin>` refuse un chemin absent de
+            // l'INDEX sparse). `git archive <commit> <chemin> | tar -x`
+            // extrait du commit vers le working tree SANS dépendre de l'état
+            // sparse — au mieux par chemin : un dépôt sans wrapper à la
+            // racine dit son échec franc au moment venu.
+            extraireDuCommit(depot, "gradlew");
+            extraireDuCommit(depot, "gradlew.bat");
+            extraireDuCommit(depot, "gradle");
+        }
         return depot.resolve(entree.repertoire());
+    }
+
+    /**
+     * Extrait UN chemin du commit figé vers le working tree du clone
+     * ({@code git archive | tar -x}) — au mieux : chemin absent du commit,
+     * échec silencieux (l'appelant sait ce que l'absence dira plus loin).
+     */
+    private void extraireDuCommit(Path depot, String chemin) {
+        executerAuMieux(depot, new String[]{"sh", "-c",
+                "git archive FETCH_HEAD -- " + chemin + " | tar -x"}, 30);
     }
 
     /**
@@ -385,6 +409,21 @@ final class PipelineFidelite {
             }
             throw new IOException("code " + process.exitValue() + " : "
                     + String.join(" ", commande) + " — " + queue);
+        }
+    }
+
+    /**
+     * Exécute une commande AU MIEUX : un échec (code non nul, chemin absent
+     * du commit) n'est PAS une panne du pipeline — l'appelant sait ce que le
+     * succès lui apporte et ce que l'absence dira plus loin (le message
+     * franc du moment venu vaut mieux qu'un échec générique ici).
+     */
+    private void executerAuMieux(Path repertoire, String[] commande,
+                                 long delaiSecondes) {
+        try {
+            executer(repertoire, commande, delaiSecondes);
+        } catch (Exception sansConsequence) {
+            // Au mieux, justement.
         }
     }
 
