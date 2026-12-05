@@ -142,8 +142,9 @@ class AndroidNetworkExampleTest {
                 + " journal=" + log.allLines
                 + " échec=" + result.failedTask());
         assertTrue(Files.isRegularFile(root.resolve(
-                        "app/build/classes/java/main/demo/app/MainActivity.class")),
-                "le composable de l'exemple est compilé — tâches : " + log.states);
+                        "app/build/classes/kotlin/main/demo/app/MainActivity.class")),
+                "le composable (Kotlin) de l'exemple est compilé — tâches : "
+                        + log.states);
         assertTrue(Files.isRegularFile(root.resolve(
                 "app/build/outputs/apk/debug/app-debug.apk")),
                 "l'APK signé de l'exemple existe");

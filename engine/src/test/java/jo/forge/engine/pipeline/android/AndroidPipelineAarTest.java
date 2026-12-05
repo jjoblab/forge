@@ -200,7 +200,7 @@ class AndroidPipelineAarTest {
             // Le manifeste FUSIONNÉ porte le provider de la bibliothèque (nom
             // relatif étendu au paquet de la lib).
             String merged = Files.readString(root.resolve(
-                    "build/app/merged/AndroidManifest.xml"));
+                    "app/build/intermediates/merged-manifest/debug/AndroidManifest.xml"));
             assertTrue(merged.contains("demo.lib.FournisseurLib"),
                     "le provider de la bibliothèque est fusionné : " + merged);
 
