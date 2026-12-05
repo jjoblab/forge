@@ -222,7 +222,14 @@ public final class KotlinCompilerTask implements Task {
         context.logger().info(context.texts().kotlinCompileDetail(
                 KotlinCompiler.compilerVersion(), sources.size(),
                 sourcesJava.size()));
-        List<Path> classpath = new ArrayList<>(classpathDirs);
+        // Constat D9 : un frère Java pur n'a pas de classes/kotlin/main —
+        // l'entrée absente quitte le classpath (kotlinc s'en plaint sinon).
+        List<Path> classpath = new ArrayList<>();
+        for (Path dir : classpathDirs) {
+            if (Files.isDirectory(dir)) {
+                classpath.add(dir);
+            }
+        }
         if (Files.isRegularFile(classpathFile)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFile));
         }

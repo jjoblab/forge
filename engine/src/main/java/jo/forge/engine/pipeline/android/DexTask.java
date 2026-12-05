@@ -174,9 +174,12 @@ public final class DexTask implements Task {
         for (Path source : programsAdditional) {
             if (Files.isDirectory(source)) {
                 programsDeps.add(inJarOne(source, context));
-            } else {
+            } else if (Files.isRegularFile(source)) {
                 programsDeps.add(source);
             }
+            // Constat D9 : un frère Java pur n'a PAS de classes/kotlin/main —
+            // l'entrée absente ne rejoint NI le jar NI d8 (NoSuchFileException
+            // au doigt de l'empreinte du seau).
         }
         Path jarModule = inJar(classesModule,
                 ProjectLayout.flatModuleName(module.name()) + "-classes", context);

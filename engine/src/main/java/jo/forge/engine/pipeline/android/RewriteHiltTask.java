@@ -153,41 +153,45 @@ public final class RewriteHiltTask implements Task {
         Files.createDirectories(copy);
         // D9 : les DEUX langages du module — Java et Kotlin, répertoires
         // distincts — fusionnent dans la copie réécrite (un seul répertoire
-        // pour le dexeur et le jar).
-        List<Entree> entries = new ArrayList<>();
+        // pour le dexeur et le jar). La base Hilt_ générée peut vivre dans
+        // l'AUTRE langage que sa classe d'entrée (un @AndroidEntryPoint
+        // Kotlin, une base générée Java) : la garde cherche dans l'UNION.
+        List<Path> classesAll = new ArrayList<>();
         for (Path source : layout.classesMainDirs(module.name())) {
             if (!Files.isDirectory(source)) {
                 continue;
             }
-            List<Path> classes = new ArrayList<>();
             try (Stream<Path> walk = Files.walk(source)) {
                 walk.filter(Files::isRegularFile)
                         .filter(file -> file.toString().endsWith(".class"))
-                        .sorted(Comparator.comparing(Path::toString))
-                        .forEach(classes::add);
+                        .forEach(classesAll::add);
             }
-            for (Path file : classes) {
-                SuperclassSwap.ClassInfo info = SuperclassSwap.read(file);
-                Path target = copy.resolve(source.relativize(file));
-                Files.createDirectories(target.getParent());
-                if (!info.entryHilt()) {
-                    Files.copy(file, target);
-                    continue;
-                }
-                String base = baseHilt(info.thisClass());
-                // La base générée DOIT être dans la sortie compilée : le
-                // processeur l'a écrite en source, les compilations l'ont
-                // compilée. Son absence est un échec HONNÊTE (le processeur
-                // n'est pas passé, ou l'annotation n'est pas un point d'entrée
-                // supporté) — jamais un NoClassDefFoundError nu à l'exécution.
-                String suffixe = base + ".class";
-                if (classes.stream().noneMatch(c -> c.toString().endsWith(suffixe))) {
-                    throw new IllegalStateException(context.texts()
-                            .hiltBaseMissing(module.name(),
-                                    info.thisClass().replace('/', '.'), base));
-                }
-                entries.add(new Entree(file, target, base));
+        }
+        classesAll.sort(Comparator.comparing(Path::toString));
+        List<Entree> entries = new ArrayList<>();
+        for (Path file : classesAll) {
+            Path source = holderOf(file);
+            SuperclassSwap.ClassInfo info = SuperclassSwap.read(file);
+            Path target = copy.resolve(source.relativize(file));
+            Files.createDirectories(target.getParent());
+            if (!info.entryHilt()) {
+                Files.copy(file, target);
+                continue;
             }
+            String base = baseHilt(info.thisClass());
+            // La base générée DOIT être dans la sortie compilée : le
+            // processeur l'a écrite en source, les compilations l'ont
+            // compilée — dans l'un OU l'autre langage. Son absence est un
+            // échec HONNÊTE (le processeur n'est pas passé, ou l'annotation
+            // n'est pas un point d'entrée supporté) — jamais un
+            // NoClassDefFoundError nu à l'exécution.
+            String suffixe = base + ".class";
+            if (classesAll.stream().noneMatch(c -> c.toString().endsWith(suffixe))) {
+                throw new IllegalStateException(context.texts()
+                        .hiltBaseMissing(module.name(),
+                                info.thisClass().replace('/', '.'), base));
+            }
+            entries.add(new Entree(file, target, base));
         }
         if (entries.isEmpty()) {
             return;
@@ -200,6 +204,19 @@ public final class RewriteHiltTask implements Task {
             context.checkCancelled();
             SuperclassSwap.rewrite(entry.source(), entry.target(), entry.base());
         }
+    }
+
+    /**
+     * Le répertoire PORTEUR d'une classe (D9) : Java ou Kotlin, selon celui
+     * qui la contient — le nom d'entrée dans la copie s'y relativise.
+     */
+    private Path holderOf(Path file) {
+        for (Path source : layout.classesMainDirs(module.name())) {
+            if (file.startsWith(source)) {
+                return source;
+            }
+        }
+        return layout.classesJavaDir(module.name());
     }
 
     /** Une classe annotée à réécrire : son original, sa copie, sa base Hilt_. */

@@ -218,11 +218,16 @@ class ExamplesBuildTest {
         assertTrue(result.success(), "l'exemple application-bibliotheque "
                 + "construit : " + result.failedTask() + " journal=" + events.allLines
                 + " pile=" + events.stacks);
-        Path classesUi = root("application-bibliotheque")
+        // D9 : l'objet Kotlin vit dans classes/kotlin/main ; le BuildConfig
+        // GÉNÉRÉ (Java) dans classes/java/main.
+        Path classesUiKotlin = root("application-bibliotheque")
+                .resolve("ui/build/classes/kotlin/main");
+        Path classesUiJava = root("application-bibliotheque")
                 .resolve("ui/build/classes/java/main");
-        assertTrue(Files.isRegularFile(classesUi.resolve("demo/ui/UiTools.class")),
-                "l'objet Kotlin de la bibliothèque est compilé");
-        assertTrue(Files.isRegularFile(classesUi.resolve("demo/ui/BuildConfig.class")),
+        assertTrue(Files.isRegularFile(classesUiKotlin.resolve("demo/ui/UiTools.class")),
+                "l'objet Kotlin de la bibliothèque est compilé : "
+                        + classesUiKotlin);
+        assertTrue(Files.isRegularFile(classesUiJava.resolve("demo/ui/BuildConfig.class")),
                 "le BuildConfig de la bibliothèque (LIBRARY_PACKAGE_NAME + champ"
                         + " personnalisé) est généré ET compilé");
         Path apk = root("application-bibliotheque")

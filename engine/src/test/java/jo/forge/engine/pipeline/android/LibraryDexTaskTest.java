@@ -140,20 +140,20 @@ class LibraryDexTaskTest {
         Path bucketB = dexer.bucketOf(jarB, androidJar, context);
         assertEquals(1, dexOfBucket(bucketA).size(), "une classe dans A");
         assertEquals(2, dexOfBucket(bucketB).size(), "deux classes dans B");
-        assertTrue(Files.isRegularFile(bucketA.resolve(".seau-complet")),
+        assertTrue(Files.isRegularFile(bucketA.resolve(".bucket-complete")),
                 "seau A scellé");
-        assertTrue(Files.isRegularFile(bucketB.resolve(".seau-complet")),
+        assertTrue(Files.isRegularFile(bucketB.resolve(".bucket-complete")),
                 "seau B scellé");
 
         // MORT BRUTALE simulée sur B : le seau partiel (sentinelle retirée, un
         // .dex amputé) doit être RE-dexé intégralement ; A reste tel quel.
         long timestampA = dexOfBucket(bucketA).get(0).toFile().lastModified();
-        Files.deleteIfExists(bucketB.resolve(".seau-complet"));
+        Files.deleteIfExists(bucketB.resolve(".bucket-complete"));
         Files.deleteIfExists(dexOfBucket(bucketB).get(0));
         Path bucketB2 = dexer.bucketOf(jarB, androidJar, context);
         assertEquals(bucketB, bucketB2, "même clé de contenu, même seau");
         assertEquals(2, dexOfBucket(bucketB2).size(), "B entièrement re-dexé");
-        assertTrue(Files.isRegularFile(bucketB2.resolve(".seau-complet")));
+        assertTrue(Files.isRegularFile(bucketB2.resolve(".bucket-complete")));
         assertEquals(timestampA, dexOfBucket(bucketA).get(0).toFile().lastModified(),
                 "A n'a pas été re-dexé — le seau survit à la mort brutale");
 
@@ -242,7 +242,7 @@ class LibraryDexTaskTest {
                 "seau final : classes.dex indexé à la racine");
         assertTrue(Files.isRegularFile(bucketLib.resolve("classes.dex")),
                 "les deux classes de la bibliothèque tiennent dans UN dex final");
-        assertTrue(Files.isRegularFile(bucketModule.resolve(".seau-complet")));
+        assertTrue(Files.isRegularFile(bucketModule.resolve(".bucket-complete")));
         assertTrue(DexDefinedClasses.read(bucketLib.resolve("classes.dex"))
                         .containsAll(List.of("Lp/lib/Outil;", "Lp/lib/Aide;")),
                 "les classes DÉFINIES couvrent le jar entier");
@@ -267,7 +267,7 @@ class LibraryDexTaskTest {
         // supprimé) : son seau est RE-dexé, le seau du module est repris TEL QUEL.
         long before = Files.getLastModifiedTime(
                 bucketModule.resolve("classes.dex")).toMillis();
-        Files.deleteIfExists(bucketLib.resolve(".seau-complet"));
+        Files.deleteIfExists(bucketLib.resolve(".bucket-complete"));
         Files.deleteIfExists(bucketLib.resolve("classes.dex"));
         Path bucketLib2 = dexer.bucketOf(jarLib, androidJar, context);
         assertEquals(bucketLib, bucketLib2, "même clé de contenu, même seau");
@@ -326,7 +326,7 @@ class LibraryDexTaskTest {
         }
         LibraryDexTask dexer = new LibraryDexTask(tmp.resolve("cache-vide"), 28);
         Path bucketEmpty = dexer.bucketOf(empty, androidJar, context);
-        assertTrue(Files.isRegularFile(bucketEmpty.resolve(".seau-complet")),
+        assertTrue(Files.isRegularFile(bucketEmpty.resolve(".bucket-complete")),
                 "un jar vide se scelle sans erreur (aucune classe attendue)");
         Path jarFull = jarOf("plein", Map.of(
                 "P.java", "package p; public class P {}"));

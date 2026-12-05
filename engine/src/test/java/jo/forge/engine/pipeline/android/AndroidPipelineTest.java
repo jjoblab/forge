@@ -308,11 +308,12 @@ public final class MainActivity extends Activity {
                 .build().verify();
         assertTrue(verification.isVerified(), "signature vérifiée : "
                 + verification.getErrors());
+        // D9 : les langages vivent dans des répertoires DISTINCTS.
         assertTrue(Files.isRegularFile(root.resolve(
-                        "app/build/classes/java/main/demo/app/MainActivity.class")),
+                        "app/build/classes/kotlin/main/demo/app/MainActivity.class")),
                 "la classe Kotlin de l'activité est émise");
         assertTrue(Files.isRegularFile(root.resolve(
-                        "app/build/classes/java/main/demo/app/Outils.class")),
+                        "app/build/classes/kotlin/main/demo/app/Outils.class")),
                 "l'objet Kotlin est émis");
         assertTrue(Files.isRegularFile(root.resolve(
                         "app/build/classes/java/main/demo/app/Vérificateur.class")),
