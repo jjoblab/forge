@@ -18,7 +18,7 @@ Page GÉNÉRÉE par le banc de fidélité (chantier 5) — le corpus, la méthod
 | ÉCART | 0 |
 | NON_PRIS_EN_CHARGE_SIGNALÉ | 0 |
 | ÉCHEC | 0 |
-| RÉFÉRENCE_EN_ÉCHEC | 1 |
+| RÉFÉRENCE_EN_ÉCHEC | 2 |
 
 **Taux `IDENTIQUE` + `ÉQUIVALENT` : 0 %** (cible 70 %) — **écarts non expliqués : 0** (cible 0 : tout APK différent sans signal est un bug bloquant).
 
@@ -27,10 +27,11 @@ Page GÉNÉRÉE par le banc de fidélité (chantier 5) — le corpus, la méthod
 | Projet | Catégories | Classement | Classes (réf./Forge) | Détail |
 |---|---|---|---|---|
 | compose-rally | kotlin, compose | RÉFÉRENCE_EN_ÉCHEC | 0 / 0 | build Gradle en échec : pas de wrapper Gradle (gradlew) — projet non constructible en réf… |
+| compose-rally | kotlin, compose | RÉFÉRENCE_EN_ÉCHEC | 0 / 0 | build Gradle en échec : pas de wrapper Gradle (gradlew) — projet non constructible en réf… |
 
 ## Par catégorie
 
 | Catégorie | Projets | Identique+Équivalent | Signalés | Écart | Échec |
 |---|---|---|---|---|---|
-| kotlin | 1 | 0 | 0 | 0 | 0 |
-| compose | 1 | 0 | 0 | 0 | 0 |
+| kotlin | 2 | 0 | 0 | 0 | 0 |
+| compose | 2 | 0 | 0 | 0 | 0 |
