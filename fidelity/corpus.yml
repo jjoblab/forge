@@ -43,10 +43,10 @@ corpus:
     repertoire: Reply
     module: app
     categories: [kotlin, compose, catalogue]
-  - nom: compose-rally
+  - nom: compose-jetnews
     url: https://github.com/android/compose-samples
     commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d
-    repertoire: Rally
+    repertoire: JetNews
     module: app
     categories: [kotlin, compose]
   - nom: compose-jetsnack
@@ -55,12 +55,12 @@ corpus:
     repertoire: Jetsnack
     module: app
     categories: [kotlin, compose]
-  - nom: compose-owl
+  - nom: compose-caster
     url: https://github.com/android/compose-samples
     commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d
-    repertoire: Owl
-    module: app
-    categories: [kotlin, compose]
+    repertoire: Jetcaster
+    module: mobile
+    categories: [kotlin, compose, multimodule]
   - nom: compose-jetlagged
     url: https://github.com/android/compose-samples
     commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d

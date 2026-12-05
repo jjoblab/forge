@@ -88,6 +88,21 @@ final class PipelineFidelite {
             return new ResultatProjet("RÉFÉRENCE_EN_ÉCHEC", List.of(),
                     "clone impossible : " + message(echecClone), 0, 0);
         }
+        // L'échec franc d'une ENTRÉE FAUSSE (constat du 2026-12-05, trois
+        // itérations de recherche : compose-rally pointait Rally/, répertoire
+        // RETIRÉ du dépôt avant le commit épinglé — le « pas de wrapper » qui
+        // en découlait racontait tout sauf la cause) : le répertoire annoncé
+        // par le corpus doit EXISTER au commit figé, et son absence se dit
+        // avec le contenu réel du dépôt.
+        if (!Files.isDirectory(racineProjet)) {
+            return new ResultatProjet("RÉFÉRENCE_EN_ÉCHEC", List.of(),
+                    "répertoire " + entree.repertoire() + " introuvable dans le"
+                            + " dépôt au commit "
+                            + entree.commit().substring(0, 8)
+                            + " (contenu : "
+                            + listeRepertoire(racineProjet.getParent()) + ")",
+                    0, 0);
+        }
         // --- La référence Gradle ---
         Path apkReference;
         try {
@@ -348,7 +363,9 @@ final class PipelineFidelite {
     /**
      * Le contenu lisible d'un répertoire pour un message d'échec (premiers
      * noms, plafonnés) — l'évidence dans le diagnostic, pas dans le journal
-     * d'un exécutant éphémère.
+     * d'un exécutant éphémère. Plafond 20 : assez pour voir les répertoires
+     * d'un dépôt multi-projets réel (le plafond de 12 masquait précisément
+     * la réponse à « où est Rally ? »).
      */
     private static String listeRepertoire(Path repertoire) {
         if (repertoire == null || !Files.isDirectory(repertoire)) {
@@ -358,7 +375,7 @@ final class PipelineFidelite {
             StringBuilder texte = new StringBuilder("[");
             liste.map(p -> p.getFileName().toString())
                     .sorted()
-                    .limit(12)
+                    .limit(20)
                     .forEach(n -> {
                         if (texte.length() > 1) {
                             texte.append(", ");

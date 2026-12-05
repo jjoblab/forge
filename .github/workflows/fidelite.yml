@@ -31,7 +31,7 @@ on:
       projets:
         description: 'Projets (noms du corpus séparés par des virgules, « tout » pour le corpus complet)'
         required: false
-        default: 'nowinandroid,compose-jetchat,compose-rally,libretube,grocy-android,markor,architecture-samples,quickstart-messaging'
+        default: 'nowinandroid,compose-jetchat,compose-jetnews,libretube,grocy-android,markor,architecture-samples,quickstart-messaging'
 
 permissions:
   contents: write
@@ -51,7 +51,7 @@ jobs:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
       # La part du lot 1 dans le corpus complet.
-      PROJETS_LOT: 'nowinandroid,compose-jetchat,compose-reply,compose-rally,compose-jetsnack,compose-owl'
+      PROJETS_LOT: 'nowinandroid,compose-jetchat,compose-reply,compose-jetnews,compose-jetsnack,compose-caster'
     steps:
       - uses: actions/checkout@v4
 
@@ -85,7 +85,7 @@ jobs:
           # défaut, ou la part du lot 1 si « tout » (corpus complet).
           PROJETS="${{ github.event.inputs.projets }}"
           if [ -z "$PROJETS" ]; then
-            PROJETS="nowinandroid,compose-jetchat,compose-rally,libretube,grocy-android,markor,architecture-samples,quickstart-messaging"
+            PROJETS="nowinandroid,compose-jetchat,compose-jetnews,libretube,grocy-android,markor,architecture-samples,quickstart-messaging"
           fi
           if [ "$PROJETS" = "tout" ]; then
             PROJETS="$PROJETS_LOT"
