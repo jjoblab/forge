@@ -214,6 +214,10 @@ class GenerateViewBindingTaskTest {
                 "build/app/generated/viewbinding/demo/app/databinding/DiviseurBinding.java"));
         assertTrue(merge.contains("portraitUn;"), "l'id du portrait est un champ");
         assertTrue(merge.contains("paysDeux;"), "l'id du pays aussi (union)");
+        // Constat F8 : chaque vue absente d'UNE configuration est @Nullable —
+        // Kotlin ne la croit plus non nulle, le paysage ne fait plus planter.
+        assertTrue(merge.contains("@androidx.annotation.Nullable"),
+                "les champs de configuration partielle sont @Nullable : " + merge);
         // Le layout ignoré ENTIÈREMENT n'a pas de classe.
         Projects.file(root, "app/src/main/res/layout/ignoré.xml", """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -228,6 +232,54 @@ class GenerateViewBindingTaskTest {
         assertFalse(Files.exists(root.resolve(
                 "build/app/generated/viewbinding/demo/app/databinding/IgnoréBinding.java")),
                 "un layout ignoré ne génère rien");
+    }
+
+    /**
+     * Constat F8 : une vue présente dans TOUTES les configurations reste NON
+     * annotée — @Nullable n'est que pour les absentes d'au moins une.
+     */
+    @Test
+    void fieldPresentEverywhereIsNotNullable() throws Exception {
+        Path root = temporary.resolve("partout");
+        Projects.file(root, "forge.json", """
+                { "modelVersion": 1, "modules": [ { "name": "app",
+                  "type": "application",
+                  "android": { "manifest": "src/main/AndroidManifest.xml",
+                    "namespace": "demo.app", "minSdk": 28, "targetSdk": 34,
+                    "res": ["src/main/res"],
+                    "buildFeatures": { "viewBinding": true } } } ] }
+                """);
+        Projects.file(root, "app/src/main/res/layout/partout.xml", """
+                <?xml version="1.0" encoding="utf-8"?>
+                <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent">
+                    <TextView
+                            android:id="@+id/dans_les_deux"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"/>
+                </FrameLayout>
+                """);
+        Projects.file(root, "app/src/main/res/layout-land/partout.xml", """
+                <?xml version="1.0" encoding="utf-8"?>
+                <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent">
+                    <TextView
+                            android:id="@+id/dans_les_deux"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"/>
+                </FrameLayout>
+                """);
+        new GenerateViewBindingTask(ModelCodec.read(root).modules().get(0),
+                new ProjectLayout(root)).execute(new Context(root));
+        String generated = Files.readString(root.resolve(
+                "build/app/generated/viewbinding/demo/app/databinding/PartoutBinding.java"));
+        assertTrue(generated.contains("dansLesDeux;"),
+                "le champ commun existe : " + generated);
+        assertFalse(generated.contains("@androidx.annotation.Nullable"),
+                "présent PARTOUT : pas d'annotation — la vue n'est jamais nulle : "
+                        + generated);
     }
 
     @Test

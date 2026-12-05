@@ -40,7 +40,7 @@ import java.util.stream.Stream;
 public final class GenerateViewBindingTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "1";
+    static final String TASK_VERSION = "2";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -150,6 +150,12 @@ public final class GenerateViewBindingTask implements Task {
         text.append("    private final ").append(binding.typeViewRoot())
                 .append(" rootView;\n");
         for (ViewBindings.Field field : binding.fields()) {
+            // Constat F8 : une vue absente d'au moins une configuration est
+            // @Nullable, comme AGP — Kotlin ne la croit plus non nulle, le
+            // NullPointerException en paysage ne guette plus.
+            if (field.nullable()) {
+                text.append("    @androidx.annotation.Nullable\n");
+            }
             text.append("    public final ").append(field.typeView())
                     .append(' ').append(field.name()).append(";\n");
         }

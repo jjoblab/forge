@@ -68,9 +68,23 @@ final class ViewBindings {
                    String typeViewRoot, List<Field> fields) {
     }
 
-    /** Un champ de liaison (une vue identifiée du layout). */
+    /**
+     * Un champ de liaison (une vue identifiée du layout).
+     *
+     * @param nullable la vue est ABSENTE d'au moins une configuration
+     *                 (layout-land, layout-v21…) — AGP annote alors
+     *                 {@code @Nullable} : sans elle, Kotlin traite le champ
+     *                 comme non nul et un NullPointerException guette en
+     *                 paysage (constat F8).
+     */
     record Field(String name, String idResource, String typeView,
-                 boolean bindingIncluded) {
+                 boolean bindingIncluded, boolean nullable) {
+
+        /** Forme historique sans nullabilité (toujours présente). */
+        Field(String name, String idResource, String typeView,
+              boolean bindingIncluded) {
+            this(name, idResource, typeView, bindingIncluded, false);
+        }
     }
 
     private ViewBindings() {
@@ -193,8 +207,22 @@ final class ViewBindings {
                         name -> fieldOf(name, view, namespace, layoutsKnown));
             }
         }
+        // Constat F8 : un id absent d'AU MOINS UNE configuration rend la vue
+        // nulle dans cette configuration — le champ est @Nullable, comme AGP
+        // (sinon Kotlin le croit non nul, et le paysage le dément).
+        Map<String, Boolean> presentInAll = new LinkedHashMap<>();
+        for (String id : fields.values().stream().map(Field::idResource).toList()) {
+            presentInAll.put(id, analyses.stream()
+                    .allMatch(a -> a.ids.contains(id)));
+        }
+        List<Field> fieldsFinal = new ArrayList<>();
+        for (Field field : fields.values()) {
+            fieldsFinal.add(presentInAll.get(field.idResource())
+                    ? field : new Field(field.name(), field.idResource(),
+                    field.typeView(), field.bindingIncluded(), true));
+        }
         return new Binding(nameLayout, nameClazz(nameLayout), pkg(namespace),
-                typeRoot, new ArrayList<>(fields.values()));
+                typeRoot, fieldsFinal);
     }
 
     /** Le champ dérivé d'une vue identifiée (vue simple ou include interne). */
@@ -224,6 +252,7 @@ final class ViewBindings {
 
     /** Le résultat de l'analyse d'un fichier de layout. */
     private record LayoutAnalysis(boolean ignored, boolean rootMerge,
+                                  java.util.Set<String> ids,
                                  String tagRoot, String clazzRoot,
                                  List<ViewRaw> views) {
     }
@@ -255,7 +284,14 @@ final class ViewBindings {
         String tagRoot = root.getTagName();
         List<ViewRaw> views = new ArrayList<>();
         walk(root, views);
+        // Constat F8 : les IDS de CETTE configuration — l'absence d'un id
+        // dans l'une d'elles rend la vue @Nullable.
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        for (ViewRaw view : views) {
+            ids.add(view.id);
+        }
         return new LayoutAnalysis(ignored, "merge".equals(tagRoot),
+                java.util.Collections.unmodifiableSet(ids),
                 tagRoot, root.getAttribute("class"), views);
     }
 
