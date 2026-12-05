@@ -187,11 +187,7 @@ public final class AndroidPipeline {
                     ? new KspTask(module, layout, dependenciesCompilation,
                             classesDependencies, List.of(androidJar),
                             resolve.pathClasspath(), resolve.pathClasspathKsp(),
-                            RewriteHiltTask.onPath(module)
-                                    ? java.util.Map.of(
-                                            "dagger.hilt.android.internal.disableAndroidSuperclassValidation",
-                                            "true")
-                                    : java.util.Map.of(),
+                            optionsKsp(module),
                             engineHome)
                     : null;
             if (ksp) {
@@ -385,6 +381,21 @@ public final class AndroidPipeline {
      * @param projectRoot racine du projet.
      * @return les répertoires de classes (sans doublon, ordre stable).
      */
+    /**
+     * Les options de la tâche KSP (constat F7) : les {@code ksp { arg(...) }}
+     * du script, FUSIONNÉS avec l'option interne de Hilt quand sa sonde la
+     * voit — les options du module ne l'écrasent JAMAIS (elle tient la
+     * promesse de la réécriture de bytecode).
+     */
+    private static Map<String, String> optionsKsp(ForgeModule module) {
+        Map<String, String> options = new java.util.LinkedHashMap<>(module.kspOptions());
+        if (RewriteHiltTask.onPath(module)) {
+            options.put("dagger.hilt.android.internal.disableAndroidSuperclassValidation",
+                    "true");
+        }
+        return options;
+    }
+
     /**
      * Les répertoires de ressources JAVA des frères (constat C4) : la même
      * fermeture que les classes — dépendances directes puis exportations

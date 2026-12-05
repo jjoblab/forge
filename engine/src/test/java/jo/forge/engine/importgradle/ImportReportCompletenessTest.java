@@ -70,7 +70,11 @@ class ImportReportCompletenessTest {
                 "apply from: remonte en WARN : " + result.warnings());
     }
 
-    /** L'ancienne forme viewBinding { enabled = true } : WARN dédié (F4 aussi). */
+    /**
+     * L'ancienne forme viewBinding { enabled = true } : LUE (constat F4) —
+     * avant, le bloc était jeté et la compilation échouait sur un
+     * « cannot find symbol …Binding » sans cause visible.
+     */
     @Test
     void oldViewBindingBlockIsWarned() throws IOException {
         ImportGradle.ResultImport result = importOf("""
@@ -83,11 +87,17 @@ class ImportReportCompletenessTest {
                     }
                 }
                 """);
-        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("viewBinding")),
-                "viewBinding { enabled } remonte en WARN : " + result.warnings());
+        assertTrue(result.warnings().stream().noneMatch(w -> w.contains("viewBinding")),
+                "plus de faux avertissement : le bloc est LU : " + result.warnings());
+        assertTrue(result.model().module("app").orElseThrow()
+                        .android().orElseThrow().buildFeatures().viewBinding(),
+                "viewBinding { enabled = true } ALLUME la génération");
     }
 
-    /** buildTypes déclarant resValue/buildConfigField : WARN (F1). */
+    /**
+     * buildTypes.debug déclarant resValue : LU (constat F4 — R.string.env
+     * existera) ; le bloc n'est plus signalé comme perdu.
+     */
     @Test
     void buildTypesWithResValueIsWarned() throws IOException {
         ImportGradle.ResultImport result = importOf("""
@@ -102,8 +112,14 @@ class ImportReportCompletenessTest {
                     }
                 }
                 """);
-        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("buildTypes")),
-                "buildTypes avec resValue remonte en WARN : " + result.warnings());
+        assertTrue(result.warnings().stream().noneMatch(w -> w.contains("buildTypes")),
+                "debug.resValue est LU, pas signalé : " + result.warnings());
+        assertTrue(result.infos().stream().anyMatch(i -> i.contains("buildTypes.debug lu")),
+                "la lecture de debug est dite en INFO : " + result.infos());
+        org.junit.jupiter.api.Assertions.assertEquals(1, result.model()
+                        .module("app").orElseThrow()
+                        .android().orElseThrow().resValues().size(),
+                "R.string.env existera (resValue lu du buildTypes.debug)");
     }
 
     /** buildTypes neutre (release/minify) : INFO, pas de bruit (F1). */
@@ -125,6 +141,29 @@ class ImportReportCompletenessTest {
                 "un buildTypes neutre ne crie pas : " + result.warnings());
         assertTrue(result.infos().stream().anyMatch(i -> i.contains("buildTypes")),
                 "il reste TRACE en INFO : " + result.infos());
+    }
+
+    /** buildTypes.release avec resValue : INFO (Forge construit debug). */
+    @Test
+    void releaseBuildTypesIsSignaledInfoNotWarn() throws IOException {
+        ImportGradle.ResultImport result = importOf("""
+                plugins { id 'com.android.application' }
+                android {
+                    namespace 'demo.app'
+                    defaultConfig { minSdk 28 }
+                    buildTypes {
+                        release {
+                            resValue 'string', 'env', 'prod'
+                            minifyEnabled true
+                        }
+                    }
+                }
+                """);
+        assertTrue(result.warnings().stream().noneMatch(w -> w.contains("buildTypes")),
+                "release ne crie pas (Forge construit debug) : " + result.warnings());
+        assertTrue(result.infos().stream()
+                        .anyMatch(i -> i.contains("buildTypes.release ignoré")),
+                "release est signalé honnêtement en INFO : " + result.infos());
     }
 
     /** Constructions neutres : INFO, jamais WARN — le bruit reste bas (F1). */

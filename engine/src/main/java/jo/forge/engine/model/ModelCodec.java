@@ -173,6 +173,10 @@ public final class ModelCodec {
             if (!module.kspProcessors().isEmpty()) {
                 m.put("kspProcessors", module.kspProcessors());
             }
+            // Constat F7 : les options ksp { arg(...) } statiques.
+            if (!module.kspOptions().isEmpty()) {
+                m.put("kspOptions", module.kspOptions());
+            }
             module.android().ifPresent(facet -> {
                 Map<String, Object> a = new java.util.LinkedHashMap<>();
                 a.put("manifest", facet.manifest());
@@ -195,13 +199,17 @@ public final class ModelCodec {
                     a.put("versionName", facet.versionName());
                 }
                 if (facet.buildFeatures().buildConfig()
-                        || facet.buildFeatures().viewBinding()) {
+                        || facet.buildFeatures().viewBinding()
+                        || facet.buildFeatures().compose()) {
                     Map<String, Object> f = new java.util.LinkedHashMap<>();
                     if (facet.buildFeatures().buildConfig()) {
                         f.put("buildConfig", true);
                     }
                     if (facet.buildFeatures().viewBinding()) {
                         f.put("viewBinding", true);
+                    }
+                    if (facet.buildFeatures().compose()) {
+                        f.put("compose", true);
                     }
                     a.put("buildFeatures", f);
                 }
@@ -219,6 +227,18 @@ public final class ModelCodec {
                 }
                 if (!facet.manifestPlaceholders().isEmpty()) {
                     a.put("manifestPlaceholders", facet.manifestPlaceholders());
+                }
+                // Constat F4 : les resValue deviennent des entrées du R.
+                if (!facet.resValues().isEmpty()) {
+                    List<Object> resValues = new ArrayList<>();
+                    for (AndroidFacet.ResValue resValue : facet.resValues()) {
+                        Map<String, Object> r = new java.util.LinkedHashMap<>();
+                        r.put("type", resValue.type());
+                        r.put("name", resValue.name());
+                        r.put("value", resValue.value());
+                        resValues.add(r);
+                    }
+                    a.put("resValues", resValues);
                 }
                 m.put("android", a);
             });
@@ -295,6 +315,18 @@ public final class ModelCodec {
         for (String coordinate : kspProcessors) {
             checkCoordinate(coordinate, path + ".kspProcessors");
         }
+        // Constat F7 : les options ksp { arg(...) } statiques, paires chaînes.
+        Map<String, String> kspOptions = new java.util.LinkedHashMap<>();
+        Map<String, Object> kspOptionsRaw = asObject(
+                raw.getOrDefault("kspOptions", java.util.Map.of()),
+                path + ".kspOptions");
+        for (Map.Entry<String, Object> entered : kspOptionsRaw.entrySet()) {
+            if (!(entered.getValue() instanceof String value)) {
+                throw new ModelException(path + ".kspOptions." + entered.getKey()
+                        + " : chaîne attendue");
+            }
+            kspOptions.put(entered.getKey(), value);
+        }
         Optional<AndroidFacet> android = raw.containsKey("android")
                 ? Optional.of(readAndroidFacet(
                         asObject(raw.get("android"), path + ".android"), path + ".android"))
@@ -305,7 +337,7 @@ public final class ModelCodec {
         checkRelativePaths(name, testResources, "testResources");
         return new ForgeModule(name, type, javaRelease, sources, resources, dependencies,
                 android, language, testSources, testResources, testDependencies,
-                annotationProcessors, kaptProcessors, kspProcessors);
+                annotationProcessors, kaptProcessors, kspProcessors, kspOptions);
     }
 
     /**
@@ -419,12 +451,35 @@ public final class ModelCodec {
                         asBoolean(features.get("buildConfig"),
                                 path + ".buildFeatures.buildConfig", false),
                         asBoolean(features.get("viewBinding"),
-                                path + ".buildFeatures.viewBinding", false)),
+                                path + ".buildFeatures.viewBinding", false),
+                        asBoolean(features.get("compose"),
+                                path + ".buildFeatures.compose", false)),
                 fields,
-                markers);
+                markers,
+                readResValues(raw, path));
         checkRelativePaths(path, res, "res");
         checkRelativePaths(path, assets, "assets");
         return facet;
+    }
+
+    /**
+     * Les resValue de la facette (constat F4) : liste optionnelle
+     * {@code [{type, name, value}]} — vide par défaut.
+     */
+    private static List<AndroidFacet.ResValue> readResValues(Map<String, Object> raw,
+                                                             String path) {
+        List<AndroidFacet.ResValue> resValues = new ArrayList<>();
+        List<Map<String, Object>> rawList = asObjectList(
+                raw.get("resValues"), path + ".resValues", List.of());
+        for (int i = 0; i < rawList.size(); i++) {
+            String c = path + ".resValues[" + i + "]";
+            Map<String, Object> entry = rawList.get(i);
+            resValues.add(new AndroidFacet.ResValue(
+                    asString(entry.get("type"), c + ".type"),
+                    asString(entry.get("name"), c + ".name"),
+                    asString(entry.get("value"), c + ".value")));
+        }
+        return resValues;
     }
 
     /**

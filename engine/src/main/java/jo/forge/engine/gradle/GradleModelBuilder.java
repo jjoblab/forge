@@ -114,15 +114,7 @@ public final class GradleModelBuilder {
      * {@code cannot find symbol} sans cause visible.
      */
     private static final Set<String> ANDROID_BLOCKS_CHANGING_OUTPUTS = Set.of(
-            "signingConfigs", "packaging", "packagingOptions", "viewBinding",
-            "composeOptions");
-
-    /**
-     * Énoncés d'un bloc {@code buildTypes}/{@code productFlavors} qui changent
-     * les sorties : leur présence fait passer TOUT le bloc en WARN (constat F1).
-     */
-    private static final Set<String> BUILD_TYPE_STATEMENTS_CHANGING_OUTPUTS =
-            Set.of("buildConfigField", "resValue", "applicationIdSuffix");
+            "signingConfigs", "packaging", "packagingOptions", "composeOptions");
 
     /**
      * Plugins PRIS EN CHARGE (constat F3 du rapport d'analyse) : appliqués ou
@@ -328,6 +320,9 @@ public final class GradleModelBuilder {
         List<String> annotationProcessors = new ArrayList<>();
         List<String> kaptProcessors = new ArrayList<>();
         List<String> kspProcessors = new ArrayList<>();
+        // Constat F7 : les options ksp { arg("clef", "valeur") } statiques —
+        // room.schemaLocation, room.generateKotlin… rejoignent la tâche kspKotlin.
+        Map<String, String> kspOptions = new LinkedHashMap<>();
         // Sources par convention, remplaçables par un bloc sourceSets explicite (L3).
         // Le langage est pré-scanné (les plugins précèdent toujours sourceSets
         // dans les scripts réels) : les conventions sont justes dès la boucle —
@@ -355,6 +350,7 @@ public final class GradleModelBuilder {
                             javaRelease, block, fileName);
                     case "sourceSets" ->
                             readSourceSets(block, fileName, mainSources, sourcesOfTest);
+                    case "ksp" -> readKspOptions(block, fileName, kspOptions);
                     default -> visitOutOfScopeStatement(node, fileName);
                 }
                 continue;
@@ -385,14 +381,42 @@ public final class GradleModelBuilder {
             return androidModule(name, plugins.contains("com.android.application"),
                     language, javaRelease, dependencies, android, script, fileName,
                     sourcesOfTest, testDependencies, annotationProcessors,
-                    kaptProcessors, kspProcessors);
+                    kaptProcessors, kspProcessors, kspOptions);
         }
         return new ForgeModule(name, ModuleType.JAVA_LIBRARY, javaRelease,
                 List.copyOf(mainSources), List.of("src/main/resources"),
                 dependencies, java.util.Optional.empty(), language,
                 List.copyOf(sourcesOfTest), List.of("src/test/resources"),
                 testDependencies, List.copyOf(annotationProcessors),
-                List.copyOf(kaptProcessors), List.copyOf(kspProcessors));
+                List.copyOf(kaptProcessors), List.copyOf(kspProcessors),
+                Map.copyOf(kspOptions));
+    }
+
+    /**
+     * Les options du bloc {@code ksp { arg("clef", "valeur") }} (constat F7) :
+     * les paires STATIQUES rejoignent la tâche {@code <module>:kspKotlin} —
+     * Room y lit son {@code room.schemaLocation}. Les autres énoncés du bloc
+     * ({@code kspTest { } }, dynamic properties…) sont signalés.
+     */
+    private void readKspOptions(GradleScriptParser.Block block, String fileName,
+                                Map<String, String> kspOptions) {
+        for (GradleScriptParser.Node child : block.children()) {
+            if (child instanceof GradleScriptParser.Call call
+                    && call.name().equals("arg") && call.args().size() == 2) {
+                String key = stringValue(call.args().get(0));
+                String value = stringValue(call.args().get(1));
+                if (value == null) {
+                    value = propertyString(call.args());
+                }
+                if (key != null && value != null) {
+                    kspOptions.put(key, value);
+                    continue;
+                }
+            }
+            report.warn(fileName, childLine(child), childColumn(child),
+                    "énoncé ksp non compris (seuls arg(\"clef\", \"valeur\")"
+                            + " statiques sont lus) : " + render(child));
+        }
     }
 
     /**
@@ -963,11 +987,13 @@ public final class GradleModelBuilder {
         Map<String, Boolean> features = new LinkedHashMap<>();
         List<AndroidFacet.BuildConfigField> fields = new ArrayList<>();
         Map<String, String> placeholders = new LinkedHashMap<>();
+        // Constat F4 : les resValue (defaultConfig comme buildTypes.debug).
+        List<AndroidFacet.ResValue> resValues = new ArrayList<>();
         int javaRelease = ForgeModule.DEFAULT_JAVA_RELEASE;
         for (GradleScriptParser.Block block : blocks) {
             for (GradleScriptParser.Node child : block.children()) {
                 javaRelease = readAndroidStatement(child, fileName, moduleName, strings,
-                        numbers, features, fields, placeholders, javaRelease);
+                        numbers, features, fields, placeholders, resValues, javaRelease);
             }
         }
         int minSdk = firstNumber(numbers, 28, "minSdk", "minSdkVersion");
@@ -981,18 +1007,27 @@ public final class GradleModelBuilder {
         if (namespace == null) {
             namespace = "import." + moduleName.replace(':', '.');
         }
+        // Constat F4 : le suffixe d'identifiant de la VARIANTE DEBUG
+        // (applicationIdSuffix '.debug') s'applique — sémantique AGP : il
+        // s'ajoute à l'identifiant déclaré (ou au namespace par défaut).
+        String applicationId = strings.get("applicationId");
+        String suffix = strings.get("applicationIdSuffix");
+        if (suffix != null && !suffix.isBlank()) {
+            applicationId = (applicationId != null ? applicationId : namespace) + suffix;
+        }
         int versionCode = firstNumber(numbers, AndroidFacet.DEFAULT_VERSION_CODE,
                 "versionCode");
         String versionName = strings.getOrDefault("versionName",
                 AndroidFacet.DEFAULT_VERSION_NAME);
         return new AndroidFacet("src/main/AndroidManifest.xml",
                 List.of("src/main/res"), List.of("src/main/assets"), minSdk,
-                targetSdk, strings.get("applicationId"), namespace, versionCode,
+                targetSdk, applicationId, namespace, versionCode,
                 versionName,
                 new AndroidFacet.BuildFeatures(
                         features.getOrDefault("buildConfig", false),
-                        features.getOrDefault("viewBinding", false)),
-                fields, placeholders);
+                        features.getOrDefault("viewBinding", false),
+                        features.getOrDefault("compose", false)),
+                fields, placeholders, resValues);
     }
 
     /**
@@ -1005,13 +1040,58 @@ public final class GradleModelBuilder {
                                      Map<String, Integer> numbers,
                                      Map<String, Boolean> features,
                                      List<AndroidFacet.BuildConfigField> fields,
-                                     Map<String, String> placeholders, int javaRelease) {
+                                     Map<String, String> placeholders,
+                                     List<AndroidFacet.ResValue> resValues,
+                                     int javaRelease) {
         if (node instanceof GradleScriptParser.Block block) {
             switch (block.name()) {
                 case "defaultConfig", "buildFeatures" -> {
                     for (GradleScriptParser.Node child : block.children()) {
                         readAndroidStatement(child, fileName, moduleName, strings,
-                                numbers, features, fields, placeholders, javaRelease);
+                                numbers, features, fields, placeholders, resValues,
+                                javaRelease);
+                    }
+                    return javaRelease;
+                }
+                case "viewBinding" -> {
+                    // Constat F4 : l'ancienne forme AGP 4.x — viewBinding {
+                    // enabled = true } — est LUE : sans elle, la compilation
+                    // échouait sur « cannot find symbol …Binding » sans cause
+                    // visible (le bloc était jeté).
+                    for (GradleScriptParser.Node child : block.children()) {
+                        Boolean enabled = valueBoolean(child);
+                        if (enabled != null) {
+                            features.put("viewBinding", enabled);
+                        } else {
+                            report.warn(fileName, childLine(child), childColumn(child),
+                                    "énoncé viewBinding non compris (seul enabled"
+                                            + " est lu) : " + render(child));
+                        }
+                    }
+                    return javaRelease;
+                }
+                case "buildTypes", "productFlavors" -> {
+                    // Constat F4 : buildTypes.DEBUG est lu (champs, resValue,
+                    // suffixe d'identifiant — Forge construit la variante debug) ;
+                    // les autres types sont signalés, jamais jetés en silence.
+                    for (GradleScriptParser.Node child : block.children()) {
+                        if (child instanceof GradleScriptParser.Block type
+                                && "debug".equals(type.name())) {
+                            for (GradleScriptParser.Node statement : type.children()) {
+                                readAndroidStatement(statement, fileName, moduleName,
+                                        strings, numbers, features, fields, placeholders,
+                                        resValues, javaRelease);
+                            }
+                            report.info(fileName, type.line(), type.column(),
+                                    "buildTypes.debug lu (Forge construit la variante"
+                                            + " debug) — champs, resValue et suffixe"
+                                            + " d'identifiant appliqués");
+                        } else if (child instanceof GradleScriptParser.Block type) {
+                            report.info(fileName, type.line(), type.column(),
+                                    "buildTypes." + type.name() + " ignoré — Forge"
+                                            + " construit la variante debug, cette"
+                                            + " variante n'existera pas");
+                        }
                     }
                     return javaRelease;
                 }
@@ -1030,27 +1110,6 @@ public final class GradleModelBuilder {
                                         + " — il peut changer les sorties"
                                         + " (les liaisons, ressources ou signatures"
                                         + " qu'il déclare n'existeront pas)");
-                        return javaRelease;
-                    }
-                    if ("buildTypes".equals(block.name())
-                            || "productFlavors".equals(block.name())) {
-                        // Constat F1 : un buildTypes qui déclare buildConfigField,
-                        // resValue ou applicationIdSuffix change les sorties —
-                        // le reste (minifyEnabled…, release) est neutre pour la
-                        // variante debug que Forge construit.
-                        if (blockChangesOutputs(block)) {
-                            report.warn(fileName, block.line(), block.column(),
-                                    "bloc android « " + block.name()
-                                            + " » ignoré — il déclare"
-                                            + " buildConfigField, resValue ou"
-                                            + " applicationIdSuffix : ces champs"
-                                            + " et ressources n'existeront pas");
-                        } else {
-                            report.info(fileName, block.line(), block.column(),
-                                    "bloc android « " + block.name() + " » hors"
-                                            + " périmètre (documenté), ignoré"
-                                            + " — Forge construit la variante debug");
-                        }
                         return javaRelease;
                     }
                     if (ANDROID_BLOCKS_OUT_OF_SCOPE.contains(block.name())
@@ -1108,11 +1167,53 @@ public final class GradleModelBuilder {
                 }
                 return javaRelease;
             }
-            case "viewBinding", "buildConfig" -> {
+            case "viewBinding", "buildConfig", "compose" -> {
+                // Constat F4 : compose true est LU (la sonde du classpath reste
+                // la vérité d'exécution) — plus de faux « non compris » sur un
+                // projet Compose honnête.
                 Boolean value = firstBoolean(args);
                 if (value != null) {
                     features.putIfAbsent(name, value);
                 }
+                return javaRelease;
+            }
+            case "resValue" -> {
+                // Constat F4 : resValue 'type', 'nom', 'valeur' devient une
+                // entrée du R (ex. R.string.env) — générée comme AGP.
+                if (args.size() == 3) {
+                    String type = stringValue(args.get(0));
+                    String resName = stringValue(args.get(1));
+                    String value = stringValue(args.get(2));
+                    if (type != null && resName != null && value != null) {
+                        resValues.add(new AndroidFacet.ResValue(type, resName, value));
+                    } else {
+                        report.warn(fileName, statementLine(node), statementColumn(node),
+                                "resValue non reconnu (valeurs statiques attendues) : "
+                                        + render(node));
+                    }
+                } else {
+                    report.warn(fileName, statementLine(node), statementColumn(node),
+                            "resValue non reconnu : " + render(node));
+                }
+                return javaRelease;
+            }
+            case "dataBinding", "aidl", "renderScript", "shaders", "prefab" -> {
+                // Constat F4 : un message DÉDIÉ par feature non prise en charge —
+                // le WARN générique ne disait pas ce qui casserait.
+                report.warn(fileName, statementLine(node), statementColumn(node),
+                        "build feature " + name + " non prise en charge — "
+                                + switch (name) {
+                            case "dataBinding" -> "les layouts <layout> échoueront"
+                                    + " à aapt2 (pas de génération de liaisons)";
+                            case "aidl" -> "les interfaces .aidl ne seront ni"
+                                    + " compilées ni générées";
+                            case "renderScript" -> "les scripts .rs ne seront pas"
+                                    + " compilés (déprécié par Android lui-même)";
+                            case "shaders" -> "les shaders déclarés ne seront pas"
+                                    + " compilés automatiquement";
+                            default -> "les modules natifs préfabriqués ne seront"
+                                    + " pas consommés";
+                        });
                 return javaRelease;
             }
             case "buildConfigField" -> {
@@ -1159,6 +1260,24 @@ public final class GradleModelBuilder {
                 return javaRelease;
             }
         }
+    }
+
+    /**
+     * La valeur booléenne d'un énoncé : {@code enabled = true} (Assign),
+     * {@code enabled(true)} (Call) — null sinon (constat F4, viewBinding 4.x).
+     */
+    private static Boolean valueBoolean(GradleScriptParser.Node node) {
+        if (node instanceof GradleScriptParser.Assign assign
+                && "enabled".equals(assign.key())
+                && assign.value() instanceof GradleScriptParser.IdentArg ident) {
+            return "true".equals(ident.name()) ? Boolean.TRUE
+                    : "false".equals(ident.name()) ? Boolean.FALSE : null;
+        }
+        if (node instanceof GradleScriptParser.Call call
+                && "enabled".equals(call.name())) {
+            return firstBoolean(call.args());
+        }
+        return null;
     }
 
     /** compileOptions/java : sourceCompatibility — JavaVersion.VERSION_17, "17", '1.8'. */
@@ -1222,7 +1341,8 @@ public final class GradleModelBuilder {
                                       List<ModuleDependency> testDependencies,
                                       List<String> annotationProcessors,
                                       List<String> kaptProcessors,
-                                      List<String> kspProcessors) {
+                                      List<String> kspProcessors,
+                                      Map<String, String> kspOptions) {
         if (android == null) {
             throw new ModelException("module " + name + " : ni namespace ni "
                     + "applicationId dans le bloc android — précisez-en un pour "
@@ -1245,30 +1365,11 @@ public final class GradleModelBuilder {
                 dependencies, java.util.Optional.of(android), language,
                 List.copyOf(testSources), List.of("src/test/resources"),
                 testDependencies, List.copyOf(annotationProcessors),
-                List.copyOf(kaptProcessors), List.copyOf(kspProcessors));
+                List.copyOf(kaptProcessors), List.copyOf(kspProcessors),
+                kspOptions == null ? Map.of() : Map.copyOf(kspOptions));
     }
 
     // ---- Tri des statements hors périmètre ------------------------------------
-
-    /**
-     * Un bloc ({@code buildTypes}, {@code productFlavors}) déclare-t-il des
-     * énoncés qui changent les sorties ? ({@code buildConfigField},
-     * {@code resValue}, {@code applicationIdSuffix} — constat F1 : ces champs et
-     * ressources n'existeront pas sous Forge, le bloc entier passe en WARN.)
-     */
-    private static boolean blockChangesOutputs(GradleScriptParser.Block block) {
-        for (GradleScriptParser.Node child : block.children()) {
-            for (GradleScriptParser.Node statement : child instanceof GradleScriptParser.Block nested
-                    ? nested.children() : List.of(child)) {
-                String name = statementName(statement);
-                if (name != null
-                        && BUILD_TYPE_STATEMENTS_CHANGING_OUTPUTS.contains(name)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
 
     /**
      * Un statement de haut niveau : connu-hors-périmètre (silencieux, documenté),

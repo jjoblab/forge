@@ -44,10 +44,13 @@ import java.util.Map;
  * @param versionCode    code de version de l'application (défaut 1).
  * @param versionName    nom de version de l'application (défaut « 1.0 »).
  * @param buildFeatures  génération de code demandée (BuildConfig,
- *                       ViewBinding) — désactivée par défaut.
+ *                       ViewBinding, Compose déclaré) — désactivée par défaut.
  * @param buildConfigFields champs personnalisés de la classe BuildConfig
  *                       (expression Java verbatim, sémantique AGP).
  * @param manifestPlaceholders substitutions ${clef} du manifeste fusionné.
+ * @param resValues     ressources générées {@code resValue 'type', 'nom',
+ *                      'valeur'} (constat F4) — sémantique AGP : elles deviennent
+ *                      des entrées {@code values} du R (ex. R.string.app_name).
  */
 public record AndroidFacet(String manifest, List<String> resourceDirs,
                            List<String> assetDirs, int minSdk, int targetSdk,
@@ -55,19 +58,58 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
                            int versionCode, String versionName,
                            BuildFeatures buildFeatures,
                            List<BuildConfigField> buildConfigFields,
-                           Map<String, String> manifestPlaceholders) {
+                           Map<String, String> manifestPlaceholders,
+                           List<ResValue> resValues) {
 
     /**
-     * Génération de code AGP demandée pour ce module (les deux opt-in, désactivés
+     * Génération de code AGP demandée pour ce module (les opt-in, désactivés
      * par défaut — position d'AGP 8).
      *
      * @param buildConfig  générer {@code <namespace>.BuildConfig}.
      * @param viewBinding  générer les classes {@code <Layout>Binding} des layouts.
+     * @param compose      Compose DÉCLARÉ dans buildFeatures (constat F4) : la
+     *                     SONDE du classpath reste la vérité d'exécution — ce
+     *                     drapeau ne fait que cesser de crier « non compris »
+     *                     sur un projet Compose honnête.
      */
-    public record BuildFeatures(boolean buildConfig, boolean viewBinding) {
+    public record BuildFeatures(boolean buildConfig, boolean viewBinding,
+                                boolean compose) {
 
         /** L'instance « rien de demandé ». */
-        public static final BuildFeatures NONE = new BuildFeatures(false, false);
+        public static final BuildFeatures NONE = new BuildFeatures(false, false,
+                false);
+
+        /** Forme historique à deux drapeaux (avant le constat F4). */
+        public BuildFeatures(boolean buildConfig, boolean viewBinding) {
+            this(buildConfig, viewBinding, false);
+        }
+    }
+
+    /**
+     * Une ressource générée : {@code resValue 'type', 'nom', 'valeur'} du DSL
+     * AGP (constat F4) — devient une entrée du {@code values} fusionné, donc
+     * du {@code R} (ex. {@code R.string.env}).
+     *
+     * @param type  type de ressource (string, integer, bool…).
+     * @param name  nom de la ressource.
+     * @param value valeur BRUTE (AGP ne l'échappe pas — un texte libre entre
+     *              guillemets XML à l'écriture).
+     */
+    public record ResValue(String type, String name, String value) {
+
+        /** Valide et fige la ressource. */
+        public ResValue {
+            if (type == null || type.isBlank()) {
+                throw new ModelException("resValue sans type");
+            }
+            if (name == null || !name.matches("[a-z][A-Za-z0-9_]*")) {
+                throw new ModelException("Nom de ressource resValue invalide : \""
+                        + name + "\" (identificateur de ressource attendu)");
+            }
+            if (value == null) {
+                throw new ModelException("resValue " + name + " sans valeur");
+            }
+        }
     }
 
     /**
@@ -123,7 +165,36 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
                         String applicationId, String namespace) {
         this(manifest, resourceDirs, assetDirs, minSdk, targetSdk,
                 applicationId, namespace, DEFAULT_VERSION_CODE,
-                DEFAULT_VERSION_NAME, BuildFeatures.NONE, List.of(), Map.of());
+                DEFAULT_VERSION_NAME, BuildFeatures.NONE, List.of(), Map.of(),
+                List.of());
+    }
+
+    /**
+     * Constructeur historique à douze champs (avant le constat F4) : sans
+     * ressources générées.
+     *
+     * @param manifest      chemin du manifeste Android du module.
+     * @param resourceDirs  répertoires de ressources.
+     * @param assetDirs     répertoires d'assets.
+     * @param minSdk        niveau d'API minimal.
+     * @param targetSdk     niveau d'API cible.
+     * @param applicationId identifiant d'application (ou null).
+     * @param namespace     espace de noms Java du module.
+     * @param versionCode   code de version.
+     * @param versionName   nom de version.
+     * @param buildFeatures génération de code demandée.
+     * @param buildConfigFields champs personnalisés de BuildConfig.
+     * @param manifestPlaceholders substitutions ${clef} du manifeste.
+     */
+    public AndroidFacet(String manifest, List<String> resourceDirs,
+                        List<String> assetDirs, int minSdk, int targetSdk,
+                        String applicationId, String namespace, int versionCode,
+                        String versionName, BuildFeatures buildFeatures,
+                        List<BuildConfigField> buildConfigFields,
+                        Map<String, String> manifestPlaceholders) {
+        this(manifest, resourceDirs, assetDirs, minSdk, targetSdk, applicationId,
+                namespace, versionCode, versionName, buildFeatures,
+                buildConfigFields, manifestPlaceholders, List.of());
     }
 
     /**
@@ -152,6 +223,7 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
                 ? List.of() : List.copyOf(buildConfigFields);
         manifestPlaceholders = manifestPlaceholders == null
                 ? Map.of() : Map.copyOf(manifestPlaceholders);
+        resValues = resValues == null ? List.of() : List.copyOf(resValues);
     }
 
     /**
