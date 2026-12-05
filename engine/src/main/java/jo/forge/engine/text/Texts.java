@@ -1442,6 +1442,34 @@ public enum Texts {
                 : "unreadable library, ignored: " + library + " (" + cause + ")";
     }
 
+    /**
+     * Le processus enfant de compilation mort par manque de mémoire (v0.4.7) :
+     * il avait un tas au moins aussi grand que le parent, le repli n'aurait
+     * que le même échec pour le double du temps.
+     */
+    public String ecjForkCrashed(String detail) {
+        return this == FRENCH
+                ? "le processus de compilation est mort par manque de mémoire"
+                        + " (" + detail + ") — fermez des applications et relancez"
+                        + " le build, ou relancez l'appareil : la mémoire vive est"
+                        + " épuisée au niveau du système"
+                : "the compilation process died from lack of memory (" + detail
+                        + ") — close apps and retry the build, or reboot the"
+                        + " device: system memory is exhausted";
+    }
+
+    /**
+     * Le repli en interne après un enfant impossible (v0.4.7) : la compilation
+     * continue dans le processus du moteur, moins de place mais même résultat.
+     */
+    public String ecjForkFallback(String detail) {
+        return this == FRENCH
+                ? "compilation dans le processus du moteur (processus dédié"
+                        + " refusé : " + detail + ")"
+                : "compiling inside the engine process (dedicated process"
+                        + " refused: " + detail + ")";
+    }
+
     // ------------------------------------------------------------------
     // Compilateur Kotlin (kotlinc embarqué) — maisons, plugins, gardes.
     // ------------------------------------------------------------------
@@ -1528,8 +1556,13 @@ public enum Texts {
     /** Le conseil d'une erreur grave de mémoire. */
     public String severeErrorOutOfMemory() {
         return this == FRENCH
-                ? " — mémoire insuffisante : réessayez en mode basse mémoire"
-                : " — out of memory: retry in low-memory mode";
+                ? " — mémoire insuffisante : fermez des applications et relancez,"
+                        + " ou augmentez le tas du moteur (désactivez le mode"
+                        + " basse mémoire — il ne réduit déjà plus qu'à une seule"
+                        + " travailleuse)"
+                : " — out of memory: close apps and retry, or give the engine a"
+                        + " larger heap (disable low-memory mode — it already"
+                        + " runs a single worker)";
     }
 
     /** Le conseil d'une erreur grave de liaison (classe ou membre manquant). */
