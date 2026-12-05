@@ -50,6 +50,7 @@ public final class ResolveDependenciesTask implements Task {
     private final List<DependencyResolver.RootDependency> rootsTest;
     private final List<String> repositories;
     private final boolean offline;
+    private final boolean refresh;
     private final Path cacheShared;
 
     /**
@@ -126,12 +127,35 @@ public final class ResolveDependenciesTask implements Task {
                                    List<DependencyResolver.RootDependency> rootsTest,
                                    List<String> repositories, boolean offline,
                                    Path cacheShared) {
+        this(module, layout, roots, rootsTest, repositories, offline, cacheShared, false);
+    }
+
+    /**
+     * Constructeur complet avec rafraîchissement ({@code --refresh-dependencies},
+     * constats C1-C2, protocole 10) : le résolveur ignore le cache négatif et
+     * re-vérifie les artefacts en cache contre les sommes publiées.
+     *
+     * @param module     module concerné.
+     * @param layout     disposition du projet.
+     * @param racines    dépendances principales à résoudre.
+     * @param racinesTest dépendances de test à résoudre.
+     * @param dépôts     dépôts Maven du projet (URLs).
+     * @param horsLigne  mode hors ligne (cache seul).
+     * @param cachePartagé racine des caches partagés (null : cache du projet).
+     * @param rafraîchir équivalent {@code --refresh-dependencies}.
+     */
+    public ResolveDependenciesTask(ForgeModule module, ProjectLayout layout,
+                                   List<DependencyResolver.RootDependency> roots,
+                                   List<DependencyResolver.RootDependency> rootsTest,
+                                   List<String> repositories, boolean offline,
+                                   Path cacheShared, boolean refresh) {
         this.module = module;
         this.layout = layout;
         this.roots = List.copyOf(roots);
         this.rootsTest = List.copyOf(rootsTest);
         this.repositories = List.copyOf(repositories);
         this.offline = offline;
+        this.refresh = refresh;
         this.cacheShared = cacheShared;
     }
 
@@ -224,7 +248,7 @@ public final class ResolveDependenciesTask implements Task {
                         .orElse(-1),
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progress);
+                progress, refresh);
         context.checkCancelled();
         DependencyResolver.Result result = resolver.resolve(module.name(), roots,
                 ConflictPolicy.NEWEST);
@@ -289,7 +313,7 @@ public final class ResolveDependenciesTask implements Task {
                 false, -1,
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progressToEvents(context, name(), downloadedProcessors));
+                progressToEvents(context, name(), downloadedProcessors), refresh);
         try {
             DependencyResolver.Result result = resolverProcessors.resolve(
                     module.name() + "-processors", rootsProcessors,
@@ -340,7 +364,7 @@ public final class ResolveDependenciesTask implements Task {
                 false, -1,
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progressToEvents(context, name(), downloadedKsp));
+                progressToEvents(context, name(), downloadedKsp), refresh);
         try {
             DependencyResolver.Result result = resolverKsp.resolve(
                     module.name() + "-ksp", rootsKsp,
@@ -386,7 +410,7 @@ public final class ResolveDependenciesTask implements Task {
                 // téléchargements émettent les MÊMES événements identifiés que
                 // les principaux (des minutes de silence sur un premier build
                 // de tests, c'était un plantage présumé).
-                progressToEvents(context, name(), new AtomicLong()));
+                progressToEvents(context, name(), new AtomicLong()), refresh);
         try {
             DependencyResolver.Result result = resolverTest.resolve(
                     module.name() + "-test", rootsTest, ConflictPolicy.NEWEST);

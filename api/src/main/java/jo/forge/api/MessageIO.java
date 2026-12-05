@@ -241,18 +241,25 @@ public final class MessageIO {
         // moteur suit alors son défaut de processus, jamais un « fr » figé qui
         // volerait le choix d'un moteur lancé --lang=en.
         writeString(out, message.options().language());
+        // Protocole 10 (additif, fin de charge) : --refresh-dependencies — une
+        // coquille plus ancienne ignore l'excédent, un moteur plus ancien ne
+        // l'écrit pas (lecture tolérante : faux).
+        out.writeBoolean(message.options().refreshDependencies());
     }
 
     /**
      * Décode un {@link BuildRequest}.
      *
-     * <p>Lecteur tolérant, trois paliers : une charge d'avant le protocole 4 s'arrête
+     * <p>Lecteur tolérant, quatre paliers : une charge d'avant le protocole 4 s'arrête
      * après l'ABI (fin de flux avant le niveau de console) — le niveau est alors
      * dérivé du booléen {@code verbose} historique ; une charge d'avant le
      * protocole 5 s'arrête après le niveau (fin de flux avant la liste de tâches)
      * — la cible est alors le graphe complet, la forme d'alors ; une charge d'avant
      * le protocole 8 s'arrête après les tâches (fin de flux avant la langue) — la
-     * langue est alors nulle et le moteur suit son défaut de processus.</p>
+     * langue est alors nulle et le moteur suit son défaut de processus ; une
+     * charge d'avant le protocole 10 s'arrête après la langue (fin de flux avant
+     * le rafraîchissement) — les dépendances suivent alors le cache, la forme
+     * d'alors.</p>
      *
      * @param in flux source.
      * @return le message décodé.
@@ -286,9 +293,15 @@ public final class MessageIO {
         } catch (java.io.EOFException beforeProtocolHuit) {
             language = null;
         }
+        boolean refreshDependencies;
+        try {
+            refreshDependencies = in.readBoolean();
+        } catch (java.io.EOFException beforeProtocolTen) {
+            refreshDependencies = false;
+        }
         return new BuildRequest(buildId, projectRoot,
                 new BuildOptions(parallelism, lowMemory, offline, verbose, totalRamMb,
-                        abi, consoleLevel, tasks, language));
+                        abi, consoleLevel, tasks, language, refreshDependencies));
     }
 
     /**

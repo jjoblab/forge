@@ -103,8 +103,14 @@ public final class ProtocolVersions {
      * intégrité refusée, annulation) — une coquille ne garde plus jamais une barre
      * « en cours » orpheline. Champs additifs en fin de charge : un lecteur plus
      * ancien les ignore, un moteur plus ancien ne les écrit pas.</p>
+     * <p>Version 10 (additive) : {@code BuildOptions.refreshDependencies} —
+     * l'équivalent de {@code --refresh-dependencies} (constats C1-C2 du rapport
+     * d'analyse). Le moteur ignore le cache négatif (chaque absence re-sondée)
+     * et re-vérifie les artefacts en cache contre les sommes publiées. Champ
+     * additif en fin de charge de la requête : une coquille plus ancienne
+     * l'ignore, un moteur plus ancien ne l'écrit pas (faux par défaut).</p>
      */
-    public static final int PROTOCOL_MAX = 9;
+    public static final int PROTOCOL_MAX = 10;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

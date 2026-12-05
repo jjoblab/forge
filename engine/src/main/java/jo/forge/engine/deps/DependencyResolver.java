@@ -4,6 +4,7 @@ import jo.forge.engine.model.DependencyScope;
 import jo.forge.engine.tasks.TaskCancelledException;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.security.MessageDigest;
 import java.util.function.Consumer;
 
 /**
@@ -88,6 +90,9 @@ public final class DependencyResolver {
     private final ResolutionResultCache cacheResolution;
     private final BooleanSupplier cancellation;
     private final DownloadProgress progress;
+
+    /** Rafraîchissement demandé (C1-C2) : ignorer le cache négatif, re-vérifier le cache. */
+    private final boolean refresh;
 
     /** La dernière résolution a-t-elle été relue du cache (sans marche ni réseau) ? */
     private boolean lastSinceCache;
@@ -201,6 +206,34 @@ public final class DependencyResolver {
                                int apiTarget, ResolutionResultCache cacheResolution,
                                BooleanSupplier cancellation,
                                DownloadProgress progress) {
+        this(repositories, cache, offline, warnings, targetAndroid, apiTarget,
+                cacheResolution, cancellation, progress, false);
+    }
+
+    /**
+     * Crée le résolveur avec rafraîchissement ({@code --refresh-dependencies},
+     * constats C1-C2, protocole 10) : le cache négatif est IGNORÉ (chaque
+     * absence re-sondée) et les artefacts déjà en cache sont RE-VÉRIFIÉS
+     * contre les sommes publiées — un artefact corrompu ou remplacé est
+     * re-téléchargé.
+     *
+     * @param dépôts        dépôts Maven (URLs, HTTPS exigé ou boucle locale).
+     * @param cache         réplique Maven locale.
+     * @param horsLigne     mode hors ligne (cache seul, jamais de réseau).
+     * @param avertissements consommateur d'avertissements.
+     * @param cibleAndroid  la résolution cible Android (variante -android des artefacts).
+     * @param apiCible      niveau d'API cible (choix de android.jar).
+     * @param cacheRésolution cache des résultats de résolution (D-13).
+     * @param annulation    fournisseur d'annulation (null : jamais annulé).
+     * @param progression   observateur des téléchargements (null : silencieux).
+     * @param rafraîchir    ignorer le cache négatif et re-vérifier le cache.
+     */
+    public DependencyResolver(List<String> repositories, ResolverCache cache, boolean offline,
+                               Consumer<String> warnings, boolean targetAndroid,
+                               int apiTarget, ResolutionResultCache cacheResolution,
+                               BooleanSupplier cancellation,
+                               DownloadProgress progress, boolean refresh) {
+        this.refresh = refresh;
         this.repositories = repositories.stream()
                 .map(repository -> repository.endsWith("/") && repository.length() > 1
                         ? repository.substring(0, repository.length() - 1) : repository)
@@ -871,10 +904,11 @@ public final class DependencyResolver {
      * ensuite ; absentes ou malformées → null (repli POM, jamais d'échec).
      */
     private GradleMetadata.Module moduleGradle(Coordinate coordinate) {
-        if (cache.aModule(coordinate)) {
+        if (cache.aModule(coordinate) && cachedFresh(coordinate, ".module")) {
             return readModule(cache.pathModule(coordinate));
         }
-        if (offline || cache.markedIntrouvableRecently(coordinate, "module")) {
+        if (offline || (!refresh
+                && cache.markedIntrouvableRecently(coordinate, "module", repositories))) {
             return null;
         }
         int misses = 0;
@@ -898,7 +932,7 @@ public final class DependencyResolver {
             // normal) : seul ce cas marqué, jamais un 404 isolé d'un dépôt
             // pendant qu'un autre fil télécharge le fichier (course des
             // résolutions parallèles d'un même projet, correctif v0.4.4).
-            cache.markIntrouvable(coordinate, "module");
+            cache.markIntrouvable(coordinate, "module", repositories);
         }
         return null;
     }
@@ -1128,7 +1162,8 @@ public final class DependencyResolver {
                     + " » non supporté (jar ou aar seulement)");
         }
         String extension = "." + packaging;
-        if (cache.aArtefact(coordinate, extension)) {
+        if (cache.aArtefact(coordinate, extension)
+                && cachedFresh(coordinate, extension)) {
             return completeArtefact(coordinate, packaging);
         }
         if (offline) {
@@ -1167,7 +1202,7 @@ public final class DependencyResolver {
                 }
             }
             if (trial == names.size() - 1) {
-                cache.markIntrouvable(coordinate, packaging);
+                cache.markIntrouvable(coordinate, packaging, repositories);
                 throw new ResolverException("Artefact " + packaging + " introuvable pour "
                         + coordinate + " — dépôts essayés : " + errors);
             }
@@ -1320,15 +1355,64 @@ public final class DependencyResolver {
      * erronée — et n'est pas laissé en cache (un nouvel essai re-téléchargera, un
      * miroir sain récupérera).
      */
+    /**
+     * Le fichier caché d'une coordonnée est-il CONFORME aux dépôts (constat C2,
+     * {@code --refresh-dependencies}) ? Sans rafraîchissement : toujours oui
+     * (le cache est la vérité, comme avant). Avec : la somme publiée par le
+     * premier dépôt qui en offre une est comparée au fichier local — une
+     * divergence re-télécharge ; l'ABSENCE de somme publiée garde le cache
+     * (HTTPS seul, la politique du téléchargement initial) ; un dépôt muet ne
+     * fait pas échouer le build.
+     */
+    private boolean cachedFresh(Coordinate coordinate, String extension) {
+        if (!refresh) {
+            return true;
+        }
+        for (String repository : repositories) {
+            String url = repository + pathResource(coordinate, extension);
+            String published = transport.sumPublished(url);
+            if (published == null) {
+                return true; // Aucune somme publiée : le cache tient.
+            }
+            String algorithm = published.length() == 64 ? "SHA-256" : "SHA-1";
+            String computed = hashFile(cache.pathArtefact(coordinate, extension), algorithm);
+            if (computed == null) {
+                return false; // Illisible : re-télécharge.
+            }
+            return published.equalsIgnoreCase(computed);
+        }
+        return true; // Aucun dépôt : le cache tient (résolution hors dépôt impossible de toute façon).
+    }
+
+    /** L'empreinte d'un fichier local (null si illisible). */
+    private static String hashFile(Path file, String algorithm) {
+        try (InputStream in = Files.newInputStream(file)) {
+            MessageDigest digest = MessageDigest.getInstance(algorithm);
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) >= 0) {
+                digest.update(buffer, 0, read);
+            }
+            StringBuilder hex = new StringBuilder(digest.getDigestLength() * 2);
+            for (byte octet : digest.digest()) {
+                hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(octet & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (Exception unreadable) {
+            return null;
+        }
+    }
+
     private RawPom loadPom(Coordinate coordinate) {
-        if (cache.aPom(coordinate)) {
+        if (cache.aPom(coordinate) && cachedFresh(coordinate, ".pom")) {
             return PomParser.parse(cache.pathPom(coordinate), coordinate);
         }
         if (offline) {
             throw new ResolverException("POM de " + coordinate + " absent du cache et"
                     + " mode hors ligne actif");
         }
-        if (cache.markedIntrouvableRecently(coordinate, "pom")) {
+        if (!refresh && cache.markedIntrouvableRecently(coordinate, "pom", repositories)) {
             throw new ResolverException(coordinate + " : POM récemment introuvable"
                     + " (cache négatif) et toujours absent du cache");
         }
@@ -1370,7 +1454,7 @@ public final class DependencyResolver {
         }
         if (misses == repositories.size()) {
             // Absence PARTOUT : c'est elle que le cache négatif mémorise.
-            cache.markIntrouvable(coordinate, "pom");
+            cache.markIntrouvable(coordinate, "pom", repositories);
         }
         throw new ResolverException((downloadedButInvalid
                 ? "POM invalide pour " + coordinate

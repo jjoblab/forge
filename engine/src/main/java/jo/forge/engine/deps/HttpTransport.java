@@ -322,6 +322,20 @@ public final class HttpTransport {
     }
 
     /**
+     * La somme PUBLIÉE pour une ressource (constat C2, {@code
+     * --refresh-dependencies}) : la plus forte d'abord — {@code .sha256} puis
+     * {@code .sha1} — ou {@code null} quand le dépôt n'en publie aucune (le
+     * cache tient alors, comme au téléchargement : HTTPS seul).
+     *
+     * @param url URL complète de la ressource (SANS suffixe de somme).
+     * @return l'empreinte hexadécimale publiée, ou {@code null}.
+     */
+    public String sumPublished(String url) {
+        String sum256 = downloadSum(url + ".sha256", 64);
+        return sum256 != null ? sum256 : downloadSum(url + ".sha1", 40);
+    }
+
+    /**
      * Ouvre une connexion avec temporisations et sans suivi de redirection.
      */
     private static HttpURLConnection open(String url) throws IOException {
