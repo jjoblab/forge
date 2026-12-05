@@ -367,6 +367,16 @@ public final class GradleModelBuilder {
                     resolveAlias(call, plugins, fileName);
                     continue;
                 }
+                // id('x') apply false — l'idiome de déclaration sans
+                // application : le plugin est lu par l'id qui PRÉCÈDE (sa
+                // version est résolue à la racine), le « apply false » ne
+                // fait que ne PAS l'appliquer ici. Rien à signaler (le
+                // dépôt lui-même s'importe proprement — ImportGradleTest).
+                if (call.name().equals("apply") && call.args().size() == 1
+                        && call.args().get(0) instanceof GradleScriptParser.IdentArg ident
+                        && "false".equals(ident.name())) {
+                    continue;
+                }
             }
             report.warn(fileName, childLine(child), childColumn(child),
                     "plugin non reconnu, ignoré : " + render(child));
