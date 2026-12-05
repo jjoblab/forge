@@ -8,9 +8,16 @@
 #   - hebdomadaire (dimanche 03:00 UTC) sur le SOUS-ENSEMBLE de veille
 #     (8 projets représentatifs, ~1h30 d'exécution, un seul exécutant) ;
 #   - MANUELLE pour le corpus COMPLET (workflow_dispatch, saisir « tout » —
-#     six exécutants en parallèle) ou pour une sélection précise — le dépôt
+#     cinq exécutants en parallèle) ou pour une sélection précise — le dépôt
 #     est privé et les minutes d'Actions ne sont pas illimitées : le corpus
 #     complet à chaque poussée épuiserait le quota en trois nuits.
+#
+# Structure — DEUX jobs de corpus, pas une matrice unique : le contexte
+# « matrix » N'EST PAS disponible dans un « if » au niveau du job (évalué
+# AVANT l'expansion de la matrice — le premier poussage de ce fichier a
+# échoué sur cette validation, zéro job créé). Le lot 1 tourne toujours
+# (veille, sélection manuelle, ou sa part du corpus complet) ; les lots 2-6
+# forment une matrice gardée par un if SANS matrix (« tout » seulement).
 #
 # Le job « tableau » fusionne les résultats des lots, régénère le tableau de
 # bord et le consigne dans le dépôt.
@@ -34,23 +41,82 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Les lots du corpus : parallèles pour le corpus complet (six exécutants),
-  # le lot 1 seul pour la veille hebdomadaire et les sélections manuelles.
+  # Lot 1 : veille hebdomadaire, sélection manuelle, ou sa part du corpus
+  # complet — TOUJOURS exécuté (pas de if au niveau du job).
+  lot1:
+    name: Lot 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      # La part du lot 1 dans le corpus complet.
+      PROJETS_LOT: 'nowinandroid,compose-jetchat,compose-reply,compose-rally,compose-jetsnack,compose-owl'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurer JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Installer les composants SDK requis
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Cache des clones et du dépôt Gradle du lot
+        # Les clones (commits figés : le contenu ne change que si le corpus
+        # bouge) et le cache de dépendances Gradle du lot survivent aux
+        # exécutions — le téléchargement des dépendances ne se paie qu'une fois.
+        uses: actions/cache@v4
+        with:
+          path: |
+            fidelity/build/fidelite/clones
+            ~/.gradle/caches
+          key: fidelite-lot1-v1-${{ hashFiles('fidelity/corpus.yml') }}
+          restore-keys: fidelite-lot1-v1-
+
+      - name: Banc de fidélité (lot 1)
+        run: |
+          # La sélection demandée : saisie manuelle, veille hebdomadaire par
+          # défaut, ou la part du lot 1 si « tout » (corpus complet).
+          PROJETS="${{ github.event.inputs.projets }}"
+          if [ -z "$PROJETS" ]; then
+            PROJETS="nowinandroid,compose-jetchat,compose-rally,libretube,grocy-android,markor,architecture-samples,quickstart-messaging"
+          fi
+          if [ "$PROJETS" = "tout" ]; then
+            PROJETS="$PROJETS_LOT"
+          fi
+          echo "Lot 1 : $PROJETS"
+          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS --delai-max-s 2400" --stacktrace
+
+      - name: Publier les résultats du lot en artefact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fidelite-lot-1
+          path: fidelity/resultats/*.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # Lots 2-6 : uniquement en corpus complet (« tout ») — matrice, if SANS
+  # contexte matrix (voir l'en-tête du fichier).
   corpus:
     name: Lot ${{ matrix.lot }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    if: github.event_name == 'workflow_dispatch' && inputs.projets == 'tout'
     strategy:
       fail-fast: false
       matrix:
-        lot: [1, 2, 3, 4, 5, 6]
-    # Lots 2-6 : uniquement en corpus complet (« tout »).
-    if: ${{ matrix.lot == 1 || (github.event_name == 'workflow_dispatch' && github.event.inputs.projets == 'tout') }}
+        lot: [2, 3, 4, 5, 6]
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-      PROJETS_LOT: ${{ matrix.lot == 1 && 'nowinandroid,compose-jetchat,compose-reply,compose-rally,compose-jetsnack,compose-owl' ||
-                        matrix.lot == 2 && 'compose-jetlagged,platform-samples,libretube,feeder,tivi,grocy-android' ||
+      PROJETS_LOT: ${{ matrix.lot == 2 && 'compose-jetlagged,platform-samples,libretube,feeder,tivi,grocy-android' ||
                         matrix.lot == 3 && 'kvaesitso,mihon,cloudstream,fossify-calendar,jellyfin-android,tusky' ||
                         matrix.lot == 4 && 'mastodon,duckduckgo-android,element-android,termux,kiwix-android,newpipe' ||
                         matrix.lot == 5 && 'markor,amaze,nextcloud,wikipedia,architecture-samples,mdc-catalog' ||
@@ -84,21 +150,8 @@ jobs:
 
       - name: Banc de fidélité (lot ${{ matrix.lot }})
         run: |
-          # Lot 1 : la sélection demandée (veille hebdomadaire, liste manuelle,
-          # ou sa part du corpus complet) ; lots 2-6 : leur part du corpus.
-          if [ "${{ matrix.lot }}" = "1" ]; then
-            PROJETS="${{ github.event.inputs.projets }}"
-            if [ -z "$PROJETS" ]; then
-              PROJETS="nowinandroid,compose-jetchat,compose-rally,libretube,grocy-android,markor,architecture-samples,quickstart-messaging"
-            fi
-            if [ "$PROJETS" = "tout" ]; then
-              PROJETS="$PROJETS_LOT"
-            fi
-          else
-            PROJETS="$PROJETS_LOT"
-          fi
-          echo "Lot ${{ matrix.lot }} : $PROJETS"
-          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS --delai-max-s 2400" --stacktrace
+          echo "Lot ${{ matrix.lot }} : $PROJETS_LOT"
+          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS_LOT --delai-max-s 2400" --stacktrace
 
       - name: Publier les résultats du lot en artefact
         if: always()
@@ -112,7 +165,7 @@ jobs:
   # La fusion : un tableau de bord pour tous les lots, consigné dans le dépôt.
   tableau:
     name: Fusion et tableau de bord
-    needs: corpus
+    needs: [lot1, corpus]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30

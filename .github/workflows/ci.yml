@@ -79,8 +79,8 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
-      - name: Tests JVM (api, json, client, setup, engine)
-        run: ./gradlew --no-daemon :api:test :json:test :client:test :setup:test :engine:test --stacktrace
+      - name: Tests JVM (api, json, client, setup, engine, fidelity)
+        run: ./gradlew --no-daemon :api:test :json:test :client:test :setup:test :engine:test :fidelity:test --stacktrace
 
       - name: Résumé des tests échoués (visible sans accès aux journaux)
         # Les journaux bruts exigent d'être connecté : ce résumé court (noms des
