@@ -160,7 +160,7 @@ public final class ProcessResourcesTask implements Task {
                 pkgOf(manifest).ifPresent(packagesAdditional::add);
             }
         }
-        Path manifestMerged = layout.buildDir(module.name())
+        Path manifestMerged = layout.intermediatesDir(module.name())
                 .resolve("merged-manifest").resolve(ProjectLayout.VARIANT_DEBUG)
                 .resolve("AndroidManifest.xml");
         int additions = ManifestMerger.merge(manifest(), manifestsLibraries,
