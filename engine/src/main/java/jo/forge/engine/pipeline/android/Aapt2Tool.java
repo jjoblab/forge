@@ -151,8 +151,26 @@ public final class Aapt2Tool {
      * Lie les archives compilées avec le manifeste et la plate-forme : produit l'APK
      * de base (ressources + manifeste) et les sources R.
      *
-     * @param archives     archives plates compilées (celles des AAR d'abord, celles
-     *                     du module ensuite — priorité croissante).
+     * <p><b>Correctif v0.4.6</b> (l'échec appareil « resource 'styleable/SearchView'
+     * has a conflicting value », material 1.12.0 contre appcompat 1.7.0) : les
+     * ressources des AAR passent en SURCOUCHES {@code -R}, celles du module
+     * seules restent la BASE positionnelle. aapt2 refuse que DEUX bases
+     * déclarent la même ressource (le styleable {@code SearchView} existe dans
+     * appcompat ET material avec des attrs {@code android:} différents —
+     * reproductible en liant les deux AAR en positionnels), tandis que les
+     * surcouches s'ACCUMULENT : la dernière gagne le conflit et VOIT les
+     * ressources des précédentes (les attrs d'une bibliothèque qu'une autre
+     * référence, comme {@code drawerLayoutStyle} de drawerlayout dans
+     * material). Les surcouches vont donc dans l'ordre CROISSANT de priorité —
+     * dépendances profondes d'abord, dépendances directes en dernier (elles
+     * recouvrent : la même priorité que Gradle). Les ressources du module,
+     * elles, recouvrent TOUT : la base prime sur les surcouches.
+     *
+     * @param archivesBibliotheques archives plates compilées des AAR — surcouches
+     *                               {@code -R} dans l'ordre croissant de priorité
+     *                               (la dernière recouvre les précédentes).
+     * @param archivesModule        archives plates compilées du module — base
+     *                               positionnelle, la priorité la plus haute.
      * @param manifeste    manifeste Android du module (déjà fusionné avec les
      *                     bibliothèques).
      * @param androidJar   jar de la plate-forme cible.
@@ -171,7 +189,8 @@ public final class Aapt2Tool {
      * @param diagnostics  puits des diagnostics.
      * @throws IOException en cas d'échec (détail dans diagnostics/journal).
      */
-    public void link(List<Path> archives, Path manifest, Path androidJar,
+    public void link(List<Path> archivesBibliotheques, List<Path> archivesModule,
+                     Path manifest, Path androidJar,
                      String namespace, List<String> packagesAdditional,
                      int minSdk, int targetSdk, int versionCode, String versionName,
                      Path exitedApk, Path sourcesR,
@@ -199,7 +218,13 @@ public final class Aapt2Tool {
             arguments.add("-A");
             arguments.add(assets.toString());
         }
-        archives.forEach(archive -> arguments.add(archive.toString()));
+        // Les AAR en surcouches (la dernière recouvre, toutes voient les
+        // précédentes) ; le module en base (il recouvre tout).
+        for (Path archive : archivesBibliotheques) {
+            arguments.add("-R");
+            arguments.add(archive.toString());
+        }
+        archivesModule.forEach(archive -> arguments.add(archive.toString()));
         require(execute(arguments), diagnostics);
     }
 

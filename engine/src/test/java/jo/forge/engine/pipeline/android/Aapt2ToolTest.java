@@ -1,6 +1,7 @@
 package jo.forge.engine.pipeline.android;
 
 import jo.forge.engine.diag.Diagnostic;
+import jo.forge.engine.diag.DiagnosticSink;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -118,5 +119,94 @@ class Aapt2ToolTest {
                 "le droit est réparé par la première exécution");
         assertTrue(lines.get(0).contains("aapt2 version répond"),
                 "le binaire s'exécute après réparation : " + lines);
+    }
+
+    /**
+     * Correctif v0.4.6 (échec appareil MyApp2) : appcompat et material
+     * déclarent TOUTES DEUX le styleable {@code SearchView} avec des attrs
+     * {@code android:} différents. En bases positionnelles, aapt2 refuse
+     * (« resource 'styleable/SearchView' has a conflicting value ») ; en
+     * surcouches {@code -R}, la dernière recouvre et tout lie. Reproduit avec
+     * les vraies valeurs de material-1.12.0/values.xml:8295 et
+     * appcompat-1.7.0/values.xml:2615 (réduit aux styleables en cause).
+     */
+    @Test
+    void surcouchesBibliothequesResolventLeConflitDeStyleable() throws Exception {
+        java.nio.file.Path binary = jo.forge.engine.testutil.AndroidTestTools
+                .extractAapt2();
+        org.junit.jupiter.api.Assumptions.assumeTrue(binary != null,
+                "binaire aapt2 de test absent du classpath");
+        java.nio.file.Path androidJar = jo.forge.engine.testutil.AndroidTestTools
+                .androidJar();
+        org.junit.jupiter.api.Assumptions.assumeTrue(androidJar != null,
+                "android.jar de test introuvable (SDK absent)");
+
+        java.nio.file.Path racine = java.nio.file.Files.createTempDirectory(
+                "forge-aapt2-styleable");
+        Aapt2Tool outil = new Aapt2Tool(binary);
+        // La bibliothèque BASSE priorité (appcompat) : SearchView référence
+        // android:inputType et un attr à elle.
+        java.nio.file.Path resAppcompat = racine.resolve("appcompat/res/values");
+        java.nio.file.Files.createDirectories(resAppcompat);
+        java.nio.file.Files.writeString(resAppcompat.resolve("values.xml"), """
+                <?xml version="1.0" encoding="utf-8"?>
+                <resources xmlns:android="http://schemas.android.com/apk/res/android">
+                    <declare-styleable name="SearchView">
+                        <attr name="android:inputType"/>
+                        <attr name="iconifiedByDefault" format="boolean"/>
+                    </declare-styleable>
+                </resources>
+                """);
+        // La bibliothèque HAUTE priorité (material) : le MÊME styleable avec
+        // d'autres attrs android: (la vraie ligne 8295 de material-1.12.0) et
+        // une RÉFÉRENCE INTER-BIBLIOTHÈQUES (attr déclaré par appcompat).
+        java.nio.file.Path resMaterial = racine.resolve("material/res/values");
+        java.nio.file.Files.createDirectories(resMaterial);
+        java.nio.file.Files.writeString(resMaterial.resolve("values.xml"), """
+                <?xml version="1.0" encoding="utf-8"?>
+                <resources xmlns:android="http://schemas.android.com/apk/res/android">
+                    <declare-styleable name="SearchView">
+                        <attr name="android:textAppearance"/>
+                        <attr name="android:text"/>
+                        <attr name="iconifiedByDefault"/>
+                    </declare-styleable>
+                </resources>
+                """);
+        java.nio.file.Path resModule = racine.resolve("module/res/values");
+        java.nio.file.Files.createDirectories(resModule);
+        java.nio.file.Files.writeString(resModule.resolve("values.xml"), """
+                <?xml version="1.0" encoding="utf-8"?>
+                <resources>
+                    <string name="app_name">Essai</string>
+                </resources>
+                """);
+        java.nio.file.Files.writeString(racine.resolve("AndroidManifest.xml"), """
+                <?xml version="1.0" encoding="utf-8"?>
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                    package="com.example.essai">
+                    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+                </manifest>
+                """);
+        java.nio.file.Path archiveAppcompat = racine.resolve("appcompat.zip");
+        java.nio.file.Path archiveMaterial = racine.resolve("material.zip");
+        java.nio.file.Path archiveModule = racine.resolve("module.zip");
+        outil.compiler(resAppcompat.getParent(), archiveAppcompat,
+                DiagnosticSink.NOOP);
+        outil.compiler(resMaterial.getParent(), archiveMaterial,
+                DiagnosticSink.NOOP);
+        outil.compiler(resModule.getParent(), archiveModule, DiagnosticSink.NOOP);
+
+        // La voie des surcouches (v0.4.6) : la BIBLIOTHÈQUE haute priorité en
+        // DERNIER (elle recouvre et voit les attrs de la première), le module
+        // en base positionnelle — le lien PASSE.
+        List<java.nio.file.Path> surcouches = List.of(archiveAppcompat,
+                archiveMaterial);
+        List<java.nio.file.Path> bases = List.of(archiveModule);
+        outil.link(surcouches, bases, racine.resolve("AndroidManifest.xml"),
+                androidJar, "com.example.essai", List.of(), 26, 34, 1, "1.0",
+                racine.resolve("essai.apk"), racine.resolve("gen"),
+                List.of(), DiagnosticSink.NOOP);
+        assertTrue(java.nio.file.Files.isRegularFile(racine.resolve("essai.apk")),
+                "l'APK de base est produit malgré le styleable commun");
     }
 }

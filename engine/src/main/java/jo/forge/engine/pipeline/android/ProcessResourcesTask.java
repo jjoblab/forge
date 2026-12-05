@@ -108,10 +108,11 @@ public final class ProcessResourcesTask implements Task {
         jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
         Path compiled = layout.buildDir(module.name()).resolve("compiled");
         List<ClasspathFile.Entered> aars = aars(context);
-        List<Path> archives = new ArrayList<>();
+        List<Path> archivesLibraries = new ArrayList<>();
+        List<Path> archivesModule = new ArrayList<>();
         int index = 0;
-        // 1. Les ressources des AAR d'abord (priorité basse) : chaque res/
-        // compilé séparément, ordre du classpath résolu.
+        // 1. Les ressources des AAR (priorité basse) : chaque res/ compilé
+        // séparément, ordre du classpath résolu.
         for (ClasspathFile.Entered aar : aars) {
             Path res = aar.exploded().resolve("res");
             if (!Files.isDirectory(res)) {
@@ -120,15 +121,15 @@ public final class ProcessResourcesTask implements Task {
             context.checkCancelled();
             Path archive = compiled.resolve("res-aar-" + index++ + ".zip");
             aapt2.compiler(res, archive, context.diagnostics());
-            archives.add(archive);
+            archivesLibraries.add(archive);
         }
-        // 2. Les ressources du module ensuite (priorité haute — elles
-        // recouvrent celles des bibliothèques par --auto-add-overlay).
+        // 2. Les ressources du module ensuite (priorité haute — la BASE
+        // positionnelle recouvre toutes les surcouches).
         for (Path resDir : directoriesExisting(facet.resourceDirs())) {
             context.checkCancelled();
             Path archive = compiled.resolve("res-" + index++ + ".zip");
             aapt2.compiler(resDir, archive, context.diagnostics());
-            archives.add(archive);
+            archivesModule.add(archive);
             context.logger().debug(context.texts().resourcesCompiled(
                     resDir.getFileName().toString()));
         }
@@ -160,12 +161,24 @@ public final class ProcessResourcesTask implements Task {
             }
         }
         assets.addAll(directoriesExisting(facet.assetDirs()));
-        aapt2.link(archives, manifestMerged, androidJar, facet.namespace(),
+        // Correctif v0.4.6 : les surcouches -R veulent l'ordre CROISSANT de
+        // priorité (la dernière recouvre et VOIT les précédentes). Le
+        // classpath résolu est racines-d'abord (les dépendances directes
+        // avant leurs fermetures) : l'inverser met les dépendances profondes
+        // d'abord et les directes en dernier — elles recouvrent, la même
+        // priorité que Gradle. Les manifestes, eux, veulent priorité
+        // DÉCROISSANTE (ManifestMerger : le premier gagne) : l'ordre du
+        // classpath reste le leur, l'inversion ne touche QUE les surcouches.
+        List<Path> overlaysLibraries = new ArrayList<>(archivesLibraries);
+        java.util.Collections.reverse(overlaysLibraries);
+        aapt2.link(overlaysLibraries, archivesModule, manifestMerged, androidJar,
+                facet.namespace(),
                 List.copyOf(packagesAdditional), facet.minSdk(),
                 facet.targetSdk(), facet.versionCode(), facet.versionName(),
                 apkBase(), sourcesR(), assets,
                 context.diagnostics());
-        context.logger().info(context.texts().resourcesLinked(archives.size(),
+        context.logger().info(context.texts().resourcesLinked(
+                archivesLibraries.size() + archivesModule.size(),
                 apkBase().getFileName().toString(), packagesAdditional.size()));
     }
 

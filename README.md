@@ -240,6 +240,20 @@ vers le SDK comme d'habitude.
   la séquence anti-recul signée est le maximum des manifestes publiés + 1 (course
   mesurée : deux étiquettes poussées d'une commande sont traitées dans un ordre
   arbitraire), les publications sont sérialisées.
+- [x] **Les AAR en surcouches aapt2** (`v0.4.6`) — correctif de l'échec appareil
+  « resource 'styleable/SearchView' has a conflicting value » (MyApp2, material
+  1.12.0 contre appcompat 1.7.0) : `Aapt2Tool.link` passait TOUTES les archives
+  en arguments positionnels — autant de packages de BASE, et aapt2 refuse que
+  deux bases déclarent la même ressource (le styleable `SearchView` existe dans
+  appcompat ET material avec des attrs `android:` différents, reproductible en
+  liant les deux AAR en positionnels). Désormais les archives des AAR passent en
+  SURCOUCHES `-R` dans l'ordre croissant de priorité (le classpath résolu,
+  inversé : les dépendances profondes d'abord, les directes en dernier — elles
+  recouvrent, la même priorité que Gradle ; les surcouches s'accumulent, la
+  dernière voit les attrs des précédentes), et les ressources du module
+  seules restent la base positionnelle (elles recouvrent tout). La fusion des
+  manifestes garde SON ordre (priorité décroissante, le premier gagne).
+  Régression couverte par `Aapt2ToolTest.surcouchesBibliothequesResolventLeConflitDeStyleable`.
 - [ ] Vérification sur appareil réel (ART) — reste : installation PackageInstaller de
   l'APK produit, validation appareil du `compileKotlin` corrigé (`kotlin-simple`,
   puis `application-kotlin`) ; procédure dans `docs/limites-et-suite.md`.
