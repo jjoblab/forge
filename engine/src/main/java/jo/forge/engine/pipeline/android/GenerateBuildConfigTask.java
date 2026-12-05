@@ -29,7 +29,7 @@ import java.util.stream.Stream;
  * propriété — un champ, une version ou un type de build modifié la
  * régénère, rien d'autre.</p>
  *
- * <p>Sortie : {@code build/<module>/generated/buildConfig} — une racine de
+ * <p>Sortie : {@code <module>/build/generated/buildConfig} — une racine de
  * sources Java qui rejoint la compilation jointe Kotlin (parsée) et ECJ
  * (compilée), comme les sources R.</p>
  */

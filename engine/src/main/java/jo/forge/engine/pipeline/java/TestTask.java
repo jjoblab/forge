@@ -73,27 +73,40 @@ public final class TestTask implements Task {
 
     @Override
     public TaskIO io() {
-        List<Path> entries = new ArrayList<>(List.of(directoryClassesTest(),
-                layout.classesDir(module.name())));
+        List<Path> entries = new ArrayList<>(directoriesClassesTest());
+        // Constat D9 : les classes MAIN des deux langages — répertoires distincts,
+        // classpath commun.
+        entries.addAll(layout.classesMainDirs(module.name()));
         List<Path> files = new ArrayList<>(List.of(classpathFileTest));
         return new TaskIO(files, entries,
                 Map.of("runner", "forge-test:" + TASK_VERSION),
-                List.of(fileResults()), TASK_VERSION);
+                List.of(layout.testResultsDir(module.name())), TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws Exception {
         context.checkCancelled();
-        Path classesTest = directoryClassesTest();
-        if (!Files.isDirectory(classesTest) || empty(classesTest)) {
+        List<Path> classesTest = directoriesClassesTest();
+        boolean aucune = true;
+        for (Path dir : classesTest) {
+            if (Files.isDirectory(dir) && !empty(dir)) {
+                aucune = false;
+                break;
+            }
+        }
+        if (aucune) {
             context.logger().info(context.texts().noTests());
             writeResults(0, 0, 0, context.texts().noTests());
             return;
         }
         List<Path> jars = jarsTest();
         List<URL> urls = new ArrayList<>();
-        urls.add(classesTest.toUri().toURL());
-        urls.add(layout.classesDir(module.name()).toUri().toURL());
+        for (Path dir : classesTest) {
+            urls.add(dir.toUri().toURL());
+        }
+        for (Path dir : layout.classesMainDirs(module.name())) {
+            urls.add(dir.toUri().toURL());
+        }
         for (Path jar : jars) {
             urls.add(jar.toUri().toURL());
         }
@@ -114,7 +127,13 @@ public final class TestTask implements Task {
                 writeResults(0, 0, 0, context.texts().noTestClass());
                 return;
             }
+            long start = System.currentTimeMillis();
             ResultTrial result = execute(candidates, loader, context);
+            long elapsed = System.currentTimeMillis() - start;
+            // Constat D8 : les résultats partent AUSSI en JUnit XML — le format
+            // que lisent l'IDE et la CI, un fichier par classe de test.
+            TestResultsXml.write(layout.testResultsDir(module.name()),
+                    result.perClass(), elapsed / 1000.0);
             writeResults(result.executed, result.failures, result.ignored,
                     result.executed + " test(s)");
             context.logger().info(context.texts().testsRun(result.executed,
@@ -143,6 +162,12 @@ public final class TestTask implements Task {
     /** Exécute les classes candidates : Jupiter d'abord, JUnit 4 ensuite. */
     private ResultTrial execute(List<String> classes, URLClassLoader loader,
                                     TaskContext context) throws Exception {
+        // Constat D8 : le décompte PAR CLASSE (méthodes découvertes, échecs
+        // attribués) nourrit les fichiers JUnit XML — la classe est chargée de
+        // toute façon pour la sonde d'annotation, ses méthodes de test sont
+        // comptées ici.
+        java.util.Map<String, List<TestResultsXml.MethodTrial>> perClass =
+                new java.util.LinkedHashMap<>();
         List<String> jupiter = new ArrayList<>();
         List<String> junit4 = new ArrayList<>();
         for (String name : classes) {
@@ -150,15 +175,22 @@ public final class TestTask implements Task {
             if (clazz == null) {
                 continue;
             }
-            if (doorAnnotation(clazz, loader, "org.junit.jupiter.api.Test")
-                    || doorAnnotation(clazz, loader,
-                    "org.junit.jupiter.params.ParameterizedTest")) {
+            List<String> methodsJupiter = methodsAnnotated(clazz, loader,
+                    "org.junit.jupiter.api.Test",
+                    "org.junit.jupiter.params.ParameterizedTest");
+            if (!methodsJupiter.isEmpty()) {
                 jupiter.add(name);
-            } else if (doorAnnotation(clazz, loader, "org.junit.Test")) {
+                perClass.put(name, trials(methodsJupiter));
+                continue;
+            }
+            List<String> methodsJunit4 = methodsAnnotated(clazz, loader,
+                    "org.junit.Test");
+            if (!methodsJunit4.isEmpty()) {
                 junit4.add(name);
+                perClass.put(name, trials(methodsJunit4));
             }
         }
-        ResultTrial total = new ResultTrial(0, 0, 0);
+        ResultTrial total = new ResultTrial(0, 0, 0, perClass);
         if (!jupiter.isEmpty()) {
             // Correctif v0.4.2 : la sonde du lanceur vérifiait
             // « org.junit.platform.launcher.LauncherFactory » — une classe qui
@@ -179,14 +211,14 @@ public final class TestTask implements Task {
                 launcherPresent = false;
             }
             if (launcherPresent) {
-                total = total.plus(jupiter(jupiter, loader, context));
+                total = total.plus(jupiter(jupiter, loader, context, perClass));
             } else {
                 context.logger().warn(context.texts()
                         .jupiterLauncherMissing(jupiter.size()));
             }
         }
         if (!junit4.isEmpty()) {
-            total = total.plus(junit4(junit4, loader, context));
+            total = total.plus(junit4(junit4, loader, context, perClass));
         }
         if (jupiter.isEmpty() && junit4.isEmpty()) {
             context.logger().warn(context.texts().noTestFramework());
@@ -194,9 +226,54 @@ public final class TestTask implements Task {
         return total;
     }
 
+    /** Les méthodes d'essai prêtes à être exécutées (aucune échouée a priori). */
+    private static List<TestResultsXml.MethodTrial> trials(List<String> methods) {
+        List<TestResultsXml.MethodTrial> trials = new ArrayList<>(methods.size());
+        for (String method : methods) {
+            trials.add(new TestResultsXml.MethodTrial(method));
+        }
+        return trials;
+    }
+
+    /**
+     * Les noms des méthodes portant l'une des annotations (propres et héritées)
+     * — vide si l'annotation est absente du classpath ou de la classe.
+     */
+    private static List<String> methodsAnnotated(Class<?> clazz, ClassLoader loader,
+                                                  String... annotations) {
+        List<Class<?>> types = new ArrayList<>();
+        for (String annotation : annotations) {
+            try {
+                types.add(Class.forName(annotation, false, loader));
+            } catch (ClassNotFoundException absent) {
+                // Le framework n'est pas sur le classpath de test.
+            }
+        }
+        List<String> names = new ArrayList<>();
+        if (types.isEmpty()) {
+            return names;
+        }
+        java.util.Set<Method> methods = new java.util.LinkedHashSet<>();
+        methods.addAll(List.of(clazz.getMethods()));
+        methods.addAll(List.of(clazz.getDeclaredMethods()));
+        for (Method method : methods) {
+            for (var annotated : method.getAnnotations()) {
+                for (Class<?> type : types) {
+                    if (type.isInstance(annotated)
+                            && !names.contains(method.getName())) {
+                        names.add(method.getName());
+                    }
+                }
+            }
+        }
+        return names;
+    }
+
     /** JUnit 5 : launcher + SummaryGeneratingListener, tout par réflexion. */
     private ResultTrial jupiter(List<String> classes, URLClassLoader loader,
-                                   TaskContext context) throws Exception {
+                                   TaskContext context,
+                                   java.util.Map<String, List<TestResultsXml.MethodTrial>> perClass)
+            throws Exception {
         // Correctif v0.4.2 : le chargeur de CONTEXTE du fil doit être le
         // chargeur de TEST pendant l'exécution — le lanceur Jupiter découvre
         // ses moteurs par ServiceLoader, SANS chargeur explicite (c'est le
@@ -210,7 +287,7 @@ public final class TestTask implements Task {
         ClassLoader loaderContextBefore = threadCurrent.getContextClassLoader();
         threadCurrent.setContextClassLoader(loader);
         try {
-            return jupiterUnderClassLoader(classes, loader, context);
+            return jupiterUnderClassLoader(classes, loader, context, perClass);
         } finally {
             threadCurrent.setContextClassLoader(loaderContextBefore);
         }
@@ -218,7 +295,9 @@ public final class TestTask implements Task {
 
     /** L'exécution Jupiter proprement dite (chargeur de contexte en place). */
     private ResultTrial jupiterUnderClassLoader(List<String> classes, URLClassLoader loader,
-                                   TaskContext context) throws Exception {
+                                   TaskContext context,
+                                   java.util.Map<String, List<TestResultsXml.MethodTrial>> perClass)
+            throws Exception {
         Class<?> selectors = loader.loadClass(
                 "org.junit.platform.engine.discovery.DiscoverySelectors");
         Class<?> typeSelector = loader.loadClass("org.junit.platform.engine.DiscoverySelector");
@@ -274,7 +353,8 @@ public final class TestTask implements Task {
                 .invoke(summary);
         long ignored = (long) typeSummary.getMethod("getTestsSkippedCount")
                 .invoke(summary);
-        // Les échecs : diagnostics structurés (l'éditeur saute au test fautif).
+        // Les échecs : diagnostics structurés (l'éditeur saute au test fautif)
+        // et attribution au décompte par classe (D8 — JUnit XML).
         @SuppressWarnings("unchecked")
         List<Object> failureList = (List<Object>) typeSummary
                 .getMethod("getFailures").invoke(summary);
@@ -288,13 +368,20 @@ public final class TestTask implements Task {
             // le doublon logger().error() est supprimé.
             context.diagnostics().report(Diagnostic.error("test",
                     header + " : " + (cause == null ? "" : cause.getMessage())));
+            TestResultsXml.attribute(perClass, header,
+                    cause == null ? "" : String.valueOf(cause.getMessage()));
         }
-        return new ResultTrial((int) (succeeded + failures), (int) failures, (int) ignored);
+        // Les réussites du résumé Jupiter EXCLUENT les échecs : le compte
+        // exécuté est la somme des deux (les ignorés restent à part).
+        return new ResultTrial((int) (succeeded + failures), (int) failures,
+                (int) ignored, perClass);
     }
 
     /** JUnit 4 : JUnitCore.run(Class…), tout par réflexion. */
     private ResultTrial junit4(List<String> classes, URLClassLoader loader,
-                                  TaskContext context) throws Exception {
+                                  TaskContext context,
+                                  java.util.Map<String, List<TestResultsXml.MethodTrial>> perClass)
+            throws Exception {
         Object kernel = loader.loadClass("org.junit.runner.JUnitCore")
                 .getConstructor().newInstance();
         Object table = Array.newInstance(Class.class, classes.size());
@@ -316,8 +403,9 @@ public final class TestTask implements Task {
                     .invoke(failure);
             context.diagnostics().report(Diagnostic.error("test",
                     header + " : " + (message == null ? "" : message)));
+            TestResultsXml.attribute(perClass, header, message);
         }
-        return new ResultTrial(executed, failures, ignored);
+        return new ResultTrial(executed, failures, ignored, perClass);
     }
 
     /** Charge une classe candidate ; un échec de chargement est signalé, jamais fatal. */
@@ -355,20 +443,30 @@ public final class TestTask implements Task {
         return false;
     }
 
-    /** Les classes candidates du répertoire de tests (chemins → noms). */
-    private static List<String> classesCandidate(Path directory, URLClassLoader loader)
+    /**
+     * Les classes candidates des répertoires de tests (chemins → noms) — les
+     * DEUX langages (D9 : java/test et kotlin/test).
+     */
+    private static List<String> classesCandidate(List<Path> directories,
+                                                  URLClassLoader loader)
             throws IOException {
         List<String> names = new ArrayList<>();
-        try (Stream<Path> walk = Files.walk(directory)) {
-            walk.filter(Files::isRegularFile)
-                    .filter(p -> p.getFileName().toString().endsWith(".class"))
-                    .filter(p -> !p.getFileName().toString().contains("$"))
-                    .forEach(p -> {
-                        String relative = directory.relativize(p).toString()
-                                .replace('\\', '/');
-                        names.add(relative.substring(0, relative.length() - ".class".length())
-                                .replace('/', '.'));
-                    });
+        for (Path directory : directories) {
+            if (!Files.isDirectory(directory)) {
+                continue;
+            }
+            try (Stream<Path> walk = Files.walk(directory)) {
+                walk.filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString().endsWith(".class"))
+                        .filter(p -> !p.getFileName().toString().contains("$"))
+                        .forEach(p -> {
+                            String relative = directory.relativize(p).toString()
+                                    .replace('\\', '/');
+                            names.add(relative.substring(0,
+                                    relative.length() - ".class".length())
+                                    .replace('/', '.'));
+                        });
+            }
         }
         names.sort(String::compareTo);
         return names;
@@ -407,20 +505,48 @@ public final class TestTask implements Task {
         Files.writeString(target, jo.forge.json.Json.write(root));
     }
 
-    private Path directoryClassesTest() {
-        return layout.buildDir(module.name()).resolve("testClasses");
+    /**
+     * Les répertoires de classes de TEST (D9 : Java et Kotlin, répertoires
+     * distincts — un seul source set pour autant).
+     */
+    private List<Path> directoriesClassesTest() {
+        List<Path> directories = new ArrayList<>(2);
+        directories.add(layout.testClassesJavaDir(module.name()));
+        directories.add(layout.testClassesKotlinDir(module.name()));
+        return directories;
     }
 
+    /**
+     * Le résumé JSON (entrée d'oracle de l'avenir) — ASCII sur disque (D7 :
+     * {@code results.json}, avant « résultats.json »), aux côtés du JUnit XML.
+     */
     private Path fileResults() {
-        return layout.buildDir(module.name()).resolve("test-results")
-                .resolve("résultats.json");
+        return layout.testResultsDir(module.name()).resolve("results.json");
     }
 
-    /** Le résultat d'un passage de tests. */
-    private record ResultTrial(int executed, int failures, int ignored) {
+    /** Le résultat d'un passage de tests (avec le décompte par classe, D8). */
+    static final class ResultTrial {
+        final int executed;
+        final int failures;
+        final int ignored;
+        final java.util.Map<String, List<TestResultsXml.MethodTrial>> perClass;
+
+        ResultTrial(int executed, int failures, int ignored,
+                    java.util.Map<String, List<TestResultsXml.MethodTrial>> perClass) {
+            this.executed = executed;
+            this.failures = failures;
+            this.ignored = ignored;
+            this.perClass = perClass;
+        }
+
+        /** Les deux décompts fusionnent — la carte PAR CLASSE est partagée. */
         ResultTrial plus(ResultTrial other) {
             return new ResultTrial(executed + other.executed,
-                    failures + other.failures, ignored + other.ignored);
+                    failures + other.failures, ignored + other.ignored, perClass);
+        }
+
+        java.util.Map<String, List<TestResultsXml.MethodTrial>> perClass() {
+            return perClass;
         }
     }
 }

@@ -89,13 +89,13 @@ class AndroidNetworkExampleTest {
                 + " journal=" + log.allLines
                 + " échec=" + result.failedTask());
         assertTrue(Files.isRegularFile(root.resolve(
-                "build/app/classes/demo/app/databinding/MainBinding.class")),
+                "app/build/classes/java/main/demo/app/databinding/MainBinding.class")),
                 "la liaison de l'exemple est générée ET compilée");
         assertTrue(Files.isRegularFile(root.resolve(
-                "build/app/classes/demo/app/BuildConfig.class")),
+                "app/build/classes/java/main/demo/app/BuildConfig.class")),
                 "le BuildConfig de l'exemple est généré ET compilé");
         assertTrue(Files.isRegularFile(root.resolve(
-                "build/app/outputs/app-debug.apk")),
+                "app/build/outputs/apk/debug/app-debug.apk")),
                 "l'APK signé de l'exemple existe — tâches : " + log.states
                         + " journal : " + log.allLines);
     }
@@ -142,10 +142,10 @@ class AndroidNetworkExampleTest {
                 + " journal=" + log.allLines
                 + " échec=" + result.failedTask());
         assertTrue(Files.isRegularFile(root.resolve(
-                        "build/app/classes/demo/app/MainActivity.class")),
+                        "app/build/classes/java/main/demo/app/MainActivity.class")),
                 "le composable de l'exemple est compilé — tâches : " + log.states);
         assertTrue(Files.isRegularFile(root.resolve(
-                "build/app/outputs/app-debug.apk")),
+                "app/build/outputs/apk/debug/app-debug.apk")),
                 "l'APK signé de l'exemple existe");
     }
 }

@@ -17,7 +17,7 @@ import java.util.stream.Stream;
 /**
  * Tâche {@code <module>:kspKotlin} : exécute les processeurs KSP du module
  * ({@code ksp 'g:a:v'} — v0.4.4) et écrit leurs sources générées sous
- * {@code build/<module>/generated/sources/ksp/{kotlin,java,resources}} — la
+ * {@code <module>/build/generated/sources/ksp/{kotlin,java,resources}} — la
  * racine que les compilations aval collectent ({@code compileKotlin} y prend
  * les {@code .kt} et les {@code .java} de la résolution jointe,
  * {@code compileJava} y prend les {@code .java}).
@@ -152,7 +152,7 @@ public final class KspTask implements Task {
      * La racine des sources générées du module — le chemin que les
      * compilations aval collectent.
      *
-     * @return {@code build/<module>/generated/sources/ksp}.
+     * @return {@code <module>/build/generated/sources/ksp}.
      */
     public Path generatedSourcesDir() {
         return layout.generatedKspSourcesDir(module.name());

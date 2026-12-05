@@ -72,7 +72,7 @@ final class LibraryDexTask {
     private static final String FORMAT_BUCKET_FINAL = "final-v1";
 
     /** Sentinelle de complétude d'un seau (présente = seau utilisable tel quel). */
-    private static final String SENTINEL = ".seau-complet";
+    private static final String SENTINEL = ".bucket-complete";
 
     /**
      * Taille maximale d'un lot de fusion en fichiers {@code .dex} par classe —
@@ -600,7 +600,8 @@ final class LibraryDexTask {
 
     /** Répertoire des copies assainies, dans le cache de la tâche. */
     private static Path rootAssainis(TaskContext context) {
-        return context.projectRoot().resolve("build").resolve("assainis-dex");
+        return context.projectRoot().resolve("build").resolve("intermediates")
+                .resolve("sanitized-dex");
     }
 
     /** Supprime un répertoire entier (silencieux si absent). */

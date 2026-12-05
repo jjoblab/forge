@@ -207,11 +207,11 @@ public final class AndroidPipeline {
                         generated, jarKotlinCompiler, jarPluginComposed, rootsKsp));
                 depsJava.add(module.kotlinCompileTaskName());
                 // Le Java du module compile CONTRE les classes Kotlin fraîches
-                // (même répertoire de sortie — le jar n'y voit qu'un module).
-                // Cette entrée reste HORS classesDépendances : le dexeur embarque
-                // déjà le répertoire propre du module, la doubler ferait échouer
-                // d8 sur « defined multiple times ».
-                classpathJava.add(layout.classesDir(module.name()));
+                // (répertoires distincts depuis D9 — le jar n'y voit qu'un
+                // module). Cette entrée reste HORS classesDépendances : le
+                // dexeur embarque déjà les répertoires propres du module, les
+                // doubler ferait échouer d8 sur « defined multiple times ».
+                classpathJava.addAll(layout.classesMainDirs(module.name()));
             }
             List<Path> sourcesJava = new ArrayList<>(generated);
             sourcesJava.addAll(rootsKsp);
@@ -224,7 +224,7 @@ public final class AndroidPipeline {
             if (RewriteHiltTask.onPath(module)) {
                 tasks.add(new RewriteHiltTask(module, layout));
                 tasks.add(new JarTask(module, layout,
-                        layout.classesHiltDir(module.name()),
+                        List.of(layout.classesHiltDir(module.name())),
                         List.of(RewriteHiltTask.taskName(module.name()))));
             } else {
                 tasks.add(new JarTask(module, layout));
@@ -298,11 +298,11 @@ public final class AndroidPipeline {
                     jarPluginComposed, rootsKsp));
             depsCompilation.add(module.kotlinCompileTaskName());
             // Le Java du module compile CONTRE les classes Kotlin fraîches
-            // (même répertoire de sortie). Cette entrée reste HORS
-            // classesDépendances : le dexeur embarque déjà le répertoire propre
-            // du module, la doubler ferait échouer d8 sur « defined multiple
-            // times ».
-            classpathJava.add(layout.classesDir(module.name()));
+            // (répertoires distincts depuis D9). Cette entrée reste HORS
+            // classesDépendances : le dexeur embarque déjà les répertoires
+            // propres du module, les doubler ferait échouer d8 sur « defined
+            // multiple times ».
+            classpathJava.addAll(layout.classesMainDirs(module.name()));
         }
         List<Path> sourcesCompiled = new ArrayList<>(sourcesGenerated);
         sourcesCompiled.addAll(rootsKsp);

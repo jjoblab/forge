@@ -27,7 +27,7 @@ import java.util.stream.Stream;
  * processeurs {@code javax.annotation.processing} tournent, sur la JVM de
  * développement comme sur l'appareil (voir {@link AnnotationProcessing}).
  * Les sources générées restent consultables sous
- * {@code build/<module>/generated/sources/annotations}.</p>
+ * {@code <module>/build/generated/sources/annotations}.</p>
  *
  * <p>Entrées de l'oracle d'up-to-date : répertoires sources du module (contenu haché
  * récursivement), répertoires de classes des dépendances (le changement d'une classe
@@ -92,7 +92,7 @@ public final class CompileJavaTask implements Task {
      * @param plateforme        bibliothèque de plate-forme de la compilation.
      * @param classpathFile     fichier de classpath Maven résolu.
      * @param processorFile     fichier du chemin de processeurs d'annotations
-     *                          ({@code build/<module>/resolved/classpath-processors.json}).
+     *                          ({@code <module>/build/intermediates/resolved/classpath-processors.json}).
      */
     public CompileJavaTask(ForgeModule module, ProjectLayout layout,
                            List<String> compileDependencies, List<Path> classpathDirs,
@@ -148,7 +148,7 @@ public final class CompileJavaTask implements Task {
                     module.annotationProcessors()));
         }
         List<Path> outputs = new ArrayList<>(List.of(
-                layout.classesDir(module.name())));
+                layout.classesJavaDir(module.name())));
         if (!module.annotationProcessors().isEmpty()) {
             outputs.add(layout.generatedAnnotationsDir(module.name()));
         }
@@ -173,13 +173,22 @@ public final class CompileJavaTask implements Task {
                 sources.sort(Path::compareTo);
             }
         }
-        Path exited = layout.classesDir(module.name());
+        Path exited = layout.classesJavaDir(module.name());
         if (sources.isEmpty()) {
             Files.createDirectories(exited);
             context.logger().info(context.texts().noJavaSources());
             return;
         }
-        List<Path> classpath = new ArrayList<>(classpathDirs);
+        List<Path> classpath = new ArrayList<>();
+        // Constat D9 : les répertoires de classes inexistants quittent le
+        // classpath À L'EXÉCUTION (le module Kotlin du frère n'a créé son
+        // répertoire que s'il a des classes — ECJ dit « incorrect classpath »
+        // pour une entrée absente, même s'il compile malgré tout).
+        for (Path dir : classpathDirs) {
+            if (Files.isDirectory(dir)) {
+                classpath.add(dir);
+            }
+        }
         if (Files.isRegularFile(classpathFile)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFile));
         }

@@ -42,11 +42,12 @@ class SignApkTaskTest {
         SignApkTask task = new SignApkTask(application("feature:login"), layout, null);
 
         assertEquals(
-                temporary.resolve("build").resolve("feature").resolve("login")
-                        .resolve("outputs").resolve("feature-login-debug.apk"),
+                temporary.resolve("feature").resolve("login").resolve("build")
+                        .resolve("outputs").resolve("apk").resolve("debug")
+                        .resolve("feature-login-debug.apk"),
                 task.apkSigned(),
-                "l'APK porte le nom aplati du module — feature-login-debug.apk, "
-                        + "pas feature:login-debug.apk");
+                "l'APK porte le nom aplati du module sous outputs/apk/debug — "
+                        + "feature-login-debug.apk, pas feature:login-debug.apk");
     }
 
     /** Un module simple garde son nom : app-debug.apk. */
@@ -56,8 +57,8 @@ class SignApkTaskTest {
         SignApkTask task = new SignApkTask(application("app"), layout, null);
 
         assertEquals(
-                temporary.resolve("build").resolve("app").resolve("outputs")
-                        .resolve("app-debug.apk"),
+                temporary.resolve("app").resolve("build").resolve("outputs")
+                        .resolve("apk").resolve("debug").resolve("app-debug.apk"),
                 task.apkSigned());
     }
 }

@@ -42,10 +42,13 @@ public final class JarTask implements Task {
 
     private final ForgeModule module;
     private final ProjectLayout layout;
-    /** Le répertoire de classes du module : la COPIE réécrite par Hilt quand
-     * la transformation est active (v0.4.5, D-29), la sortie de compilation
-     * sinon — null : comportement historique. */
-    private final Path classesModule;
+    /**
+     * Les répertoires de classes du module : la COPIE réécrite par Hilt quand
+     * la transformation est active (v0.4.5, D-29), les sorties de compilation
+     * SINON — Java et Kotlin, répertoires distincts (D9). Null : comportement
+     * historique (les sorties de compilation du module).
+     */
+    private final List<Path> classesModule;
     /** Les dépendances dures additionnelles (rewriteHilt quand Hilt est actif). */
     private final List<String> dependenciesAdditional;
 
@@ -60,17 +63,17 @@ public final class JarTask implements Task {
     }
 
     /**
-     * Crée la tâche avec répertoire de classes et dépendances paramétrables —
+     * Crée la tâche avec répertoires de classes et dépendances paramétrables —
      * la transformation Hilt active y passe la COPIE réécrite et sa tâche
      * (v0.4.5, D-29) : le jar porte les classes PERMUTÉES, les bases Hilt_
      * comprises.
      *
      * @param module module à empaqueter.
      * @param layout disposition du projet.
-     * @param classesModule répertoire de classes (null : sortie de compilation).
+     * @param classesModule répertoires de classes (null : sorties de compilation).
      * @param dependenciesAdditional dépendances dures additionnelles.
      */
-    public JarTask(ForgeModule module, ProjectLayout layout, Path classesModule,
+    public JarTask(ForgeModule module, ProjectLayout layout, List<Path> classesModule,
                    List<String> dependenciesAdditional) {
         this.module = module;
         this.layout = layout;
@@ -94,7 +97,7 @@ public final class JarTask implements Task {
     @Override
     public TaskIO io() {
         List<Path> entries = new ArrayList<>();
-        entries.add(classesDir());
+        entries.addAll(classesDirs());
         entries.addAll(layout.existingResourceDirs(module));
         return new TaskIO(List.of(), entries,
                 Map.of("module", module.name()),
@@ -151,9 +154,10 @@ public final class JarTask implements Task {
      */
     private List<Contenu> collectionContenu(TaskContext context) throws IOException {
         List<Contenu> contenu = new ArrayList<>();
-        Path classes = classesDir();
-        if (Files.isDirectory(classes)) {
-            addTree(classes, classes, contenu);
+        for (Path classes : classesDirs()) {
+            if (Files.isDirectory(classes)) {
+                addTree(classes, classes, contenu);
+            }
         }
         for (Path resources : layout.existingResourceDirs(module)) {
             addTree(resources, resources, contenu);
@@ -168,10 +172,13 @@ public final class JarTask implements Task {
         return contenu;
     }
 
-    /** Le répertoire de classes du module (effectif quand Hilt est actif). */
-    private Path classesDir() {
+    /**
+     * Les répertoires de classes du module (effectifs quand Hilt est actif) :
+     * la COPIE réécrite seule, sinon les DEUX langages (D9).
+     */
+    private List<Path> classesDirs() {
         return classesModule != null
-                ? classesModule : layout.classesDir(module.name());
+                ? classesModule : layout.classesMainDirs(module.name());
     }
 
     /**

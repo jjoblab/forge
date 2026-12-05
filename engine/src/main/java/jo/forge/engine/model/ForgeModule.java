@@ -43,7 +43,7 @@ import java.util.Optional;
  *                    ({@code annotationProcessor 'g:a:v'} — v0.4.3 : ils s'exécutent
  *                    à la compilation Java du module, ECJ exécutant en processus
  *                    les processeurs {@code javax.annotation.processing} ; sources
- *                    générées sous {@code build/<module>/generated/sources/annotations}).
+ *                    générées sous {@code <module>/build/generated/sources/annotations}).
  * @param kaptProcessors coordonnées des processeurs KAPT ({@code kapt 'g:a:v'}) — LUS
  *                    mais JAMAIS EXÉCUTÉS (limite documentée : kapt exige le
  *                    frontal javac et sa génération de stubs, non livrable sous
@@ -58,7 +58,7 @@ import java.util.Optional;
  *                    ils S'EXÉCUTENT à la tâche {@code <module>:kspKotlin},
  *                    AVANT les compilations, par le frontal autonome KSP2 chargé
  *                    par réflexion ; les sources générées vivent sous
- *                    {@code build/<module>/generated/sources/ksp} et rejoignent
+ *                    {@code <module>/build/generated/sources/ksp} et rejoignent
  *                    la compilation jointe Kotlin comme Java — voir
  *                    {@link jo.forge.engine.pipeline.java.KspTask}).
  */

@@ -69,10 +69,10 @@ class ResolveDependenciesTaskTest {
                     "le build doit réussir contre la dépendance téléchargée : "
                             + events.logError);
             assertTrue(Files.isRegularFile(temporary.resolve(
-                            "build/app/classes/demo/app/Calcul.class")),
+                            "app/build/classes/java/main/demo/app/Calcul.class")),
                     "la classe utilisant la dépendance doit être compilée");
             assertTrue(Files.isRegularFile(temporary.resolve(
-                    "build/app/resolved/classpath.json")));
+                    "app/build/intermediates/resolved/classpath.json")));
 
             // Second build : tout à jour (le classpath résolu n'a pas changé).
             Recorder secondPassage = new Recorder();
@@ -201,7 +201,7 @@ class ResolveDependenciesTaskTest {
                             .contains("app:resolveDependencies"),
                     "la résolution du second projet doit être relue du cache partagé");
             assertTrue(Files.isRegularFile(temporary.resolve(
-                            "projet2/build/app/classes/demo/app/Deux.class")),
+                            "projet2/app/build/classes/java/main/demo/app/Deux.class")),
                     "la compilation du second projet utilise la réplique partagée");
         } finally {
             repository.close();

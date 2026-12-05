@@ -132,9 +132,9 @@ class SimulationArtTest {
                     + "sur (simulé) ART — journal : " + events.logError
                     + " diagnostics : " + events.diagnostics
                     + " états : " + events.states);
-            assertTrue(Files.isRegularFile(temporary.resolve("build/core/libs/core.jar")),
+            assertTrue(Files.isRegularFile(temporary.resolve("core/build/libs/core.jar")),
                     "le jar de core doit exister — arbre : " + tree(temporary));
-            assertTrue(Files.isRegularFile(temporary.resolve("build/app/libs/app.jar")),
+            assertTrue(Files.isRegularFile(temporary.resolve("app/build/libs/app.jar")),
                     "le jar de app doit exister — arbre : " + tree(temporary)
                             + " états : " + events.states);
         } finally {
@@ -228,12 +228,12 @@ class SimulationArtTest {
                     + " diagnostics : " + events.diagnostics
                     + " états : " + events.states);
             assertTrue(Files.isRegularFile(temporary.resolve(
-                            "build/kalc/classes/demo/Calculs.class")),
+                            "kalc/build/classes/java/main/demo/Calculs.class")),
                     "la classe Kotlin est émise");
             assertTrue(Files.isRegularFile(temporary.resolve(
-                            "build/kalc/classes/demo/Principal.class")),
+                            "kalc/build/classes/java/main/demo/Principal.class")),
                     "la classe Java suit (ECJ contre les classes Kotlin)");
-            assertTrue(Files.isRegularFile(temporary.resolve("build/kalc/libs/kalc.jar")),
+            assertTrue(Files.isRegularFile(temporary.resolve("kalc/build/libs/kalc.jar")),
                     "le jar sort — arbre : " + tree(temporary));
         } finally {
             if (oldName != null) {

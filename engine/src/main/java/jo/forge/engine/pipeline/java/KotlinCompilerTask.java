@@ -170,7 +170,7 @@ public final class KotlinCompilerTask implements Task {
             properties.put("compose", "illisible");
         }
         return new TaskIO(files, entries, properties,
-                List.of(layout.classesDir(module.name())), TASK_VERSION);
+                List.of(layout.classesKotlinDir(module.name())), TASK_VERSION);
     }
 
     /**
@@ -212,7 +212,7 @@ public final class KotlinCompilerTask implements Task {
         AnnotationProcessing.checkKaptWall(module, context);
         List<Path> sources = collectionSources();
         if (sources.isEmpty()) {
-            Files.createDirectories(layout.classesDir(module.name()));
+            Files.createDirectories(layout.classesKotlinDir(module.name()));
             context.logger().info(context.texts().noKotlinSources());
             return;
         }
@@ -247,7 +247,7 @@ public final class KotlinCompilerTask implements Task {
         }
         KotlinCompiler.CompileResult result = KotlinCompiler.compiler(sources,
                 sourcesJava, classpath, platform, jarCompiler, plugins,
-                layout.classesDir(module.name()),
+                layout.classesKotlinDir(module.name()),
                 module.javaRelease(), context.diagnostics(), context.texts());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);

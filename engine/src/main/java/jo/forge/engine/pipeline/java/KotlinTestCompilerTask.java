@@ -31,7 +31,7 @@ import java.util.stream.Stream;
  * {@code kotlin-dsl} : un test Jupiter écrit en Kotlin) a exposé l'écart.</p>
  *
  * <p>La sortie rejoint le MÊME répertoire que {@code compileTestJava}
- * ({@code build/<module>/testClasses}) : les deux tâches écrivent des fichiers
+ * ({@code <module>/build/classes/kotlin/test}) : les deux tâches écrivent des fichiers
  * disjoints, comme {@code compileKotlin}/{@code compileJava} du principal —
  * la tâche {@code <module>:test} n'y voit qu'un source set.</p>
  *
@@ -187,9 +187,9 @@ public final class KotlinTestCompilerTask implements Task {
         return directories;
     }
 
-    /** Répertoire de sortie : {@code build/<module>/testClasses}. */
+    /** Répertoire de sortie : {@code <module>/build/classes/kotlin/test}. */
     private Path directoryExited() {
-        return layout.buildDir(module.name()).resolve("testClasses");
+        return layout.testClassesKotlinDir(module.name());
     }
 
     /** Collecte triée et déterministe des fichiers d'un filtre sur les tests. */

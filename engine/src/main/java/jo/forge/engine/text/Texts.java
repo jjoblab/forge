@@ -1329,9 +1329,10 @@ public enum Texts {
     /** La description de l'agrégat {@code clean} global. */
     public String cleanDescription() {
         return this == FRENCH
-                ? "Supprime le répertoire build/ du projet (les sorties, jamais"
-                        + " les sources)"
-                : "Deletes the project's build/ directory (outputs, never sources)";
+                ? "Supprime les répertoires build/ du projet et de chaque module"
+                        + " (les sorties, jamais les sources)"
+                : "Deletes the build/ directories of the project and every module"
+                        + " (outputs, never sources)";
     }
 
     /** La description de l'agrégat {@code module:assemble}. */
@@ -1346,9 +1347,9 @@ public enum Texts {
     /** La description de l'agrégat {@code module:clean}. */
     public String moduleCleanDescription(String module) {
         return this == FRENCH
-                ? "Supprime build/" + module + "/ (les sorties du module, jamais"
+                ? "Supprime " + module + "/build/ (les sorties du module, jamais"
                         + " les sources)"
-                : "Deletes build/" + module + "/ (the module's outputs, never"
+                : "Deletes " + module + "/build/ (the module's outputs, never"
                         + " sources)";
     }
 

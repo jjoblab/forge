@@ -64,7 +64,8 @@ public final class SignApkTask implements Task {
         return new TaskIO(List.of(packaging.apkNoSigned()), List.of(),
                 Map.of("schémas", "v1+v2", "minSdk",
                         Integer.toString(module.android().orElseThrow().minSdk())),
-                List.of(apkSigned()), TASK_VERSION);
+                List.of(apkSigned(), apkSigned().resolveSibling(
+                        "output-metadata.json")), TASK_VERSION);
     }
 
     @Override
@@ -107,11 +108,43 @@ public final class SignApkTask implements Task {
         // ne pouvait RIEN dire à LIFECYCLE, même pas où trouver l'APK signé.
         context.logger().lifecycle(context.texts().apkSigned(
                 signed.getFileName().toString()));
+        // Constat D10 : les MÉTADONNÉES du livrable — applicationId, version,
+        // chemin, taille — comme AGP écrit output-metadata.json à côté de l'APK :
+        // la coquille (et tout outil) lit l'identité du paquet SANS deviner le
+        // nom du fichier ni ré-ouvrir l'archive.
+        writeMetadata(signed);
     }
 
-    /** APK final signé. */
+    /** APK final signé (constats D5/D6 : livrable sous outputs/apk/debug/). */
     Path apkSigned() {
-        return layout.buildDir(module.name()).resolve("outputs")
+        return layout.outputsDir(module.name()).resolve("apk")
+                .resolve(ProjectLayout.VARIANT_DEBUG)
                 .resolve(ProjectLayout.flatModuleName(module.name()) + "-debug.apk");
+    }
+
+    /**
+     * Écrit {@code output-metadata.json} à côté de l'APK (constat D10) :
+     * applicationId, versionCode, versionName, variante, chemin et taille —
+     * les champs qu'AGP publie, sans le deviner depuis le nom.
+     */
+    private void writeMetadata(Path signed) throws IOException {
+        jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
+        java.util.Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("variant", ProjectLayout.VARIANT_DEBUG);
+        metadata.put("applicationId", facet.applicationIdEffective());
+        metadata.put("versionCode", facet.versionCode());
+        metadata.put("versionName", facet.versionName());
+        metadata.put("moduleName", module.name());
+        metadata.put("apk", signed.getFileName().toString());
+        metadata.put("sizeBytes", Files.size(signed));
+        Path target = signed.resolveSibling("output-metadata.json");
+        Path temporary = signed.resolveSibling("output-metadata.json.part");
+        Files.writeString(temporary, jo.forge.json.Json.write(metadata));
+        try {
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException stepAtomic) {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 }

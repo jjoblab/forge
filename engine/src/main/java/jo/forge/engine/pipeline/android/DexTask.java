@@ -50,9 +50,13 @@ public final class DexTask implements Task {
     private final Path classpathFile;
     private final Path androidJar;
     private final Path cacheShared;
-    /** Le répertoire de classes du module : la COPIE réécrite par Hilt quand
-     * la transformation est active (D-29), la sortie de compilation sinon. */
-    private final Path classesModule;
+    /**
+     * Le répertoire de classes du module : la COPIE réécrite par Hilt quand la
+     * transformation est active, les sorties de compilation SINON — Java et
+     * Kotlin, répertoires distincts (D9), un seul dex. Null : sorties de
+     * compilation (comportement historique).
+     */
+    private final List<Path> classesModule;
     /** Les dépendances dures de la tâche (compileJava, et rewriteHilt quand
      * la transformation Hilt est active pour le module). */
     private final List<String> dependenciesModule;
@@ -109,7 +113,7 @@ public final class DexTask implements Task {
      */
     public DexTask(ForgeModule module, ProjectLayout layout,
                    List<Path> programsAdditional, Path classpathFile,
-                   Path androidJar, Path cacheShared, Path classesModule,
+                   Path androidJar, Path cacheShared, List<Path> classesModule,
                    List<String> dependenciesModule) {
         this.module = module;
         this.layout = layout;
@@ -118,7 +122,7 @@ public final class DexTask implements Task {
         this.androidJar = androidJar;
         this.cacheShared = cacheShared;
         this.classesModule = classesModule != null
-                ? classesModule : layout.classesDir(module.name());
+                ? List.copyOf(classesModule) : layout.classesMainDirs(module.name());
         this.dependenciesModule = dependenciesModule == null
                 ? List.of(module.name() + ":compileJava")
                 : List.copyOf(dependenciesModule);
@@ -148,7 +152,7 @@ public final class DexTask implements Task {
     @Override
     public TaskIO io() {
         List<Path> entries = new ArrayList<>(programsAdditional);
-        entries.add(classesModule);
+        entries.addAll(classesModule);
         int minSdk = module.android().orElseThrow().minSdk();
         return new TaskIO(List.of(classpathFile), entries,
                 Map.of("minApi", Integer.toString(minSdk),
@@ -169,12 +173,13 @@ public final class DexTask implements Task {
         List<Path> programsDeps = new ArrayList<>();
         for (Path source : programsAdditional) {
             if (Files.isDirectory(source)) {
-                programsDeps.add(inJar(source, context));
+                programsDeps.add(inJarOne(source, context));
             } else {
                 programsDeps.add(source);
             }
         }
-        Path jarModule = inJar(classesModule, context);
+        Path jarModule = inJar(classesModule,
+                ProjectLayout.flatModuleName(module.name()) + "-classes", context);
         List<Path> jarsMaven = Files.isRegularFile(classpathFile)
                 ? ClasspathFile.readJarsExecution(classpathFile) : List.of();
 
@@ -219,30 +224,54 @@ public final class DexTask implements Task {
     }
 
     /**
-     * Emballe un répertoire de classes en jar déterministe (d8 n'accepte que des
-     * fichiers) : entrées triées, horodatage fixe, écriture atomique.
+     * Emballe UN répertoire de classes en jar déterministe (les dépendances de
+     * projet, une par une — d8 n'accepte que des fichiers) : le nom dérive du
+     * répertoire (l'ancienne règle, unique par frère).
      */
-    private Path inJar(Path directory, TaskContext context) throws IOException {
+    private Path inJarOne(Path directory, TaskContext context) throws IOException {
         String name = directory.getParent() == null
                 ? directory.getFileName().toString()
                 : directory.getParent().getFileName() + "-"
                         + directory.getFileName();
-        Path jar = layout.buildDir(module.name()).resolve("dex-input")
+        return inJar(List.of(directory), name, context);
+    }
+
+    /**
+     * Emballe les répertoires de classes en UN jar déterministe (d8 n'accepte
+     * que des fichiers) : les DEUX langages du module fusionnent (D9) —
+     * entrées triées, horodatage fixe, écriture atomique.
+     */
+    private Path inJar(List<Path> directories, String name, TaskContext context)
+            throws IOException {
+        Path jar = layout.intermediatesDir(module.name())
+                .resolve("dex-input").resolve(ProjectLayout.VARIANT_DEBUG)
                 .resolve(name + ".jar");
         Files.createDirectories(jar.getParent());
         Path temporary = jar.resolveSibling(jar.getFileName() + ".part");
         try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
                 Files.newOutputStream(temporary))) {
             List<Path> files = new ArrayList<>();
-            if (Files.isDirectory(directory)) {
-                try (var walk = Files.walk(directory)) {
-                    walk.filter(Files::isRegularFile).forEach(files::add);
+            for (Path directory : directories) {
+                if (Files.isDirectory(directory)) {
+                    try (var walk = Files.walk(directory)) {
+                        walk.filter(Files::isRegularFile).forEach(files::add);
+                    }
                 }
             }
             files.sort(Path::compareTo);
             for (Path file : files) {
+                // Le nom d'entrée est relatif au répertoire PORTEUR de la classe
+                // (les deux langages partagent la racine de paquets).
+                String relative = null;
+                for (Path directory : directories) {
+                    if (file.startsWith(directory)) {
+                        relative = directory.relativize(file).toString()
+                                .replace('\\', '/');
+                        break;
+                    }
+                }
                 java.util.zip.ZipEntry entered = new java.util.zip.ZipEntry(
-                        directory.relativize(file).toString().replace('\\', '/'));
+                        relative == null ? file.getFileName().toString() : relative);
                 entered.setTime(315532800000L);
                 zip.putNextEntry(entered);
                 Files.copy(file, zip);
@@ -262,7 +291,8 @@ public final class DexTask implements Task {
 
     /** Répertoire de sortie du dex. */
     Path directoryDex() {
-        return layout.buildDir(module.name()).resolve("dex");
+        return layout.intermediatesDir(module.name()).resolve("dex")
+                .resolve(ProjectLayout.VARIANT_DEBUG);
     }
 
     /**
@@ -279,8 +309,11 @@ public final class DexTask implements Task {
             return;
         }
         int entries = 0;
-        if (Files.isDirectory(classesModule)) {
-            try (var walk = Files.walk(classesModule)) {
+        for (Path directory : classesModule) {
+            if (!Files.isDirectory(directory)) {
+                continue;
+            }
+            try (var walk = Files.walk(directory)) {
                 for (Path file : walk.filter(Files::isRegularFile)
                         .filter(f -> f.toString().endsWith(".class"))
                         .toList()) {

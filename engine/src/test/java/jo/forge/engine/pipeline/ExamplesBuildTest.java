@@ -92,10 +92,10 @@ class ExamplesBuildTest {
         assertTrue(result.success(), "l'exemple multi-modules-java construit : "
                 + result.failedTask());
         assertTrue(Files.isRegularFile(root("multi-modules-java")
-                        .resolve("build/core/libs/core.jar")),
+                        .resolve("core/build/libs/core.jar")),
                 "le jar du module core existe");
         assertTrue(Files.isRegularFile(root("multi-modules-java")
-                        .resolve("build/app/classes/demo/app/App.class")),
+                        .resolve("app/build/classes/java/main/demo/app/App.class")),
                 "les classes de l'exemple sont compilées");
     }
 
@@ -110,11 +110,16 @@ class ExamplesBuildTest {
 
         assertTrue(result.success(), "l'exemple kotlin-simple construit : "
                 + result.failedTask());
-        Path classes = root("kotlin-simple").resolve("build/kalc/classes");
-        assertTrue(Files.isRegularFile(classes.resolve("demo/Computations.class")),
-                "l'objet Kotlin est compilé : " + classes);
-        assertTrue(Files.isRegularFile(classes.resolve("demo/Main.class")),
-                "le Java du module compile contre les classes Kotlin");
+        // D9 : les classes des deux langages vivent dans des répertoires distincts.
+        Path classesKotlin = root("kotlin-simple")
+                .resolve("kalc/build/classes/kotlin/main");
+        Path classesJava = root("kotlin-simple")
+                .resolve("kalc/build/classes/java/main");
+        assertTrue(Files.isRegularFile(classesKotlin.resolve("demo/Computations.class")),
+                "l'objet Kotlin est compilé : " + classesKotlin);
+        assertTrue(Files.isRegularFile(classesJava.resolve("demo/Main.class")),
+                "le Java du module compile contre les classes Kotlin : "
+                        + classesJava);
     }
 
     /**
@@ -155,14 +160,14 @@ class ExamplesBuildTest {
 
         assertTrue(result.success(), "l'exemple application-android construit "
                 + "jusqu'à l'APK : " + result.failedTask());
-        Path classes = root("application-android").resolve("build/app/classes");
+        Path classes = root("application-android").resolve("app/build/classes/java/main");
         assertTrue(Files.isRegularFile(classes.resolve(
                         "demo/app/databinding/MainBinding.class")),
                 "la liaison de l'exemple est générée ET compilée");
         assertTrue(Files.isRegularFile(classes.resolve("demo/app/BuildConfig.class")),
                 "le BuildConfig de l'exemple est généré ET compilé");
         assertTrue(Files.isRegularFile(root("application-android")
-                        .resolve("build/app/outputs/app-debug.apk")),
+                        .resolve("app/build/outputs/apk/debug/app-debug.apk")),
                 "l'APK signé de l'exemple existe");
     }
 
@@ -181,13 +186,17 @@ class ExamplesBuildTest {
         assertTrue(result.success(), "l'exemple application-kotlin construit "
                 + "jusqu'à l'APK (le scénario du rapport d'appareil) : "
                 + result.failedTask());
-        Path classes = root("application-kotlin").resolve("build/app/classes");
-        assertTrue(Files.isRegularFile(classes.resolve("demo/app/MainActivity.class")),
-                "l'activité Kotlin est compilée (compilation jointe)");
-        assertTrue(Files.isRegularFile(classes.resolve("demo/app/Verifier.class")),
-                "le Java du module Kotlin est compilé");
+        Path classesKotlin = root("application-kotlin")
+                .resolve("app/build/classes/kotlin/main");
+        Path classesJava = root("application-kotlin")
+                .resolve("app/build/classes/java/main");
+        assertTrue(Files.isRegularFile(classesKotlin.resolve("demo/app/MainActivity.class")),
+                "l'activité Kotlin est compilée (compilation jointe) : "
+                        + classesKotlin);
+        assertTrue(Files.isRegularFile(classesJava.resolve("demo/app/Verifier.class")),
+                "le Java du module Kotlin est compilé : " + classesJava);
         assertTrue(Files.isRegularFile(root("application-kotlin")
-                        .resolve("build/app/outputs/app-debug.apk")),
+                        .resolve("app/build/outputs/apk/debug/app-debug.apk")),
                 "l'APK signé de l'exemple existe");
     }
 
@@ -210,14 +219,14 @@ class ExamplesBuildTest {
                 + "construit : " + result.failedTask() + " journal=" + events.allLines
                 + " pile=" + events.stacks);
         Path classesUi = root("application-bibliotheque")
-                .resolve("build/ui/classes");
+                .resolve("ui/build/classes/java/main");
         assertTrue(Files.isRegularFile(classesUi.resolve("demo/ui/UiTools.class")),
                 "l'objet Kotlin de la bibliothèque est compilé");
         assertTrue(Files.isRegularFile(classesUi.resolve("demo/ui/BuildConfig.class")),
                 "le BuildConfig de la bibliothèque (LIBRARY_PACKAGE_NAME + champ"
                         + " personnalisé) est généré ET compilé");
         Path apk = root("application-bibliotheque")
-                .resolve("build/app/outputs/app-debug.apk");
+                .resolve("app/build/outputs/apk/debug/app-debug.apk");
         assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
         assertTrue(dexContains(apk, "kotlin/jvm/internal/Intrinsics"),
                 "la fermeture RUNTIME des frères rejoint le DEX : la stdlib "
@@ -246,21 +255,21 @@ class ExamplesBuildTest {
                 + " journal=" + events.allLines + " PILE=" + events.stacks);
         // Room : la génération de code a eu lieu dans le module data.
         Path generatedData = root("application-moderne")
-                .resolve("build/data/generated/sources/annotations/demo/data");
+                .resolve("data/build/generated/sources/annotations/demo/data");
         assertTrue(Files.isRegularFile(generatedData.resolve(
                         "AppDatabase_Impl.java")),
                 "le processeur Room a généré AppDatabase_Impl : " + generatedData);
         assertTrue(Files.isRegularFile(generatedData.resolve("UserDao_Impl.java")),
                 "le processeur Room a généré UserDao_Impl");
         assertTrue(Files.isRegularFile(root("application-moderne")
-                        .resolve("build/data/classes/demo/data/AppDatabase_Impl.class")),
+                        .resolve("data/build/classes/java/main/demo/data/AppDatabase_Impl.class")),
                 "le code généré de Room est compilé dans les classes de data");
         // Dagger : le composant généré rejoint les classes de di.
         assertTrue(Files.isRegularFile(root("application-moderne")
-                        .resolve("build/di/classes/demo/di/DaggerAppComponent.class")),
+                        .resolve("di/build/classes/java/main/demo/di/DaggerAppComponent.class")),
                 "le processeur Dagger a généré DaggerAppComponent, compilé dans di");
         Path generatedDi = root("application-moderne")
-                .resolve("build/di/generated/sources/annotations/demo/di");
+                .resolve("di/build/generated/sources/annotations/demo/di");
         assertTrue(Files.isRegularFile(generatedDi.resolve(
                         "DaggerAppComponent.java")),
                 "la source générée de Dagger reste consultable : " + generatedDi);
@@ -275,7 +284,7 @@ class ExamplesBuildTest {
                         + events.allLines);
         // L'APK signé existe.
         Path apk = root("application-moderne")
-                .resolve("build/app/outputs/app-debug.apk");
+                .resolve("app/build/outputs/apk/debug/app-debug.apk");
         assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
         assertTrue(dexContains(apk, "demo/data/AppDatabase_Impl"),
                 "le code Room généré rejoint le DEX de l'application");
@@ -313,20 +322,20 @@ class ExamplesBuildTest {
                         + events.allLines);
         // Les sources générées vivent sous la racine KSP.
         Path generated = root("kotlin-ksp")
-                .resolve("build/db/generated/sources/ksp/kotlin/demo/db");
+                .resolve("db/build/generated/sources/ksp/kotlin/demo/db");
         assertTrue(Files.isRegularFile(generated.resolve("AppDatabase_Impl.kt")),
                 "Room a généré AppDatabase_Impl.kt (KSP) : " + generated);
         assertTrue(Files.isRegularFile(generated.resolve("UserDao_Impl.kt")),
                 "Room a généré UserDao_Impl.kt (KSP)");
         // Le généré est compilé comme une source du module.
         assertTrue(Files.isRegularFile(root("kotlin-ksp")
-                        .resolve("build/db/classes/demo/db/AppDatabase_Impl.class")),
+                        .resolve("db/build/classes/kotlin/main/demo/db/AppDatabase_Impl.class")),
                 "le code généré par KSP est compilé dans les classes de db");
         // L'application consomme la base, l'APK embarque le généré.
         assertTrue(Files.isRegularFile(root("kotlin-ksp")
-                        .resolve("build/app/classes/demo/app/MainActivity.class")),
+                        .resolve("app/build/classes/kotlin/main/demo/app/MainActivity.class")),
                 "l'application Kotlin de l'exemple est compilée");
-        Path apk = root("kotlin-ksp").resolve("build/app/outputs/app-debug.apk");
+        Path apk = root("kotlin-ksp").resolve("app/build/outputs/apk/debug/app-debug.apk");
         assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
         assertTrue(dexContains(apk, "demo/db/AppDatabase_Impl"),
                 "le code généré par KSP rejoint le DEX de l'application");
@@ -368,7 +377,7 @@ class ExamplesBuildTest {
         // Les bases Hilt_ sont GÉNÉRÉES par le processeur, en source JAVA
         // (hilt code en javapoet même pour un module Kotlin — mesuré).
         Path generated = root("kotlin-hilt")
-                .resolve("build/app/generated/sources/ksp/java/demo/app");
+                .resolve("app/build/generated/sources/ksp/java/demo/app");
         assertTrue(Files.isRegularFile(generated.resolve("Hilt_App.java")),
                 "hilt-compiler a généré Hilt_App.java (KSP) : " + generated);
         assertTrue(Files.isRegularFile(generated.resolve("Hilt_MainActivity.java")),
@@ -376,9 +385,9 @@ class ExamplesBuildTest {
         // LA PREUVE de la réécriture : la copie porte la superclasse
         // permutée, l'original porte la sienne INTACTE (jamais en place).
         Path copie = root("kotlin-hilt")
-                .resolve("build/app/classes-hilt/demo/app/App.class");
+                .resolve("app/build/intermediates/hilt/classes/demo/app/App.class");
         Path original = root("kotlin-hilt")
-                .resolve("build/app/classes/demo/app/App.class");
+                .resolve("app/build/classes/kotlin/main/demo/app/App.class");
         assertTrue(Files.isRegularFile(copie), "la copie réécrite existe : "
                 + copie);
         assertTrue(Files.isRegularFile(original), "l'original existe : "
@@ -392,7 +401,7 @@ class ExamplesBuildTest {
                                 .read(original).superclass()),
                 "l'original garde sa superclasse — jamais réécrit en place");
         // La bibliothèque aussi, jusqu'au DEX de l'application.
-        Path apk = root("kotlin-hilt").resolve("build/app/outputs/app-debug.apk");
+        Path apk = root("kotlin-hilt").resolve("app/build/outputs/apk/debug/app-debug.apk");
         assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
         assertTrue(dexContains(apk, "demo/app/Hilt_App"),
                 "la base Hilt_App générée rejoint le DEX de l'application");

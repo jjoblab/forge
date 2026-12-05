@@ -180,8 +180,8 @@ public final class PackageApkTask implements Task {
 
     /** APK non signé. */
     Path apkNoSigned() {
-        return layout.buildDir(module.name()).resolve("packaged")
-                .resolve("unsigned.apk");
+        return layout.intermediatesDir(module.name()).resolve("apk")
+                .resolve(ProjectLayout.VARIANT_DEBUG).resolve("unsigned.apk");
     }
 
     /**
