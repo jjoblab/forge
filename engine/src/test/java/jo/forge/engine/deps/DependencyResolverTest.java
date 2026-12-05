@@ -371,13 +371,13 @@ class DependencyResolverTest {
     @Test
     void httpOutsideLoopLocaleRefused() {
         assertThrows(ResolverException.class, () ->
-                HttpTransport.verifyUrlRepository("http://exemple.fr/maven"));
+                new HttpTransport(message -> { }).verifyUrlRepository("http://exemple.fr/maven"));
         assertThrows(ResolverException.class, () ->
-                HttpTransport.verifyUrlRepository("ftp://exemple.fr"));
+                new HttpTransport(message -> { }).verifyUrlRepository("ftp://exemple.fr"));
         // Les formes autorisées ne lèvent pas.
-        HttpTransport.verifyUrlRepository("https://repo.maven.apache.org/maven2");
-        HttpTransport.verifyUrlRepository("http://127.0.0.1:8080/maven");
-        HttpTransport.verifyUrlRepository("http://localhost:8080/maven");
+        new HttpTransport(message -> { }).verifyUrlRepository("https://repo.maven.apache.org/maven2");
+        new HttpTransport(message -> { }).verifyUrlRepository("http://127.0.0.1:8080/maven");
+        new HttpTransport(message -> { }).verifyUrlRepository("http://localhost:8080/maven");
     }
 
     @Test
@@ -737,11 +737,12 @@ class DependencyResolverTest {
 
     @Test
     void plageExactReducedAndPlageOpenRefused() {
-        assertEquals("1.9.2", DependencyResolver.versionExact("[1.9.2]"),
+        assertEquals("1.9.2", DependencyResolver.versionExact("[1.9.2]", jo.forge.engine.text.Texts.FRENCH),
                 "le pont exact des éditeurs Gradle vaut la version délimitée");
-        assertEquals("1.0", DependencyResolver.versionExact("1.0"));
+        assertEquals("1.0", DependencyResolver.versionExact("1.0", jo.forge.engine.text.Texts.FRENCH));
         ResolverException refusal = assertThrows(ResolverException.class,
-                () -> DependencyResolver.versionExact("[1.0,2.0)"));
+                () -> DependencyResolver.versionExact("[1.0,2.0)",
+                        jo.forge.engine.text.Texts.FRENCH));
         assertTrue(refusal.getMessage().contains("[1.0,2.0)"),
                 "une vraie plage est refusée nommément : " + refusal.getMessage());
     }

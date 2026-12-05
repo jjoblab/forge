@@ -9,4 +9,4 @@
 [LIFECYCLE] > Tâche app:jar — À JOUR
 [LIFECYCLE] > Tâche core:test — À JOUR
 [LIFECYCLE] > Tâche app:test — À JOUR
-[LIFECYCLE] BUILD RÉUSSI en <durée> — 10 tâches : 10 à jour
+[LIFECYCLE] BUILD RÉUSSI en <durée> — 10 tâches actionnables : 10 à jour

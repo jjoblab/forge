@@ -256,7 +256,7 @@ public final class ResolveDependenciesTask implements Task {
                         .orElse(-1),
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progress, refresh);
+                progress, refresh, context.texts());
         context.checkCancelled();
         DependencyResolver.Result result;
         try {
@@ -339,7 +339,7 @@ public final class ResolveDependenciesTask implements Task {
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
                 progressToEvents(context, name(), downloadedProcessors,
-                        idResolveProcessors), refresh);
+                        idResolveProcessors), refresh, context.texts());
         try {
             DependencyResolver.Result result = resolverProcessors.resolve(
                     module.name() + "-processors", rootsProcessors,
@@ -400,7 +400,8 @@ public final class ResolveDependenciesTask implements Task {
                 false, -1,
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progressToEvents(context, name(), downloadedKsp, idResolveKsp), refresh);
+                progressToEvents(context, name(), downloadedKsp, idResolveKsp),
+                refresh, context.texts());
         try {
             DependencyResolver.Result result = resolverKsp.resolve(
                     module.name() + "-ksp", rootsKsp,
@@ -459,7 +460,7 @@ public final class ResolveDependenciesTask implements Task {
                 // les principaux (des minutes de silence sur un premier build
                 // de tests, c'était un plantage présumé).
                 progressToEvents(context, name(), new AtomicLong(),
-                        idResolveTest), refresh);
+                        idResolveTest), refresh, context.texts());
         try {
             DependencyResolver.Result result = resolverTest.resolve(
                     module.name() + "-test", rootsTest, ConflictPolicy.NEWEST);

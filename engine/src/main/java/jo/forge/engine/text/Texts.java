@@ -131,6 +131,314 @@ public enum Texts {
         return this == FRENCH ? " — ANNULÉE" : " — CANCELLED";
     }
 
+    /**
+     * La marque du pluriel français (constat §7) : « s » au-delà de 1, rien
+     * sinon — l'accord se fait enfin (« 1 fichier, 2 fichiers », plus jamais
+     * « 1 fichier(s) » ni « 1 entrées »).
+     *
+     * @param count le compte qui décide.
+     * @return « s » ou la chaîne vide.
+     */
+    private static String s(long count) {
+        return count > 1 ? "s" : "";
+    }
+
+    // ------------------------------------------------------------------
+    // Résolveur et transport (constat §6 : plus de français codé en dur —
+    // le mode anglais dit l'anglais, JUSQU'AU résolveur et au transport).
+    // ------------------------------------------------------------------
+
+    /** Un relogement suivi (avertissement du résolveur). */
+    public String relocation(String coordinate, String target) {
+        return this == FRENCH
+                ? "relogement : " + coordinate + " -> " + target
+                : "relocation: " + coordinate + " -> " + target;
+    }
+
+    /** Une dépendance sans version, résolue par la version du graphe. */
+    public String dependencyWithoutVersion(String target, String by, String version) {
+        return this == FRENCH
+                ? "dépendance sans version " + target + " (requise par " + by
+                        + ") : version " + version + " adoptée du graphe"
+                : "versionless dependency " + target + " (required by " + by
+                        + "): version " + version + " adopted from the graph";
+    }
+
+    /** Une plage de versions Maven, non supportée. */
+    public String mavenRangeUnsupported(String version) {
+        return this == FRENCH
+                ? "plage de versions Maven non supportée : " + version
+                        + " — déclarez une version exacte de la dépendance"
+                : "Maven version range not supported: " + version
+                        + " — declare an exact version of the dependency";
+    }
+
+    /** Un artefact introuvable, dépôts essayés à l'appui. */
+    public String artifactNotFound(String packaging, String coordinate, String errors) {
+        return this == FRENCH
+                ? "Artefact " + packaging + " introuvable pour " + coordinate
+                        + " — dépôts essayés : " + errors
+                : packaging + " artifact not found for " + coordinate
+                        + " — repositories tried: " + errors;
+    }
+
+    /** Un artefact introuvable, sans détail. */
+    public String artifactNotFound(String coordinate) {
+        return this == FRENCH
+                ? "Artefact introuvable pour " + coordinate
+                : "Artifact not found for " + coordinate;
+    }
+
+    /** Un cycle de parents POM. */
+    public String pomParentCycle(String coordinate, String chain) {
+        return this == FRENCH
+                ? "Cycle de parents POM à " + coordinate + " — chaîne : " + chain
+                : "POM parent cycle at " + coordinate + " — chain: " + chain;
+    }
+
+    /** Une chaîne de parents POM trop longue. */
+    public String pomParentChainTooLong(String coordinate) {
+        return this == FRENCH
+                ? "Chaîne de parents POM trop longue (> 20) à " + coordinate
+                : "POM parent chain too long (> 20) at " + coordinate;
+    }
+
+    /** Une profondeur de parents POM trop grande. */
+    public String pomParentsTooDeep(String coordinate) {
+        return this == FRENCH
+                ? "Profondeur de parents POM trop grande à " + coordinate
+                : "POM parents too deep at " + coordinate;
+    }
+
+    /** Une nomenclature (BOM) relogée, non supporté. */
+    public String bomRelocated(String bom) {
+        return this == FRENCH
+                ? "Nomenclature " + bom + " relogée — non supporté"
+                : "BOM " + bom + " relocated — not supported";
+    }
+
+    /** Un POM absent du cache en mode hors ligne. */
+    public String pomAbsentOffline(String coordinate) {
+        return this == FRENCH
+                ? "POM de " + coordinate + " absent du cache et mode hors ligne actif"
+                : "POM of " + coordinate + " absent from the cache and offline mode is on";
+    }
+
+    /** Une propriété POM inconnue, laissée telle quelle. */
+    public String pomUnknownProperty(String value) {
+        return this == FRENCH
+                ? "propriété POM inconnue laissée telle quelle : " + value
+                : "unknown POM property left as is: " + value;
+    }
+
+    /** Une dépendance racine non résolue. */
+    public String rootDependencyUnresolved(String coordinate) {
+        return this == FRENCH
+                ? "Dépendance racine non résolue : " + coordinate
+                : "Root dependency unresolved: " + coordinate;
+    }
+
+    /** La borne de nœuds du graphe dépassée. */
+    public String nodesBounded(int bound, String last) {
+        return this == FRENCH
+                ? "Dépendances : borne de " + bound + " nœuds dépassée"
+                        + " (graphe trop large ou cyclique) — dernières"
+                        + " coordonnées : " + last
+                : "Dependencies: bound of " + bound + " nodes exceeded"
+                        + " (graph too wide or cyclic) — last coordinates: " + last;
+    }
+
+    /** La profondeur du graphe dépassée. */
+    public String depthExceeded(int depth, String to, String chain) {
+        return this == FRENCH
+                ? "Dépendances : profondeur " + depth + " dépassée à " + to
+                        + " — chaîne : " + chain
+                : "Dependencies: depth " + depth + " exceeded at " + to
+                        + " — chain: " + chain;
+    }
+
+    /** Une dépendance sans version ni entrée de gestion. */
+    public String versionlessWithoutEntry(String target, String by) {
+        return this == FRENCH
+                ? "Dépendance sans version et sans entrée de gestion pour " + target
+                        + " (requise par " + by + ") : ajoutez une version"
+                        + " ou une nomenclature"
+                : "Versionless dependency without managed entry for " + target
+                        + " (required by " + by + "): add a version or a BOM";
+    }
+
+    /** Un dépôt refusé (HTTPS exigé). */
+    public String repositoryRefused(String url) {
+        return this == FRENCH
+                ? "Dépôt refusé (HTTPS exigé, HTTP toléré uniquement en boucle"
+                        + " locale) : " + url
+                : "Repository refused (HTTPS required, HTTP tolerated on the"
+                        + " loopback only): " + url;
+    }
+
+    /** Une URL de dépôt invalide. */
+    public String repositoryUrlInvalid(String url) {
+        return this == FRENCH
+                ? "URL de dépôt invalide : " + url
+                : "Invalid repository URL: " + url;
+    }
+
+    /** Une intégrité refusée (somme publiée contre somme calculée). */
+    public String integrityRefused(String url, String algorithm, String expected,
+                                   String computed) {
+        return this == FRENCH
+                ? "Intégrité refusée pour " + url + " : " + algorithm
+                        + " attendu " + expected + ", calculé " + computed
+                : "Integrity refused for " + url + ": " + algorithm
+                        + " expected " + expected + ", computed " + computed;
+    }
+
+    /** Aucune somme publiée — intégrité par HTTPS seul. */
+    public String noChecksumPublished(String url) {
+        return this == FRENCH
+                ? "aucune somme publiée pour " + url
+                        + " — intégrité assurée par HTTPS seul"
+                : "no checksum published for " + url
+                        + " — integrity carried by HTTPS alone";
+    }
+
+    /** Un code HTTP inattendu. */
+    public String httpCode(int code, String url) {
+        return this == FRENCH
+                ? "HTTP " + code + " pour " + url
+                : "HTTP " + code + " for " + url;
+    }
+
+    /** Une somme illisible. */
+    public String checksumUnreadable(String url, String cause) {
+        return this == FRENCH
+                ? "somme illisible pour " + url + " (" + cause
+                        + ") — téléchargement non vérifié"
+                : "checksum unreadable for " + url + " (" + cause
+                        + ") — download left unverified";
+    }
+
+    /** Une ressource introuvable (signal interne du transport). */
+    public String resourceNotFound(String url) {
+        return this == FRENCH ? "introuvable : " + url : "not found: " + url;
+    }
+
+    /** Un téléchargement annulé (signal interne du transport). */
+    public String downloadCancelled(String url) {
+        return this == FRENCH
+                ? "téléchargement annulé : " + url
+                : "download cancelled: " + url;
+    }
+
+    /** Une redirection qui dégrade le transport. */
+    public String redirectRefused(String from, String next) {
+        return this == FRENCH
+                ? "redirection refusée pour " + from + " : « " + next
+                        + " » dégrade le transport (HTTPS exigé, HTTP toléré"
+                        + " uniquement en boucle locale)"
+                : "redirect refused for " + from + ": '" + next
+                        + "' degrades the transport (HTTPS required, HTTP"
+                        + " tolerated on the loopback only)";
+    }
+
+    /** Une redirection illisible. */
+    public String redirectUnreadable(String from, String location) {
+        return this == FRENCH
+                ? "redirection illisible pour " + from + " : " + location
+                : "unreadable redirect for " + from + ": " + location;
+    }
+
+    /** Une redirection sans Location. */
+    public String redirectWithoutLocation(String target, int code) {
+        return this == FRENCH
+                ? "HTTP " + code + " sans Location pour " + target
+                : "HTTP " + code + " without Location for " + target;
+    }
+
+    /** Trop de redirections suivies. */
+    public String tooManyRedirects(String url, String last) {
+        return this == FRENCH
+                ? "plus de redirections que la limite pour " + url
+                        + " (dernière : " + last + ")"
+                : "more redirects than the limit for " + url
+                        + " (last: " + last + ")";
+    }
+
+    /** Une tentative transitoire qui échoue, réessayée. */
+    public String retryAttempt(int attempt, int max, String resource, String cause) {
+        return this == FRENCH
+                ? "tentative " + attempt + "/" + max + " échouée pour " + resource
+                        + " (" + cause + ") — nouvelle tentative"
+                : "attempt " + attempt + "/" + max + " failed for " + resource
+                        + " (" + cause + ") — retrying";
+    }
+
+    /** La dépréciation de forge.json (avertissement du chargeur). */
+    public String forgeJsonDeprecated() {
+        return this == FRENCH
+                ? "forge.json est déprécié depuis v0.3.0 : les scripts Gradle"
+                        + " (settings.gradle, build.gradle) sont la source du"
+                        + " modèle ; forge.json cessera d'être lu à la v0.5.0"
+                        + " — migrez"
+                : "forge.json is deprecated since v0.3.0: the Gradle scripts"
+                        + " (settings.gradle, build.gradle) are the source of"
+                        + " the model; forge.json will stop being read at"
+                        + " v0.5.0 — migrate";
+    }
+
+    /** Une classe de test non chargeable (avertissement, jamais fatal). */
+    public String testClassUnloadable(String name) {
+        return this == FRENCH
+                ? "classe de test non chargeable : " + name
+                : "test class not loadable: " + name;
+    }
+
+    /** Un jar assaini pour d8 (module-info écarté) — DEBUG. */
+    public String jarSanitizedForD8(String jar) {
+        return this == FRENCH
+                ? "jar assaini pour d8 (module-info écarté) : " + jar
+                : "jar sanitized for d8 (module-info dropped): " + jar;
+    }
+
+    /**
+     * La raison d'une tâche À JOUR (constat §5) : pourquoi elle peut être
+     * sautée — entrées inchangées, sorties présentes.
+     */
+    public String reasonUpToDate() {
+        return this == FRENCH
+                ? "Raison : à jour — entrées inchangées depuis le dernier passage"
+                : "Reason: up-to-date — inputs unchanged since the last run";
+    }
+
+    /**
+     * La raison d'une EXÉCUTION (constat §5, l'équivalent du « Task ':x' is
+     * not up-to-date because: … » de Gradle en -i) : première exécution,
+     * entrée modifiée (laquelle), propriété modifiée (laquelle) ou sortie
+     * absente.
+     *
+     * @param cause  la cause typée.
+     * @param detail le détail (chemin, clé de propriété — peut être vide).
+     * @return la ligne « Raison : … ».
+     */
+    public String reasonRun(jo.forge.engine.exec.UpToDateOracle.Cause cause,
+                            String detail) {
+        String readable = detail == null ? "" : detail;
+        return switch (cause) {
+            case INPUT_CHANGED -> this == FRENCH
+                    ? "Raison : entrée modifiée — " + readable
+                    : "Reason: input changed — " + readable;
+            case PROPERTY_CHANGED -> this == FRENCH
+                    ? "Raison : propriété modifiée — " + readable
+                    : "Reason: property changed — " + readable;
+            case OUTPUT_MISSING -> this == FRENCH
+                    ? "Raison : sortie absente — reconstruite"
+                    : "Reason: output missing — rebuilt";
+            default -> this == FRENCH
+                    ? "Raison : première exécution"
+                    : "Reason: first run";
+        };
+    }
+
     /** Le verdict de réussite. */
     public String buildSuccess(String duration, String summary) {
         return this == FRENCH
@@ -173,13 +481,20 @@ public enum Texts {
                 : "FAILURE: Build failed before any task.";
     }
 
-    /** La ligne « ce qui s'est passé » du bloc d'échec, avec décompte. */
-    public String whatHappenedTask(String task, long errors, long warnings) {
+    /**
+     * La ligne « ce qui s'est passé » du bloc d'échec : la CAUSE d'abord
+     * (constat §7 — comme Gradle, qui dit QUOI, pas juste combien), le
+     * décompte ensuite.
+     */
+    public String whatHappenedTask(String task, String cause, long errors,
+                                   long warnings) {
+        String readable = cause == null || cause.isBlank()
+                ? "" : cause + " — ";
         return this == FRENCH
-                ? "* Ce qui s'est passé : tâche " + task + " — "
+                ? "* Ce qui s'est passé : " + readable + "tâche " + task + ", "
                         + errors + (errors > 1 ? " erreurs" : " erreur") + ", "
                         + warnings + (warnings > 1 ? " avertissements" : " avertissement")
-                : "* What went wrong: task " + task + " — "
+                : "* What went wrong: " + readable + "task " + task + ", "
                         + errors + (errors > 1 ? " errors" : " error") + ", "
                         + warnings + (warnings > 1 ? " warnings" : " warning");
     }
@@ -191,13 +506,18 @@ public enum Texts {
                 : "* What went wrong: " + message;
     }
 
-    /** La ligne « essayez » du bloc d'échec (la pile vit aux niveaux INFO/DEBUG). */
+    /**
+     * La ligne « essayez » du bloc d'échec (constat §7 : HONNÊTE — la pile
+     * n'est visible qu'en DEBUG, le texte ne le laissait pas croire).
+     */
     public String tryRerunVerbose() {
         return this == FRENCH
-                ? "* Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) "
-                        + "pour la pile — la trace complète reste dans .forge/traces/"
-                : "* Try: rerun with the verbose (INFO) or full (DEBUG) console level "
-                        + "to get the stack — the full trace stays in .forge/traces/";
+                ? "* Essayez : relancer en mode détaillé (INFO) pour le contexte, "
+                        + "en mode complet (DEBUG) pour la pile — la trace "
+                        + "complète reste dans .forge/traces/"
+                : "* Try: rerun with the verbose (INFO) console level for context, "
+                        + "the full (DEBUG) level for the stack — the complete "
+                        + "trace stays in .forge/traces/";
     }
 
     /** La ligne d'un téléchargement fini. */
@@ -259,14 +579,21 @@ public enum Texts {
                 : "Uncaught error in " + taskName + " (" + type + "): " + cause;
     }
 
-    /** Le préfixe d'une cause chaînée dans une pile. */
+    /**
+     * Le préfixe d'une cause chaînée dans une pile (§7) : le format STANDARD
+     * de la JVM — « Caused by: » — les outils (IDE, analyseurs) le reconnaissent.
+     */
     public String stackCausedBy() {
-        return this == FRENCH ? "Causé par : " : "Caused by: ";
+        return "Caused by: ";
     }
 
-    /** Le préfixe d'un cadre de pile. */
+    /**
+     * Le préfixe d'un cadre de pile (§7) : « at », le format STANDARD de la
+     * JVM — la pile reste reconnaissable par les outils, dans TOUTES les
+     * langues (KspRunner l'appliquait déjà ; l'exécuteur traduisait « à »).
+     */
     public String stackFrameAt(String frame) {
-        return this == FRENCH ? "    à " + frame : "    at " + frame;
+        return "    at " + frame;
     }
 
     /**
@@ -286,11 +613,15 @@ public enum Texts {
         int actionable = executed + upToDate + fromCache + failed;
         StringBuilder text = new StringBuilder().append(actionable);
         if (this == FRENCH) {
-            text.append(" tâche").append(actionable > 1 ? "s" : "");
+            // Constat §7 : « actionnables » — les sautées ne comptent pas,
+            // « 3 tâches : 3 exécutées » ressemblait à une erreur d'addition.
+            text.append(" tâche").append(actionable > 1 ? "s" : "")
+                    .append(" actionnable").append(actionable > 1 ? "s" : "")
+                    .append(" : ");
         } else {
-            text.append(" task").append(actionable == 1 ? "" : "s");
+            text.append(" actionable task").append(actionable == 1 ? "" : "s")
+                    .append(": ");
         }
-        text.append(this == FRENCH ? " : " : ": ");
         List<String> parts = new java.util.ArrayList<>();
         if (executed > 0) {
             parts.add(executed + (this == FRENCH
@@ -348,17 +679,16 @@ public enum Texts {
     /** L'annonce du nombre de modules d'un sync (INFO). */
     public String syncModules(int count) {
         return this == FRENCH
-                ? "sync : " + count + " module(s) à résoudre"
-                : "sync: " + count + " module(s) to resolve";
+                ? "sync : " + count + " module" + s(count) + " à résoudre"
+                : "sync: " + count + " module" + s(count) + " to resolve";
     }
 
     /** L'annonce de la cible demandée et de sa clôture (INFO). */
     public String requestedTargets(List<String> targets, int closure) {
         return this == FRENCH
                 ? "cible demandée : " + targets + " — " + closure
-                        + " tâche(s) dans la clôture"
-                : "requested target: " + targets + " — " + closure
-                        + " task(s) in the closure";
+                        + " tâche" + s(closure) + " dans la clôture"
+                : "requested target: " + targets + " — " + closure + " task" + s(closure) + " in the closure";
     }
 
     /** Le préfixe des avertissements du magasin d'empreintes (WARN). */
@@ -417,17 +747,17 @@ public enum Texts {
     public String javaSourcesCount(int count) {
         return this == FRENCH
                 ? count + " fichiers à compiler"
-                : count + " file(s) to compile";
+                : count + " file" + s(count) + " to compile";
     }
 
     /** L'échec de compilation Java du module. */
     public String javaCompileFailed(String module, int errors) {
         return this == FRENCH
                 ? "échec de compilation de " + module + " : "
-                        + (errors > 0 ? errors + " erreur(s)" : "erreurs")
+                        + (errors > 0 ? errors + " erreur" + s(errors) + "" : "erreurs")
                         + " — voir les diagnostics"
                 : module + " compilation failed: "
-                        + (errors > 0 ? errors + " error(s)" : "errors")
+                        + (errors > 0 ? errors + " error" + s(errors) + "" : "errors")
                         + " — see the diagnostics";
     }
 
@@ -443,7 +773,7 @@ public enum Texts {
                 ? count + " fichiers Kotlin à compiler"
                         + (javaJoint == 0 ? "" : " + " + javaJoint
                                 + " Java (compilation jointe)")
-                : count + " Kotlin file(s) to compile"
+                : count + " Kotlin file" + s(count) + " to compile"
                         + (javaJoint == 0 ? "" : " + " + javaJoint
                                 + " Java (joint compilation)");
     }
@@ -452,10 +782,10 @@ public enum Texts {
     public String kotlinCompileFailed(String module, int errors) {
         return this == FRENCH
                 ? "échec de compilation Kotlin de " + module + " : "
-                        + (errors > 0 ? errors + " erreur(s)" : "erreurs")
+                        + (errors > 0 ? errors + " erreur" + s(errors) + "" : "erreurs")
                         + " — voir les diagnostics"
                 : module + " Kotlin compilation failed: "
-                        + (errors > 0 ? errors + " error(s)" : "errors")
+                        + (errors > 0 ? errors + " error" + s(errors) + "" : "errors")
                         + " — see the diagnostics";
     }
 
@@ -564,10 +894,10 @@ public enum Texts {
     public String kspNoProviders(String module, int jars) {
         return this == FRENCH
                 ? "module " + module + " : aucun SymbolProcessorProvider découvert"
-                        + " sur le chemin de processeurs (" + jars + " jar(s)) —"
+                        + " sur le chemin de processeurs (" + jars + " jar" + s(jars) + ") —"
                         + " un des jars ne porte-t-il pas le processeur attendu ?"
                 : "module " + module + ": no SymbolProcessorProvider found on the"
-                        + " processor path (" + jars + " jar(s)) — does one of the"
+                        + " processor path (" + jars + " jar" + s(jars) + ") — does one of the"
                         + " jars not carry the expected processor?";
     }
 
@@ -584,19 +914,20 @@ public enum Texts {
                                int libraries) {
         return this == FRENCH
                 ? "Génération KSP (" + processors + ") : " + names + " — "
-                        + sources + " fichier(s) source(s), analyse "
-                        + libraries + " entrée(s)"
+                        + sources + " fichier" + s(sources) + " source"
+                        + s(sources) + ", analyse " + libraries + " entrée"
+                        + s(libraries)
                 : "KSP code generation (" + processors + "): " + names + " — "
-                        + sources + " source file(s), analysis "
+                        + sources + " source file" + s(sources) + ", analysis "
                         + libraries + " entries";
     }
 
     /** Les processeurs KSP résolus par Maven (INFO — ce que fait la tâche). */
     public String kspProcessorsResolved(int count, long downloaded) {
         return this == FRENCH
-                ? "processeurs KSP résolus : " + count + " jar(s)"
-                        + (downloaded > 0 ? ", " + downloaded + " téléchargé(s)" : "")
-                : "KSP processors resolved: " + count + " jar(s)"
+                ? "processeurs KSP résolus : " + count + " jar" + s(count) + ""
+                        + (downloaded > 0 ? ", " + downloaded + " téléchargé" + s(downloaded) + "" : "")
+                : "KSP processors resolved: " + count + " jar" + s(count) + ""
                         + (downloaded > 0 ? ", " + downloaded + " downloaded" : "");
     }
 
@@ -621,21 +952,20 @@ public enum Texts {
     /** La génération a produit des fichiers (INFO — ce que la tâche a fait). */
     public String kspGenerated(int kotlin, int java, int resources) {
         return this == FRENCH
-                ? "généré par KSP : " + kotlin + " fichier(s) Kotlin, " + java
+                ? "généré par KSP : " + kotlin + " fichier" + s(kotlin) + " Kotlin, " + java
                         + " Java" + (resources > 0
-                        ? ", " + resources + " ressource(s)" : "")
-                : "generated by KSP: " + kotlin + " Kotlin file(s), " + java
+                        ? ", " + resources + " ressource" + s(resources) + "" : "")
+                : "generated by KSP: " + kotlin + " Kotlin file" + s(kotlin) + ", " + java
                         + " Java" + (resources > 0
-                        ? ", " + resources + " resource(s)" : "");
+                        ? ", " + resources + " resource" + s(resources) + "" : "");
     }
 
     /** La génération KSP échoue (erreurs des processeurs, échec de tâche). */
     public String kspFailed(String module, int errors) {
         return this == FRENCH
                 ? "module " + module + " : génération KSP échouée (" + errors
-                        + " erreur(s) rapportée(s))"
-                : "module " + module + ": KSP generation failed (" + errors
-                        + " error(s) reported)";
+                        + " erreur" + s(errors) + " rapportée" + s(errors) + ")"
+                : "module " + module + ": KSP generation failed (" + errors + " error" + s(errors) + " reported)";
     }
 
     /** Le frontal KSP s'est écrasé (échec de tâche, cause réelle). */
@@ -667,7 +997,7 @@ public enum Texts {
     /** La réécriture Hilt d'un module (INFO — ce que fait la tâche). */
     public String hiltRewriteDetail(String module, int classes) {
         return this == FRENCH
-                ? "réécriture Hilt de " + classes + " classe(s) point d'entrée"
+                ? "réécriture Hilt de " + classes + " classe" + s(classes) + " point d'entrée"
                         + " du module " + module + " : permutation des"
                         + " superclasses vers les bases Hilt_ générées"
                 : "Hilt rewrite of " + classes + " entry-point class(es) of"
@@ -693,7 +1023,7 @@ public enum Texts {
     /** Des points d'entrée Hilt existent sans processeur hilt (avertissement). */
     public String hiltEntriesWithoutProcessor(int classes) {
         return this == FRENCH
-                ? classes + " classe(s) @AndroidEntryPoint/HiltAndroidApp sans"
+                ? classes + " classe" + s(classes) + " @AndroidEntryPoint/HiltAndroidApp sans"
                         + " processeur hilt sur le chemin ksp — l'injection ne"
                         + " se fera JAMAIS, silencieusement : déclarez ksp"
                         + " 'com.google.dagger:hilt-compiler:…'"
@@ -713,16 +1043,17 @@ public enum Texts {
     /** Les sources générées par les processeurs (INFO, ce que la tâche a produit). */
     public String annotationProcessorsGenerated(int count, String dir) {
         return this == FRENCH
-                ? count + " source(s) générée(s) par les processeurs — " + dir
-                : count + " source file(s) generated by the processors — " + dir;
+                ? count + " source" + s(count) + " générée" + s(count)
+                        + " par les processeurs — " + dir
+                : count + " source file" + s(count) + " generated by the processors — " + dir;
     }
 
     /** La résolution des processeurs d'annotations (INFO). */
     public String processorsResolved(int entries, long downloaded) {
         return this == FRENCH
-                ? "chemin de processeurs résolu : " + entries + " artefact(s)"
-                        + (downloaded > 0 ? " (" + downloaded + " téléchargé(s))" : "")
-                : "processor path resolved: " + entries + " artifact(s)"
+                ? "chemin de processeurs résolu : " + entries + " artefact" + s(entries) + ""
+                        + (downloaded > 0 ? " (" + downloaded + " téléchargé" + s(downloaded) + ")" : "")
+                : "processor path resolved: " + entries + " artifact" + s(entries) + ""
                         + (downloaded > 0 ? " (" + downloaded + " downloaded)" : "");
     }
 
@@ -752,21 +1083,26 @@ public enum Texts {
 
     /** La compilation Java DÉTAILLÉE (INFO) : compilateur, sources, classpath. */
     public String javaCompileDetail(String version, int sources, int classpath) {
+        // Constat §7 : la version absente ne s'affiche plus (« ECJ : 2 fichiers »,
+        // jamais « ECJ inconnue » — le jar dexé n'a plus de manifeste, c'est
+        // normal sur l'appareil, pas une information).
+        String withVersion = version == null || version.isBlank()
+                ? "" : " " + version;
         return this == FRENCH
-                ? "Compilation Java avec ECJ " + version + " : " + sources
-                        + " fichier(s), classpath " + classpath + " entrée(s)"
-                : "Compiling Java with ECJ " + version + ": " + sources
-                        + " file(s), classpath " + classpath + " entries";
+                ? "Compilation Java avec ECJ" + withVersion + " : " + sources
+                        + " fichier" + s(sources) + ", classpath " + classpath
+                        + " entrée" + s(classpath)
+                : "Compiling Java with ECJ" + withVersion + ": " + sources
+                        + " file" + s(sources) + ", classpath " + classpath
+                        + " entries";
     }
 
     /** La compilation Kotlin DÉTAILLÉE (INFO) : compilateur, sources, jointe. */
     public String kotlinCompileDetail(String version, int sources, int javaJoint) {
         return this == FRENCH
-                ? "Compilation Kotlin avec kotlinc " + version + " : " + sources
-                        + " fichier(s) Kotlin" + (javaJoint == 0 ? ""
+                ? "Compilation Kotlin avec kotlinc " + version + " : " + sources + " fichier" + s(sources) + " Kotlin" + (javaJoint == 0 ? ""
                         : " + " + javaJoint + " Java en résolution jointe")
-                : "Compiling Kotlin with kotlinc " + version + ": " + sources
-                        + " Kotlin file(s)" + (javaJoint == 0 ? ""
+                : "Compiling Kotlin with kotlinc " + version + ": " + sources + " Kotlin file" + s(sources) + "" + (javaJoint == 0 ? ""
                         : " + " + javaJoint + " Java (joint resolution)");
     }
 
@@ -786,7 +1122,7 @@ public enum Texts {
     public String testJavaSourcesCount(int count) {
         return this == FRENCH
                 ? count + " fichiers de test à compiler"
-                : count + " test file(s) to compile";
+                : count + " test file" + s(count) + " to compile";
     }
 
     /** L'échec de compilation des tests. */
@@ -809,7 +1145,7 @@ public enum Texts {
                 ? count + " fichiers Kotlin de test à compiler"
                         + (javaJoint == 0 ? "" : " + " + javaJoint
                                 + " Java (compilation jointe)")
-                : count + " Kotlin test file(s) to compile"
+                : count + " Kotlin test file" + s(count) + " to compile"
                         + (javaJoint == 0 ? "" : " + " + javaJoint
                                 + " Java (joint compilation)");
     }
@@ -818,10 +1154,10 @@ public enum Texts {
     public String kotlinTestCompileFailed(String module, int errors) {
         return this == FRENCH
                 ? "échec de compilation Kotlin des tests de " + module + " : "
-                        + (errors > 0 ? errors + " erreur(s)" : "erreurs")
+                        + (errors > 0 ? errors + " erreur" + s(errors) + "" : "erreurs")
                         + " — voir les diagnostics"
                 : module + " Kotlin test compilation failed: "
-                        + (errors > 0 ? errors + " error(s)" : "errors")
+                        + (errors > 0 ? errors + " error" + s(errors) + "" : "errors")
                         + " — see the diagnostics";
     }
 
@@ -848,15 +1184,16 @@ public enum Texts {
     /** Le compte des tests exécutés. */
     public String testsRun(int executed, int failures) {
         return this == FRENCH
-                ? executed + " test(s) exécuté(s), " + failures + " échec(s)"
-                : executed + " test(s) run, " + failures + " failed";
+                ? executed + " test" + s(executed) + " exécuté" + s(executed)
+                        + ", " + failures + " échec" + s(failures)
+                : executed + " test" + s(executed) + " run, " + failures + " failed";
     }
 
     /** L'échec de la tâche de tests. */
     public String testsFailed(int failures) {
         return this == FRENCH
-                ? failures + " test(s) en échec — voir les diagnostics"
-                : failures + " test(s) failed — see the diagnostics";
+                ? failures + " test" + s(failures) + " en échec — voir les diagnostics"
+                : failures + " test" + s(failures) + " failed — see the diagnostics";
     }
 
     /** Tests compilés mais non exécutés sur ART (périmètre documenté). */
@@ -871,7 +1208,7 @@ public enum Texts {
     /** Classes Jupiter sans lanceur sur le classpath de test. */
     public String jupiterLauncherMissing(int classes) {
         return this == FRENCH
-                ? classes + " classe(s) Jupiter mais junit-platform-launcher"
+                ? classes + " classe" + s(classes) + " Jupiter mais junit-platform-launcher"
                         + " absent du classpath de test — ajoutez-le (testRuntimeOnly)"
                 : classes + " Jupiter class(es) but junit-platform-launcher"
                         + " missing from the test classpath — add it (testRuntimeOnly)";
@@ -895,8 +1232,8 @@ public enum Texts {
     /** Dépendances relues du cache de résolution. */
     public String dependenciesFromCache(int count) {
         return this == FRENCH
-                ? count + " dépendance(s) relue(s) du cache de résolution — aucune"
-                        + " requête réseau"
+                ? count + " dépendance" + s(count) + " relue" + s(count)
+                        + " du cache de résolution — aucune requête réseau"
                 : count + " dependency(ies) read back from the resolution cache —"
                         + " no network request";
     }
@@ -905,10 +1242,10 @@ public enum Texts {
     public String dependenciesResolved(int compile, int runtime, long aars,
                                        long downloaded) {
         return this == FRENCH
-                ? compile + " dépendance(s) au classpath de compilation, "
+                ? compile + " dépendance" + s(compile) + " au classpath de compilation, "
                         + runtime + " à l'exécution"
                         + (aars > 0 ? " (dont " + aars + " AAR)" : "")
-                        + (downloaded > 0 ? ", " + downloaded + " téléchargée(s)"
+                        + (downloaded > 0 ? ", " + downloaded + " téléchargée" + s(downloaded) + ""
                                 : ", cache complet")
                 : compile + " dependency(ies) on the compile classpath, "
                         + runtime + " at runtime"
@@ -920,7 +1257,7 @@ public enum Texts {
     /** Le décompte des dépendances de test. */
     public String testDependencies(int count) {
         return this == FRENCH
-                ? count + " dépendance(s) de test au classpath de test"
+                ? count + " dépendance" + s(count) + " de test au classpath de test"
                 : count + " test dependency(ies) on the test classpath";
     }
 
@@ -959,13 +1296,13 @@ public enum Texts {
     /** Le décompte des seaux de dex, avec les reprises du cache. */
     public String dexBuckets(int count, boolean wayFinal, int resumes) {
         if (this == FRENCH) {
-            return count + (wayFinal ? " bibliothèque(s) à assembler ("
-                    : " bibliothèque(s) à fusionner (")
-                    + resumes + " reprise(s) du cache de dex)";
+            return count + (wayFinal ? " bibliothèque" + s(count) + " à assembler ("
+                    : " bibliothèque" + s(count) + " à fusionner (")
+                    + resumes + " reprise" + s(resumes) + " du cache de dex)";
         }
         return count + " librar" + (count > 1 ? "ies" : "y")
                 + (wayFinal ? " to assemble (" : " to merge (")
-                + resumes + " resume(s) from the dex cache)";
+                + resumes + " resume" + s(resumes) + " from the dex cache)";
     }
 
     /** Le dex produit. */
@@ -997,7 +1334,7 @@ public enum Texts {
     /** d8 a écarté des classes silencieusement. */
     public String d8DroppedClasses(String jar, int missing, String first) {
         return this == FRENCH
-                ? "d8 a silencieusement écarté " + missing + " classe(s) de " + jar
+                ? "d8 a silencieusement écarté " + missing + " classe" + s(missing) + " de " + jar
                         + " — première : " + first
                 : "d8 silently dropped " + missing + " class(es) from " + jar
                         + " — first: " + first;
@@ -1006,7 +1343,7 @@ public enum Texts {
     /** L'assemblage multidex. */
     public String multiDexAssembly(int libraries, int dexes) {
         return this == FRENCH
-                ? "assemblage multidex : " + libraries + " bibliothèque(s), "
+                ? "assemblage multidex : " + libraries + " bibliothèque" + s(libraries) + ", "
                         + dexes + " dex"
                 : "multidex assembly: " + libraries + " librar"
                         + (libraries > 1 ? "ies" : "y") + ", " + dexes + " dex";
@@ -1102,9 +1439,9 @@ public enum Texts {
      */
     public String importDeviations(int count) {
         return this == FRENCH
-                ? "Import : " + count + " écart(s) avec Gradle — détails dans"
+                ? "Import : " + count + " écart" + s(count) + " avec Gradle — détails dans"
                 + " les avertissements ci-dessus"
-                : "Import: " + count + " deviation(s) from Gradle — see the"
+                : "Import: " + count + " deviation" + s(count) + " from Gradle — see the"
                 + " warnings above";
     }
 
@@ -1157,8 +1494,9 @@ public enum Texts {
     /** Les entrées de manifeste ajoutées par les AAR. */
     public String manifestAdditions(int additions, int libraries) {
         return this == FRENCH
-                ? additions + " entrée(s) de manifeste ajoutée(s) par " + libraries
-                        + " bibliothèque(s) AAR"
+                ? additions + " entrée" + s(additions) + " de manifeste ajoutée"
+                        + s(additions) + " par " + libraries + " bibliothèque"
+                        + s(libraries) + " AAR"
                 : additions + " manifest entr" + (additions > 1 ? "ies" : "y")
                         + " added by " + libraries + " AAR librar"
                         + (libraries > 1 ? "ies" : "y");
@@ -1167,9 +1505,8 @@ public enum Texts {
     /** Les répertoires de ressources liés à l'APK de base. */
     public String resourcesLinked(int archives, String base, int packages) {
         return this == FRENCH
-                ? archives + " répertoire(s) de ressources liés -> " + base
-                        + (packages == 0 ? "" : " (+" + packages
-                                + " paquet(s) de bibliothèque)")
+                ? archives + " répertoire" + s(archives) + " de ressources liés -> " + base
+                        + (packages == 0 ? "" : " (+" + packages + " paquet" + s(packages) + " de bibliothèque)")
                 : archives + " resource director" + (archives > 1 ? "ies" : "y")
                         + " linked -> " + base
                         + (packages == 0 ? "" : " (+" + packages + " librar"
@@ -1179,10 +1516,8 @@ public enum Texts {
     /** Le BuildConfig généré. */
     public String buildConfigGenerated(String namespace, int fields) {
         return this == FRENCH
-                ? "BuildConfig généré -> " + namespace + ".BuildConfig (" + fields
-                        + " champ(s))"
-                : "BuildConfig generated -> " + namespace + ".BuildConfig (" + fields
-                        + " field(s))";
+                ? "BuildConfig généré -> " + namespace + ".BuildConfig (" + fields + " champ" + s(fields) + ")"
+                : "BuildConfig generated -> " + namespace + ".BuildConfig (" + fields + " field" + s(fields) + ")";
     }
 
     /** Aucun layout à lier. */
@@ -1194,7 +1529,8 @@ public enum Texts {
     /** Les classes de liaison générées. */
     public String bindingsGenerated(int count, String namespace) {
         return this == FRENCH
-                ? count + " classe(s) de liaison générée(s) -> " + namespace
+                ? count + " classe" + s(count) + " de liaison générée" + s(count)
+                        + " -> " + namespace
                 : count + " binding class(es) generated -> " + namespace;
     }
 
@@ -1366,9 +1702,9 @@ public enum Texts {
     public String buildDescriptionWithChecks(int count) {
         return this == FRENCH
                 ? "Assemble les sorties et exécute les " + count
-                        + " tâche(s) de vérification du projet (assemble + check)"
-                : "Assembles the outputs and runs the project's " + count
-                        + " verification task(s) (assemble + check)";
+                        + " tâche" + s(count) + " de vérification du projet"
+                        + " (assemble + check)"
+                : "Assembles the outputs and runs the project's " + count + " verification task" + s(count) + " (assemble + check)";
     }
 
     /** La description de l'agrégat {@code check}. */
@@ -1395,8 +1731,9 @@ public enum Texts {
     /** La progression d'une tâche d'agrégat. */
     public String aggregateProgress(String name, int count) {
         return this == FRENCH
-                ? name + " : " + count + " tâche(s) demandée(s)"
-                : name + ": " + count + " task(s) requested";
+                ? name + " : " + count + " tâche" + s(count) + " demandée"
+                        + s(count)
+                : name + ": " + count + " task" + s(count) + " requested";
     }
 
     /** La progression d'un clean sans rien à nettoyer. */
@@ -1617,8 +1954,8 @@ public enum Texts {
     /** Le compte d'arguments et la sortie de kotlinc (console, DEBUG). */
     public String kotlincArguments(int count, String exit) {
         return this == FRENCH
-                ? "kotlinc " + count + " argument(s), sortie : " + exit
-                : "kotlinc " + count + " argument(s), exit: " + exit;
+                ? "kotlinc " + count + " argument" + s(count) + ", sortie : " + exit
+                : "kotlinc " + count + " argument" + s(count) + ", exit: " + exit;
     }
 
     // ------------------------------------------------------------------

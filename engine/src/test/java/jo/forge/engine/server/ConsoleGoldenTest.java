@@ -92,8 +92,12 @@ class ConsoleGoldenTest {
     private static final java.util.regex.Pattern DURATION = java.util.regex.Pattern.compile(
             "(?:en|in) \\d+ ms|(?:en|in) \\d+ s|(?:en|in) \\d+ min \\d\\d s");
 
-    /** Le substitut d'une suite de cadres de pile (R2, normalisation). */
-    private static final String CADRES = "    à <cadres>";
+    /**
+     * Le substitut d'une suite de cadres de pile (R2, normalisation) — le
+     * préfixe du cadre est le format STANDARD de la JVM (« at », §7), toutes
+     * langues.
+     */
+    private static final String CADRES = "    at <frames>";
 
     @TempDir
     Path tempDir;
@@ -323,6 +327,38 @@ class ConsoleGoldenTest {
     }
 
     /**
+     * Aucune fuite de français en mode anglais (constat §6 du rapport
+     * d'analyse) : un build DEBUG — le plus bavard, résolveur compris — ne
+     * laisse passer NI accent NI mot structural français. Avant le chantier,
+     * le golden anglais contenait lui-même « forge.json est déprécié… ».
+     */
+    @Test
+    @Timeout(120)
+    void englishBuildLeaksNoFrench() throws Exception {
+        Projects.projectTwoModules(tempDir);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, DEBUG, "en");
+            assertTrue(finished(events).success());
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            for (BuildEvent event : events) {
+                if (event instanceof BuildEvent.LogEvent log) {
+                    lines.add(log.message());
+                }
+            }
+            assertFalse(lines.isEmpty(), "le build DEBUG a parlé : " + events);
+            java.util.regex.Pattern french = java.util.regex.Pattern.compile(
+                    "[éèêëàâäùûüôîïçÉÈÊËÀÂÄÙÛÜÔÎÏÇœŒ«»]"
+                            + "|\b(Tâche|tâche|exécuté|RÉUSSI|ÉCHEC|Échec"
+                            + "|avertissement|erreur|dépendance|dépôt|somme)\b");
+            for (String line : lines) {
+                assertFalse(french.matcher(line).find(),
+                        "fuite de français en mode anglais : « " + line + " »");
+            }
+        }
+    }
+
+    /**
      * Échec de compilation en ANGLAIS au niveau par défaut (protocole 8) :
      * le bloc d'échec ({@code FAILURE:}, {@code * What went wrong:},
      * {@code * Try:}) et le verdict ({@code BUILD FAILED at task …}) suivent
@@ -389,7 +425,7 @@ class ConsoleGoldenTest {
                         match.group().substring(0, match.group().indexOf(' '))
                                 + " <durée>");
             }
-            if (message.startsWith("    à ")) {
+            if (message.startsWith("    at ") || message.startsWith("    à ")) {
                 // Pile (R2) : une suite de cadres devient UNE ligne — le texte
                 // des cadres bouge à chaque refactor, pas leur présence.
                 if (CADRES.equals(previous)) {

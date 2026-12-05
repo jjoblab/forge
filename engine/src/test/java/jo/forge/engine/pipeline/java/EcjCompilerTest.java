@@ -14,6 +14,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -100,8 +101,11 @@ class EcjCompilerTest {
 
     @Test
     void versionAvailable() {
-        assertFalse(EcjCompiler.compilerVersion().isBlank(),
-                "la version du compilateur doit être connue (pour les empreintes)");
+        // Constat §7 : la version absente ne s'affiche plus — « ECJ inconnue »
+        // ne disait rien. Le jar dexé de l'appareil n'a PLUS de manifeste :
+        // la version y est légitimement VIDE, l'empreinte reste déterministe.
+        assertNotNull(EcjCompiler.compilerVersion(),
+                "la version est une chaîne, jamais nulle");
     }
 
     @Test

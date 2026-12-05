@@ -28,7 +28,58 @@ public final class TaskFingerprints {
     }
 
     /**
-     * Calcule l'empreinte d'une tâche à partir de sa déclaration.
+     * Une SECTION d'empreinte (constat §5 du rapport d'analyse) : la version du
+     * code de la tâche, chaque propriété, chaque entrée — chacune digée
+     * SEULE, l'empreinte globale les replie toutes. La comparaison section
+     * par section donne la RAISON d'une ré-exécution (« entrée modifiée —
+     * src/Foo.java », « propriété modifiée — dépôts »), l'oracle ne dit plus
+     * juste « non ».
+     *
+     * @param label  l'étiquette ({@code version}, {@code prop:<clé>},
+     *               {@code file:<chemin>}, {@code dir:<chemin>}).
+     * @param digest l'empreinte SHA-256 de la section.
+     */
+    public record Section(String label, String digest) {
+    }
+
+    /**
+     * Les sections d'empreinte d'une tâche : version, propriétés triées,
+     * fichiers puis répertoires d'entrée — l'ordre est DÉTERMINISTE (la
+     * comparaison et le repli donnent toujours le même résultat).
+     *
+     * @param io          déclaration (entrées, propriétés, version).
+     * @param projectRoot racine servant à normaliser les chemins relatifs.
+     * @return les sections, triées par étiquette.
+     * @throws IllegalStateException si une entrée est illisible.
+     */
+    public static List<Section> sections(TaskIO io, Path projectRoot) {
+        Map<String, String> digestPerLabel = new TreeMap<>();
+        digestPerLabel.put("version", digestOf(io.taskVersion()));
+        for (Map.Entry<String, String> entry : new TreeMap<>(io.properties()).entrySet()) {
+            digestPerLabel.put("prop:" + entry.getKey(), digestOf(entry.getValue()));
+        }
+        for (Path file : io.inputFiles()) {
+            MessageDigest digest = newDigest();
+            hashFile(digest, "file", resolve(file, projectRoot));
+            digestPerLabel.put("file:" + normalize(resolve(file, projectRoot)),
+                    hex(digest.digest()));
+        }
+        for (Path directory : io.inputDirs()) {
+            MessageDigest digest = newDigest();
+            hashDirectory(digest, resolve(directory, projectRoot));
+            digestPerLabel.put("dir:" + normalize(resolve(directory, projectRoot)),
+                    hex(digest.digest()));
+        }
+        List<Section> sections = new ArrayList<>(digestPerLabel.size());
+        for (Map.Entry<String, String> entry : digestPerLabel.entrySet()) {
+            sections.add(new Section(entry.getKey(), entry.getValue()));
+        }
+        return sections;
+    }
+
+    /**
+     * Calcule l'empreinte d'une tâche à partir de sa déclaration : le repli
+     * (ordre déterministe) de toutes ses sections.
      *
      * @param io           déclaration (entrées, propriétés, version).
      * @param projectRoot  racine servant à normaliser les chemins relatifs.
@@ -38,22 +89,8 @@ public final class TaskFingerprints {
      */
     public static String compute(TaskIO io, Path projectRoot) {
         MessageDigest digest = newDigest();
-        uppercase(digest, "version", io.taskVersion());
-
-        // Propriétés : ordre déterministe (tri par clé).
-        Map<String, String> proprieties = new TreeMap<>(io.properties());
-        for (Map.Entry<String, String> entry : proprieties.entrySet()) {
-            uppercase(digest, "prop:" + entry.getKey(), entry.getValue());
-        }
-
-        // Fichiers d'entrée : chemin normalisé + contenu.
-        for (Path file : io.inputFiles()) {
-            hashFile(digest, "file", resolve(file, projectRoot));
-        }
-        // Répertoires d'entrée : parcours trié, chemin relatif + contenu de chaque
-        // fichier régulier (pas de lien symbolique : refus explicite, constat C-12).
-        for (Path directory : io.inputDirs()) {
-            hashDirectory(digest, resolve(directory, projectRoot));
+        for (Section section : sections(io, projectRoot)) {
+            uppercase(digest, section.label(), section.digest());
         }
         return hex(digest.digest());
     }
@@ -145,6 +182,13 @@ public final class TaskFingerprints {
             throw new IllegalStateException("Fichier d'entrée illisible : " + file
                     + " (" + unreadable.getMessage() + ")");
         }
+    }
+
+    /** L'empreinte SHA-256 d'une valeur textuelle (une propriété, la version). */
+    private static String digestOf(String value) {
+        MessageDigest digest = newDigest();
+        digest.update(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return hex(digest.digest());
     }
 
     private static Path resolve(Path path, Path projectRoot) {

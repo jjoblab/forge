@@ -593,8 +593,8 @@ final class LibraryDexTask {
             Files.move(temporary, target,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
-        context.logger().debug("jar assaini pour d8 (module-info écarté) : "
-                + target.getFileName());
+        context.logger().debug(context.texts().jarSanitizedForD8(
+                target.getFileName().toString()));
         return target;
     }
 

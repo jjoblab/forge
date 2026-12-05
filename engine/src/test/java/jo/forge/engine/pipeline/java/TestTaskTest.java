@@ -111,7 +111,7 @@ class TestTaskTest {
                 "les tests sont compilés : " + events.states);
         assertTrue(events.taskSucceeded("core:test"),
                 "les tests sont exécutés : " + events.states);
-        assertTrue(events.log.stream().anyMatch(l -> l.contains("1 test(s) exécuté(s)")),
+        assertTrue(events.log.stream().anyMatch(l -> l.contains("1 test exécuté")),
                 "le journal dit combien de tests ont tourné : " + events.log);
         // Constat D8 : les résultats partent AUSSI en JUnit XML — un fichier
         // par classe de test, lisible par l'IDE et la CI, à côté du résumé JSON.

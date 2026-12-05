@@ -44,10 +44,13 @@ class BuildConsoleTest {
         java.util.List<String> block = console.blockFailure(
                 new BuildEvent.BuildFinished("b1", 1, false, "app:compileJava", 740,
                         "3 tâches : 1 exécutée, 1 à jour, 1 échouée", false),
-                java.util.Map.of("ERROR", 3L, "WARNING", 1L));
+                java.util.Map.of("ERROR", 3L, "WARNING", 1L),
+                "symbole introuvable");
         assertEquals("ÉCHEC : le build a échoué à la tâche app:compileJava.",
                 block.get(0));
-        assertEquals("* Ce qui s'est passé : tâche app:compileJava — 3 erreurs, 1 avertissement",
+        // Constat §7 : la CAUSE précède le décompte.
+        assertEquals("* Ce qui s'est passé : symbole introuvable — tâche"
+                        + " app:compileJava, 3 erreurs, 1 avertissement",
                 block.get(1));
         assertTrue(block.get(2).startsWith("* Essayez : relancer en mode détaillé"),
                 "la ligne « essayez » clôt le bloc : " + block.get(2));
@@ -61,7 +64,7 @@ class BuildConsoleTest {
         java.util.List<String> block = console.blockFailure(
                 new BuildEvent.BuildFinished("b1", 1, false, null, 300,
                         "Projet illisible : aucun forge.json", false),
-                java.util.Map.of());
+                java.util.Map.of(), null);
         assertEquals("ÉCHEC : le build a échoué avant toute tâche.", block.get(0));
         assertEquals("* Ce qui s'est passé : Projet illisible : aucun forge.json",
                 block.get(1));
@@ -232,10 +235,10 @@ class BuildConsoleTest {
         java.util.List<String> block = console.blockFailure(
                 new BuildEvent.BuildFinished("b1", 1, false, "app:compileJava", 740,
                         "3 tasks: 1 executed, 1 up-to-date, 1 failed", false),
-                java.util.Map.of("ERROR", 3L, "WARNING", 1L));
+                java.util.Map.of("ERROR", 3L, "WARNING", 1L), null);
         assertEquals("FAILURE: Build failed with task app:compileJava.",
                 block.get(0));
-        assertEquals("* What went wrong: task app:compileJava — 3 errors, 1 warning",
+        assertEquals("* What went wrong: task app:compileJava, 3 errors, 1 warning",
                 block.get(1));
         assertTrue(block.get(2).startsWith("* Try: rerun with the verbose"),
                 "the Try line closes the block: " + block.get(2));
