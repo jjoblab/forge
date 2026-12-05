@@ -207,7 +207,7 @@ class PipelineCodeGenerationTest {
                             l.contains("BuildConfig généré")),
                     "la génération BuildConfig a journalisé");
             assertTrue(log.allLines.stream().anyMatch(l ->
-                            l.contains("classe(s) de liaison générée(s)")),
+                            l.contains("de liaison générée")),
                     "la génération ViewBinding a journalisé");
 
             // Les sources générées existent, avec le bon contenu.

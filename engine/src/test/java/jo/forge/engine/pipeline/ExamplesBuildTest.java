@@ -375,7 +375,7 @@ class ExamplesBuildTest {
                 "la tâche di:rewriteHilt a permuté la bibliothèque : "
                         + events.states);
         assertTrue(events.allLines.stream().anyMatch(line ->
-                        line.contains("réécriture Hilt de 2 classe(s)")
+                        line.contains("réécriture Hilt de 2 classes")
                                 && line.contains("module app")),
                 "la tâche app:rewriteHilt annonce ses classes : "
                         + events.allLines);
