@@ -124,6 +124,17 @@ public final class DexTask implements Task {
                 : List.copyOf(dependenciesModule);
     }
 
+    /**
+     * Le fichier de classpath Maven résolu (constat C4) : l'empaquetage y lit
+     * les jars d'exécution pour embarquer leurs ressources Java — d8 ne les
+     * transporte pas.
+     *
+     * @return le chemin du fichier de classpath.
+     */
+    Path classpathFile() {
+        return classpathFile;
+    }
+
     @Override
     public String name() {
         return module.name() + ":dex";

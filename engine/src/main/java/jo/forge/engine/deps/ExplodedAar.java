@@ -41,6 +41,14 @@ public final class ExplodedAar {
     /** Marqueur d'explosion complète, posé en dernier (voir classe). */
     static final String MARKER = ".forge-exploded";
 
+    /**
+     * Version du FORMAT d'explosion (constat C3) : ce que le moteur y extrait
+     * (classes.jar, libs, res, assets, manifeste, métadonnées…). Une version
+     * future qui en extrait davantage (jni/, R.txt…) incrémente — les
+     * explosions existantes se refont, jamais une périmée réutilisée en silence.
+     */
+    static final int FORMAT_EXPLOSION = 2;
+
     /** Chemin de l'API AAR dans le zip. */
     private static final String PATH_CLASSES = "classes.jar";
 
@@ -106,9 +114,14 @@ public final class ExplodedAar {
     private static ExplodedAar explodeUnderLock(Path aar, Path directory)
             throws IOException {
         if (Files.isRegularFile(directory.resolve(MARKER))) {
-            return relire(directory);
+            // Constat C3 : le marqueur porte le FORMAT et l'EMPREINTE de l'AAR
+            // explosé — une explosion périmée (autre format, autre contenu du
+            // même fichier) se refait, jamais réutilisée en silence.
+            if (markerFresh(aar, directory)) {
+                return relire(directory);
+            }
         }
-        // Explosion interrompue : un répertoire sans marqueur est un cadavre.
+        // Explosion interrompue ou périmée : le répertoire est un cadavre.
         remove(directory);
         // Provisoire frère UNIQUE PAR APPEL (createTempDirectory, API 26+
         // d'Android — disponible sur ART comme sur JVM). JAMAIS
@@ -161,7 +174,8 @@ public final class ExplodedAar {
             // Le classpath exige un jar VALIDE même vide (d8 comme ART).
             writeJarEmpty(temporary.resolve(PATH_CLASSES));
         }
-        Files.writeString(temporary.resolve(MARKER), "ok");
+        Files.writeString(temporary.resolve(MARKER),
+                "format=" + FORMAT_EXPLOSION + "\nsha256=" + sha256(aar));
         try {
             Files.move(temporary, directory, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException stepAtomic) {
@@ -178,6 +192,45 @@ public final class ExplodedAar {
         libsFinal.sort(Comparator.comparing(Path::toString));
         return new ExplodedAar(directory, directory.resolve(PATH_CLASSES),
                 List.copyOf(libsFinal), aManifest);
+    }
+
+    /**
+     * Le marqueur est-il à jour (constat C3) ? Même format d'explosion et
+     * MÊME AAR (empreinte du fichier) — un marqueur de l'ancien format
+     * (« ok », sans empreinte) est périmé : l'explosion se refait.
+     */
+    private static boolean markerFresh(Path aar, Path directory) {
+        try {
+            String[] lines = Files.readString(directory.resolve(MARKER)).split("\n");
+            if (lines.length < 2 || !lines[0].trim().equals("format=" + FORMAT_EXPLOSION)) {
+                return false; // Autre format (ou marqueur d'avant C3) : refaire.
+            }
+            return lines[1].trim().equals("sha256=" + sha256(aar));
+        } catch (Exception unreadable) {
+            return false; // Illisible : refaire — jamais réutiliser en aveugle.
+        }
+    }
+
+    /** L'empreinte SHA-256 d'un fichier (flux, jamais tout en mémoire). */
+    private static String sha256(Path file) throws IOException {
+        try (java.io.InputStream in = Files.newInputStream(file)) {
+            java.security.MessageDigest digest =
+                    java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) >= 0) {
+                digest.update(buffer, 0, read);
+            }
+            StringBuilder hex = new StringBuilder(digest.getDigestLength() * 2);
+            for (byte octet : digest.digest()) {
+                hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(octet & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 absent de la plate-forme",
+                    impossible);
+        }
     }
 
     /** Relit une explosion complète déjà en cache. */

@@ -35,8 +35,8 @@ import java.util.zip.ZipOutputStream;
  */
 public final class PackageApkTask implements Task {
 
-    /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "2";
+    /** Version du code de cette tâche (v3 : ressources Java embarquées, C4). */
+    static final String TASK_VERSION = "3";
 
     /** Horodatage fixe de toutes les entrées (1980-01-01, époque DOS). */
     private static final long TIMESTAMP_FIXED = 315532800000L;
@@ -45,6 +45,7 @@ public final class PackageApkTask implements Task {
     private final ProjectLayout layout;
     private final ProcessResourcesTask resources;
     private final DexTask dex;
+    private final List<Path> javaResourceDirs;
 
     /**
      * Crée la tâche.
@@ -56,10 +57,31 @@ public final class PackageApkTask implements Task {
      */
     public PackageApkTask(ForgeModule module, ProjectLayout layout,
                           ProcessResourcesTask resources, DexTask dex) {
+        this(module, layout, resources, dex, List.of());
+    }
+
+    /**
+     * Crée la tâche avec les répertoires de ressources JAVA (constat C4) : les
+     * ressources du module et de ses frères rejoignent la racine de l'APK —
+     * d8 ne transporte pas {@code META-INF/services}, les {@code .properties}
+     * et fichiers du genre, et toute bibliothèque à {@link java.util.ServiceLoader}
+     * échouait à l'exécution.
+     *
+     * @param module    module Android.
+     * @param layout    disposition du projet.
+     * @param ressources tâche de ressources (pour l'APK de base).
+     * @param dex       tâche de dex (pour classes.dex).
+     * @param répertoiresRessourcesJava répertoires de ressources Java du module
+     *                   et de ses frères (absents filtrés).
+     */
+    public PackageApkTask(ForgeModule module, ProjectLayout layout,
+                          ProcessResourcesTask resources, DexTask dex,
+                          List<Path> javaResourceDirs) {
         this.module = module;
         this.layout = layout;
         this.resources = resources;
         this.dex = dex;
+        this.javaResourceDirs = List.copyOf(javaResourceDirs);
     }
 
     @Override
@@ -78,8 +100,15 @@ public final class PackageApkTask implements Task {
         // contenu par contenu) : déclaré comme fichier, l'oracle refusait le
         // répertoire (« Entrée non régulière », rapport appareil v0.2.22) et la tâche
         // ne pouvait jamais passer À JOUR.
+        List<Path> entered = new ArrayList<>(javaResourceDirs);
+        if (Files.isRegularFile(dex.classpathFile())) {
+            // C4 : les jars d'exécution portent les ressources Java — leur
+            // présence dans les entrées invalide l'empaquetage à chaque
+            // re-résolution (le fichier de classpath change avec eux).
+            entered.add(dex.classpathFile());
+        }
         return new TaskIO(List.of(resources.apkBase()),
-                List.of(dex.directoryDex()),
+                entered,
                 Map.of("module", module.name()),
                 List.of(apkNoSigned()), TASK_VERSION);
     }
@@ -103,10 +132,13 @@ public final class PackageApkTask implements Task {
             throw new IOException(context.texts()
                     .dexMissingAtPackaging(dex.directoryDex().toString()));
         }
+        // Toutes les entrées de l'APK de base, triées (déterminisme), noms sûrs —
+        // lues UNE fois : aapt2 en reste le maître, les ressources Java ne
+        // prennent que les noms qu'il n'utilise pas.
+        TreeMap<String, byte[]> base = entriesBase(context);
         try (ZipOutputStream zip = new ZipOutputStream(
                 Files.newOutputStream(temporary))) {
-            // Toutes les entrées de l'APK de base, triées (déterminisme), noms sûrs.
-            for (Map.Entry<String, byte[]> entered : entriesBase(context).entrySet()) {
+            for (Map.Entry<String, byte[]> entered : base.entrySet()) {
                 write(zip, entered.getKey(), entered.getValue(), deflate(entered.getKey()));
             }
             // Les dex, compressés (alignement géré par la signature v2).
@@ -115,6 +147,24 @@ public final class PackageApkTask implements Task {
                     write(zip, fileDex.getFileName().toString(),
                             enteredDex.readAllBytes(), true);
                 }
+            }
+            // Constat C4 : les ressources Java du module et des bibliothèques —
+            // d8 ne transporte PAS ce qui vit dans les jars : ServiceLoader
+            // (META-INF/services), .properties, publicsuffixes.gz… Règles
+            // d'AGP : signatures exclues, services FUSIONNÉS, pickFirst ailleurs,
+            // l'APK de base (aapt2) reste maître de ses noms.
+            List<Path> jarsRuntime = Files.isRegularFile(dex.classpathFile())
+                    ? jo.forge.engine.pipeline.java.ClasspathFile.readJarsExecution(
+                            dex.classpathFile()) : List.of();
+            TreeMap<String, byte[]> javaResources = JavaResources.withoutBase(
+                    JavaResources.merge(javaResourceDirs, jarsRuntime), base);
+            for (Map.Entry<String, byte[]> resource : javaResources.entrySet()) {
+                write(zip, resource.getKey(), resource.getValue(),
+                        deflate(resource.getKey()));
+            }
+            if (!javaResources.isEmpty()) {
+                context.logger().info(context.texts()
+                        .javaResourcesPackaged(javaResources.size()));
             }
         }
         try {
