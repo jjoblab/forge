@@ -220,8 +220,10 @@ class ConsoleGoldenTest {
      * erreur de transport dans la transcription. Le test interrompu se termine
      * proprement, l'issue vient du champ TYPÉ : la transcription verrouille la
      * tâche dite ÉCHOUÉE, la tâche PRÊTE après l'annulation dite SAUTÉE (constat
-     * B-2), le verdict BUILD ANNULÉ, et l'ABSENCE de bloc d'échec comme
-     * d'erreur — une annulation n'est pas un échec.
+     * B-2), le verdict BUILD ANNULÉ — émis en ERROR (constat §2 : aucune fin
+     * non réussie ne se tait au niveau « Silencieux ») — et l'ABSENCE de bloc
+     * d'échec : une annulation n'est pas un échec, elle n'a pas de cause à
+     * expliquer.
      */
     @Test
     @Timeout(120)
