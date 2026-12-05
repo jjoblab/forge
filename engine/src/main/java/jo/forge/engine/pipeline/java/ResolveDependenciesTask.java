@@ -468,7 +468,7 @@ public final class ResolveDependenciesTask implements Task {
      * @return {@code build/<module>/resolved/classpath.json}.
      */
     public Path pathClasspath() {
-        return layout.root().resolve("build").resolve(module.name())
+        return layout.buildDir(module.name())
                 .resolve("resolved").resolve("classpath.json");
     }
 
@@ -478,7 +478,7 @@ public final class ResolveDependenciesTask implements Task {
      * @return {@code build/<module>/resolved/classpath-test.json}.
      */
     public Path pathClasspathTest() {
-        return layout.root().resolve("build").resolve(module.name())
+        return layout.buildDir(module.name())
                 .resolve("resolved").resolve("classpath-test.json");
     }
 
@@ -490,7 +490,7 @@ public final class ResolveDependenciesTask implements Task {
      * @return {@code build/<module>/resolved/classpath-processors.json}.
      */
     public Path pathClasspathProcessors() {
-        return layout.root().resolve("build").resolve(module.name())
+        return layout.buildDir(module.name())
                 .resolve("resolved").resolve("classpath-processors.json");
     }
 
@@ -502,7 +502,7 @@ public final class ResolveDependenciesTask implements Task {
      * @return {@code build/<module>/resolved/classpath-ksp.json}.
      */
     public Path pathClasspathKsp() {
-        return layout.root().resolve("build").resolve(module.name())
+        return layout.buildDir(module.name())
                 .resolve("resolved").resolve("classpath-ksp.json");
     }
 

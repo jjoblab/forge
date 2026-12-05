@@ -146,7 +146,7 @@ public final class LifecycleTasks {
      */
     static Task taskCleanOfModule(Path root, String module) {
         return new TaskClean(module + ":" + CLEAN,
-                root.resolve("build").resolve(module));
+                root.resolve("build").resolve(ProjectLayout.toModuleDirectory(module)));
     }
 
     /**

@@ -109,6 +109,6 @@ public final class SignApkTask implements Task {
     /** APK final signé. */
     Path apkSigned() {
         return layout.buildDir(module.name()).resolve("outputs")
-                .resolve(module.name() + "-debug.apk");
+                .resolve(ProjectLayout.flatModuleName(module.name()) + "-debug.apk");
     }
 }
