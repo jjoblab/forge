@@ -121,17 +121,20 @@ final class PipelineFidelite {
             executer(travail, new String[]{
                     "git", "-C", depot.toString(),
                     "remote", "add", "origin", entree.url()}, 60);
-            if (!racine) {
-                // Épargne du sous-répertoire : les dépôts multi-projets
-                // (compose-samples) ne checkoutent QUE le projet visé. En
-                // racine, AUCUNE épargne — le motif « . » n'attrape pas les
-                // sous-répertoires et privait le clone de gradle/wrapper/
-                // (mesuré : GradleWrapperMain introuvable).
-                executer(travail, new String[]{
-                        "git", "-C", depot.toString(),
-                        "sparse-checkout", "set", "--no-cone",
-                        entree.repertoire()}, 60);
-            }
+        }
+        if (!racine) {
+            // Épargne du sous-répertoire : les dépôts multi-projets
+            // (compose-samples) ne checkoutent QUE le projet visé — PLUS le
+            // WRAPPER de la racine (constat du premier run CI, 2026-12-05 :
+            // compose-rally classé RÉFÉRENCE_EN_ÉCHEC, « pas de wrapper
+            // Gradle » — les cinq entrées compose-samples portent leur
+            // gradlew à la RACINE du dépôt, pas dans le sous-répertoire).
+            // Toujours rejouer les règles (idempotent) : un clone en CACHE
+            // d'avant ce correctif les acquiert au checkout suivant.
+            executer(travail, new String[]{
+                    "git", "-C", depot.toString(),
+                    "sparse-checkout", "set", "--no-cone",
+                    entree.repertoire(), "/gradlew", "/gradle"}, 60);
         }
         // Toujours se replacer au commit figé (le clone peut être en cache
         // d'une exécution précédente) : fetch superficiel + checkout forcé.
@@ -152,18 +155,30 @@ final class PipelineFidelite {
      */
     private Path construireAvecGradle(EntreeCorpus entree, Path racineProjet)
             throws IOException, InterruptedException {
+        // Le wrapper du PROJET d'abord ; sinon celui de la RACINE du dépôt
+        // (compose-samples : une entrée par sous-répertoire, le wrapper vit
+        // à la racine — le script résout son jar relativement à LUI-MÊME,
+        // Gradle construit le répertoire COURANT, le sous-répertoire).
         Path gradlew = racineProjet.resolve("gradlew");
+        String commande = "./gradlew";
         if (!Files.isRegularFile(gradlew)) {
-            throw new IOException("pas de wrapper Gradle (gradlew) — projet non"
-                    + " constructible en référence");
+            Path racineDepot = racineProjet.getParent();
+            if (racineDepot == null
+                    || !Files.isRegularFile(racineDepot.resolve("gradlew"))) {
+                throw new IOException("pas de wrapper Gradle (gradlew) — projet non"
+                        + " constructible en référence");
+            }
+            gradlew = racineDepot.resolve("gradlew");
+            commande = "../gradlew";
         }
-        executer(racineProjet, new String[]{"chmod", "+x", "./gradlew"}, 30);
+        executer(racineProjet, new String[]{"chmod", "+x",
+                gradlew.toAbsolutePath().toString()}, 30);
         // Sobriété mémoire du Gradle de RÉFÉRENCE : tas plafonné, UN travailleur,
         // kotlinc EN PROCESSUS (sinon son démon prend un JVM à part) — le banc
         // de fidélité tourne sur des machines contraintes (le tueur mémoire du
         // noyau a abattu le démon sur un projet Kotlin du corpus, mesuré) ; sur
         // les exécutants CI généreux, ces drapeaux ne font que borner.
-        executer(racineProjet, new String[]{"./gradlew", "--no-daemon",
+        executer(racineProjet, new String[]{commande, "--no-daemon",
                 "-Dorg.gradle.jvmargs=-Xmx1536m", "--max-workers=1",
                 "-Pkotlin.compiler.execution.strategy=in-process",
                 "assembleDebug", "-x", "lint"}, 3600);
