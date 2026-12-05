@@ -228,7 +228,7 @@ class SimulationArtTest {
                     + " diagnostics : " + events.diagnostics
                     + " états : " + events.states);
             assertTrue(Files.isRegularFile(temporary.resolve(
-                            "kalc/build/classes/java/main/demo/Calculs.class")),
+                            "kalc/build/classes/kotlin/main/demo/Calculs.class")),
                     "la classe Kotlin est émise");
             assertTrue(Files.isRegularFile(temporary.resolve(
                             "kalc/build/classes/java/main/demo/Principal.class")),
