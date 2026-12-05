@@ -110,7 +110,7 @@ class GenerateBuildConfigTaskTest {
         assertEquals("app:generateBuildConfig", task.name());
         task.execute(new Context(root));
 
-        Path source = root.resolve("build/app/generated/buildConfig/demo/app/BuildConfig.java");
+        Path source = root.resolve("app/build/generated/buildConfig/demo/app/BuildConfig.java");
         assertTrue(Files.isRegularFile(source), "la source est écrite : " + source);
         String java = Files.readString(source);
         // L'en-tête « généré automatiquement » précède le package (commentaire
@@ -150,7 +150,7 @@ class GenerateBuildConfigTaskTest {
                 .execute(new Context(root));
 
         String java = Files.readString(root.resolve(
-                "build/core/generated/buildConfig/demo/core/BuildConfig.java"));
+                "core/build/generated/buildConfig/demo/core/BuildConfig.java"));
         assertTrue(java.contains("public static final String LIBRARY_PACKAGE_NAME = "
                 + "\"demo.core\";"));
         assertFalse(java.contains("APPLICATION_ID"),
@@ -177,7 +177,7 @@ class GenerateBuildConfigTaskTest {
                 new ProjectLayout(root));
         task.execute(new Context(root));
         assertTrue(Files.readString(root.resolve(
-                "build/app/generated/buildConfig/demo/app/BuildConfig.java"))
+                "app/build/generated/buildConfig/demo/app/BuildConfig.java"))
                 .contains("ANCIEN_CHAMP"));
 
         // Le champ est retiré du modèle : la régénération PROPRE efface la
@@ -197,7 +197,7 @@ class GenerateBuildConfigTaskTest {
         new GenerateBuildConfigTask(withoutField, new ProjectLayout(root2))
                 .execute(new Context(root2));
         assertFalse(Files.readString(root2.resolve(
-                "build/app/generated/buildConfig/demo/app/BuildConfig.java"))
+                "app/build/generated/buildConfig/demo/app/BuildConfig.java"))
                 .contains("ANCIEN_CHAMP"), "le champ retiré disparaît");
     }
 

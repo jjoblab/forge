@@ -93,7 +93,7 @@ public final class ResolveDependenciesTask implements Task {
     /**
      * Crée la tâche avec cache partagé entre projets (décision D-18) : la réplique
      * Maven et les résultats de résolution vivent sous
-     * {@code cachePartagé/maven} et {@code cachePartagés/résolutions} (racine
+     * {@code cachePartagé/maven} et {@code cachePartagé/resolutions} (racine
      * {@code <forgeHome>/cache} du moteur) — une réimportation de projet ne les
      * perd plus, et deux projets aux dépendances communes se partagent tout. La clé
      * du cache de résolution (racines + dépôts + cible + médiation) est déjà
@@ -215,18 +215,18 @@ public final class ResolveDependenciesTask implements Task {
             resolveTests(context,
                     cacheShared != null ? cacheShared.resolve("maven")
                             : layout.root().resolve(".forge").resolve("deps"),
-                    cacheShared != null ? cacheShared.resolve("résolutions")
-                            : layout.root().resolve(".forge").resolve("résolutions"));
+                    cacheShared != null ? cacheShared.resolve("resolutions")
+                            : layout.root().resolve(".forge").resolve("resolutions"));
             resolveProcessors(context,
                     cacheShared != null ? cacheShared.resolve("maven")
                             : layout.root().resolve(".forge").resolve("deps"),
-                    cacheShared != null ? cacheShared.resolve("résolutions")
-                            : layout.root().resolve(".forge").resolve("résolutions"));
+                    cacheShared != null ? cacheShared.resolve("resolutions")
+                            : layout.root().resolve(".forge").resolve("resolutions"));
             resolveKsp(context,
                     cacheShared != null ? cacheShared.resolve("maven")
                             : layout.root().resolve(".forge").resolve("deps"),
-                    cacheShared != null ? cacheShared.resolve("résolutions")
-                            : layout.root().resolve(".forge").resolve("résolutions"));
+                    cacheShared != null ? cacheShared.resolve("resolutions")
+                            : layout.root().resolve(".forge").resolve("resolutions"));
             return;
         }
         AtomicLong downloaded = new AtomicLong();
@@ -237,8 +237,8 @@ public final class ResolveDependenciesTask implements Task {
                 ? cacheShared.resolve("maven")
                 : layout.root().resolve(".forge").resolve("deps");
         Path rootResolutions = cacheShared != null
-                ? cacheShared.resolve("résolutions")
-                : layout.root().resolve(".forge").resolve("résolutions");
+                ? cacheShared.resolve("resolutions")
+                : layout.root().resolve(".forge").resolve("resolutions");
         // Protocole 12 (constat B7) : la résolution de la configuration
         // PRINCIPALE rejoint l'arbre d'opérations — entre deux téléchargements,
         // la lecture des POM et la médiation n'émettaient RIEN ; ses
@@ -682,20 +682,20 @@ public final class ResolveDependenciesTask implements Task {
     /**
      * Chemin du fichier de classpath du module.
      *
-     * @return {@code build/<module>/resolved/classpath.json}.
+     * @return {@code <module>/build/intermediates/resolved/classpath.json}.
      */
     public Path pathClasspath() {
-        return layout.buildDir(module.name())
+        return layout.intermediatesDir(module.name())
                 .resolve("resolved").resolve("classpath.json");
     }
 
     /**
      * Chemin du fichier de classpath de TEST du module (lot L3).
      *
-     * @return {@code build/<module>/resolved/classpath-test.json}.
+     * @return {@code <module>/build/intermediates/resolved/classpath-test.json}.
      */
     public Path pathClasspathTest() {
-        return layout.buildDir(module.name())
+        return layout.intermediatesDir(module.name())
                 .resolve("resolved").resolve("classpath-test.json");
     }
 
@@ -704,10 +704,10 @@ public final class ResolveDependenciesTask implements Task {
      * Maven des {@code annotationProcessor}, consommée comme
      * {@code -processorpath} par la compilation Java.
      *
-     * @return {@code build/<module>/resolved/classpath-processors.json}.
+     * @return {@code <module>/build/intermediates/resolved/classpath-processors.json}.
      */
     public Path pathClasspathProcessors() {
-        return layout.buildDir(module.name())
+        return layout.intermediatesDir(module.name())
                 .resolve("resolved").resolve("classpath-processors.json");
     }
 
@@ -716,10 +716,10 @@ public final class ResolveDependenciesTask implements Task {
      * fermeture Maven des {@code ksp}, consommée par la tâche
      * {@code <module>:kspKotlin}.
      *
-     * @return {@code build/<module>/resolved/classpath-ksp.json}.
+     * @return {@code <module>/build/intermediates/resolved/classpath-ksp.json}.
      */
     public Path pathClasspathKsp() {
-        return layout.buildDir(module.name())
+        return layout.intermediatesDir(module.name())
                 .resolve("resolved").resolve("classpath-ksp.json");
     }
 

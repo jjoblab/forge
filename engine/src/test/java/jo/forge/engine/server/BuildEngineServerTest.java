@@ -505,9 +505,9 @@ class BuildEngineServerTest {
             assertEquals(List.of("core:assemble", "core:compileJava", "core:jar",
                     "core:resolveDependencies"), tasksSucceeded(events),
                     "core:assemble construit core, rien d'autre");
-            assertTrue(Files.isDirectory(temporary.resolve("build").resolve("core")
+            assertTrue(Files.isDirectory(temporary.resolve("core").resolve("build")
                     .resolve("classes")), "les sorties de core existent");
-            assertFalse(Files.exists(temporary.resolve("build").resolve("app")),
+            assertFalse(Files.exists(temporary.resolve("app").resolve("build")),
                     "les sorties de app n'existent PAS");
             session.stop();
         }
@@ -548,7 +548,7 @@ class BuildEngineServerTest {
                     .map(e -> ((BuildEvent.TaskStateEvent) e).taskName()).sorted().toList();
             assertEquals(List.of("core:compileJava", "core:resolveDependencies"), executed,
                     "seule la clôture demandée s'exécute");
-            assertTrue(Files.isDirectory(temporary.resolve("build").resolve("core")
+            assertTrue(Files.isDirectory(temporary.resolve("core").resolve("build")
                             .resolve("classes")),
                     "les sorties de la cible existent");
             session.stop();
@@ -589,12 +589,12 @@ class BuildEngineServerTest {
             session.handshakeOfMain(5);
             assertTrue(last(session.build(temporary),
                     BuildEvent.BuildFinished.class).success());
-            assertTrue(Files.isDirectory(temporary.resolve("build")),
+            assertTrue(Files.isDirectory(temporary.resolve("core").resolve("build")),
                     "le premier build a produit des sorties");
             List<BuildEvent> cleanup = session.build(temporary, List.of("clean"));
             assertTrue(last(cleanup, BuildEvent.BuildFinished.class).success());
-            assertFalse(Files.exists(temporary.resolve("build")),
-                    "le répertoire build/ doit disparaître");
+            assertFalse(Files.exists(temporary.resolve("core").resolve("build")),
+                    "le répertoire build/ du module doit disparaître");
             assertTrue(Files.exists(temporary.resolve("core").resolve("src")
                             .resolve("main").resolve("java").resolve("demo")
                             .resolve("core").resolve("Textes.java")),

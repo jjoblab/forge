@@ -144,7 +144,7 @@ public final class MainActivity extends Activity {
                 + " journal=" + log.allLines
                 + " échec=" + first.failedTask());
 
-        Path apk = root.resolve("build/app/outputs/app-debug.apk");
+        Path apk = root.resolve("app/build/outputs/apk/debug/app-debug.apk");
         assertTrue(Files.isRegularFile(apk), "l'APK signé doit exister : " + apk);
 
         // Contenu : dex, table de ressources, manifeste.
@@ -169,9 +169,9 @@ public final class MainActivity extends Activity {
 
         // Les sources R ont bien été générées et compilées.
         assertTrue(Files.isRegularFile(root.resolve(
-                "build/app/generated/r/demo/app/R.java")));
+                "app/build/generated/r/demo/app/R.java")));
         assertTrue(Files.isRegularFile(root.resolve(
-                "build/app/classes/demo/app/MainActivity.class")));
+                "app/build/classes/java/main/demo/app/MainActivity.class")));
 
         // Second build : tout à jour.
         Recorder second = new Recorder();
@@ -301,7 +301,7 @@ public final class MainActivity extends Activity {
 
         // L'APK signé existe ET sa signature est vérifiée (v1+v2, comme la
         // chaîne Java) ; les classes des DEUX langages sont émises.
-        Path apk = root.resolve("build/app/outputs/app-debug.apk");
+        Path apk = root.resolve("app/build/outputs/apk/debug/app-debug.apk");
         assertTrue(Files.isRegularFile(apk), "l'APK signé doit exister : " + apk);
         ApkVerifier.Result verification = new ApkVerifier.Builder(apk.toFile())
                 .setMinCheckedPlatformVersion(1)
@@ -309,13 +309,13 @@ public final class MainActivity extends Activity {
         assertTrue(verification.isVerified(), "signature vérifiée : "
                 + verification.getErrors());
         assertTrue(Files.isRegularFile(root.resolve(
-                        "build/app/classes/demo/app/MainActivity.class")),
+                        "app/build/classes/java/main/demo/app/MainActivity.class")),
                 "la classe Kotlin de l'activité est émise");
         assertTrue(Files.isRegularFile(root.resolve(
-                        "build/app/classes/demo/app/Outils.class")),
+                        "app/build/classes/java/main/demo/app/Outils.class")),
                 "l'objet Kotlin est émis");
         assertTrue(Files.isRegularFile(root.resolve(
-                        "build/app/classes/demo/app/Vérificateur.class")),
+                        "app/build/classes/java/main/demo/app/Vérificateur.class")),
                 "la classe Java du module Kotlin est émise (par ECJ)");
 
         // Ordre : compileKotlin suit processResources (R joint) et précède

@@ -21,7 +21,7 @@ import java.util.stream.Stream;
  * classpath de la compilation principale seule.
  *
  * <p>Les dépendances de test ({@code testImplementation} et sœurs) vivent dans
- * leur fichier de classpath propre ({@code build/<module>/resolved/
+ * leur fichier de classpath propre ({@code <module>/build/intermediates/resolved/
  * classpath-test.json}) : la compilation PRINCIPALE ne les voit jamais, comme
  * Gradle.</p>
  *
@@ -87,7 +87,15 @@ public final class CompileTestJavaTask implements Task {
     @Override
     public TaskIO io() {
         List<Path> entries = new ArrayList<>(directoriesTest());
-        entries.add(layout.classesDir(module.name()));
+        // Constat D9 : les classes MAIN des deux langages — Java et Kotlin
+        // vivent dans des répertoires distincts, le classpath de test les voit
+        // TOUS LES DEUX.
+        entries.addAll(layout.classesMainDirs(module.name()));
+        if (module.isKotlin()) {
+            // Oracle : la sortie du compilateur Kotlin de test précède (dépendance)
+            // — ses classes changent celles d'ICI.
+            entries.add(layout.testClassesKotlinDir(module.name()));
+        }
         entries.addAll(classpathDirs);
         List<Path> files = new ArrayList<>(List.of(classpathFileTest));
         files.addAll(platform);
@@ -116,12 +124,22 @@ public final class CompileTestJavaTask implements Task {
             return;
         }
         context.logger().debug(context.texts().testJavaSourcesCount(sources.size()));
-        List<Path> classpath = new ArrayList<>(classpathDirs);
-        classpath.add(layout.classesDir(module.name()));
+        List<Path> classpath = new ArrayList<>();
+        // Constat D9 : les répertoires de classes inexistants quittent le
+        // classpath À L'EXÉCUTION (ECJ dit « incorrect classpath » pour une
+        // entrée absente).
+        for (Path dir : classpathDirs) {
+            if (Files.isDirectory(dir)) {
+                classpath.add(dir);
+            }
+        }
+        // Constat D9 : le classpath de test voit les classes MAIN des deux
+        // langages (répertoires distincts depuis l'alignement Gradle).
+        classpath.addAll(layout.classesMainDirs(module.name()));
         // v0.4.2 : le Java de test voit les classes Kotlin de test (même
         // répertoire de sortie — fichiers disjoints).
         if (module.isKotlin()) {
-            classpath.add(directoryExited());
+            classpath.add(layout.testClassesKotlinDir(module.name()));
         }
         if (Files.isRegularFile(classpathFileTest)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFileTest));
@@ -151,8 +169,12 @@ public final class CompileTestJavaTask implements Task {
         return directories;
     }
 
-    /** Répertoire de sortie : {@code build/<module>/testClasses}. */
+    /**
+     * Répertoire de sortie (constat D9 : {@code classes/java/test}, comme
+     * Gradle — les classes de test vivent près des classes principales,
+     * séparées par langage).
+     */
     private Path directoryExited() {
-        return layout.buildDir(module.name()).resolve("testClasses");
+        return layout.testClassesJavaDir(module.name());
     }
 }

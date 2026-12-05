@@ -108,7 +108,8 @@ public final class ProcessResourcesTask implements Task {
             throws IOException, InterruptedException {
         context.checkCancelled();
         jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
-        Path compiled = layout.buildDir(module.name()).resolve("compiled");
+        Path compiled = layout.intermediatesDir(module.name())
+                .resolve("aapt2-compile").resolve(ProjectLayout.VARIANT_DEBUG);
         List<ClasspathFile.Entered> aars = aars(context);
         List<Path> archivesLibraries = new ArrayList<>();
         List<Path> archivesModule = new ArrayList<>();
@@ -160,7 +161,8 @@ public final class ProcessResourcesTask implements Task {
             }
         }
         Path manifestMerged = layout.buildDir(module.name())
-                .resolve("merged").resolve("AndroidManifest.xml");
+                .resolve("merged-manifest").resolve(ProjectLayout.VARIANT_DEBUG)
+                .resolve("AndroidManifest.xml");
         int additions = ManifestMerger.merge(manifest(), manifestsLibraries,
                 facet.markersOfManifest(), manifestMerged);
         if (additions > 0) {
@@ -282,7 +284,9 @@ public final class ProcessResourcesTask implements Task {
 
     /** APK de base (ressources + manifeste, sans dex). */
     Path apkBase() {
-        return layout.buildDir(module.name()).resolve("linked").resolve("base.apk");
+        return layout.intermediatesDir(module.name())
+                .resolve("linked-resources").resolve(ProjectLayout.VARIANT_DEBUG)
+                .resolve("base.apk");
     }
 
     /** Répertoire des sources R générées. */

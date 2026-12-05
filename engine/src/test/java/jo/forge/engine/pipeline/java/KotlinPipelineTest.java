@@ -91,7 +91,7 @@ class KotlinPipelineTest {
 
         // Le jar contient les classes DES DEUX langages (même répertoire de
         // sortie, un seul module pour l'aval).
-        Path jar = temporary.resolve("build/kalc/libs/kalc.jar");
+        Path jar = temporary.resolve("kalc/build/libs/kalc.jar");
         try (ZipFile archive = new ZipFile(jar.toFile())) {
             assertTrue(archive.getEntry("demo/Calculs.class") != null,
                     "la classe Kotlin est dans le jar");
@@ -103,7 +103,9 @@ class KotlinPipelineTest {
         // bibliothèque standard Kotlin du classpath sert l'exécution. C'est la
         // preuve de bout en bout (compilation, classpath, bytecode).
         String exited = executeJava(
-                temporary.resolve("build/kalc/classes"),
+                temporary.resolve("kalc/build/classes/java/main")
+                        + java.io.File.pathSeparator
+                        + temporary.resolve("kalc/build/classes/kotlin/main"),
                 "demo.Principal");
         assertTrue(exited.contains("doubled=42"),
                 "le Java exécute le Kotlin : " + exited);
@@ -216,14 +218,19 @@ class KotlinPipelineTest {
                 + " — diagnostics : " + events.diagnostics.stream()
                 .map(jo.forge.engine.diag.Diagnostic::toLogLine).toList());
 
-        // Le Java n'est JAMAIS émis par kotlinc : Devise.class vient d'ECJ, après.
-        Path classes = temporary.resolve("build/kalc/classes");
-        assertTrue(Files.isRegularFile(classes.resolve("demo/Calculs.class"))
-                        && Files.isRegularFile(classes.resolve("demo/Devise.class"))
-                        && Files.isRegularFile(classes.resolve("demo/Principal.class")),
-                "les trois classes existent (Kotlin émise par kotlinc, Java par ECJ)");
+        // Le Java n'est JAMAIS émis par kotlinc : Devise.class et Principal.class
+        // viennent d'ECJ, après. D9 : les langages vivent dans des répertoires
+        // DISTINCTS.
+        Path classesKotlin = temporary.resolve("kalc/build/classes/kotlin/main");
+        Path classesJava = temporary.resolve("kalc/build/classes/java/main");
+        assertTrue(Files.isRegularFile(classesKotlin.resolve("demo/Calculs.class"))
+                        && Files.isRegularFile(classesJava.resolve("demo/Principal.class"))
+                        && Files.isRegularFile(classesJava.resolve("demo/Devise.class")),
+                "les trois classes existent (Kotlin émise par kotlinc, Java par ECJ) : "
+                        + classesKotlin + " / " + classesJava);
 
-        String exited = executeJava(classes, "demo.Principal");
+        String exited = executeJava(classesJava + java.io.File.pathSeparator
+                + classesKotlin, "demo.Principal");
         assertTrue(exited.contains("42\u20ac"),
                 "le Kotlin a bien résolu le Java du même module : " + exited);
     }
@@ -264,7 +271,7 @@ class KotlinPipelineTest {
                 new jo.forge.engine.tasks.CancellationFlag(), store, 2, temporary);
         assertTrue(executor.execute().success(),
                 "le build doit réussir avec la maison et la racine explicites");
-        assertTrue(Files.isRegularFile(temporary.resolve("build/kalc/libs/kalc.jar")),
+        assertTrue(Files.isRegularFile(temporary.resolve("kalc/build/libs/kalc.jar")),
                 "le jar sort malgré les arguments supplémentaires");
     }
 
@@ -456,10 +463,10 @@ class KotlinPipelineTest {
      * trouvés sur le classpath de test (l'exécution Kotlin exige la stdlib —
      * à l'usage réel, elle vient du résolveur Maven du module).
      */
-    private static String executeJava(Path classes, String clazzMain)
+    private static String executeJava(String classes, String clazzMain)
             throws IOException, InterruptedException {
         String executable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        StringBuilder classpath = new StringBuilder(classes.toString());
+        StringBuilder classpath = new StringBuilder(classes);
         for (String entered : System.getProperty("java.class.path")
                 .split(java.io.File.pathSeparator)) {
             String name = Path.of(entered).getFileName().toString();

@@ -96,7 +96,7 @@ class SecretRedactorTest {
     @Test
     void preservesMessagesHealthy() {
         for (String message : new String[]{
-                "compilation de 12 fichiers vers build/app/classes",
+                "compilation de 12 fichiers vers app/build/classes/java/main",
                 "BUILD SUCCESSFUL, 0 errors",
                 "> Tâche app:compileJava — À JOUR",
                 "résolution depuis https://repo.maven.apache.org/maven2 (aucun identifiant)",

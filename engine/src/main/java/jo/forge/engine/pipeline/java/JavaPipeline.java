@@ -283,7 +283,7 @@ public final class JavaPipeline {
                 List<String> dependenciesJava = new ArrayList<>(dependencies);
                 dependenciesJava.add(module.kotlinCompileTaskName());
                 List<Path> classpathJava = new ArrayList<>(classpath);
-                classpathJava.add(layout.classesDir(module.name()));
+                classpathJava.addAll(layout.classesMainDirs(module.name()));
                 tasks.add(new CompileJavaTask(module, layout, dependenciesJava,
                         classpathJava, rootsKsp, platformJava,
                         resolve.pathClasspath(), resolve.pathClasspathProcessors()));
@@ -307,7 +307,7 @@ public final class JavaPipeline {
             List<String> dependenciesTest = new ArrayList<>(dependencies);
             if (module.isKotlin()) {
                 List<Path> classpathTestKotlin = new ArrayList<>(classpath);
-                classpathTestKotlin.add(layout.classesDir(module.name()));
+                classpathTestKotlin.addAll(layout.classesMainDirs(module.name()));
                 tasks.add(new KotlinTestCompilerTask(module, layout, dependencies,
                         classpathTestKotlin, platformJava,
                         resolve.pathClasspathTest(), jarKotlinCompiler,
@@ -388,7 +388,7 @@ public final class JavaPipeline {
             // v0.4.5 (D-29) : le répertoire EFFECTIF d'un frère — la COPIE
             // réécrite par Hilt quand sa transformation est active, sa sortie
             // de compilation sinon (superclasses permutées + bases Hilt_).
-            accumulator.add(jo.forge.engine.pipeline.android.RewriteHiltTask.classesEffective(
+            accumulator.addAll(jo.forge.engine.pipeline.android.RewriteHiltTask.classesEffective(
                     new ProjectLayout(projectRoot), target));
             // Les dépendances exportées par la cible (api) deviennent visibles aussi.
             closingApi(target, perName, accumulator, visits, projectRoot);
@@ -412,7 +412,7 @@ public final class JavaPipeline {
                 // directe — l'exemple application-moderne (v0.4.3) l'a mesuré :
                 // un frère exporté invisible du consommateur est un échec de
                 // compilation ET une absence du DEX.
-                accumulator.add(jo.forge.engine.pipeline.android.RewriteHiltTask.classesEffective(
+                accumulator.addAll(jo.forge.engine.pipeline.android.RewriteHiltTask.classesEffective(
                         new ProjectLayout(projectRoot), target));
                 closingApi(target, perName, accumulator, visits, projectRoot);
             }

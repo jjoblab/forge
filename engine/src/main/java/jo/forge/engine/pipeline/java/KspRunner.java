@@ -72,10 +72,10 @@ import java.util.zip.ZipFile;
  * </ul></p>
  *
  * <p><b>La sortie</b> : les sources générées vivent sous
- * {@code build/<module>/generated/sources/ksp/{kotlin,java,resources}} — la
+ * {@code <module>/build/generated/sources/ksp/{kotlin,java,resources}} — la
  * racine des sources du module s'agrandit, les compilations aval la
  * collectent. Le répertoire des classes générées et les caches vivent HORS
- * de cette racine ({@code generated/ksp-état/}) : jamais collectés comme
+ * de cette racine ({@code generated/ksp-state/}) : jamais collectés comme
  * sources, jamais dans l'empreinte des compilations.</p>
  */
 final class KspRunner {

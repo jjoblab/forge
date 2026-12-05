@@ -1472,20 +1472,24 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Dernier APK signé produit sous la racine du projet courant.
+     * Dernier APK signé produit sous la racine du projet courant — sous le
+     * dossier {@code build/outputs/apk/} D'UN MODULE (l'arborescence Gradle :
+     * chaque module porte son {@code build/}), sans deviner ni le module ni
+     * le nom.
      */
     private Path lastApkBuilt() {
         String path = pathProject.getText().toString().trim();
         if (path.isEmpty()) {
             return null;
         }
-        Path outputs = java.nio.file.Paths.get(path, "build");
-        if (!Files.isDirectory(outputs)) {
+        Path root = java.nio.file.Paths.get(path);
+        if (!Files.isDirectory(root)) {
             return null;
         }
-        try (var walk = Files.walk(outputs)) {
+        try (var walk = Files.walk(root, 8)) {
             return walk.filter(Files::isRegularFile)
-                    .filter(p -> p.getFileName().toString().endsWith("-debug.apk"))
+                    .filter(p -> p.toString().contains("build/outputs/apk/")
+                            && p.getFileName().toString().endsWith("-debug.apk"))
                     .findFirst().orElse(null);
         } catch (Exception failure) {
             return null;

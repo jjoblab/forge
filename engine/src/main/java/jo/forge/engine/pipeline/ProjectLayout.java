@@ -10,11 +10,27 @@ import java.util.List;
  * Disposition canonique des répertoires d'un projet Forge (source de vérité unique —
  * les tâches, le magasin d'état et les diagnostics s'y réfèrent).
  *
+ * <p><b>Alignement Gradle (constats D4-D10 du rapport d'analyse)</b> : le dossier
+ * de build vit DANS le module ({@code <module>/build/}), comme Gradle — les
+ * projets importés de Gradle, leurs {@code .gitignore} (motif
+ * « étoile-slash-build ») et la
+ * documentation s'y attendent ; les intermédiaires sont rangés sous
+ * {@code intermediates/} (par type, puis par variante), les livrables sous
+ * {@code outputs/} ; les classes sont séparées par langage
+ * ({@code classes/java/main}, {@code classes/kotlin/main}) ; les noms sur disque
+ * sont ASCII (le texte affiché reste traduit) ; les résultats de test vivent en
+ * JUnit XML ({@code test-results/test/}), lus par les IDE et la CI.</p>
+ *
  * <pre>
- *   &lt;racine&gt;/&lt;module&gt;/src/...          sources et ressources déclarées
- *   &lt;racine&gt;/build/&lt;module&gt;/classes/    sorties de compilation
- *   &lt;racine&gt;/build/&lt;module&gt;/libs/       artefacts (jar, plus tard APK)
- *   &lt;racine&gt;/.forge/state/              magasin d'empreintes (décision D-12)
+ *   &lt;racine&gt;/&lt;module&gt;/src/...                        sources et ressources déclarées
+ *   &lt;racine&gt;/&lt;module&gt;/build/classes/java/main/        classes Java compilées
+ *   &lt;racine&gt;/&lt;module&gt;/build/classes/kotlin/main/      classes Kotlin compilées
+ *   &lt;racine&gt;/&lt;module&gt;/build/generated/...             sources et ressources générées
+ *   &lt;racine&gt;/&lt;module&gt;/build/intermediates/&lt;type&gt;/debug/  intermédiaires, par variante
+ *   &lt;racine&gt;/&lt;module&gt;/build/outputs/apk/debug/        livrables (APK + métadonnées)
+ *   &lt;racine&gt;/&lt;module&gt;/build/libs/&lt;module&gt;.jar        artefacts de bibliothèque
+ *   &lt;racine&gt;/&lt;module&gt;/build/test-results/test/       résultats de test (JUnit XML)
+ *   &lt;racine&gt;/.forge/state/                            magasin d'empreintes (décision D-12)
  * </pre>
  *
  * <p>Les sorties vivent sous {@code build/} (jetables), l'état sous {@code .forge/}
@@ -26,6 +42,9 @@ import java.util.List;
  * nom reste la clé du modèle et des tâches ({@code libs:core:jar}).</p>
  */
 public final class ProjectLayout {
+
+    /** La variante construite par Forge (debug — la seule, aujourd'hui). */
+    public static final String VARIANT_DEBUG = "debug";
 
     private final Path root;
 
@@ -81,50 +100,145 @@ public final class ProjectLayout {
     }
 
     /**
-     * Répertoire de build d'un module (racine de toutes ses sorties).
+     * Répertoire de build d'un module (racine de toutes ses sorties) — DANS le
+     * module (constat D4 : Gradle écrit {@code <module>/build/}, les
+     * {@code .gitignore} des projets importés couvrent le motif
+     * « étoile-slash-build », et
+     * l'utilisateur cherche l'APK là où Gradle le mettait).
      *
      * @param moduleName nom du module.
-     * @return {@code <racine>/build/<module>}.
+     * @return {@code <racine>/<module>/build}.
      */
     public Path buildDir(String moduleName) {
-        return root.resolve("build").resolve(toModuleDirectory(moduleName));
+        return moduleDir(moduleName).resolve("build");
     }
 
     /**
-     * Répertoire des classes compilées d'un module.
+     * Répertoire des INTERMÉDIAIRES d'un module (constat D5) : tout ce qui est
+     * interne au pipeline — par type, puis par variante (D6) — jamais au même
+     * niveau que les livrables.
      *
      * @param moduleName nom du module.
-     * @return {@code <racine>/build/<module>/classes}.
+     * @return {@code <racine>/<module>/build/intermediates}.
      */
-    public Path classesDir(String moduleName) {
-        return buildDir(moduleName).resolve("classes");
+    public Path intermediatesDir(String moduleName) {
+        return buildDir(moduleName).resolve("intermediates");
+    }
+
+    /**
+     * Répertoire des LIVRABLES d'un module (constat D5) : l'APK signé et ses
+     * métadonnées, le jar d'une bibliothèque — ce que l'utilisateur vient chercher.
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/outputs}.
+     */
+    public Path outputsDir(String moduleName) {
+        return buildDir(moduleName).resolve("outputs");
+    }
+
+    /**
+     * Répertoire des classes JAVA principales d'un module (constat D9 : séparées
+     * par langage, comme Gradle — {@code classes/java/main}).
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/classes/java/main}.
+     */
+    public Path classesJavaDir(String moduleName) {
+        return buildDir(moduleName).resolve("classes").resolve("java").resolve("main");
+    }
+
+    /**
+     * Répertoire des classes KOTLIN principales d'un module (constat D9 :
+     * {@code classes/kotlin/main}).
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/classes/kotlin/main}.
+     */
+    public Path classesKotlinDir(String moduleName) {
+        return buildDir(moduleName).resolve("classes").resolve("kotlin").resolve("main");
+    }
+
+    /**
+     * Les répertoires de classes MAIN d'un module, Java et Kotlin (ordre stable) :
+     * ce que consomment le jar, le dex et les tests — les deux langages d'un
+     * module mixte vivent dans des répertoires distincts (D9) mais forment UN
+     * classpath.
+     *
+     * @param moduleName nom du module.
+     * @return les répertoires (existant ou non — le consommateur filtre).
+     */
+    public List<Path> classesMainDirs(String moduleName) {
+        List<Path> dirs = new ArrayList<>(2);
+        dirs.add(classesJavaDir(moduleName));
+        dirs.add(classesKotlinDir(moduleName));
+        return dirs;
+    }
+
+    /**
+     * Les répertoires de classes MAIN EXISTANTS d'un module : le classpath des
+     * compilations et des tests ne voit que ce qui existe — un module Java pur
+     * n'a jamais de {@code classes/kotlin/main}, et ECJ dit « incorrect
+     * classpath » pour une entrée absente.
+     *
+     * @param moduleName nom du module.
+     * @return les répertoires existants (jamais nul, possiblement vide).
+     */
+    public List<Path> classesMainDirsExisting(String moduleName) {
+        List<Path> existing = new ArrayList<>(2);
+        for (Path dir : classesMainDirs(moduleName)) {
+            if (java.nio.file.Files.isDirectory(dir)) {
+                existing.add(dir);
+            }
+        }
+        return existing;
+    }
+
+    /**
+     * Répertoire des classes de TEST JAVA d'un module (D9 :
+     * {@code classes/java/test}).
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/classes/java/test}.
+     */
+    public Path testClassesJavaDir(String moduleName) {
+        return buildDir(moduleName).resolve("classes").resolve("java").resolve("test");
+    }
+
+    /**
+     * Répertoire des classes de TEST KOTLIN d'un module (D9 :
+     * {@code classes/kotlin/test}).
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/classes/kotlin/test}.
+     */
+    public Path testClassesKotlinDir(String moduleName) {
+        return buildDir(moduleName).resolve("classes").resolve("kotlin").resolve("test");
     }
 
     /**
      * Répertoire de la COPIE réécrite par la transformation Hilt d'un module
-     * (v0.4.5, décision D-29) : la sortie de compilation y est copiée PUIS les
-     * superclasses des classes {@code @AndroidEntryPoint} y sont permutées —
-     * l'original ({@link #classesDir(String)}) n'est JAMAIS modifié en place
-     * (il reste l'oracle d'empreinte des tâches de compilation). C'est ce
-     * répertoire que le dexeur et les consommateurs aval collectent quand
-     * Hilt est actif pour le module.
+     * (v0.4.5, décision D-29) : les sorties de compilation y sont copiées PUIS les
+     * superclasses des classes {@code @AndroidEntryPoint} y sont permutées — les
+     * originaux ({@link #classesJavaDir(String)}, {@link #classesKotlinDir(String)})
+     * ne sont JAMAIS modifiés en place (ils restent l'oracle d'empreinte des
+     * tâches de compilation). C'est ce répertoire que le dexeur et les
+     * consommateurs aval collectent quand Hilt est actif pour le module.
      *
      * @param moduleName nom du module.
-     * @return {@code <racine>/build/<module>/classes-hilt}.
+     * @return {@code <racine>/<module>/build/intermediates/hilt/classes}.
      */
     public Path classesHiltDir(String moduleName) {
-        return buildDir(moduleName).resolve("classes-hilt");
+        return intermediatesDir(moduleName).resolve("hilt").resolve("classes");
     }
 
     /**
      * Artefact jar d'un module.
      *
      * @param moduleName nom du module.
-     * @return {@code <racine>/build/<module>/libs/<module>.jar} (nom aplati).
+     * @return {@code <racine>/<module>/build/libs/<module>.jar} (nom aplati).
      */
     public Path jarFile(String moduleName) {
-        return root.resolve("build").resolve(toModuleDirectory(moduleName))
-                .resolve("libs")
+        return buildDir(moduleName).resolve("libs")
                 .resolve(flatModuleName(moduleName) + ".jar");
     }
 
@@ -138,12 +252,24 @@ public final class ProjectLayout {
     }
 
     /**
+     * Répertoire des RÉSULTATS DE TEST d'un module (constat D8) : le format JUnit
+     * XML ({@code TEST-<classe>.xml}) y est écrit — lu par les IDE et la CI —
+     * aux côtés du résumé JSON de Forge (entrée d'oracle).
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/test-results/test}.
+     */
+    public Path testResultsDir(String moduleName) {
+        return buildDir(moduleName).resolve("test-results").resolve("test");
+    }
+
+    /**
      * Répertoire des sources GÉNÉRÉES par les processeurs d'annotations d'un
      * module (v0.4.3) — la trace lisible de ce que l'apt a produit (les classes
      * générées vivent dans le répertoire de classes du module, comme javac).
      *
      * @param moduleName nom du module.
-     * @return {@code <racine>/build/<module>/generated/sources/annotations}.
+     * @return {@code <racine>/<module>/build/generated/sources/annotations}.
      */
     public Path generatedAnnotationsDir(String moduleName) {
         return buildDir(moduleName).resolve("generated").resolve("sources")
@@ -158,7 +284,7 @@ public final class ProjectLayout {
      * Sous-répertoires : {@code kotlin/}, {@code java/}, {@code resources/}.
      *
      * @param moduleName nom du module.
-     * @return {@code <racine>/build/<module>/generated/sources/ksp}.
+     * @return {@code <racine>/<module>/build/generated/sources/ksp}.
      */
     public Path generatedKspSourcesDir(String moduleName) {
         return buildDir(moduleName).resolve("generated").resolve("sources")
@@ -171,11 +297,15 @@ public final class ProjectLayout {
      * KSP) et les caches du frontal — jamais collectés comme sources, jamais
      * dans l'empreinte des compilations.
      *
+     * <p>Constat D7 : le nom sur disque est ASCII ({@code ksp-state}, avant
+     * « ksp-état ») — les textes affichés restent traduits, les CHEMINS restent
+     * sobres (normalisation NFC/NFD, outils zip, scripts).</p>
+     *
      * @param moduleName nom du module.
-     * @return {@code <racine>/build/<module>/generated/ksp-état}.
+     * @return {@code <racine>/<module>/build/generated/ksp-state}.
      */
     public Path generatedKspStateDir(String moduleName) {
-        return buildDir(moduleName).resolve("generated").resolve("ksp-état");
+        return buildDir(moduleName).resolve("generated").resolve("ksp-state");
     }
 
     /**

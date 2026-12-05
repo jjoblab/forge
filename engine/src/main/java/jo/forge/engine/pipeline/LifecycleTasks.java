@@ -107,18 +107,38 @@ public final class LifecycleTasks {
     }
 
     /**
-     * Tâche {@code clean} : supprime le répertoire {@code build/} du projet.
+     * Tâche {@code clean} : supprime les répertoires {@code build/} du projet —
+     * celui de la RACINE (intermédiaires partagés) et celui de CHAQUE MODULE
+     * (constat D4 : les sorties vivent désormais dans {@code <module>/build/}).
      *
      * <p>Les sorties seules — les sources, {@code forge.json} et l'état
      * {@code .forge/} (empreintes) restent intacts : le build d'après recompile
      * depuis zéro mais garde son incrémental (le modèle du {@code clean} de
      * Gradle, qui ne touche jamais le cache).</p>
      *
-     * @param racine racine du projet.
+     * @param racine   racine du projet.
+     * @param concrètes les tâches concrètes du projet (les modules s'y lisent).
      * @return la tâche {@code clean}.
      */
-    public static Task taskClean(Path root) {
-        return new TaskClean(CLEAN, root.resolve("build"));
+    public static Task taskClean(Path root, List<Task> concrete) {
+        List<String> modules = new ArrayList<>();
+        for (Task task : concrete) {
+            String name = task.name();
+            int separator = name.indexOf(':');
+            if (separator > 0) {
+                String module = name.substring(0, separator);
+                if (!modules.contains(module)) {
+                    modules.add(module);
+                }
+            }
+        }
+        List<Path> directories = new ArrayList<>(modules.size() + 1);
+        directories.add(root.resolve("build"));
+        ProjectLayout layout = new ProjectLayout(root);
+        for (String module : modules) {
+            directories.add(layout.buildDir(module));
+        }
+        return new TaskClean(CLEAN, directories);
     }
 
     /**
@@ -136,9 +156,10 @@ public final class LifecycleTasks {
     }
 
     /**
-     * Tâche {@code module:clean} : supprime le répertoire {@code build/<module>/}
-     * — les sorties du module seul, jamais les sources ni l'état {@code .forge/}.
-     * Le nom qualifié ({@code core:clean}) est le périmètre.
+     * Tâche {@code module:clean} : supprime le répertoire
+     * {@code <module>/build/} (constat D4 : les sorties vivent DANS le module,
+     * comme Gradle) — les sorties du module seul, jamais les sources ni l'état
+     * {@code .forge/}. Le nom qualifié ({@code core:clean}) est le périmètre.
      *
      * @param racine racine du projet.
      * @param module le module demandé.
@@ -146,7 +167,7 @@ public final class LifecycleTasks {
      */
     static Task taskCleanOfModule(Path root, String module) {
         return new TaskClean(module + ":" + CLEAN,
-                root.resolve("build").resolve(ProjectLayout.toModuleDirectory(module)));
+                List.of(new ProjectLayout(root).buildDir(module)));
     }
 
     /**
@@ -208,7 +229,7 @@ public final class LifecycleTasks {
         // Un nom de cycle de vie ne remplace JAMAIS une tâche concrète homonyme
         // (sécurité du jour où un pipeline définirait son propre :assemble).
         if (requested.contains(CLEAN) && !namesConcrete.contains(CLEAN)) {
-            increased.add(taskClean(root));
+            increased.add(taskClean(root, concrete));
         }
         if (requested.contains(ASSEMBLE) && !namesConcrete.contains(ASSEMBLE)) {
             increased.add(taskAssemble(concrete));
@@ -569,10 +590,10 @@ public final class LifecycleTasks {
         }
     }
 
-    /** La tâche clean : suppression récursive, bornée au répertoire qui lui
-     *  est donné — le projet ({@code build/}) ou un module
-     *  ({@code build/<module>/}). */
-    private record TaskClean(String name, Path directory) implements Task {
+    /** La tâche clean : suppression récursive, bornée aux répertoires qui lui
+     *  sont donnés — le projet ({@code build/} de la racine et de chaque
+     *  module) ou un module seul ({@code <module>/build/}). */
+    private record TaskClean(String name, List<Path> directories) implements Task {
 
         @Override
         public String name() {
@@ -581,10 +602,14 @@ public final class LifecycleTasks {
 
         @Override
         public void execute(TaskContext context) {
+            for (Path directory : directories) {
+                clean(directory, context);
+            }
+        }
+
+        private static void clean(Path directory, TaskContext context) {
             if (Files.notExists(directory)) {
-                context.progress(context.texts().nothingToClean(
-                        directory.toString()));
-                return;
+                return; // Rien à nettoyer : pas d'échec, pas de bruit.
             }
             try (Stream<Path> paths = Files.walk(directory)) {
                 paths.sorted(Comparator.reverseOrder()).forEach(path -> {

@@ -78,10 +78,10 @@ class NestedModulesPathsTest {
         ProjectLayout layout = new ProjectLayout(temporary);
         ResolveDependenciesTask resolve = new ResolveDependenciesTask(
                 nestedModule(), layout, List.of(), List.of(), List.of(), false);
-        Path expected = temporary.resolve("build").resolve("feature").resolve("login")
-                .resolve("resolved");
+        Path expected = temporary.resolve("feature").resolve("login")
+                .resolve("build").resolve("intermediates").resolve("resolved");
         assertEquals(expected.resolve("classpath.json"), resolve.pathClasspath(),
-                "classpath.json sous build/feature/login/resolved — pas de « : » sur le disque");
+                "classpath.json sous feature/login/build/intermediates/resolved — pas de « : » sur le disque");
         assertEquals(expected.resolve("classpath-test.json"), resolve.pathClasspathTest(),
                 "le classpath de test suit la même disposition");
         assertEquals(expected.resolve("classpath-processors.json"),
@@ -94,12 +94,14 @@ class NestedModulesPathsTest {
     /** D3 : {@code feature:login:clean} supprime VRAIMENT build/feature/login. */
     @Test
     void cleanOfNestedModuleRemovesItsOutputs() throws Exception {
-        Path nested = temporary.resolve("build").resolve("feature").resolve("login");
-        Files.createDirectories(nested.resolve("classes"));
-        Files.writeString(nested.resolve("classes").resolve("Login.class"), "binaire");
-        Files.createDirectories(nested.resolve("resolved"));
-        Files.writeString(nested.resolve("resolved").resolve("classpath.json"), "[]");
-        Path sibling = temporary.resolve("build").resolve("app").resolve("classes");
+        Path nested = temporary.resolve("feature").resolve("login").resolve("build");
+        Files.createDirectories(nested.resolve("classes").resolve("java").resolve("main"));
+        Files.writeString(nested.resolve("classes").resolve("java").resolve("main")
+                .resolve("Login.class"), "binaire");
+        Files.createDirectories(nested.resolve("intermediates").resolve("resolved"));
+        Files.writeString(nested.resolve("intermediates").resolve("resolved")
+                .resolve("classpath.json"), "[]");
+        Path sibling = temporary.resolve("app").resolve("build").resolve("classes").resolve("java").resolve("main");
         Files.createDirectories(sibling);
         Files.writeString(sibling.resolve("App.class"), "binaire");
 
@@ -109,7 +111,7 @@ class NestedModulesPathsTest {
         }
 
         assertFalse(Files.exists(nested),
-                "build/feature/login disparaît — le clean d'un module imbriqué "
+                "feature/login/build disparaît — le clean d'un module imbriqué "
                         + "ne peut plus réussir sans rien supprimer");
         assertTrue(Files.exists(sibling),
                 "les sorties du module voisin restent — le périmètre est tenu");

@@ -212,27 +212,27 @@ class PipelineCodeGenerationTest {
 
             // Les sources générées existent, avec le bon contenu.
             assertTrue(Files.isRegularFile(root.resolve(
-                    "build/app/generated/buildConfig/demo/app/BuildConfig.java")));
+                    "app/build/generated/buildConfig/demo/app/BuildConfig.java")));
             String buildConfig = Files.readString(root.resolve(
-                    "build/app/generated/buildConfig/demo/app/BuildConfig.java"));
+                    "app/build/generated/buildConfig/demo/app/BuildConfig.java"));
             assertTrue(buildConfig.contains("VERSION_CODE = 3"));
             assertTrue(buildConfig.contains("API_HOST"));
             assertTrue(Files.isRegularFile(root.resolve(
-                    "build/app/generated/viewbinding/demo/app/databinding/"
+                    "app/build/generated/viewbinding/demo/app/databinding/"
                             + "ActivityMainBinding.java")));
 
             // Les classes générées sont COMPILÉES dans le module.
             assertTrue(Files.isRegularFile(root.resolve(
-                    "build/app/classes/demo/app/BuildConfig.class")),
+                    "app/build/classes/java/main/demo/app/BuildConfig.class")),
                     "BuildConfig est compilé");
             assertTrue(Files.isRegularFile(root.resolve(
-                    "build/app/classes/demo/app/databinding/"
+                    "app/build/classes/java/main/demo/app/databinding/"
                             + "ActivityMainBinding.class")),
                     "la liaison est compilée");
 
             // Le runtime ViewBinding a bien été AJOUTÉ à la résolution (le
             // script ne le portait pas) : sa classe est DEXÉE dans l'APK.
-            Path apk = root.resolve("build/app/outputs/app-debug.apk");
+            Path apk = root.resolve("app/build/outputs/apk/debug/app-debug.apk");
             assertTrue(Files.isRegularFile(apk), "l'APK signé existe : " + apk);
             try (ZipFile zip = new ZipFile(apk.toFile())) {
                 byte[] dex = zip.getInputStream(zip.getEntry("classes.dex"))

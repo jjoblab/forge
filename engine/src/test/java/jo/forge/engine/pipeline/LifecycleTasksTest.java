@@ -98,25 +98,27 @@ class LifecycleTasksTest {
 
     @Test
     void cleanRemovedBuildNeverSources() throws Exception {
-        Path build = temporary.resolve("build").resolve("app").resolve("classes");
+        Path build = temporary.resolve("app").resolve("build").resolve("classes").resolve("java").resolve("main");
         Files.createDirectories(build);
         Files.writeString(build.resolve("App.class"), "binaire");
         Path source = temporary.resolve("app").resolve("src").resolve("App.java");
         Files.createDirectories(source.getParent());
         Files.writeString(source, "source");
 
-        LifecycleTasks.taskClean(temporary).execute(contextMute(temporary));
+        LifecycleTasks.taskClean(temporary,
+                List.of(task("app:compileJava"))).execute(contextMute(temporary));
 
-        assertFalse(Files.exists(temporary.resolve("build")),
-                "le répertoire build/ doit disparaître");
+        assertFalse(Files.exists(temporary.resolve("app").resolve("build")),
+                "le répertoire build/ du module doit disparaître");
         assertTrue(Files.exists(source), "les sources ne sont JAMAIS touchées");
     }
 
     @Test
     void cleanWithoutOutputsResteSage() throws Exception {
         // Rien à nettoyer : pas d'échec, pas de création — un clean honnête.
-        LifecycleTasks.taskClean(temporary).execute(contextMute(temporary));
-        assertFalse(Files.exists(temporary.resolve("build")));
+        LifecycleTasks.taskClean(temporary,
+                List.of(task("app:compileJava"))).execute(contextMute(temporary));
+        assertFalse(Files.exists(temporary.resolve("app").resolve("build")));
     }
 
     @Test
@@ -317,7 +319,8 @@ class LifecycleTasksTest {
                 "core:assemble agrège les sorties de core SEULEMENT");
         assertTrue(assembleCore.lifecycle());
         TaskDescription cleanCore = descriptor(directory, "core:clean");
-        assertTrue(cleanCore.description().contains("build/core"),
+        assertTrue(cleanCore.description().contains("core" + java.io.File.separator
+                        + "build") || cleanCore.description().contains("core/build"),
                 "le clean de module dit son périmètre : " + cleanCore.description());
     }
 
@@ -359,8 +362,8 @@ class LifecycleTasksTest {
 
     @Test
     void targetModuleCleanNeCleansThatModule() throws Exception {
-        Path buildApp = temporary.resolve("build").resolve("app");
-        Path buildCore = temporary.resolve("build").resolve("core");
+        Path buildApp = temporary.resolve("app").resolve("build");
+        Path buildCore = temporary.resolve("core").resolve("build");
         Files.createDirectories(buildApp);
         Files.createDirectories(buildCore);
 

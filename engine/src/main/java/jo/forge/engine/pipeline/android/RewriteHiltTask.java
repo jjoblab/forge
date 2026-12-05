@@ -33,7 +33,7 @@ import java.util.stream.Stream;
  * échec de build contre ce silence (l'écriture de D-28, tenue ici).</p>
  *
  * <p><b>Une COPIE, jamais en place</b> : la sortie de compilation
- * ({@code build/<module>/classes}) reste INTACTE — c'est l'oracle
+ * ({@code <module>/build/classes}) reste INTACTE — c'est l'oracle
  * d'empreinte des tâches de compilation. La tâche copie l'arbre vers
  * {@code build/<module>/classes-hilt} ({@link ProjectLayout#classesHiltDir})
  * et ne réécrit QUE dans la copie : la permutation ({@link SuperclassSwap})
@@ -109,18 +109,19 @@ public final class RewriteHiltTask implements Task {
     }
 
     /**
-     * Le répertoire de classes EFFECTIF d'un module pour tout consommateur
+     * Les répertoires de classes EFFECTIFS d'un module pour tout consommateur
      * aval (dexeur, jar, compilation des frères) : la COPIE réécrite quand
-     * Hilt y est actif, la sortie de compilation sinon.
+     * Hilt y est actif, les sorties de compilation SINON — Java et Kotlin,
+     * répertoires distincts (D9), classpath commun.
      *
      * @param layout disposition du projet.
      * @param module module producteur des classes.
-     * @return le répertoire que les consommateurs collectent.
+     * @return les répertoires que les consommateurs collectent.
      */
-    public static Path classesEffective(ProjectLayout layout, ForgeModule module) {
+    public static List<Path> classesEffective(ProjectLayout layout, ForgeModule module) {
         return onPath(module)
-                ? layout.classesHiltDir(module.name())
-                : layout.classesDir(module.name());
+                ? List.of(layout.classesHiltDir(module.name()))
+                : layout.classesMainDirs(module.name());
     }
 
     @Override
@@ -135,7 +136,7 @@ public final class RewriteHiltTask implements Task {
 
     @Override
     public TaskIO io() {
-        return new TaskIO(List.of(), List.of(layout.classesDir(module.name())),
+        return new TaskIO(List.of(), layout.classesMainDirs(module.name()),
                 java.util.Map.of(
                         "processors", String.join("|", module.kspProcessors()),
                         "transform", "hilt-superclass"),
@@ -145,41 +146,48 @@ public final class RewriteHiltTask implements Task {
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
-        Path source = layout.classesDir(module.name());
         Path copy = layout.classesHiltDir(module.name());
         // La copie est REFAITE à chaque passage : un arbre propre (un
         // processeur retiré ne laisse pas de classe réécrite orpheline).
         effacer(copy);
         Files.createDirectories(copy);
-        List<Path> classes = new ArrayList<>();
-        try (Stream<Path> walk = Files.walk(source)) {
-            walk.filter(Files::isRegularFile)
-                    .filter(file -> file.toString().endsWith(".class"))
-                    .sorted(Comparator.comparing(Path::toString))
-                    .forEach(classes::add);
-        }
+        // D9 : les DEUX langages du module — Java et Kotlin, répertoires
+        // distincts — fusionnent dans la copie réécrite (un seul répertoire
+        // pour le dexeur et le jar).
         List<Entree> entries = new ArrayList<>();
-        for (Path file : classes) {
-            SuperclassSwap.ClassInfo info = SuperclassSwap.read(file);
-            Path target = copy.resolve(source.relativize(file));
-            Files.createDirectories(target.getParent());
-            if (!info.entryHilt()) {
-                Files.copy(file, target);
+        for (Path source : layout.classesMainDirs(module.name())) {
+            if (!Files.isDirectory(source)) {
                 continue;
             }
-            String base = baseHilt(info.thisClass());
-            // La base générée DOIT être dans la sortie compilée : le
-            // processeur l'a écrite en source, les compilations l'ont
-            // compilée. Son absence est un échec HONNÊTE (le processeur
-            // n'est pas passé, ou l'annotation n'est pas un point d'entrée
-            // supporté) — jamais un NoClassDefFoundError nu à l'exécution.
-            String suffixe = base + ".class";
-            if (classes.stream().noneMatch(c -> c.toString().endsWith(suffixe))) {
-                throw new IllegalStateException(context.texts()
-                        .hiltBaseMissing(module.name(),
-                                info.thisClass().replace('/', '.'), base));
+            List<Path> classes = new ArrayList<>();
+            try (Stream<Path> walk = Files.walk(source)) {
+                walk.filter(Files::isRegularFile)
+                        .filter(file -> file.toString().endsWith(".class"))
+                        .sorted(Comparator.comparing(Path::toString))
+                        .forEach(classes::add);
             }
-            entries.add(new Entree(file, target, base));
+            for (Path file : classes) {
+                SuperclassSwap.ClassInfo info = SuperclassSwap.read(file);
+                Path target = copy.resolve(source.relativize(file));
+                Files.createDirectories(target.getParent());
+                if (!info.entryHilt()) {
+                    Files.copy(file, target);
+                    continue;
+                }
+                String base = baseHilt(info.thisClass());
+                // La base générée DOIT être dans la sortie compilée : le
+                // processeur l'a écrite en source, les compilations l'ont
+                // compilée. Son absence est un échec HONNÊTE (le processeur
+                // n'est pas passé, ou l'annotation n'est pas un point d'entrée
+                // supporté) — jamais un NoClassDefFoundError nu à l'exécution.
+                String suffixe = base + ".class";
+                if (classes.stream().noneMatch(c -> c.toString().endsWith(suffixe))) {
+                    throw new IllegalStateException(context.texts()
+                            .hiltBaseMissing(module.name(),
+                                    info.thisClass().replace('/', '.'), base));
+                }
+                entries.add(new Entree(file, target, base));
+            }
         }
         if (entries.isEmpty()) {
             return;

@@ -113,6 +113,19 @@ class TestTaskTest {
                 "les tests sont exécutés : " + events.states);
         assertTrue(events.log.stream().anyMatch(l -> l.contains("1 test(s) exécuté(s)")),
                 "le journal dit combien de tests ont tourné : " + events.log);
+        // Constat D8 : les résultats partent AUSSI en JUnit XML — un fichier
+        // par classe de test, lisible par l'IDE et la CI, à côté du résumé JSON.
+        Path xml = temporary.resolve("core/build/test-results/test")
+                .resolve("TEST-demo.core.SommeTest.xml");
+        assertTrue(java.nio.file.Files.isRegularFile(xml),
+                "le JUnit XML de la classe de test existe : " + xml);
+        String content = java.nio.file.Files.readString(xml);
+        assertTrue(content.contains("<testsuite name=\"demo.core.SommeTest\"")
+                        && content.contains("tests=\"1\"") && content.contains("failures=\"0\""),
+                "le JUnit XML porte la classe et le décompte : " + content);
+        assertTrue(java.nio.file.Files.isRegularFile(temporary
+                        .resolve("core/build/test-results/test/results.json")),
+                "le résumé JSON reste écrit (entrée d'oracle) : " + events.log);
     }
 
     /**

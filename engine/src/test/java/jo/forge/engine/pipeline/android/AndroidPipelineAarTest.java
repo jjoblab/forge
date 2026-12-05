@@ -206,15 +206,15 @@ class AndroidPipelineAarTest {
 
             // Le R de la bibliothèque est généré (extra-packages) et compilé.
             assertTrue(Files.isRegularFile(root.resolve(
-                    "build/app/generated/r/demo/lib/R.java")),
+                    "app/build/generated/r/demo/lib/R.java")),
                     "le R de la bibliothèque est régénéré par --extra-packages");
             assertTrue(Files.isRegularFile(root.resolve(
-                    "build/app/classes/demo/lib/R.class")),
+                    "app/build/classes/java/main/demo/lib/R.class")),
                     "…et compilé dans le module");
 
             // L'APK : la classe de la bibliothèque est DEXÉE (runtime), la table
             // de ressources porte la fusion.
-            Path apk = root.resolve("build/app/outputs/app-debug.apk");
+            Path apk = root.resolve("app/build/outputs/apk/debug/app-debug.apk");
             assertTrue(Files.isRegularFile(apk), "l'APK signé existe : " + apk);
             try (ZipFile zip = new ZipFile(apk.toFile())) {
                 assertNotNull(zip.getEntry("resources.arsc"),

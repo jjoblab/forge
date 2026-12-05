@@ -143,7 +143,7 @@ class GenerateViewBindingTaskTest {
         task.execute(new Context(root));
 
         Path pkg = root.resolve(
-                "build/app/generated/viewbinding/demo/app/databinding");
+                "app/build/generated/viewbinding/demo/app/databinding");
         assertTrue(Files.isRegularFile(pkg.resolve("ActivityMainBinding.java")),
                 "la classe du layout existe");
         String main = Files.readString(pkg.resolve("ActivityMainBinding.java"));
@@ -211,7 +211,7 @@ class GenerateViewBindingTaskTest {
                 new ProjectLayout(root)).execute(new Context(root));
 
         String merge = Files.readString(root.resolve(
-                "build/app/generated/viewbinding/demo/app/databinding/DiviseurBinding.java"));
+                "app/build/generated/viewbinding/demo/app/databinding/DiviseurBinding.java"));
         assertTrue(merge.contains("portraitUn;"), "l'id du portrait est un champ");
         assertTrue(merge.contains("paysDeux;"), "l'id du pays aussi (union)");
         // Constat F8 : chaque vue absente d'UNE configuration est @Nullable —
@@ -230,7 +230,7 @@ class GenerateViewBindingTaskTest {
         new GenerateViewBindingTask(ModelCodec.read(root).modules().get(0),
                 new ProjectLayout(root)).execute(new Context(root));
         assertFalse(Files.exists(root.resolve(
-                "build/app/generated/viewbinding/demo/app/databinding/IgnoréBinding.java")),
+                "app/build/generated/viewbinding/demo/app/databinding/IgnoréBinding.java")),
                 "un layout ignoré ne génère rien");
     }
 
@@ -274,7 +274,7 @@ class GenerateViewBindingTaskTest {
         new GenerateViewBindingTask(ModelCodec.read(root).modules().get(0),
                 new ProjectLayout(root)).execute(new Context(root));
         String generated = Files.readString(root.resolve(
-                "build/app/generated/viewbinding/demo/app/databinding/PartoutBinding.java"));
+                "app/build/generated/viewbinding/demo/app/databinding/PartoutBinding.java"));
         assertTrue(generated.contains("dansLesDeux;"),
                 "le champ commun existe : " + generated);
         assertFalse(generated.contains("@androidx.annotation.Nullable"),

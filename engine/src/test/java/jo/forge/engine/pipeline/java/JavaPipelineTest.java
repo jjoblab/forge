@@ -191,9 +191,9 @@ class JavaPipelineTest {
         assertTrue(first.success(), "le premier build doit réussir : "
                 + events.logError);
         assertTrue(Files.isRegularFile(temporary.resolve(
-                "build/app/libs/app.jar")), "le jar de app doit exister");
+                "app/build/libs/app.jar")), "le jar de app doit exister");
         assertTrue(Files.isRegularFile(temporary.resolve(
-                "build/core/libs/core.jar")), "le jar de core doit exister");
+                "core/build/libs/core.jar")), "le jar de core doit exister");
 
         events = new Recorder();
         TaskExecutor.BuildResult second = execute(events);
@@ -281,17 +281,17 @@ class JavaPipelineTest {
         assertTrue(execute(new Recorder()).success(),
                 "le premier build doit réussir");
         byte[] first = Files.readAllBytes(
-                temporary.resolve("build/app/libs/app.jar"));
+                temporary.resolve("app/build/libs/app.jar"));
 
         // Détruire la sortie (pas l'état) : la tâche jar se relance et doit produire
         // des octets identiques (entrées triées, horodatage fixe, manifeste stable).
-        Files.delete(temporary.resolve("build/app/libs/app.jar"));
+        Files.delete(temporary.resolve("app/build/libs/app.jar"));
         Recorder events = new Recorder();
         assertTrue(execute(events).success(), "le second build doit réussir");
         assertTrue(events.tasksPerState(
                 jo.forge.api.BuildEvent.TaskState.STARTED).contains("app:jar"));
         byte[] second = Files.readAllBytes(
-                temporary.resolve("build/app/libs/app.jar"));
+                temporary.resolve("app/build/libs/app.jar"));
         assertArrayEquals(first, second,
                 "le jar doit être reproductible octet par octet");
         assertTrue(MessageDigest.getInstance("SHA-256").digest(first).length > 0);
