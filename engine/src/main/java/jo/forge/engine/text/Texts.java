@@ -1953,6 +1953,67 @@ public enum Texts {
     }
 
     /**
+     * La ligne d'INFO du travailleur chaud (chantier 1), dite UNE fois par
+     * moteur : le taux de cache et les temps mesurés.
+     *
+     * @param bibliotheques le nombre de jars gardés en cache.
+     * @param attenteMs     l'attente de la requête dans la voie unique (ms).
+     * @param compilationMs la durée de la compilation elle-même (ms).
+     */
+    public String workerChaud(int bibliotheques, long attenteMs,
+                              long compilationMs) {
+        return this == FRENCH
+                ? "compilateur : travailleur chaud (cache : " + bibliotheques
+                        + " bibliothèques, attente " + attenteMs + " ms,"
+                        + " compilation " + compilationMs + " ms)"
+                : "compiler: warm worker (cache: " + bibliotheques
+                        + " libraries, " + attenteMs + " ms wait, "
+                        + compilationMs + " ms compile)";
+    }
+
+    /**
+     * L'avertissement de reprise après une mort du travailleur (chantier 1) :
+     * la requête repart dans un travailleur neuf.
+     *
+     * @param detail la cause lisible (dernières lignes de stderr).
+     */
+    public String workerReprise(String detail) {
+        return this == FRENCH
+                ? "le travailleur chaud est mort en pleine requête — reprise"
+                        + " dans un travailleur neuf (" + detail + ")"
+                : "the warm worker died mid-request — retrying in a fresh"
+                        + " worker (" + detail + ")";
+    }
+
+    /**
+     * L'avertissement de repli : le travailleur chaud ne servira pas la
+     * compilation, le chemin historique suit (chantier 1).
+     *
+     * @param detail la cause lisible.
+     */
+    public String workerRepli(String detail) {
+        return this == FRENCH
+                ? "compilation sans le travailleur chaud (repli sur le chemin"
+                        + " historique : " + detail + ")"
+                : "compiling without the warm worker (falling back to the"
+                        + " historical path: " + detail + ")";
+    }
+
+    /**
+     * L'avertissement de marche descendante : le travailleur est mort de
+     * mémoire, il redémarre avec un tas plus petit (chantier 1).
+     *
+     * @param mb le tas de la reprise (Mo).
+     */
+    public String workerTasReduit(int mb) {
+        return this == FRENCH
+                ? "le travailleur chaud a manqué de mémoire — redémarrage à un"
+                        + " tas de " + mb + " Mo"
+                : "the warm worker ran out of memory — restarting with a "
+                        + mb + " MB heap";
+    }
+
+    /**
      * La compilation interne a épuisé la mémoire du moteur lui-même (garde
      * v0.4.8 sur le repli interne) : l'échec part proprement au lieu de tuer
      * le moteur.

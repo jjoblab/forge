@@ -477,32 +477,54 @@ public final class HeadlessCompilerFork {
             throws IOException {
         try (BufferedWriter writer = Files.newBufferedWriter(file,
                 StandardCharsets.UTF_8)) {
-            writer.write(MARKER_ARGS);
-            writer.newLine();
-            writer.write("release " + release);
-            writer.newLine();
-            writer.write("texts " + texts.name());
-            writer.newLine();
-            writer.write("out " + absolute(exited));
-            writer.newLine();
-            writer.write("generated " + (generatedDir == null ? "-" : absolute(generatedDir)));
-            writer.newLine();
-            for (Path source : sources) {
-                writer.write("src " + absolute(source));
-                writer.newLine();
-            }
-            for (Path library : libraries) {
-                writer.write("lib " + absolute(library));
-                writer.newLine();
-            }
-            for (Path processor : processorPath) {
-                writer.write("processor " + absolute(processor));
-                writer.newLine();
-            }
+            writer.write(documentArgs(sources, libraries, exited, release,
+                    texts, processorPath, generatedDir));
         }
     }
 
     static ForkArgs readArgs(Path file) throws IOException {
+        try (BufferedReader reader = Files.newBufferedReader(file,
+                StandardCharsets.UTF_8)) {
+            StringBuilder texte = new StringBuilder();
+            String ligne;
+            while ((ligne = reader.readLine()) != null) {
+                texte.append(ligne).append('\n');
+            }
+            return parseArgsDocument(texte.toString());
+        }
+    }
+
+    /**
+     * Le document d'arguments EN TEXTE (chantier 1) : le travailleur chaud
+     * réutilise EXACTEMENT ce format sur son canal — les deux bouts vivent
+     * dans le même paquet, le format n'a pas besoin de version.
+     */
+    static String documentArgs(List<Path> sources, List<Path> libraries,
+                               Path exited, int release, Texts texts,
+                               List<Path> processorPath, Path generatedDir) {
+        StringBuilder writer = new StringBuilder();
+        writer.append(MARKER_ARGS).append('\n');
+        writer.append("release ").append(release).append('\n');
+        writer.append("texts ").append(texts.name()).append('\n');
+        writer.append("out ").append(absolute(exited)).append('\n');
+        writer.append("generated ").append(generatedDir == null ? "-" : absolute(generatedDir)).append('\n');
+        for (Path source : sources) {
+            writer.append("src ").append(absolute(source)).append('\n');
+        }
+        for (Path library : libraries) {
+            writer.append("lib ").append(absolute(library)).append('\n');
+        }
+        for (Path processor : processorPath) {
+            writer.append("processor ").append(absolute(processor)).append('\n');
+        }
+        return writer.toString();
+    }
+
+    /**
+     * Le document d'arguments DEPUIS un texte : le parse historique, extrait
+     * pour le travailleur chaud (même format, autre transport).
+     */
+    static ForkArgs parseArgsDocument(String document) throws IOException {
         List<Path> sources = new ArrayList<>();
         List<Path> libraries = new ArrayList<>();
         List<Path> processorPath = new ArrayList<>();
@@ -510,33 +532,34 @@ public final class HeadlessCompilerFork {
         Texts texts = Texts.FRENCH;
         Path exited = null;
         Path generatedDir = null;
-        try (BufferedReader reader = Files.newBufferedReader(file,
-                StandardCharsets.UTF_8)) {
-            String marker = reader.readLine();
-            if (!MARKER_ARGS.equals(marker)) {
-                throw new IOException("marqueur inattendu : " + marker);
+        String[] lignes = document.split("\n", -1);
+        if (lignes.length == 0 || !MARKER_ARGS.equals(lignes[0])) {
+            throw new IOException("marqueur inattendu : "
+                    + (lignes.length == 0 ? "(vide)" : lignes[0]));
+        }
+        for (int i = 1; i < lignes.length; i++) {
+            String ligne = lignes[i];
+            if (ligne.isEmpty()) {
+                continue;
             }
-            String line;
-            while ((line = reader.readLine()) != null) {
-                int space = line.indexOf(' ');
-                if (space < 0) {
-                    continue;
-                }
-                String key = line.substring(0, space);
-                String value = unescape(line.substring(space + 1));
-                switch (key) {
-                    case "release" -> release = Integer.parseInt(value);
-                    case "texts" -> texts = Texts.valueOf(value);
-                    case "out" -> exited = Path.of(value);
-                    case "generated" -> generatedDir =
-                            "-".equals(value) ? null : Path.of(value);
-                    case "src" -> sources.add(Path.of(value));
-                    case "lib" -> libraries.add(Path.of(value));
-                    case "processor" -> processorPath.add(Path.of(value));
-                    default -> {
-                        // Clé inconnue : ignorée (l'enfant d'aujourd'hui lit
-                        // les fichiers d'un parent de demain).
-                    }
+            int space = ligne.indexOf(' ');
+            if (space < 0) {
+                continue;
+            }
+            String key = ligne.substring(0, space);
+            String value = unescape(ligne.substring(space + 1));
+            switch (key) {
+                case "release" -> release = Integer.parseInt(value);
+                case "texts" -> texts = Texts.valueOf(value);
+                case "out" -> exited = Path.of(value);
+                case "generated" -> generatedDir =
+                        "-".equals(value) ? null : Path.of(value);
+                case "src" -> sources.add(Path.of(value));
+                case "lib" -> libraries.add(Path.of(value));
+                case "processor" -> processorPath.add(Path.of(value));
+                default -> {
+                    // Clé inconnue : ignorée (l'enfant d'aujourd'hui lit
+                    // les fichiers d'un parent de demain).
                 }
             }
         }
@@ -560,59 +583,79 @@ public final class HeadlessCompilerFork {
             throws IOException {
         try (BufferedWriter writer = Files.newBufferedWriter(file,
                 StandardCharsets.UTF_8)) {
-            writer.write(MARKER_RESULT);
-            writer.newLine();
-            writer.write("success " + success);
-            writer.newLine();
-            writer.write("errors " + errors);
-            writer.newLine();
-            for (String line : consoleLines) {
-                writer.write("C " + escape(line));
-                writer.newLine();
-            }
-            for (Diagnostic diagnostic : diagnostics) {
-                writer.write("D " + escape(diagnostic.severity().name()) + "\t"
-                        + diagnostic.line() + "\t" + diagnostic.column() + "\t"
-                        + escape(diagnostic.file()) + "\t"
-                        + escape(diagnostic.code() == null ? "-" : diagnostic.code())
-                        + "\t" + escape(diagnostic.message()) + "\t"
-                        + escape(diagnostic.tool()));
-                writer.newLine();
-            }
+            writer.write(documentResult(success, consoleLines, errors,
+                    diagnostics));
         }
     }
 
+    /**
+     * Le document de résultat EN TEXTE (chantier 1) : le travailleur chaud
+     * répond sur son canal dans CE format — le parse historique, extrait
+     * pour lui. Les lignes inconnues (la statistique W du travailleur) y
+     * sont ignorées : la compatibilité d'un parent de demain.
+     */
+    static String documentResult(boolean success, List<String> consoleLines,
+                                 int errors, List<Diagnostic> diagnostics) {
+        StringBuilder writer = new StringBuilder();
+        writer.append(MARKER_RESULT).append('\n');
+        writer.append("success ").append(success).append('\n');
+        writer.append("errors ").append(errors).append('\n');
+        for (String line : consoleLines) {
+            writer.append("C ").append(escape(line)).append('\n');
+        }
+        for (Diagnostic diagnostic : diagnostics) {
+            writer.append("D ").append(escape(diagnostic.severity().name())).append('\t')
+                    .append(diagnostic.line()).append('\t').append(diagnostic.column()).append('\t')
+                    .append(escape(diagnostic.file())).append('\t')
+                    .append(escape(diagnostic.code() == null ? "-" : diagnostic.code()))
+                    .append('\t')
+                    .append(escape(diagnostic.message())).append('\t')
+                    .append(escape(diagnostic.tool())).append('\n');
+        }
+        return writer.toString();
+    }
+
     static ForkResult readResult(Path file) throws IOException {
+        try (BufferedReader reader = Files.newBufferedReader(file,
+                StandardCharsets.UTF_8)) {
+            StringBuilder texte = new StringBuilder();
+            String ligne;
+            while ((ligne = reader.readLine()) != null) {
+                texte.append(ligne).append('\n');
+            }
+            return parseResultDocument(texte.toString());
+        }
+    }
+
+    /** Le document de résultat DEPUIS un texte (le parse historique extrait). */
+    static ForkResult parseResultDocument(String document) {
         boolean success = false;
         int errors = 0;
         List<String> consoleLines = new ArrayList<>();
         List<Diagnostic> diagnostics = new ArrayList<>();
-        try (BufferedReader reader = Files.newBufferedReader(file,
-                StandardCharsets.UTF_8)) {
-            String marker = reader.readLine();
-            if (!MARKER_RESULT.equals(marker)) {
-                return null;
-            }
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("C ")) {
-                    consoleLines.add(unescape(line.substring(2)));
-                } else if (line.startsWith("D ")) {
-                    String[] parts = line.substring(2).split("\t", -1);
-                    if (parts.length != 7) {
-                        return null;
-                    }
-                    diagnostics.add(new Diagnostic(
-                            BuildEvent.Severity.valueOf(unescape(parts[0])),
-                            unescape(parts[3]), Integer.parseInt(parts[1]),
-                            Integer.parseInt(parts[2]),
-                            "-".equals(unescape(parts[4])) ? null : unescape(parts[4]),
-                            unescape(parts[5]), unescape(parts[6])));
-                } else if (line.startsWith("success ")) {
-                    success = Boolean.parseBoolean(line.substring(8));
-                } else if (line.startsWith("errors ")) {
-                    errors = Integer.parseInt(line.substring(7));
+        String[] lignes = document.split("\n", -1);
+        if (lignes.length == 0 || !MARKER_RESULT.equals(lignes[0])) {
+            return null;
+        }
+        for (int i = 1; i < lignes.length; i++) {
+            String line = lignes[i];
+            if (line.startsWith("C ")) {
+                consoleLines.add(unescape(line.substring(2)));
+            } else if (line.startsWith("D ")) {
+                String[] parts = line.substring(2).split("\t", -1);
+                if (parts.length != 7) {
+                    return null;
                 }
+                diagnostics.add(new Diagnostic(
+                        BuildEvent.Severity.valueOf(unescape(parts[0])),
+                        unescape(parts[3]), Integer.parseInt(parts[1]),
+                        Integer.parseInt(parts[2]),
+                        "-".equals(unescape(parts[4])) ? null : unescape(parts[4]),
+                        unescape(parts[5]), unescape(parts[6])));
+            } else if (line.startsWith("success ")) {
+                success = Boolean.parseBoolean(line.substring(8));
+            } else if (line.startsWith("errors ")) {
+                errors = Integer.parseInt(line.substring(7));
             }
         }
         return new ForkResult(success, consoleLines, errors, diagnostics);
