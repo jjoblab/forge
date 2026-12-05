@@ -612,13 +612,20 @@ public final class BuildEngineServer {
             // build (bloc et verdict inclus), et l'ordre du canal reste : lignes de
             // console, puis la trame de fin = DERNIER événement émis.
             if (protocol >= 4) {
+                // Niveau du verdict (constat §2 du rapport d'analyse) : le bloc
+                // d'échec et le verdict de NON-réussite partent en ERROR — comme
+                // Gradle, où le « FAILURE: … » est émis au niveau le plus sévère :
+                // une coquille « Silencieux » (ERROR) ne peut plus terminer un
+                // build rompu sans verdict. Le verdict de réussite reste LIFECYCLE.
                 if (!finished.success() && !finished.cancelled()) {
                     for (String line : console.blockFailure(finished,
                             diagnosticsPerSeverity)) {
-                        consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
+                        consoleLine(BuildEvent.LogEvent.LogLevel.ERROR, line);
                     }
                 }
-                consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
+                consoleLine(finished.success()
+                                ? BuildEvent.LogEvent.LogLevel.LIFECYCLE
+                                : BuildEvent.LogEvent.LogLevel.ERROR,
                         console.verdict(finished));
             }
             // La trace est écrite AVANT l'émission de la fin : le client qui voit la

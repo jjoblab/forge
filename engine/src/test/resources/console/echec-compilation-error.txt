@@ -1,2 +1,6 @@
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
 [ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur(s) — voir les diagnostics
+[ERROR] ÉCHEC : le build a échoué à la tâche core:compileJava.
+[ERROR] * Ce qui s'est passé : tâche core:compileJava — 1 erreur, 0 avertissement
+[ERROR] * Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
+[ERROR] BUILD ÉCHOUÉ à la tâche core:compileJava en <durée> — 3 tâches : 2 exécutées, 1 échouée, 7 sautées (non actionnables)

@@ -27,7 +27,7 @@
 [LIFECYCLE] > Tâche core:compileTestJava — SAUTÉE
 [LIFECYCLE] > Tâche core:test — SAUTÉE
 [LIFECYCLE] > Tâche core:jar — SAUTÉE
-[LIFECYCLE] ÉCHEC : le build a échoué à la tâche core:compileJava.
-[LIFECYCLE] * Ce qui s'est passé : tâche core:compileJava — 1 erreur, 0 avertissement
-[LIFECYCLE] * Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
-[LIFECYCLE] BUILD ÉCHOUÉ à la tâche core:compileJava en <durée> — 3 tâches : 2 exécutées, 1 échouée, 7 sautées (non actionnables)
+[ERROR] ÉCHEC : le build a échoué à la tâche core:compileJava.
+[ERROR] * Ce qui s'est passé : tâche core:compileJava — 1 erreur, 0 avertissement
+[ERROR] * Essayez : relancer en mode détaillé (INFO) ou complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
+[ERROR] BUILD ÉCHOUÉ à la tâche core:compileJava en <durée> — 3 tâches : 2 exécutées, 1 échouée, 7 sautées (non actionnables)
