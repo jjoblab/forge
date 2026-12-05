@@ -1035,6 +1035,19 @@ public enum Texts {
                 : "unsigned APK assembled: " + name + " (" + size + ")";
     }
 
+    /**
+     * Les ressources Java embarquées dans l'APK (constat C4) :
+     * {@code META-INF/services}, propriétés… du module et des bibliothèques.
+     *
+     * @param count nombre d'entrées embarquées.
+     * @return la ligne INFO.
+     */
+    public String javaResourcesPackaged(int count) {
+        return this == FRENCH
+                ? "Ressources Java embarquées : " + count + " entrées"
+                : "Java resources packaged: " + count + " entries";
+    }
+
     /** L'APK signé. */
     public String apkSigned(String name) {
         return this == FRENCH ? "APK signé (v1+v2) : " + name

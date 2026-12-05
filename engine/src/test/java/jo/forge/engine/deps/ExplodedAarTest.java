@@ -87,6 +87,49 @@ class ExplodedAarTest {
         assertEquals(Optional.of("demo.lib"), relue.packageOfManifest());
     }
 
+    /**
+     * Constat C3 : le marqueur porte le FORMAT d'explosion et l'EMPREINTE de
+     * l'AAR — un AAR remplacé (même chemin, autre contenu) force la
+     * re-explosion, un marqueur de l'ancien format (« ok ») aussi.
+     */
+    @Test
+    void staleMarkerForcesReExplosion() throws Exception {
+        Path aar = temporary.resolve("lib-1.0.aar");
+        Files.write(aar, aar(java.util.Map.of(
+                "classes.jar", jarEmpty(),
+                "AndroidManifest.xml",
+                "<manifest package=\"demo.lib\"/>".getBytes())));
+        Path target = temporary.resolve("exploded");
+
+        ExplodedAar first = ExplodedAar.explode(aar, target);
+        assertEquals(Optional.of("demo.lib"), first.packageOfManifest());
+
+        // Le marqueur porte format et empreinte (C3).
+        String marker = Files.readString(target.resolve(".forge-exploded"));
+        assertTrue(marker.startsWith("format=2\nsha256="),
+                "le marqueur porte le format et l'empreinte : " + marker);
+
+        // L'AAR est REMPLACÉ (même chemin, autre contenu) : la ré-explosion
+        // se refait — l'explosion périmée n'est plus réutilisée en silence.
+        Files.write(aar, aar(java.util.Map.of(
+                "classes.jar", jarEmpty(),
+                "AndroidManifest.xml",
+                "<manifest package=\"demo.remplacé\"/>".getBytes())));
+        ExplodedAar second = ExplodedAar.explode(aar, target);
+        assertEquals(Optional.of("demo.remplacé"), second.packageOfManifest(),
+                "un AAR de contenu différent re-explose");
+
+        // Marqueur de l'ANCIEN format (« ok », sans empreinte) : re-explosion.
+        Files.writeString(target.resolve(".forge-exploded"), "ok");
+        ExplodedAar third = ExplodedAar.explode(aar, target);
+        assertEquals(Optional.of("demo.remplacé"), third.packageOfManifest(),
+                "un marqueur d'avant C3 force la re-explosion — et le nouveau "
+                        + "marqueur reprend sa place");
+        assertTrue(Files.readString(target.resolve(".forge-exploded"))
+                        .startsWith("format=2"),
+                "le marqueur re-écrit porte le format");
+    }
+
     @Test
     void aarWithoutClassesReceivesJarValid() throws Exception {
         Path aar = temporary.resolve("vide-1.0.aar");

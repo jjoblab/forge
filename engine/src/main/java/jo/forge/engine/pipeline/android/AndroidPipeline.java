@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -333,7 +334,13 @@ public final class AndroidPipeline {
                 RewriteHiltTask.classesEffective(layout, module), depsDex);
         tasks.add(dex);
 
-        PackageApkTask packaging = new PackageApkTask(module, layout, resources, dex);
+        // Constat C4 : les ressources Java du module ET de ses frères (la
+        // fermeture des dépendances de projet) rejoignent l'APK.
+        List<Path> javaResourceDirs = new ArrayList<>(layout.existingResourceDirs(module));
+        collectResourceDirsOfBrothers(module, perName, projectRoot,
+                javaResourceDirs, new HashSet<>());
+        PackageApkTask packaging = new PackageApkTask(module, layout, resources, dex,
+                javaResourceDirs);
         tasks.add(packaging);
         tasks.add(new SignApkTask(module, layout, packaging));
         return tasks;
@@ -378,6 +385,42 @@ public final class AndroidPipeline {
      * @param projectRoot racine du projet.
      * @return les répertoires de classes (sans doublon, ordre stable).
      */
+    /**
+     * Les répertoires de ressources JAVA des frères (constat C4) : la même
+     * fermeture que les classes — dépendances directes puis exportations
+     * {@code api} — collecte les {@code src/main/resources} de chacun ; l'APK
+     * les embarque à la racine.
+     */
+    private static void collectResourceDirsOfBrothers(ForgeModule module,
+            Map<String, ForgeModule> perName, Path projectRoot,
+            List<Path> accumulator, Set<String> visits) {
+        if (!visits.add(module.name())) {
+            return;
+        }
+        ProjectLayout layout = new ProjectLayout(projectRoot);
+        for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
+            ForgeModule target = perName.get(dep.module());
+            if (target == null) {
+                continue;
+            }
+            accumulator.addAll(layout.existingResourceDirs(target));
+            collectResourceDirsOfBrothers(target, perName, projectRoot,
+                    accumulator, visits);
+        }
+        for (ModuleDependency dep : module.dependencies()) {
+            if (dep instanceof ModuleDependency.ProjectDependency project
+                    && project.scope().exported()) {
+                ForgeModule target = perName.get(project.module());
+                if (target == null) {
+                    continue;
+                }
+                accumulator.addAll(layout.existingResourceDirs(target));
+                collectResourceDirsOfBrothers(target, perName, projectRoot,
+                        accumulator, visits);
+            }
+        }
+    }
+
     static LinkedHashSet<Path> closing(ForgeModule module,
             Map<String, ForgeModule> perName, Path projectRoot) {
         LinkedHashSet<Path> classpath = new LinkedHashSet<>();
