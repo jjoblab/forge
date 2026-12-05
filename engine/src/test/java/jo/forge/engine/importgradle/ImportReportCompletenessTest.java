@@ -53,8 +53,9 @@ class ImportReportCompletenessTest {
                     into 'src/main/assets'
                 }
                 """);
-        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("tasks")),
-                "tasks.register remonte en WARN : " + result.warnings());
+        assertTrue(result.warnings().stream().anyMatch(w ->
+                        w.contains("tâche personnalisée") && w.contains("copyLicenses")),
+                "tasks.register remonte en WARN DÉDIÉ (F2) : " + result.warnings());
         assertFalse(result.infos().stream().anyMatch(i -> i.contains("tasks")),
                 "il n'y retourne pas en INFO : " + result.infos());
     }

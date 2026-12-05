@@ -580,7 +580,11 @@ class ImportGradleTest {
                                 // Constat F3 : les plugins non pris en charge
                                 // (maven-publish pour la publication locale du
                                 // dépôt) — aucun effet sous Forge, dit tel quel.
-                                || a.contains("non pris en charge")),
+                                || a.contains("non pris en charge")
+                                // Constat F2 : les tâches personnalisées du
+                                // dépôt (tasks.register des tests d'art, de la
+                                // javadoc française…) — DÉTECTÉES nommément.
+                                || a.contains("tâche personnalisée")),
                 "seuls test*, les configurations propres, la garde D-24, les "
                         + "constructions changeant les sorties (F1) et les plugins "
                         + "non pris en charge (F3) sont signalés : "

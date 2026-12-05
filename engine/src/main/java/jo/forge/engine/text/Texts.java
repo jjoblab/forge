@@ -1049,6 +1049,22 @@ public enum Texts {
     }
 
     /**
+     * La synthèse de l'import au niveau LIFECYCLE (E.8, constat F2) : tout
+     * écart entre ce que Gradle ferait et ce que Forge fait apparaît AU MOINS
+     * comme un compte — les détails sont dans les avertissements.
+     *
+     * @param count nombre d'écarts signalés.
+     * @return la ligne LIFECYCLE.
+     */
+    public String importDeviations(int count) {
+        return this == FRENCH
+                ? "Import : " + count + " écart(s) avec Gradle — détails dans"
+                + " les avertissements ci-dessus"
+                : "Import: " + count + " deviation(s) from Gradle — see the"
+                + " warnings above";
+    }
+
+    /**
      * Les resValue générées (constat F4) : entrées values du R.
      *
      * @param count nombre de ressources générées.
