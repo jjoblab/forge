@@ -100,6 +100,15 @@ class TaskExecutorTest {
             heartbeats.add(taskName + "|" + message + "|" + elapsedMs);
         }
 
+        /** Chantier 0 : compteurs par tâche (vidés vers la trace JSON). */
+        final java.util.Map<String, java.util.Map<String, Long>> counters =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        @Override
+        public void taskCounters(String taskName, java.util.Map<String, Long> compteurs) {
+            counters.put(taskName, java.util.Map.copyOf(compteurs));
+        }
+
         @Override
         public void diagnostic(jo.forge.engine.diag.Diagnostic diagnostic) {
             diagnosticsReceived.add(diagnostic);
@@ -628,5 +637,66 @@ class TaskExecutorTest {
         public void execute(TaskContext context) {
             context.markSinceCache();
         }
+    }
+
+    /**
+     * Chantier 0 (banc de performances) : les compteurs posés par une tâche
+     * ({@code TaskContext.counter}) partent vers le puits d'événements
+     * AVANT l'état final — additionnés par nom, vidés quel que soit l'état
+     * (réussite comme échec : une compilation qui échoue a quand même compilé).
+     * Une tâche À JOUR n'en émet AUCUN (elle n'a rien fait).
+     */
+    @Test
+    @Timeout(30)
+    void countersOfTaskEmittedBeforeFinalStateWhateverTheOutcome() throws Exception {
+        Log log = new Log("b-compteurs");
+        Task comptable = new Task() {
+            @Override
+            public String name() {
+                return "app:compileJava";
+            }
+
+            @Override
+            public List<String> dependencies() {
+                return List.of();
+            }
+
+            @Override
+            public void execute(TaskContext context) {
+                context.counter("fichiersRecompiles", 3);
+                context.counter("fichiersRecompiles", 4); // addition, pas remplacement
+                context.counter("classesRedexees", 12);
+                context.counter("sansNom", 0); // valeur nulle : ignorée
+            }
+        };
+        Task comptableEchouee = new Task() {
+            @Override
+            public String name() {
+                return "app:dex";
+            }
+
+            @Override
+            public List<String> dependencies() {
+                return List.of("app:compileJava");
+            }
+
+            @Override
+            public void execute(TaskContext context) {
+                context.counter("seauxReconstruits", 2);
+                throw new IllegalStateException("dexage cassé");
+            }
+        };
+        TaskGraph graph = TaskGraph.of(List.of(comptable, comptableEchouee),
+                jo.forge.engine.text.Texts.FRENCH);
+        new TaskExecutor(graph, log, new jo.forge.engine.tasks.CancellationFlag(),
+                jo.forge.engine.exec.UpToDateOracle.ALWAYS_RUN, 1).execute();
+
+        assertEquals(java.util.Map.of("fichiersRecompiles", 7L,
+                        "classesRedexees", 12L),
+                log.counters.get("app:compileJava"),
+                "les compteurs s'additionnent par nom, les valeurs nulles s'ignorent");
+        assertEquals(java.util.Map.of("seauxReconstruits", 2L),
+                log.counters.get("app:dex"),
+                "une tâche échouée vide aussi ses compteurs — elle a quand même travaillé");
     }
 }

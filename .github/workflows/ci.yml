@@ -2,6 +2,10 @@
 # - hygiene : contrôle anti-référence (secret FORBIDDEN_TERMS) + garde de structure.
 # - build   : JDK 17 + SDK Android (plateforme 34, build-tools 34), tests JVM des modules
 #             purs (api, client, setup, engine) et assemblage de la coquille (app).
+# - bench   : banc de performances (chantier 0) — scénarios S2-S5 sur JVM, alerte si un
+#             scénario régresse de plus de 20 % contre bench/resultats/reference-ci.json
+#             (la référence se régénère avec le workflow bench-baseline.yml, sur ce
+#             matériel-ci — jamais ailleurs).
 name: CI
 
 on:
@@ -126,6 +130,54 @@ jobs:
         with:
           name: forge-app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+  bench:
+    name: Banc de performances (S2-S5, alerte > 20 %)
+    # Chantier 0 : mesurer avant d'optimiser. Le banc pilote le vrai moteur en
+    # VM séparée sur multi-modules-java et kotlin-hilt ; chaque PR qui ralentit
+    # un scénario de plus de 20 % (contre la référence régénérée par
+    # bench-baseline.yml) fait échouer ce job — l'alerte demandée par la
+    # feuille de route, au moment de la relecture, pas trois semaines plus tard.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurer JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Installer les composants SDK requis
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Cache Maven du banc (chauds les échauffements)
+        # Le cache Maven du répertoire moteur du banc survit aux exécutions :
+        # l'échauffement de kotlin-hilt ne retélécharge pas Hilt à chaque PR.
+        uses: actions/cache@v4
+        with:
+          path: bench/build/banc/forge-home/cache
+          key: banc-maven-v1-${{ hashFiles('examples/**/build.gradle*', 'examples/**/gradle/libs.versions.toml', 'gradle.properties') }}
+          restore-keys: banc-maven-v1-
+
+      - name: Banc (S2-S5, comparaison à la référence)
+        run: ./gradlew --no-daemon :bench:run --args="--ci" --stacktrace
+
+      - name: Publier les rapports du banc en artefact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: banc-rapports
+          path: bench/resultats/*.md
           retention-days: 14
 
   release:

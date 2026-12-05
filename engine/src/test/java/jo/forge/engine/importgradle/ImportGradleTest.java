@@ -554,8 +554,8 @@ class ImportGradleTest {
         Path rootRepository = Path.of("..").toAbsolutePath().normalize();
         ImportGradle.ResultImport result =
                 ImportGradle.importWarned(rootRepository);
-        assertEquals(6, result.model().modules().size(),
-                "api, json, client, setup, engine, app : "
+        assertEquals(7, result.model().modules().size(),
+                "api, json, client, setup, engine, bench, app : "
                         + result.model().modules().stream()
                         .map(ForgeModule::name).toList());
         assertTrue(!result.model().repositories().isEmpty(),
@@ -567,6 +567,7 @@ class ImportGradleTest {
         assertTrue(result.warnings().stream()
                         .allMatch(a -> a.contains("test") || a.contains("kotlinCompiler")
                                 || a.contains("composeCompiler")
+                                || a.contains("kspFrontend")
                                 // La garde de publication JVM de la coquille
                                 // (if (providers.gradleProperty('forge.jvmOnly')…) { return })
                                 // : jamais évaluée par l'import statique — la
@@ -584,7 +585,13 @@ class ImportGradleTest {
                                 // Constat F2 : les tâches personnalisées du
                                 // dépôt (tasks.register des tests d'art, de la
                                 // javadoc française…) — DÉTECTÉES nommément.
-                                || a.contains("tâche personnalisée")),
+                                || a.contains("tâche personnalisée")
+                                // Le banc (chantier 0) : le bloc application()
+                                // du plugin Gradle et les dépendances projet À
+                                // CONFIGURATION (project(path:…, configuration:…)
+                                // — les ensembles réflexés du moteur) ne sont
+                                // pas du périmètre de l'import — dit tel quel.
+                                || a.contains("construction non comprise")),
                 "seuls test*, les configurations propres, la garde D-24, les "
                         + "constructions changeant les sorties (F1) et les plugins "
                         + "non pris en charge (F3) sont signalés : "

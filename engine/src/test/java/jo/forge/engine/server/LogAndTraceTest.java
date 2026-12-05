@@ -131,4 +131,32 @@ class LogAndTraceTest {
                 "la cause racine est dans la pile");
         assertTrue(contenu.contains("Foo.java:12"), "les cadres sont dans la pile");
     }
+
+    /**
+     * Chantier 0 (banc de performances) : les COMPTEURS d'une tâche rejoignent
+     * la trace JSON (format v2) — champ « compteurs » absent des tâches qui
+     * n'en ont pas (les lecteurs de la v1 n'y voient aucune différence).
+     */
+    @Test
+    void countersOfTaskInTheTrace() throws Exception {
+        BuildTrace trace = new BuildTrace("b44", "/projets/demo", "0.4.8",
+                List.of(new BuildTrace.Task("app:compileJava", "SUCCEEDED", 120,
+                                List.of(),
+                                java.util.Map.of("fichiersRecompiles", 3L)),
+                        new BuildTrace.Task("app:jar", "UP_TO_DATE", 0)),
+                Map.of(), List.of("INFO build"));
+        Path written = trace.write(temporary.resolve("traces"), 2500, true);
+        String contenu = Files.readString(written);
+        assertTrue(contenu.contains("\"compteurs\""),
+                "le champ compteurs existe pour la tâche qui en a posé");
+        assertTrue(contenu.contains("\"fichiersRecompiles\""),
+                "le compteur nommé est écrit");
+        assertTrue(contenu.contains("\"version\":2")
+                        || contenu.replaceAll("\\s", "").contains("\"version\":2"),
+                "le format de trace est monté en version 2");
+        int premiere = contenu.indexOf("\"compteurs\"");
+        org.junit.jupiter.api.Assertions.assertEquals(contenu.lastIndexOf("\"compteurs\""),
+                premiere,
+                "une seule tâche porte des compteurs : l'autre n'a pas le champ");
+    }
 }

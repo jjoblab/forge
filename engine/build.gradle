@@ -135,6 +135,11 @@ dependencies {
     testImplementation 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.1.10-1.0.31'
     testImplementation 'com.google.devtools.ksp:symbol-processing-api:2.1.10-1.0.31'
     testImplementation 'com.google.devtools.ksp:symbol-processing-common-deps:2.1.10-1.0.31'
+    // Coroutines (correctif chantier 0) : ses classes portent des tables locales
+    // INVALIDES qui font écrire d8 directement sur stdout (« Stripped invalid
+    // locals information ») — EngineStdoutGuardTest dexe ce jar pour prouver
+    // que la garde du canal (EngineMain détourne stdout vers stderr) tient.
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.3'
 
     // aapt2 : sur appareil, le binaire vient du composant installé (par ABI).
     // Depuis v0.2.8, FORGE_AAPT2 pointe le prébuilt Android de ReVanced/aapt2

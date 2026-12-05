@@ -1,0 +1,96 @@
+# Performances de Forge
+
+Valeurs mesurées par le **banc de performances** (chantier 0 de la feuille de
+route) — module `:bench`, scénarios S1..S7, rapports archivés dans
+`bench/resultats/`. Chaque chantier de performance de la feuille de route
+(règle 0.3) joint son tableau avant/après produit par ce banc ; cette page
+porte les valeurs de départ et l'historique.
+
+## Méthode
+
+- Le banc pilote le **vrai moteur dans une VM séparée** (`JavaVmLauncher`,
+  même classpath que la coquille, tas moteur 1024 Mo) — S1 lance un moteur
+  frais sur des caches vidés (état du projet, seaux dex, cache Maven partagé),
+  S2..S7 rejouent sur le même moteur chaud, les éditions restant en place.
+- **Durées** : totale et par tâche. **Compteurs** (trace JSON v2) :
+  `fichiersRecompiles`, `classesRedexees`, `seauxReconstruits`/`seauxRepris`.
+  **Octets** : somme des téléchargements. **Mémoire** : lecture `/proc` toutes
+  les 200 ms — pic RSS du moteur pendant le scénario, somme des pics propres
+  des enfants (aapt2…).
+- Machine de référence « dev-jvm » : conteneur de développement du dépôt,
+  JDK 17 (OpenJDK 17.0.21), 4 cœurs, 4 Go de RAM, SSD — les valeurs ABSOLUES
+  n'ont de sens que comparées entre elles ; les cibles de la feuille de route
+  se mesurent sur l'appareil de référence (le banc y est lancé dexé sous
+  `app_process`, même procédure).
+- La CI exécute S2-S5 sur `multi-modules-java` et `kotlin-hilt` à chaque
+  poussée (job `bench`), contre `bench/resultats/reference-ci.json` —
+  régression au-delà de 20 % = échec du job. La référence se régénère sur le
+  matériel de la CI par le job manuel `bench-baseline`.
+
+## Valeurs de départ (5 décembre 2026, moteur 0.4.8, dev-jvm)
+
+Deux exécutions : `bench/resultats/2026-12-05-dev-jvm.{md,json}` (S1 inclus)
+puis `2026-12-05-dev-jvm-2.{md,json}` (kotlin-hilt et application-moderne,
+réchauffés — leur S1 à froid relève du matériel CI/appareil, le réseau du
+conteneur de développement fausserait la part téléchargement). « Fichiers
+recompilés » et « classes redexées » sont les COMPTEURS de la trace — le
+travail réel, pas des impressions.
+
+| Scénario | multi-modules-java | application-android | application-compose | kotlin-hilt | application-moderne |
+|---|---|---|---|---|---|
+| S1 à froid | 1,2 s | 4,4 s (68 classes dexées) | 219,8 s (35,9 Mo téléchargés, 12 203 classes dexées, pic moteur 1 127 Mo) | — | — |
+| S2 sans modification | 16 ms | 46 ms | 121 ms | 364 ms | 197 ms |
+| S3 corps Java | 279 ms (3 fichiers) | 342 ms (6 fichiers) | — | — | 3 696 ms (49 fichiers) |
+| S4 corps Kotlin | — | — | 3 340 ms (43 fichiers, 466 classes redexées) | 12 385 ms (42 fichiers) | 2 801 ms (49 fichiers) |
+| S5 signature publique | 193 ms (3 fichiers) | — | — | — | 2 861 ms (49 fichiers) |
+| S6 ressource | — | 434 ms | 4 665 ms (43 fichiers, 466 classes) | — | 4 739 ms (47 fichiers, 500 classes) |
+| S7 dépendance Maven | 1,2 s (305 Ko téléchargés) | — | — | — | — |
+
+**Constats de départ** (ce que les chantiers 1 à 4 attaquent — les cibles de
+la feuille de route sont dans son annexe A) :
+
+- **S3 recompile le module consommateur ENTIER** : modifier un corps de
+  méthode dans `core` (multi-modules-java) recompile 3 fichiers — les 2 de
+  `core` ET le fichier d'`app` (49 fichiers pour application-moderne) alors
+  qu'AUCUN fichier d'`app` n'a changé : l'empreinte de classpath du frère
+  change, l'oracle par tâche recompile tout (chantiers 2 et 3 — S3 cible
+  < 3 s).
+- **S4 Kotlin est loin de la cible** : 12,4 s sur kotlin-hilt (cible < 5 s) —
+  kotlinc repart à froid dans le processus du moteur à chaque build, KSP
+  rejoue, et tout le module recompile (43 fichiers sur application-compose
+  pour un corps de fonction) : chantier 1 (travailleur chaud) puis 2
+  (incrémental Kotlin).
+- **Le dex reprend bien ses seaux** (à S4 sur application-compose :
+  `seauxRepris` = 56, `seauxReconstruits` = 1, 466 classes redexées — le
+  compteur `seauxRepris` venait d'être corrigé, il annonçait toujours zéro),
+  mais l'APK est reconstruit en entier : chantier 4.
+- **S1 compose pèse 1 127 Mo de pic moteur** : le moteur à tas de 1 024 Mo
+  est à la limite sur un premier build Compose — le chantier 6 (cache distant
+  de bibliothèques précompilées) et le chantier 1 (travailleur à tas dédié)
+  désamorcent.
+- S2 « sans modification » est court partout (16-364 ms) : l'oracle par tâche
+  fait son office quand RIEN ne change.
+
+## Bogue trouvé et corrigé par le banc lui-même (5 décembre 2026)
+
+Le premier passage S1 sur `application-compose` tuait le canal du protocole :
+d8 écrit `Info: Stripped invalid locals information…` directement sur
+**stdout** quand il dexe des classes Kotlin aux tables locales invalides
+(kotlinx-coroutines en produit, donc tout build Compose) — ces octets au
+milieu des trames longueur-préfixées corrompent le canal (`Longueur de trame
+invalide : 1231971951`, deux exécutions, même octet d'arrêt). Correctif :
+`EngineMain` capture le canal AVANT de détourner `System.out` vers stderr —
+le bavardage des outils rejoint les diagnostics. Test de régression :
+`EngineStdoutGuardTest` (build Android complet, dépendance coroutines, moteur
+en VM séparée). Le banc a fait exactement son travail : mesurer a fait
+tomber un bogue qu'aucun test n'avait vu, parce qu'aucun test ne faisait un
+build RÉEL à travers le CANAL.
+
+## Historique
+
+| Date | Appareil | Changement | Rapport |
+|---|---|---|---|
+| 2026-12-05 | dev-jvm | Valeurs de départ (moteur 0.4.8, chantier 0 livré) | `bench/resultats/` |
+
+Chaque chantier de performance (1, 2, 3, 4, 6, 9) ajoute ici sa ligne
+avant/après.

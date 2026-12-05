@@ -60,8 +60,15 @@ class CaptureDiagnosticsEngineTest {
         assertEquals(7, code, "le code de sortie volontaire doit être rapporté tel quel");
         assertEquals(List.of("diagnostic un", "diagnostic deux", "diagnostic trois"),
                 received, "chaque ligne de stderr doit atteindre le consommateur");
-        assertEquals(received, connection.logErrors(),
-                "le journal interne de la connexion porte les mêmes lignes");
+        // Le journal interne porte les lignes de stderr PLUS la raison de la
+        // coupure du canal (publiée au journal depuis le correctif du chantier
+        // 0 : un build en cours, sans requête pendante, n'aurait jamais su
+        // POURQUOI le canal était mort) — la dernière ligne la nomme.
+        assertTrue(connection.logErrors().size() == received.size() + 1
+                        && connection.logErrors().subList(0, received.size()).equals(received)
+                        && connection.logErrors().get(received.size()).contains("canal"),
+                "le journal interne porte les lignes de stderr puis la coupure du canal : "
+                        + connection.logErrors());
     }
 
     /**

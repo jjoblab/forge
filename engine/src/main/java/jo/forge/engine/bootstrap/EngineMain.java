@@ -45,6 +45,18 @@ public final class EngineMain {
     /**
      * Démarre le moteur sur les flux standards.
      *
+     * <p>Le CANAL du protocole est stdout, capturé ICI, AVANT toute autre
+     * chose : ensuite {@code System.out} est DÉTOURNÉ vers stderr. Pourquoi :
+     * des outils embarqués écrivent directement sur stdout — d8 y écrit
+     * {@code Info: Stripped invalid locals information…} dès qu'il dexe des
+     * classes Kotlin aux tables locales invalides (kotlinx-coroutines le fait,
+     * donc TOUT build Compose). Ces octets bruts au milieu des trames
+     * longueur-préfixées corrompent le canal : le client lit une longueur
+     * folle (« Longueur de trame invalide : 1231971951 », mesuré au chantier 0
+     * sur application-compose) et le build meurt côté coquille alors que le
+     * moteur continue seul. Détourné vers stderr, le bavardage des outils
+     * rejoint les diagnostics — où il est le bienvenu.</p>
+     *
      * @param args options : {@code --fake} pour le moteur scripté (tests de
      *             contrat) ; {@code --lang=fr|en} pour la langue DÉFAUT des
      *             sorties du moteur (protocole 8 — une requête qui porte sa
@@ -52,12 +64,14 @@ public final class EngineMain {
      *             de repli, le français historique sinon).
      */
     public static void main(String[] args) {
+        PrintStream canal = System.out;
         PrintStream diagnostics = System.err;
+        System.setOut(diagnostics);
         languageDefault(args);
         boolean fake = Arrays.asList(args).contains("--fake");
         Runnable server = fake
-                ? () -> launchFake(diagnostics)
-                : () -> launchReal(diagnostics);
+                ? () -> launchFake(canal, diagnostics)
+                : () -> launchReal(canal, diagnostics);
         server.run();
     }
 
@@ -81,8 +95,8 @@ public final class EngineMain {
     /**
      * Lance le moteur scripté (étape 2).
      */
-    private static void launchFake(PrintStream diagnostics) {
-        FakeEngineServer server = new FakeEngineServer(System.out, diagnostics);
+    private static void launchFake(PrintStream canal, PrintStream diagnostics) {
+        FakeEngineServer server = new FakeEngineServer(canal, diagnostics);
         try {
             server.serve(System.in);
             System.exit(0);
@@ -99,8 +113,8 @@ public final class EngineMain {
     /**
      * Lance le vrai moteur de build (étape 8 et suivantes).
      */
-    private static void launchReal(PrintStream diagnostics) {
-        BuildEngineServer server = new BuildEngineServer(System.out, diagnostics);
+    private static void launchReal(PrintStream canal, PrintStream diagnostics) {
+        BuildEngineServer server = new BuildEngineServer(canal, diagnostics);
         try {
             server.serve(System.in);
             System.exit(0);

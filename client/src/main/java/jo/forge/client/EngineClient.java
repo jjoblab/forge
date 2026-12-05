@@ -345,6 +345,17 @@ public final class EngineClient {
     }
 
     /**
+     * Le processus du moteur (chantier 0, banc de performances) : le banc mesure
+     * le pic mémoire par lecture de {@code /proc} et surveille ses enfants
+     * (aapt2, processus compilateur) — un usage LECTURE, jamais un arrêt sauvage.
+     *
+     * @return le processus moteur vivant (ou fini) de la connexion.
+     */
+    public Process process() {
+        return connection.process();
+    }
+
+    /**
      * Détruit immédiatement le moteur (moteur fou, dernier recours).
      */
     public void kill() {

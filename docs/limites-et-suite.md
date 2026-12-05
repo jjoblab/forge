@@ -741,3 +741,45 @@ StAX dédiée verts ; voir les inconnues listées dans « Manques »).
    d'ABI), AAR, multidex.
 6. Éditeur/gestion de projets dans la coquille (création, import, arborescence).
 7. Premier benchmark sur projet Android complet sur appareil.
+
+## Feuille de route d'amélioration — chantier 0 : banc de performances (2026-12-06)
+
+Le chantier 0 de la feuille de route est livré : le banc mesure avant qu'on
+optimise.
+
+- **Livré** : module `:bench` (une seule commande, `bench/README.md`),
+  scénarios S1..S7 scriptés sur cinq projets d'exemples, compteurs dans la
+  trace JSON (format v2 — `fichiersRecompiles`, `classesRedexees`,
+  `seauxReconstruits`/`seauxRepris`), mesure mémoire par lecture `/proc`
+  (pic RSS du moteur par scénario, pics propres des enfants), rapports
+  `bench/resultats/<date>-<appareil>.{md,json}` comparables, valeurs de
+  départ dans [`performances.md`](performances.md).
+- **CI** : job `bench` (S2-S5 sur `multi-modules-java` et `kotlin-hilt` à
+  chaque poussée) contre la référence `bench/resultats/reference-ci.json`
+  (alerte au-delà de 20 %) ; la référence se régénère sur le matériel de la
+  CI par le job manuel `bench-baseline` (workflow `bench-baseline.yml`) —
+  jamais sur la machine d'un développeur.
+- **Bogues tombés au passage** :
+  - *d8 écrivait sur stdout* (`Info: Stripped invalid locals information…`
+    dès qu'il dexe des classes Kotlin aux tables locales invalides —
+    kotlinx-coroutines, donc tout build Compose) : les octets bruts
+    corrompaient le canal du protocole, le build mourait côté coquille, le
+    moteur continuait seul. Correctif : `EngineMain` capture le canal puis
+    détourne `System.out` vers stderr ; test de régression
+    `EngineStdoutGuardTest` (build Android complet, moteur en VM séparée,
+    dépendance coroutines). Aucun test ne l'avait vu : aucun ne faisait un
+    build réel À TRAVERS le canal.
+  - *le compte de « reprises » du dexage annonçait toujours zéro* :
+    `DexTask` lisait une sentinelle au mauvais nom (` .seau-complet ` contre
+    ` .bucket-complete `) ; `bucketOfDetaille` dit maintenant
+    reconstruit/repris, et les compteurs mesurent le travail réel.
+- **Limites assumées** :
+  - la première exécution du banc SUR APPAREIL (dexé, lancé par
+    `app_process`, pilotage `DeviceVmLauncher`) reste à faire — le banc est
+    pur Java et ART-compatible, la procédure est décrite dans
+    `bench/README.md` ; les valeurs appareil de `performances.md` suivront ;
+  - `sommePicsEnfantsMo` est une borne haute (deux enfants successifs
+    s'additionnent même s'ils n'ont jamais cohabité) — la sémantique est
+    écrite dans chaque rapport ;
+  - la machine `dev-jvm` des valeurs de départ est un conteneur de
+    développement : ses valeurs absolues ne se comparent qu'entre elles.
