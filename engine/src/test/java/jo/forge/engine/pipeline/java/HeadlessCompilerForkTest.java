@@ -41,15 +41,77 @@ class HeadlessCompilerForkTest {
     }
 
     /**
-     * Le tas de l'enfant : au moins 512 Mo (le cas du mode basse mémoire,
-     * parent à 256 Mo), sinon le tas du parent — jamais moins que ce que
-     * le parent aurait offert.
+     * Le tas de l'enfant (v0.4.8) : au moins 512 Mo (le cas du mode basse
+     * mémoire, parent à 256 Mo), PLAFONNÉ à 768 — un enfant de compilation
+     * n'a pas besoin du tas dimensionné pour le dexage du moteur, et chaque
+     * gigaoctet demandé en plus est un gigaoctet que l'appareil, qui porte
+     * déjà l'atelier et le moteur, doit pouvoir prêter (rapport atelier
+     * v0.4.7 : enfant à 1024 Mo = panne « mémoire vive épuisée au niveau du
+     * système »).
      */
     @Test
-    void heapOfChildAtLeast512OrParent() {
+    void heapOfChildFlooredAndCapped() {
         assertEquals(512, HeadlessCompilerFork.heapMbChild(256L * 1024 * 1024));
         assertEquals(512, HeadlessCompilerFork.heapMbChild(64L * 1024 * 1024));
-        assertEquals(1024, HeadlessCompilerFork.heapMbChild(1024L * 1024 * 1024));
+        assertEquals(512, HeadlessCompilerFork.heapMbChild(512L * 1024 * 1024));
+        assertEquals(768, HeadlessCompilerFork.heapMbChild(1024L * 1024 * 1024));
+        assertEquals(768, HeadlessCompilerFork.heapMbChild(2048L * 1024 * 1024));
+    }
+
+    /**
+     * L'échelle des tas (v0.4.8) : le souhaité puis les marches
+     * descendantes, sans doublon, jamais au-dessus du souhaité.
+     */
+    @Test
+    void ladderDescendsWithoutDuplicate() {
+        assertEquals(List.of(768, 512, 384, 256),
+                HeadlessCompilerFork.ladder(768));
+        assertEquals(List.of(512, 384, 256),
+                HeadlessCompilerFork.ladder(512));
+        assertEquals(List.of(600, 512, 384, 256),
+                HeadlessCompilerFork.ladder(600));
+    }
+
+    /**
+     * L'abordabilité (v0.4.8) : la réservation de la VM enfant (2× le tas)
+     * doit tenir dans la MOITIÉ de la mémoire vive disponible — le reste du
+     * système doit vivre. Information absente (0) : l'appareil reste
+     * l'autorité.
+     */
+    @Test
+    void affordableNeedsHalfOfAvailable() {
+        // 512 Mo de tas = 1024 Mo de réservation : la moitié de 2100 (1050)
+        // porte, la moitié de 2000 (1000) ne porte pas.
+        assertTrue(HeadlessCompilerFork.affordable(512, 2100));
+        assertTrue(!HeadlessCompilerFork.affordable(512, 2000));
+        // 768 → 1536 Mo de réservation : il faut 3072 Mo disponibles.
+        assertTrue(!HeadlessCompilerFork.affordable(768, 2000));
+        assertTrue(HeadlessCompilerFork.affordable(768, 3072));
+        // Un appareil à l'étroit (600 Mo disponibles) ne porte même pas le
+        // plancher — la boucle du fourche le tente quand même (dernier
+        // recours), la sonde décide.
+        assertTrue(!HeadlessCompilerFork.affordable(384, 600));
+        assertTrue(!HeadlessCompilerFork.affordable(256, 600));
+        assertTrue(HeadlessCompilerFork.affordable(256, 1100));
+        // Mémoire disponible inconnue : rien n'est écarté d'avance.
+        assertTrue(HeadlessCompilerFork.affordable(768, 0));
+    }
+
+    /**
+     * Le parse de {@code MemAvailable} (v0.4.8) : la ligne du noyau, en kio.
+     */
+    @Test
+    void memAvailableParsedFromProc() {
+        String meminfo = "MemTotal:       5795004 kB\n"
+                + "MemFree:         140312 kB\n"
+                + "MemAvailable:   1403212 kB\n"
+                + "Buffers:          52140 kB\n";
+        assertEquals(1370, HeadlessCompilerFork.memAvailableMb(
+                meminfo.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        // Sans la ligne, ou illisible : information absente, jamais fausse.
+        assertEquals(0, HeadlessCompilerFork.memAvailableMb(
+                "MemTotal: 1 kB\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertEquals(0, HeadlessCompilerFork.memAvailableMb(new byte[0]));
     }
 
     /**

@@ -448,4 +448,70 @@ class ManifestMergerTest {
         assertEquals("Démo", application.getAttributeNodeNS(
                 "http://schemas.android.com/apk/res/android", "label").getValue());
     }
+
+    /**
+     * v0.4.8 (rapport atelier : aapt2 refusait le manifeste fusionné,
+     * {@code <manifest> must have a 'package' attribute}) : les projets
+     * modernes déclarent un {@code namespace} dans le script de build et
+     * OMETTENT l'attribut déprécié du manifeste — le fusionneur INJECTE
+     * l'identifiant effectif (applicationId, sinon namespace), la sémantique
+     * AGP, et le manifeste sort LIABLE.
+     */
+    @Test
+    void packageInjectedWhenManifestDeclaresNone() throws Exception {
+        Path app = temporary.resolve("app.xml");
+        Path exited = temporary.resolve("fusion.xml");
+        Files.writeString(app, """
+                <?xml version="1.0" encoding="utf-8"?>
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                    <uses-permission android:name="android.permission.INTERNET"/>
+                    <application android:label="Demo">
+                        <activity android:name=".MainActivity" android:exported="true"/>
+                    </application>
+                </manifest>
+                """);
+
+        ManifestMerger.merge(app, List.of(),
+                Map.of("applicationId", "com.exemple.monapp"),
+                "com.exemple.monapp", exited);
+
+        String merge = Files.readString(exited);
+        assertTrue(merge.contains("package=\"com.exemple.monapp\""),
+                "l'identifiant effectif est injecté sur la racine : " + merge);
+        // La sortie relit : c'est un manifeste qu'aapt2 peut lier.
+        Document relu = SafeDom.newParseur(true).parse(
+                new ByteArrayInputStream(Files.readAllBytes(exited)));
+        assertEquals("com.exemple.monapp",
+                relu.getDocumentElement().getAttribute("package"));
+    }
+
+    /** Un manifeste qui DÉCLARE son package le garde — jamais de surcharge. */
+    @Test
+    void packageDeclaredByProjectNeverOverridden() throws Exception {
+        Path app = temporary.resolve("app.xml");
+        Path exited = temporary.resolve("fusion.xml");
+        Files.writeString(app, MANIFEST_APP);
+
+        ManifestMerger.merge(app, List.of(),
+                Map.of("applicationId", "demo.app"), "autre.chose", exited);
+
+        String merge = Files.readString(exited);
+        assertTrue(merge.contains("package=\"demo.app\""),
+                "le package du projet reste : " + merge);
+        assertFalse(merge.contains("autre.chose"),
+                "l'injection ne surcharge JAMAIS : " + merge);
+    }
+
+    /** Sans identifiant à injecter (null), le comportement historique tient. */
+    @Test
+    void withoutPackageToInjectNothingChanges() throws Exception {
+        Path app = temporary.resolve("app.xml");
+        Path exited = temporary.resolve("fusion.xml");
+        Files.writeString(app, MANIFEST_APP);
+
+        ManifestMerger.merge(app, List.of(), Map.of(), null, exited);
+
+        assertEquals(Files.readString(app), Files.readString(exited),
+                "aucune bibliothèque, aucun marqueur, rien à injecter : copie telle quelle");
+    }
 }

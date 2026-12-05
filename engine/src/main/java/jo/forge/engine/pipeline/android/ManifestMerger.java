@@ -144,7 +144,33 @@ public final class ManifestMerger {
                                 List<Path> manifestsLibraries,
                                 Map<String, String> markers,
                                 Path outputs) throws IOException {
-        if (manifestsLibraries.isEmpty() && markers.isEmpty()) {
+        return merge(manifestApplication, manifestsLibraries, markers, null,
+                outputs);
+    }
+
+    /**
+     * La forme complète (v0.4.8) : en plus de la fusion, le manifeste de
+     * sortie porte TOUJOURS un attribut {@code package} — aapt2 l'exige à la
+     * liaison ({@code <manifest> must have a 'package' attribute}), alors
+     * que les projets modernes (AGP 8) ne le déclarent plus : ils posent un
+     * {@code namespace} dans le script de build, et l'attribut déprécié du
+     * manifeste source est retiré des gabarits. La sémantique AGP : le
+     * fusionneur INJECTE l'identifiant effectif (applicationId, sinon
+     * namespace) dans le manifeste fusionné avant aapt2 — jamais ici de
+     * surcharge d'un attribut posé par le projet (un manifeste qui déclare
+     * son package le garde, ancienne notation lue telle quelle).
+     *
+     * @param packageEffectif l'identifiant à injecter quand le manifeste de
+     *                        l'application ne déclare aucun attribut
+     *                        {@code package} (null : rien n'est injecté).
+     */
+    public static int merge(Path manifestApplication,
+                                List<Path> manifestsLibraries,
+                                Map<String, String> markers,
+                                String packageEffectif,
+                                Path outputs) throws IOException {
+        if (manifestsLibraries.isEmpty() && markers.isEmpty()
+                && packageEffectif == null) {
             Files.createDirectories(outputs.toAbsolutePath().getParent());
             Files.copy(manifestApplication, outputs,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -152,6 +178,13 @@ public final class ManifestMerger {
         }
         Document merge = analyze(Files.readAllBytes(manifestApplication));
         Element rootMerge = merge.getDocumentElement();
+        // v0.4.8 : l'injection AVANT tout — un manifeste moderne (namespace
+        // dans le script, pas de package) doit sortir LIABLE par aapt2 même
+        // sans bibliothèque à fusionner.
+        if (packageEffectif != null && !packageEffectif.isBlank()
+                && !rootMerge.hasAttribute("package")) {
+            rootMerge.setAttribute("package", packageEffectif);
+        }
         // Le document de l'application est nettoyé et substitué lui aussi :
         // ses propres tools: ne doivent pas fuiter et ses ${marqueurs} sont
         // aussi réels que ceux des bibliothèques.

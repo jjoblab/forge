@@ -47,7 +47,7 @@ import java.util.Set;
 public final class ProcessResourcesTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "3";
+    static final String TASK_VERSION = "4";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -98,6 +98,11 @@ public final class ProcessResourcesTask implements Task {
                         "versionName", facet.versionName(),
                         "applicationId", facet.applicationIdEffective(),
                         "aapt2", aapt2.binary().toString(),
+                        // v0.4.8 : la plate-forme de liaison participe à
+                        // l'empreinte — une substitution (platform-34 à la
+                        // place de platform-35, voir AndroidToolsLocator)
+                        // relie, le cache ne sert pas l'ancienne liaison.
+                        "androidJar", androidJar.toString(),
                         // Constat F4 : les resValue participent à l'empreinte.
                         "resValues", resValuesSerialized(facet)),
                 List.of(apkBase(), sourcesR()), TASK_VERSION);
@@ -164,7 +169,8 @@ public final class ProcessResourcesTask implements Task {
                 .resolve("merged-manifest").resolve(ProjectLayout.VARIANT_DEBUG)
                 .resolve("AndroidManifest.xml");
         int additions = ManifestMerger.merge(manifest(), manifestsLibraries,
-                facet.markersOfManifest(), manifestMerged);
+                facet.markersOfManifest(), facet.applicationIdEffective(),
+                manifestMerged);
         if (additions > 0) {
             context.logger().info(context.texts().manifestAdditions(additions,
                     manifestsLibraries.size()));

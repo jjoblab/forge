@@ -1893,6 +1893,96 @@ public enum Texts {
                         + " refused: " + detail + ")";
     }
 
+    /**
+     * Un tas écarté d'avance pour l'enfant de compilation (v0.4.8) : ART
+     * réserve environ DEUX FOIS le {@code -Xmx} en espace d'adressage au
+     * démarrage de la VM — un tas que la mémoire vive disponible ne peut pas
+     * porter ne sera pas demandé.
+     */
+    public String ecjForkHeapSkipped(int mb, long availableMb) {
+        return this == FRENCH
+                ? "tas de " + mb + " Mo écarté pour le processus de compilation"
+                        + " — la mémoire vive disponible (" + availableMb + " Mo)"
+                        + " ne peut pas porter sa réservation ; un tas plus petit"
+                        + " sera tenté"
+                : mb + " MB heap skipped for the compilation process — available"
+                        + " RAM (" + availableMb + " MB) cannot carry its"
+                        + " reservation; a smaller heap will be tried";
+    }
+
+    /**
+     * L'appareil a refusé de démarrer l'enfant avec CE tas (v0.4.8, sonde de
+     * lancement) : la VM meurt avant toute compilation.
+     */
+    public String ecjForkHeapRefused(int mb) {
+        return this == FRENCH
+                ? "l'appareil a refusé un processus de compilation à tas de "
+                        + mb + " Mo — un tas plus petit sera tenté"
+                : "the device refused a compilation process with a " + mb
+                        + " MB heap — a smaller heap will be tried";
+    }
+
+    /**
+     * L'enfant a TOURNÉ puis planté par manque de mémoire à CE tas (v0.4.8) :
+     * un tas plus petit demande moins de réservation au système, il repart.
+     */
+    public String ecjForkHeapSteppedDown(int mb) {
+        return this == FRENCH
+                ? "le processus de compilation est mort par manque de mémoire"
+                        + " avec un tas de " + mb + " Mo — un tas plus petit"
+                        + " sera tenté"
+                : "the compilation process died from lack of memory with a "
+                        + mb + " MB heap — a smaller heap will be tried";
+    }
+
+    /**
+     * Le repli en interne après l'épuisement de l'échelle des tas (v0.4.8) :
+     * le tas du moteur est DÉJÀ réservé et plus grand que le dernier enfant
+     * mort — recompiler dedans ne demande RIEN de plus au système.
+     */
+    public String ecjForkInProcessFallback(int mbChild, int mbEngine) {
+        return this == FRENCH
+                ? "repli de la compilation dans le processus du moteur — aucun"
+                        + " tas enfant n'a tenu, le tas du moteur (" + mbEngine
+                        + " Mo, déjà réservés) est plus grand que le dernier"
+                        + " enfant (" + mbChild + " Mo)"
+                : "falling back to compiling inside the engine process — no"
+                        + " child heap held, the engine heap (" + mbEngine
+                        + " MB, already reserved) is larger than the last child ("
+                        + mbChild + " MB)";
+    }
+
+    /**
+     * La compilation interne a épuisé la mémoire du moteur lui-même (garde
+     * v0.4.8 sur le repli interne) : l'échec part proprement au lieu de tuer
+     * le moteur.
+     */
+    public String ecjInProcessCrashed() {
+        return this == FRENCH
+                ? "la compilation a épuisé la mémoire du moteur — fermez des"
+                        + " applications et relancez le build, ou relancez"
+                        + " l'appareil"
+                : "compilation exhausted the engine memory — close apps and"
+                        + " retry the build, or reboot the device";
+    }
+
+    /**
+     * La plate-forme de compilation substituée (v0.4.8) : le projet vise un
+     * niveau d'API dont le composant n'est pas installé ; le moteur compile
+     * contre la plus proche installée et le dit honnêtement.
+     */
+    public String platformSubstituted(int wanted, int used) {
+        return this == FRENCH
+                ? "platform-" + wanted + " n'est pas installé — compilation et"
+                        + " liaison contre platform-" + used + " ; installez le"
+                        + " composant platform-" + wanted + " (assistant"
+                        + " d'installation du moteur) pour la plate-forme exacte"
+                : "platform-" + wanted + " is not installed — compiling and"
+                        + " linking against platform-" + used + "; install the"
+                        + " platform-" + wanted + " component (engine"
+                        + " installation assistant) for the exact platform";
+    }
+
     // ------------------------------------------------------------------
     // Compilateur Kotlin (kotlinc embarqué) — maisons, plugins, gardes.
     // ------------------------------------------------------------------

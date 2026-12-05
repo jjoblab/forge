@@ -159,6 +159,21 @@ public final class CompileJavaTask implements Task {
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
         AnnotationProcessing.checkKaptWall(module, context);
+        // v0.4.8 : la plate-forme substituée se signale ici, UNE fois par
+        // module — le localisateur replie sur la plus proche installée quand
+        // le composant exact manque, le build continue et l'utilisateur sait
+        // pourquoi (rapport atelier : « android.jar (API 35) introuvable »
+        // tuait le build avant toute tâche).
+        module.android().ifPresent(facet -> {
+            for (Path jar : platform) {
+                int level = jo.forge.engine.pipeline.android.AndroidToolsLocator
+                        .levelOfJar(jar);
+                if (level > 0 && level != facet.targetSdk()) {
+                    context.logger().warn(context.texts()
+                            .platformSubstituted(facet.targetSdk(), level));
+                }
+            }
+        });
         List<Path> sources = collectionSources();
         // Sources générées (R d'un module Android) : collectées comme les sources
         // propres, si elles existent déjà (premier build : la tâche génératrice

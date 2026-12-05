@@ -138,6 +138,34 @@ final class HeadlessCompiler {
             return forked;
         }
 
+        // v0.4.8 : le repli interne peut lui aussi manquer de mémoire (un
+        // enfant mort à CHAQUE tas de l'échelle, un moteur à l'étroit) — la
+        // panne part en diagnostic propre, le moteur SURVIT et le build
+        // s'arrête honnêtement (un OutOfMemoryError non attrapé tuerait le
+        // fil du graphe et laisserait le build pendu).
+        try {
+            return compileInProcess(sources, libraries, exited, release, sink,
+                    texts, processorPath, generatedDir);
+        } catch (OutOfMemoryError memory) {
+            String message = texts.ecjInProcessCrashed();
+            sink.report(Diagnostic.error(EcjCompiler.TOOL, message));
+            return new EcjCompiler.CompileResult(false,
+                    List.of(texts.ecjError() + message), 1);
+        }
+    }
+
+    /**
+     * La compilation dans LE processus du moteur (le passage historique,
+     * devenu le repli de v0.4.7/v0.4.8).
+     */
+    private static EcjCompiler.CompileResult compileInProcess(List<Path> sources,
+                                                               List<Path> libraries,
+                                                               Path exited, int release,
+                                                               DiagnosticSink sink,
+                                                               Texts texts,
+                                                               List<Path> processorPath,
+                                                               Path generatedDir)
+            throws IOException {
         List<Path> directories = new ArrayList<>();
         List<ZipFile> jars = new ArrayList<>();
         for (Path library : libraries) {

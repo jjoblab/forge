@@ -228,6 +228,51 @@ public final class MainActivity extends Activity {
                         + afterResource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED));
     }
 
+    /**
+     * v0.4.8 (rapport atelier : aapt2 refusait le manifeste fusionné,
+     * {@code <manifest> must have a 'package' attribute}) : un projet
+     * MODERNE — namespace dans le modèle, AUCUN attribut package dans le
+     * manifeste, la notation AGP 8 — doit construire jusqu'à l'APK signé :
+     * le fusionneur injecte l'identifiant effectif, aapt2 lie.
+     */
+    @Test
+    void modernProjectWithoutPackageAttributeBuildsToTheApk() throws Exception {
+        Path root = temporary.resolve("projet-sans-package");
+        projectAndroid(root);
+        // Le manifeste moderne : PAS d'attribut package (il vit dans le
+        // namespace du script de build — la voie du gabarit de l'atelier).
+        Projects.file(root, "app/src/main/AndroidManifest.xml", """
+                <?xml version="1.0" encoding="utf-8"?>
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                    <application android:label="@string/app_name">
+                        <activity android:name=".MainActivity" android:exported="true">
+                            <intent-filter>
+                                <action android:name="android.intent.action.MAIN"/>
+                                <category android:name="android.intent.category.LAUNCHER"/>
+                            </intent-filter>
+                        </activity>
+                    </application>
+                </manifest>
+                """);
+
+        Recorder log = new Recorder();
+        TaskExecutor.BuildResult result = execute(root, log);
+        assertTrue(result.success(), "le projet moderne (sans package au manifeste)"
+                + " doit réussir : " + log.errors + log.diagnostics
+                + " journal=" + log.allLines + " échec=" + result.failedTask());
+
+        // Le manifeste fusionné porte l'identifiant injecté (le namespace).
+        Path merged = root.resolve("app/build/intermediates/merged-manifest/debug/AndroidManifest.xml");
+        assertTrue(Files.isRegularFile(merged), "le manifeste fusionné existe : " + merged);
+        assertTrue(Files.readString(merged).contains("package=\"demo.app\""),
+                "l'identifiant effectif est injecté : " + Files.readString(merged));
+
+        // L'APK signé existe : aapt2 a LIÉ ce manifeste (sans l'injection, il
+        // refusait : <manifest> must have a 'package' attribute).
+        Path apk = root.resolve("app/build/outputs/apk/debug/app-debug.apk");
+        assertTrue(Files.isRegularFile(apk), "l'APK signé doit exister : " + apk);
+    }
+
     @Test
     void stringKotlinUpToTheApkSigned() throws Exception {
         Assumptions.assumeTrue(
