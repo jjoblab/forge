@@ -1,5 +1,7 @@
 package jo.forge.engine.deps;
 
+import jo.forge.engine.EngineVersion;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -21,8 +23,9 @@ import java.util.function.Consumer;
  * <p>Règles de sécurité (le moteur de référence accepte HTTP partout — constat
  * consigné dans la revue ; nous refusons) : une URL de dépôt doit être en
  * <strong>HTTPS</strong>, à l'exception de la boucle locale (développement et tests) ;
- * les redirections ne sont pas suivies automatiquement (pas de dégradation de
- * protocole).</p>
+ * les redirections sont suivies MANUELLEMENT et bornées (constat B9) — toute
+ * dégradation de protocole (HTTPS → HTTP hors boucle locale) est refusée avec
+ * un message qui la nomme, et une chaîne trop longue s'épuise vite.</p>
  *
  * <p>Intégrité : le fichier d'empreinte {@code .sha1} publié à côté de la ressource
  * est systématiquement téléchargé et comparé au flux reçu ; s'il est absent, un
@@ -57,6 +60,23 @@ public final class HttpTransport {
      * canal d'environ 80 événements par seconde et par fichier).
      */
     static final long PERIOD_AVANCEMENT_MS = 250;
+
+    /**
+     * Nombre maximal de redirections suivies (constat B9) — la limite de
+     * curl par défaut, assez pour tout dépôt réel, assez courte pour qu'une
+     * boucle s'épuise VITE avec un message clair.
+     */
+    private static final int REDIRECTS_MAX = 5;
+
+    /**
+     * Tentatives totales d'un téléchargement (constat B11) : une coupure
+     * transitoire (délai, 5xx, DNS) ne fait plus échouer le build — Gradle
+     * réessaie, nous aussi. Trois essais, dosés par un repos croissant.
+     */
+    private static final int ATTEMPTS_MAX = 3;
+
+    /** Repos avant chaque nouvelle tentative (croissant : 500 ms, 1 s). */
+    private static final long[] BACKOFFS_MS = {500, 1000};
 
     /** Séquence des identifiants de téléchargement (unique par processus). */
     private static final java.util.concurrent.atomic.AtomicLong SEQUENCE =
@@ -151,6 +171,66 @@ public final class HttpTransport {
                                  String coordinate, String repository)
             throws IOException {
         verifyCancellation(url);
+        // Constat B11 : une erreur TRANSITOIRE (délai de connexion ou de lecture,
+        // DNS, 5xx) se réessaie — une seule coupure de réseau mobile ne fait plus
+        // échouer le build. L'annulation, l'absence définitive (404/410) et le
+        // refus d'intégrité ne se réessaient JAMAIS (ils sont déterministes).
+        IOException lastFailure = null;
+        for (int attempt = 1; attempt <= ATTEMPTS_MAX; attempt++) {
+            try {
+                return downloadToFileOnce(url, destination, urlSum,
+                        coordinate, repository);
+            } catch (Cancelled | Introuvable interruption) {
+                throw interruption;
+            } catch (IOException failure) {
+                if (!isTransient(failure) || attempt == ATTEMPTS_MAX) {
+                    throw failure;
+                }
+                lastFailure = failure;
+                warnings.accept("tentative " + attempt + "/" + ATTEMPTS_MAX
+                        + " échouée pour " + nameShort(url) + " ("
+                        + causeReadable(failure) + ") — nouvelle tentative");
+                sleepBackoff(url, attempt);
+            }
+        }
+        throw lastFailure == null ? new IOException("téléchargement impossible : " + url)
+                : lastFailure;
+    }
+
+    /** Un échec est-il TRANSITOIRE (réessayable) ? Délais, DNS, connexion, 5xx. */
+    private static boolean isTransient(IOException failure) {
+        if (failure instanceof java.net.SocketTimeoutException
+                || failure instanceof java.net.ConnectException
+                || failure instanceof java.net.UnknownHostException) {
+            return true;
+        }
+        // HTTP 5xx : le serveur est en peine — réessayer peut suffire (un dépôt
+        // saturé refuse puis sert).
+        String message = String.valueOf(failure.getMessage());
+        return message.startsWith("HTTP 5");
+    }
+
+    /** Repose avant la nouvelle tentative — l'annulation coupe l'attente. */
+    private void sleepBackoff(String url, int attempt) throws IOException {
+        long rest = BACKOFFS_MS[Math.min(attempt - 1, BACKOFFS_MS.length - 1)];
+        long end = System.currentTimeMillis() + rest;
+        while (System.currentTimeMillis() < end) {
+            if (cancellation != null && cancellation.getAsBoolean()) {
+                throw new Cancelled(url);
+            }
+            try {
+                Thread.sleep(Math.min(50, Math.max(1, end - System.currentTimeMillis())));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new Cancelled(url);
+            }
+        }
+    }
+
+    /** Le corps d'un téléchargement : UNE tentative, sommes puis transfert. */
+    private String downloadToFileOnce(String url, Path destination, String urlSum,
+                                      String coordinate, String repository)
+            throws IOException {
         // Constat B-5 : la somme la plus FORTE publiée gagne — .sha256 d'abord
         // (de plus en plus de dépôts le publient), .sha1 (Maven classique) ensuite.
         // Vérifier sur la même origine protège de la corruption ; une somme plus
@@ -336,15 +416,81 @@ public final class HttpTransport {
     }
 
     /**
-     * Ouvre une connexion avec temporisations et sans suivi de redirection.
+     * Ouvre une connexion avec temporisations et SUIVI EXPLICITE des
+     * redirections (constat B9) : un dépôt saisi tel quel qui redirige
+     * (ex. {@code https://maven.google.com} → {@code https://dl.google.com/…})
+     * échouait sur « HTTP 302 » sans explication. Le suivi est MANUEL pour
+     * refuser ce que le suivi automatique accepterait en silence : une
+     * DÉGRADATION HTTPS → HTTP (le transport exige HTTPS hors boucle locale).
+     * Les redirections relatives se résolvent contre l'URL courante.
      */
     private static HttpURLConnection open(String url) throws IOException {
+        String target = url;
+        for (int redirect = 0; redirect <= REDIRECTS_MAX; redirect++) {
+            HttpURLConnection connection = connect(target);
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_MOVED_PERM
+                    && code != HttpURLConnection.HTTP_MOVED_TEMP
+                    && code != HttpURLConnection.HTTP_SEE_OTHER
+                    && code != 307 && code != 308) {
+                return connection;
+            }
+            String location = connection.getHeaderField("Location");
+            if (location == null || location.isBlank()) {
+                connection.disconnect();
+                throw new IOException("HTTP " + code + " sans Location pour " + target);
+            }
+            String next = resolveRedirect(target, location);
+            connection.disconnect();
+            if (redirect == REDIRECTS_MAX) {
+                throw new IOException("plus de " + REDIRECTS_MAX
+                        + " redirections pour " + url + " (dernière : " + next + ")");
+            }
+            target = next;
+        }
+        throw new IOException("plus de " + REDIRECTS_MAX + " redirections pour " + url);
+    }
+
+    /** Résout une redirection (absolue ou relative) et refuse la dégradation. */
+    private static String resolveRedirect(String from, String location)
+            throws IOException {
+        String next;
+        try {
+            next = URI.create(from).resolve(location).toString();
+        } catch (Exception unreadable) {
+            throw new IOException("redirection illisible pour " + from + " : " + location);
+        }
+        String schema;
+        String host;
+        try {
+            URI uri = URI.create(next);
+            schema = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+            host = uri.getHost() == null ? "" : uri.getHost();
+        } catch (Exception unreadable) {
+            throw new IOException("redirection illisible pour " + from + " : " + next);
+        }
+        boolean loopLocale = host.equals("localhost") || host.equals("127.0.0.1")
+                || host.equals("::1") || host.equals("[::1]");
+        if (!"https".equals(schema) && !("http".equals(schema) && loopLocale)) {
+            throw new IOException("redirection refusée pour " + from
+                    + " : « " + next + " » dégrade le transport (HTTPS exigé,"
+                    + " HTTP toléré uniquement en boucle locale)");
+        }
+        return next;
+    }
+
+    /** La connexion nue : temporisations et identité du moteur (constat B10). */
+    private static HttpURLConnection connect(String url) throws IOException {
         URL target = new URL(url);
         HttpURLConnection connection = (HttpURLConnection) target.openConnection();
         connection.setConnectTimeout((int) TIMEOUT_CONNECTION.toMillis());
         connection.setReadTimeout((int) TIMEOUT_READ.toMillis());
         connection.setInstanceFollowRedirects(false);
-        connection.setRequestProperty("User-Agent", "Forge-moteur/0.2");
+        // Constat B10 : l'identité suit la version du moteur — « 0.2 » figé
+        // mentait sur TOUT depuis la v0.2 (statistiques de dépôt faussées,
+        // débogage impossible).
+        connection.setRequestProperty("User-Agent",
+                "Forge-moteur/" + EngineVersion.CURRENT);
         return connection;
     }
 

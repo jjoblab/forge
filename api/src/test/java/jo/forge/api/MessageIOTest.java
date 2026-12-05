@@ -383,6 +383,68 @@ class MessageIOTest {
         assertFalse(read.done());
     }
 
+    /**
+     * Protocole 12 (§10) : les trois moments d'une opération de l'arbre font
+     * leur aller-retour complet — identifiant, parent, nature, libellé, tâche,
+     * détails, progression (octets/éléments, message) et issue typée avec sa
+     * cause.
+     */
+    @Test
+    void operationEventsRoundTrip() throws IOException {
+        BuildEvent.OperationStarted build = new BuildEvent.OperationStarted("b1", 1,
+                101, 0, BuildEvent.OperationKind.BUILD, "MonProjet", "", "");
+        BuildEvent.OperationStarted task = new BuildEvent.OperationStarted("b1", 2,
+                102, 101, BuildEvent.OperationKind.TASK, "app:resolveDependencies",
+                "app:resolveDependencies", "");
+        BuildEvent.OperationStarted resolve = new BuildEvent.OperationStarted("b1", 3,
+                103, 102, BuildEvent.OperationKind.RESOLVE, "compileClasspath",
+                "app:resolveDependencies", "");
+        BuildEvent.OperationStarted download = new BuildEvent.OperationStarted("b1", 4,
+                104, 103, BuildEvent.OperationKind.DOWNLOAD, "ui-android-1.7.1.aar",
+                "app:resolveDependencies",
+                "androidx.compose.ui:ui-android:1.7.1 — dl.google.com");
+        BuildEvent.OperationProgress bytes = new BuildEvent.OperationProgress("b1", 5,
+                104, 2202009, 4404019, BuildEvent.ProgressUnit.BYTES, "");
+        BuildEvent.OperationProgress items = new BuildEvent.OperationProgress("b1", 6,
+                102, 12, 41, BuildEvent.ProgressUnit.ITEMS,
+                "dexage : 12/41 bibliothèques");
+        BuildEvent.OperationProgress unknown = new BuildEvent.OperationProgress("b1", 7,
+                102, -1, -1, BuildEvent.ProgressUnit.ITEMS, "compilation…");
+        BuildEvent.OperationFinished success = new BuildEvent.OperationFinished("b1", 8,
+                104, BuildEvent.OperationOutcome.SUCCESS, 1840, "");
+        BuildEvent.OperationFinished failed = new BuildEvent.OperationFinished("b1", 9,
+                105, BuildEvent.OperationOutcome.FAILED, 30012,
+                "délai de lecture dépassé (30 s)");
+        BuildEvent.OperationFinished cancelled = new BuildEvent.OperationFinished("b1", 10,
+                102, BuildEvent.OperationOutcome.CANCELLED, 45, "");
+        BuildEvent.OperationFinished fromCache = new BuildEvent.OperationFinished("b1", 11,
+                106, BuildEvent.OperationOutcome.FROM_CACHE, 2, "");
+        for (BuildEvent event : new BuildEvent[] {build, task, resolve, download,
+                bytes, items, unknown, success, failed, cancelled, fromCache}) {
+            assertEquals(event, roundTrip(event, MessageIO::writeBuildEvent,
+                    MessageIO::readBuildEvent));
+        }
+    }
+
+    /**
+     * Protocole 12 : les codes filaires des natures, issues et unités sont
+     * STABLES (un lecteur ancien ne les reçoit jamais, un lecteur neuf doit
+     * lire ce qu'un moteur de CETTE version écrit).
+     */
+    @Test
+    void operationCodesFiliaires() {
+        assertEquals(1, BuildEvent.OperationKind.BUILD.wireCode());
+        assertEquals(4, BuildEvent.OperationKind.DOWNLOAD.wireCode());
+        assertEquals(BuildEvent.OperationKind.TOOL, BuildEvent.OperationKind.fromWire(5));
+        assertEquals(3, BuildEvent.OperationOutcome.CANCELLED.wireCode());
+        assertEquals(BuildEvent.OperationOutcome.FROM_CACHE,
+                BuildEvent.OperationOutcome.fromWire(5));
+        assertEquals(BuildEvent.ProgressUnit.BYTES,
+                BuildEvent.ProgressUnit.fromWire(1));
+        assertEquals(BuildEvent.ProgressUnit.ITEMS,
+                BuildEvent.ProgressUnit.fromWire(2));
+    }
+
     @Test
     void stateFromCacheAndEventDownloadOntCodesFiliaires() {
         assertEquals(6, BuildEvent.TaskState.FROM_CACHE.wireCode());

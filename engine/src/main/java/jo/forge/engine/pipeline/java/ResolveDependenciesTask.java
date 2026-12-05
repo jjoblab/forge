@@ -7,6 +7,7 @@ import jo.forge.engine.deps.DependencyResolver;
 import jo.forge.engine.deps.DownloadProgress;
 import jo.forge.engine.deps.ResolutionResultCache;
 import jo.forge.engine.deps.ResolverCache;
+import jo.forge.engine.exec.OperationIds;
 import jo.forge.engine.model.DependencyScope;
 import jo.forge.engine.model.ForgeModule;
 import jo.forge.engine.model.ModuleDependency;
@@ -14,11 +15,13 @@ import jo.forge.engine.pipeline.ProjectLayout;
 import jo.forge.engine.tasks.Task;
 import jo.forge.engine.tasks.TaskContext;
 import jo.forge.engine.tasks.TaskIO;
+import jo.forge.engine.tasks.TaskCancelledException;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -227,8 +230,6 @@ public final class ResolveDependenciesTask implements Task {
             return;
         }
         AtomicLong downloaded = new AtomicLong();
-        DownloadProgress progress = progressToEvents(context, name(),
-                downloaded);
         // D-18 : réplique et résultats sous le cache partagé du moteur quand il
         // existe (survit à une réimportation du projet), sinon dans le projet
         // (comportement d'avant — développement et tests).
@@ -238,6 +239,13 @@ public final class ResolveDependenciesTask implements Task {
         Path rootResolutions = cacheShared != null
                 ? cacheShared.resolve("résolutions")
                 : layout.root().resolve(".forge").resolve("résolutions");
+        // Protocole 12 (constat B7) : la résolution de la configuration
+        // PRINCIPALE rejoint l'arbre d'opérations — entre deux téléchargements,
+        // la lecture des POM et la médiation n'émettaient RIEN ; ses
+        // téléchargements s'y rattachent comme ENFANTS.
+        long idResolve = openResolve(context, name(), "compileClasspath");
+        DownloadProgress progress = progressToEvents(context, name(),
+                downloaded, idResolve);
         DependencyResolver resolver = new DependencyResolver(repositories,
                 new ResolverCache(rootDeps),
                 offline,
@@ -250,8 +258,22 @@ public final class ResolveDependenciesTask implements Task {
                 context.cancellation()::isCancelled,
                 progress, refresh);
         context.checkCancelled();
-        DependencyResolver.Result result = resolver.resolve(module.name(), roots,
-                ConflictPolicy.NEWEST);
+        DependencyResolver.Result result;
+        try {
+            result = resolver.resolve(module.name(), roots,
+                    ConflictPolicy.NEWEST);
+        } catch (RuntimeException failure) {
+            // Règle 1 : tout début a une issue — même l'annulation (le résultat
+            // diffère : ANNULÉE n'est pas un échec).
+            closeResolve(context, idResolve,
+                    failure instanceof TaskCancelledException
+                            ? BuildEvent.OperationOutcome.CANCELLED
+                            : BuildEvent.OperationOutcome.FAILED,
+                    causeReadable(failure));
+            throw failure;
+        }
+        closeResolve(context, idResolve, BuildEvent.OperationOutcome.SUCCESS,
+                "");
         if (resolver.lastSinceCache()) {
             // Le graphe n'a pas été re-marché : sortie produite en relisant le cache
             // de résolution — l'état FROM_CACHE dit exactement ça à la coquille.
@@ -306,6 +328,9 @@ public final class ResolveDependenciesTask implements Task {
                     DependencyScope.IMPLEMENTATION));
         }
         AtomicLong downloadedProcessors = new AtomicLong();
+        // Protocole 12 (B7) : la résolution des PROCESSEURS rejoint l'arbre —
+        // chaque configuration compte, pas seulement la principale.
+        long idResolveProcessors = openResolve(context, name(), "processors");
         DependencyResolver resolverProcessors = new DependencyResolver(repositories,
                 new ResolverCache(rootDeps),
                 offline,
@@ -313,11 +338,14 @@ public final class ResolveDependenciesTask implements Task {
                 false, -1,
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progressToEvents(context, name(), downloadedProcessors), refresh);
+                progressToEvents(context, name(), downloadedProcessors,
+                        idResolveProcessors), refresh);
         try {
             DependencyResolver.Result result = resolverProcessors.resolve(
                     module.name() + "-processors", rootsProcessors,
                     ConflictPolicy.NEWEST);
+            closeResolve(context, idResolveProcessors,
+                    BuildEvent.OperationOutcome.SUCCESS, "");
             List<ClasspathFile.Entered> entries = new ArrayList<>();
             for (var artefact : result.compileClasspath()) {
                 entries.add(new ClasspathFile.Entered(artefact.coordinate().toString(),
@@ -327,9 +355,15 @@ public final class ResolveDependenciesTask implements Task {
             ClasspathFile.write(pathClasspathProcessors(), entries, entries);
             context.logger().info(context.texts()
                     .processorsResolved(entries.size(), downloadedProcessors.get()));
-        } catch (Exception failure) {
+        } catch (RuntimeException failure) {
+            closeResolve(context, idResolveProcessors,
+                    failure instanceof TaskCancelledException
+                            ? BuildEvent.OperationOutcome.CANCELLED
+                            : BuildEvent.OperationOutcome.FAILED,
+                    causeReadable(failure));
             throw new IllegalStateException(context.texts()
-                    .processorsResolutionFailed(module.name(), failure.getMessage()),
+                    .processorsResolutionFailed(module.name(), String.valueOf(
+                            failure.getMessage())),
                     failure);
         }
     }
@@ -357,6 +391,8 @@ public final class ResolveDependenciesTask implements Task {
                     DependencyScope.IMPLEMENTATION));
         }
         AtomicLong downloadedKsp = new AtomicLong();
+        // Protocole 12 (B7) : la résolution KSP rejoint l'arbre.
+        long idResolveKsp = openResolve(context, name(), "ksp");
         DependencyResolver resolverKsp = new DependencyResolver(repositories,
                 new ResolverCache(rootDeps),
                 offline,
@@ -364,11 +400,13 @@ public final class ResolveDependenciesTask implements Task {
                 false, -1,
                 new ResolutionResultCache(rootResolutions),
                 context.cancellation()::isCancelled,
-                progressToEvents(context, name(), downloadedKsp), refresh);
+                progressToEvents(context, name(), downloadedKsp, idResolveKsp), refresh);
         try {
             DependencyResolver.Result result = resolverKsp.resolve(
                     module.name() + "-ksp", rootsKsp,
                     ConflictPolicy.NEWEST);
+            closeResolve(context, idResolveKsp,
+                    BuildEvent.OperationOutcome.SUCCESS, "");
             List<ClasspathFile.Entered> entries = new ArrayList<>();
             for (var artefact : result.compileClasspath()) {
                 entries.add(new ClasspathFile.Entered(artefact.coordinate().toString(),
@@ -378,9 +416,15 @@ public final class ResolveDependenciesTask implements Task {
             ClasspathFile.write(pathClasspathKsp(), entries, entries);
             context.logger().info(context.texts()
                     .kspProcessorsResolved(entries.size(), downloadedKsp.get()));
-        } catch (Exception failure) {
+        } catch (RuntimeException failure) {
+            closeResolve(context, idResolveKsp,
+                    failure instanceof TaskCancelledException
+                            ? BuildEvent.OperationOutcome.CANCELLED
+                            : BuildEvent.OperationOutcome.FAILED,
+                    causeReadable(failure));
             throw new IllegalStateException(context.texts()
-                    .kspResolutionFailed(module.name(), failure.getMessage()),
+                    .kspResolutionFailed(module.name(), String.valueOf(
+                            failure.getMessage())),
                     failure);
         }
     }
@@ -396,6 +440,10 @@ public final class ResolveDependenciesTask implements Task {
             ClasspathFile.write(pathClasspathTest(), List.of(), List.of());
             return;
         }
+        // Protocole 12 (constats B4/B7) : la résolution de TEST rejoint l'arbre
+        // — elle émettait les MÊMES téléchargements que la principale depuis le
+        // chantier B4, mais sa propre marche restait invisible.
+        long idResolveTest = openResolve(context, name(), "testClasspath");
         DependencyResolver resolverTest = new DependencyResolver(repositories,
                 new ResolverCache(rootDeps),
                 offline,
@@ -410,10 +458,13 @@ public final class ResolveDependenciesTask implements Task {
                 // téléchargements émettent les MÊMES événements identifiés que
                 // les principaux (des minutes de silence sur un premier build
                 // de tests, c'était un plantage présumé).
-                progressToEvents(context, name(), new AtomicLong()), refresh);
+                progressToEvents(context, name(), new AtomicLong(),
+                        idResolveTest), refresh);
         try {
             DependencyResolver.Result result = resolverTest.resolve(
                     module.name() + "-test", rootsTest, ConflictPolicy.NEWEST);
+            closeResolve(context, idResolveTest,
+                    BuildEvent.OperationOutcome.SUCCESS, "");
             List<ClasspathFile.Entered> entries = new ArrayList<>();
             if (Files.isRegularFile(pathClasspath())) {
                 entries.addAll(ClasspathFile.readEntriesCompilation(pathClasspath()));
@@ -451,9 +502,15 @@ public final class ResolveDependenciesTask implements Task {
             ClasspathFile.write(pathClasspathTest(), entries, entries);
             context.logger().info(context.texts()
                     .testDependencies(result.compileClasspath().size()));
-        } catch (Exception failure) {
+        } catch (RuntimeException failure) {
+            closeResolve(context, idResolveTest,
+                    failure instanceof TaskCancelledException
+                            ? BuildEvent.OperationOutcome.CANCELLED
+                            : BuildEvent.OperationOutcome.FAILED,
+                    causeReadable(failure));
             throw new IllegalStateException(context.texts()
-                    .testResolutionFailed(module.name(), failure.getMessage()), failure);
+                    .testResolutionFailed(module.name(), String.valueOf(
+                            failure.getMessage())), failure);
         }
     }
 
@@ -464,18 +521,38 @@ public final class ResolveDependenciesTask implements Task {
      * téléchargements parallèles se rattachent), et l'issue est GARANTIE — end
      * en succès, failed (done+failed) en échec, jamais d'orphelin.
      *
+     * <p>Protocole 12 (§10) : chaque téléchargement rejoint AUSSI l'arbre
+     * d'opérations — {@code OperationStarted} enfant de la résolution qui le
+     * porte, progression en OCTETS cadencée (le transport borne à 250 ms),
+     * issue typée. Le {@code DownloadEvent} en est DÉRIVÉ (compatibilité des
+     * coquilles plus anciennes) : les deux canaux racontent le même transfert,
+     * l'un structuré en arbre, l'autre plat et historique.</p>
+     *
      * @param context     le contexte du build (puits d'événements).
      * @param taskName    le nom de LA tâche qui télécharge.
      * @param downloaded  compteur de téléchargements réussis (résumé de tâche).
+     * @param idResolve   l'opération de RÉSOLUTION parente (protocole 12).
      * @return l'observateur branché sur le puits.
      */
     private static DownloadProgress progressToEvents(
-            TaskContext context, String taskName, AtomicLong downloaded) {
+            TaskContext context, String taskName, AtomicLong downloaded,
+            long idResolve) {
         String buildId = context.buildId();
         Consumer<BuildEvent.DownloadEvent> sink = context.downloads();
+        Consumer<BuildEvent.OperationEvent> operations = context.operations();
+        // Contrat d'appel du transport : un seul fil par observateur — la table
+        // des opérations ouvertes n'a pas besoin d'être concurrente.
+        Map<Long, long[]> operationsDownload = new HashMap<>();
         return new DownloadProgress() {
             @Override
             public void start(Download download) {
+                long idOperation = OperationIds.next();
+                operationsDownload.put(download.id(), new long[] {idOperation,
+                        System.currentTimeMillis()});
+                operations.accept(new BuildEvent.OperationStarted(buildId,
+                        System.currentTimeMillis(), idOperation, idResolve,
+                        BuildEvent.OperationKind.DOWNLOAD, download.resource(),
+                        taskName, details(download)));
                 sink.accept(new BuildEvent.DownloadEvent(buildId,
                         System.currentTimeMillis(), download.resource(),
                         0, download.totalExpected(), false,
@@ -484,6 +561,13 @@ public final class ResolveDependenciesTask implements Task {
 
             @Override
             public void ahead(Download download, long read) {
+                long[] opened = operationsDownload.get(download.id());
+                if (opened != null) {
+                    operations.accept(new BuildEvent.OperationProgress(buildId,
+                            System.currentTimeMillis(), opened[0], read,
+                            download.totalExpected(),
+                            BuildEvent.ProgressUnit.BYTES, ""));
+                }
                 sink.accept(new BuildEvent.DownloadEvent(buildId,
                         System.currentTimeMillis(), download.resource(),
                         read, download.totalExpected(), false,
@@ -493,6 +577,7 @@ public final class ResolveDependenciesTask implements Task {
             @Override
             public void end(Download download, long bytes) {
                 downloaded.incrementAndGet();
+                close(download, BuildEvent.OperationOutcome.SUCCESS, "");
                 sink.accept(new BuildEvent.DownloadEvent(buildId,
                         System.currentTimeMillis(), download.resource(),
                         bytes, bytes, true,
@@ -504,12 +589,94 @@ public final class ResolveDependenciesTask implements Task {
                 // Constat B3 : l'échec EST une fin — done=true, failed=true —
                 // l'application ferme la barre ; la cause part au journal du
                 // résolveur (warnings), l'événement porte l'issue TYPÉE.
+                close(download, BuildEvent.OperationOutcome.FAILED, cause);
                 sink.accept(new BuildEvent.DownloadEvent(buildId,
                         System.currentTimeMillis(), download.resource(),
                         read, download.totalExpected(), true,
                         download.id(), taskName, download.coordinate(), true));
             }
+
+            /** Clos l'opération du téléchargement (règle 1 : toute issue). */
+            private void close(Download download, BuildEvent.OperationOutcome outcome,
+                               String cause) {
+                long[] opened = operationsDownload.remove(download.id());
+                if (opened == null) {
+                    return;
+                }
+                operations.accept(new BuildEvent.OperationFinished(buildId,
+                        System.currentTimeMillis(), opened[0], outcome,
+                        System.currentTimeMillis() - opened[1], cause));
+            }
+
+            /** Le résumé du contexte d'un téléchargement (coordonnée, dépôt). */
+            private static String details(Download download) {
+                StringBuilder details = new StringBuilder();
+                if (!download.coordinate().isEmpty()) {
+                    details.append(download.coordinate());
+                }
+                if (!download.repository().isEmpty()) {
+                    if (details.length() > 0) {
+                        details.append(" — ");
+                    }
+                    details.append(repositoryShort(download.repository()));
+                }
+                return details.toString();
+            }
         };
+    }
+
+    /** Le nom lisible d'un dépôt (hôte de l'URL, ex. {@code dl.google.com}). */
+    private static String repositoryShort(String repository) {
+        try {
+            String host = java.net.URI.create(repository).getHost();
+            return host == null ? repository : host;
+        } catch (Exception unreadable) {
+            return repository;
+        }
+    }
+
+    /**
+     * Ouvre l'opération de RÉSOLUTION d'une configuration (protocole 12,
+     * constat B7) : la marche du graphe — lecture des POM, médiation des
+     * versions — devient VISIBLE entre deux téléchargements, pour TOUTE
+     * configuration (principale, test, processeurs, KSP).
+     *
+     * @param context       le contexte du build.
+     * @param taskName      la tâche qui résout (ex. {@code app:resolveDependencies}).
+     * @param configuration le nom de la configuration (ex. {@code testClasspath}).
+     * @return l'identifiant de l'opération ouverte.
+     */
+    private static long openResolve(TaskContext context, String taskName,
+                                    String configuration) {
+        long id = OperationIds.next();
+        context.operations().accept(new BuildEvent.OperationStarted(
+                context.buildId(), System.currentTimeMillis(), id,
+                context.operationId(), BuildEvent.OperationKind.RESOLVE,
+                configuration, taskName, ""));
+        return id;
+    }
+
+    /**
+     * Clos l'opération de RÉSOLUTION (règle 1 : tout début a une issue, même
+     * en échec — la cause lisible accompagne alors l'événement).
+     *
+     * @param context le contexte du build.
+     * @param id      l'identifiant ouvert par {@link #openResolve}.
+     * @param outcome l'issue (réussite, échec, annulation).
+     * @param failure la cause d'un échec (chaîne vide sinon).
+     */
+    private static void closeResolve(TaskContext context, long id,
+                                     BuildEvent.OperationOutcome outcome,
+                                     String failure) {
+        context.operations().accept(new BuildEvent.OperationFinished(
+                context.buildId(), System.currentTimeMillis(), id, outcome,
+                0, failure == null ? "" : failure));
+    }
+
+    /** La cause lisible d'un échec de résolution (jamais nulle). */
+    private static String causeReadable(RuntimeException failure) {
+        return failure.getMessage() == null
+                ? failure.getClass().getSimpleName() : failure.getMessage();
     }
 
     /**

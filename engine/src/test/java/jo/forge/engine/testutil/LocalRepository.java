@@ -21,6 +21,10 @@ public final class LocalRepository implements AutoCloseable {
     private final HttpServer server;
     private final Map<String, byte[]> resources = new HashMap<>();
     private final Map<String, Integer> requests = new HashMap<>();
+    /** Redirections : chemin → cible Location. */
+    private final Map<String, String> redirects = new HashMap<>();
+    /** Réponses d'erreur AVANT de servir (tentative, code) — test B11. */
+    private final Map<String, int[]> failuresFirst = new HashMap<>();
 
     private LocalRepository(HttpServer server) {
         this.server = server;
@@ -104,6 +108,30 @@ public final class LocalRepository implements AutoCloseable {
     }
 
     /**
+     * Publie une REDIRECTION (constat B9) : le chemin répond {@code code}
+     * avec {@code Location} — absolue ou relative à la racine du dépôt.
+     *
+     * @param path     chemin redirigé (avec barre initiale).
+     * @param location la cible (chemin de dépôt ou URL absolue).
+     * @param code     301, 302, 303, 307 ou 308.
+     */
+    public void publishRedirect(String path, String location, int code) {
+        redirects.put(path, location + "\u0000" + code);
+    }
+
+    /**
+     * Sert {@code count} réponses {@code code} AVANT la vraie ressource
+     * (constat B11 : une coupure transitoire se réessaie).
+     *
+     * @param path  le chemin qui échoue d'abord.
+     * @param count le nombre d'échecs à servir.
+     * @param code  le code HTTP des échecs (ex. 503).
+     */
+    public void failFirst(String path, int count, int code) {
+        failuresFirst.put(path, new int[] {count, code});
+    }
+
+    /**
      * Publie explicitement l'absence de somme (404 sur le .sha1).
      *
      * @param coordonnée la coordonnée.
@@ -152,6 +180,24 @@ public final class LocalRepository implements AutoCloseable {
     private void serve(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
         requests.merge(path, 1, Integer::sum);
+        String redirect = redirects.get(path);
+        if (redirect != null) {
+            int separator = redirect.lastIndexOf('\u0000');
+            String location = redirect.substring(0, separator);
+            int code = Integer.parseInt(redirect.substring(separator + 1));
+            exchange.getResponseHeaders().add("Location", location.startsWith("http")
+                    ? location : url() + location.substring(1));
+            exchange.sendResponseHeaders(code, -1);
+            exchange.close();
+            return;
+        }
+        int[] failure = failuresFirst.get(path);
+        if (failure != null && failure[0] > 0) {
+            failure[0]--;
+            exchange.sendResponseHeaders(failure[1], -1);
+            exchange.close();
+            return;
+        }
         byte[] contenu = resources.get(path);
         if (contenu == null) {
             exchange.sendResponseHeaders(404, -1);

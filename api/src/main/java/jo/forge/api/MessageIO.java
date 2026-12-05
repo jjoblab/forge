@@ -33,6 +33,11 @@ public final class MessageIO {
     private static final int KIND_FINISHED = 5;
     private static final int KIND_DOWNLOAD = 6;
     private static final int KIND_HEARTBEAT = 7;
+    // Protocole 12 (§10, constats B7-B8) : l'arbre d'opérations — un début,
+    // une progression cadencée, une issue garantie par opération.
+    private static final int KIND_OPERATION_STARTED = 8;
+    private static final int KIND_OPERATION_PROGRESS = 9;
+    private static final int KIND_OPERATION_FINISHED = 10;
 
     private MessageIO() {
         // Utilitaire statique : pas d'instanciation.
@@ -540,6 +545,30 @@ public final class MessageIO {
             // Protocole 7 (additif, fin de charge) : annulation TYPÉE — un moteur
             // plus ancien ne l'écrit pas, un lecteur plus ancien ignore l'excédent.
             out.writeBoolean(finished.cancelled());
+        } else if (event instanceof BuildEvent.OperationStarted started) {
+            out.writeByte(KIND_OPERATION_STARTED);
+            out.writeLong(started.timestamp());
+            out.writeLong(started.id());
+            out.writeLong(started.parentId());
+            out.writeInt(started.kind().wireCode());
+            writeString(out, started.label());
+            writeString(out, started.taskName());
+            writeString(out, started.details());
+        } else if (event instanceof BuildEvent.OperationProgress progress) {
+            out.writeByte(KIND_OPERATION_PROGRESS);
+            out.writeLong(progress.timestamp());
+            out.writeLong(progress.id());
+            out.writeLong(progress.done());
+            out.writeLong(progress.total());
+            out.writeInt(progress.unit().wireCode());
+            writeString(out, progress.message());
+        } else if (event instanceof BuildEvent.OperationFinished operationFinished) {
+            out.writeByte(KIND_OPERATION_FINISHED);
+            out.writeLong(operationFinished.timestamp());
+            out.writeLong(operationFinished.id());
+            out.writeInt(operationFinished.outcome().wireCode());
+            out.writeLong(operationFinished.durationMs());
+            writeString(out, operationFinished.failure());
         } else {
             throw new ProtocolException("Type d'événement non géré : " + event.getClass());
         }
@@ -591,6 +620,18 @@ public final class MessageIO {
                 return new BuildEvent.BuildFinished(buildId, timestamp, in.readBoolean(),
                         readString(in), in.readLong(), readString(in),
                         readCancelledField(in));
+            case KIND_OPERATION_STARTED:
+                return new BuildEvent.OperationStarted(buildId, timestamp, in.readLong(),
+                        in.readLong(), BuildEvent.OperationKind.fromWire(in.readInt()),
+                        readString(in), readString(in), readString(in));
+            case KIND_OPERATION_PROGRESS:
+                return new BuildEvent.OperationProgress(buildId, timestamp, in.readLong(),
+                        in.readLong(), in.readLong(),
+                        BuildEvent.ProgressUnit.fromWire(in.readInt()), readString(in));
+            case KIND_OPERATION_FINISHED:
+                return new BuildEvent.OperationFinished(buildId, timestamp, in.readLong(),
+                        BuildEvent.OperationOutcome.fromWire(in.readInt()), in.readLong(),
+                        readString(in));
             default:
                 throw new ProtocolException("Type d'événement inconnu : " + kind);
         }

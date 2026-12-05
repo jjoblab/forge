@@ -92,6 +92,32 @@ public interface TaskContext {
     }
 
     /**
+     * Puits des événements de l'ARBRE D'OPÉRATIONS (protocole 12, §10 du rapport
+     * d'analyse) : une tâche y ouvre ses SOUS-OPÉRATIONS (résolution d'une
+     * configuration, téléchargement d'un fichier) avec {@code context.operationId()}
+     * pour parent — début, progression cadencée, issue garantie. L'implémentation
+     * par défaut ignore (contextes de test hors exécuteur).
+     *
+     * @return le consommateur d'événements d'opération (jamais nul).
+     */
+    default java.util.function.Consumer<jo.forge.api.BuildEvent.OperationEvent>
+    operations() {
+        return operation -> {
+        };
+    }
+
+    /**
+     * L'identifiant de l'opération de LA TÂCHE dans l'arbre (protocole 12) : le
+     * parent des sous-opérations qu'elle émet. 0 avant le démarrage ou hors
+     * exécuteur (les sous-opérations deviennent alors des racines).
+     *
+     * @return l'identifiant, ou 0.
+     */
+    default long operationId() {
+        return 0;
+    }
+
+    /**
      * Identifiant du build en cours (pour horodater les événements de la tâche).
      *
      * @return l'identifiant (chaîne vide par défaut — exécutions hors build).

@@ -103,6 +103,17 @@ public final class ProtocolVersions {
      * intégrité refusée, annulation) — une coquille ne garde plus jamais une barre
      * « en cours » orpheline. Champs additifs en fin de charge : un lecteur plus
      * ancien les ignore, un moteur plus ancien ne les écrit pas.</p>
+     * <p>Version 12 (additive) : arbre d'opérations ({@code OperationStarted},
+     * {@code OperationProgress}, {@code OperationFinished} — §10 du rapport
+     * d'analyse, constats B7-B8) : chaque nœud du build (build, tâche,
+     * résolution d'une configuration, téléchargement) expose un début, une
+     * progression CADENCÉE (250 ms — la pulsation de 30 s reste le signe de
+     * vie) et une issue garantie, avec identifiant et parent — une application
+     * affiche l'arbre « Build › tâche › configuration › fichier » et plusieurs
+     * barres en parallèle sans analyser le texte. Trois NOUVEAUX types de
+     * trames internes : le moteur ne les émet qu'à partir de cette version,
+     * une coquille plus ancienne n'en reçoit AUCUN (le {@code DownloadEvent}
+     * continue d'être dérivé des mêmes opérations pour elle).</p>
      * <p>Version 11 (additive) : {@code TaskStateEvent.cancelled} (constat §5
      * du rapport d'analyse) — l'état du fil reste {@code FAILED} (un lecteur
      * ancien le lit comme avant), la console dit « — ANNULÉE » au lieu du
@@ -115,7 +126,7 @@ public final class ProtocolVersions {
      * additif en fin de charge de la requête : une coquille plus ancienne
      * l'ignore, un moteur plus ancien ne l'écrit pas (faux par défaut).</p>
      */
-    public static final int PROTOCOL_MAX = 11;
+    public static final int PROTOCOL_MAX = 12;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.
