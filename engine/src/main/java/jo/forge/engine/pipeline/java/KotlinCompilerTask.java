@@ -256,6 +256,11 @@ public final class KotlinCompilerTask implements Task {
                 sourcesJava, classpath, platform, jarCompiler, plugins,
                 layout.classesKotlinDir(module.name()),
                 module.javaRelease(), context.diagnostics(), context.texts());
+        // Chantier 0 (banc de performances) : les .kt réellement compilés et
+        // les .java passés en résolution jointe — mêmes clés que compileJava,
+        // le banc agrège sans connaître le langage.
+        context.counter("fichiersRecompiles", sources.size());
+        context.counter("fichiersJavaJoints", sourcesJava.size());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }

@@ -1,0 +1,81 @@
+# Génération de la RÉFÉRENCE du banc de performances (chantier 0).
+#
+# Manuel (workflow_dispatch), volontairement : la référence
+# bench/resultats/reference-ci.json se mesure sur le MATÉRIEL DE LA CI —
+# jamais sur la machine d'un développeur, qui comparerait des machines au
+# lieu de comparer des builds. À déclencher :
+#   - une fois, pour poser la première référence ;
+#   - après un changement assumé qui dégrade volontairement un scénario
+#     (la PR qui l'assume documente pourquoi), pour déplacer le seuil ;
+#   - périodiquement, si la dérive des exécutants GitHub l'exige.
+name: Banc — référence CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: banc-reference
+  cancel-in-progress: false
+
+jobs:
+  baseline:
+    name: Mesurer et consigner la référence (S2-S5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Le job pousse la référence sur la branche d'où il est déclenché :
+          # persist-credentials (défaut) laisse faire avec github.token.
+          fetch-depth: 0
+
+      - name: Configurer JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Installer les composants SDK requis
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Cache Maven du banc
+        uses: actions/cache@v4
+        with:
+          path: bench/build/banc/forge-home/cache
+          key: banc-maven-v1-${{ hashFiles('examples/**/build.gradle*', 'examples/**/gradle/libs.versions.toml', 'gradle.properties') }}
+          restore-keys: banc-maven-v1-
+
+      - name: Banc (S2-S5) et écriture de la référence
+        run: ./gradlew --no-daemon :bench:run --args="--ci --actualiser-reference" --stacktrace
+
+      - name: Consigner la référence dans le dépôt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "ci-forge"
+          git config user.email "ci@joide.local"
+          git add bench/resultats/reference-ci.json
+          if git diff --cached --quiet; then
+            echo "référence inchangée — rien à consigner"
+            exit 0
+          fi
+          git commit -m "bench: référence CI actualisée (job bench-baseline, $(date -u +%F))"
+          git push
+          echo "référence consignée : les prochaines exécutions du job bench comparent contre elle"
+
+      - name: Publier le rapport daté en artefact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: banc-reference-rapport
+          path: bench/resultats/*.md
+          retention-days: 30

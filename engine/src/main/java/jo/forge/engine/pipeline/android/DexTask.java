@@ -206,24 +206,57 @@ public final class DexTask implements Task {
 
         List<Path> buckets = new ArrayList<>();
         int resumes = 0;
+        long classesRedexees = 0;
         for (int i = 0; i < order.size(); i++) {
             context.checkCancelled();
             Path program = order.get(i);
             context.progress(context.texts().dexProgress(i + 1, order.size(),
                     program.getFileName().toString()));
-            Path bucket = dexer.bucketOf(program, androidJar, context);
-            if (buckets.contains(bucket)) {
+            LibraryDexTask.SeauDexe seau = dexer.bucketOfDetaille(program, androidJar,
+                    context);
+            if (buckets.contains(seau.seau())) {
                 continue; // Deux chemins vers le même artefact : un seul seau.
             }
-            buckets.add(bucket);
-            if (Files.isRegularFile(bucket.resolve(".seau-complet"))) {
+            buckets.add(seau.seau());
+            if (seau.reconstruit()) {
+                classesRedexees += countClasses(program);
+            } else {
                 resumes++;
             }
         }
+        // Chantier 0 (banc de performances) : le travail réel du dexage — les
+        // seaux RECONSTRUITS (l'ancien compte de « reprises » lisait une
+        // sentinelle au mauvais nom, « .seau-complet » contre
+        // « .bucket-complete » : il annonçait toujours zéro) et les classes
+        // réellement redexées, entrées .class des programmes reconstruits.
+        context.counter("seauxReconstruits", buckets.size() - resumes);
+        context.counter("seauxRepris", resumes);
+        context.counter("classesRedexees", classesRedexees);
         context.logger().info(context.texts().dexBuckets(buckets.size(), wayFinal,
                 resumes));
         dexer.merge(buckets, directoryDex(), androidJar, context);
         context.logger().info(context.texts().dexProduced(directoryDex().toString()));
+    }
+
+    /**
+     * Compte les entrées {@code .class} d'un programme dexé (jar du module ou
+     * bibliothèque Maven) — la mesure du compteur {@code classesRedexees} : ce
+     qui est ENTRÉ dans d8 pour un seau reconstruit, pas ce qui en est sorti
+     * (les synthétiques s'ajustent au moment de la fusion).
+     */
+    private static long countClasses(Path program) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(program.toFile())) {
+            long count = 0;
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                if (entries.nextElement().getName().endsWith(".class")) {
+                    count++;
+                }
+            }
+            return count;
+        } catch (IOException unreadable) {
+            return 0; // Un jar illisible ne fausse pas le compteur : il échouera plus loin, bruyamment.
+        }
     }
 
     /**

@@ -155,4 +155,26 @@ public interface TaskContext {
     default String messageProgress() {
         return "";
     }
+
+    /**
+     * Pose un COMPTEUR de tâche (chantier 0, banc de performances) : une mesure
+     * quantitative de ce que la tâche a réellement fait — fichiers recompilés,
+     * classes redexées, seaux repris du cache… Les compteurs alimentent la TRACE
+     * JSON du build ({@code .forge/traces/<buildId>.json}, champ
+     * {@code compteurs} de chaque tâche) : le banc les lit pour mesurer
+     * l'incrémental, l'utilisateur les lit en post-mortem. Un même nom posé
+     * plusieurs fois s'ADDITIONNE (compteur, pas indicateur) ; l'ordre des poses
+     * est sans effet. Implémentation par défaut : ignoré (contextes de test hors
+     * exécuteur).
+     *
+     * <p>Les compteurs ne traversent PAS le protocole : ils restent entre la
+     * tâche et la trace — aucun bump de version de protocole, aucune dégradation
+     * à prévoir pour les coquilles existantes.</p>
+     *
+     * @param name  le nom du compteur (jamais null ; convention du dépôt :
+     *              français, ex. {@code fichiersRecompiles}).
+     * @param value l'incrément à additionner.
+     */
+    default void counter(String name, long value) {
+    }
 }

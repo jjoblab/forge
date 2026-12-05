@@ -492,6 +492,13 @@ public final class BuildEngineServer {
                 new java.util.concurrent.ConcurrentHashMap<>();
         private final Map<String, List<String>> stacksPerTask =
                 new java.util.concurrent.ConcurrentHashMap<>();
+        /**
+         * Compteurs de mesure par tâche (chantier 0) : posés par la tâche via
+         * {@code TaskContext.counter}, vidés ici vers la TRACE — jamais sur le
+         * canal (aucun bump de protocole).
+         */
+        private final Map<String, Map<String, Long>> countersPerTask =
+                new java.util.concurrent.ConcurrentHashMap<>();
         private final Map<String, Long> diagnosticsPerSeverity =
                 new java.util.concurrent.ConcurrentHashMap<>();
         /** La première erreur structurée du build (la CAUSE du bloc d'échec, §7). */
@@ -713,7 +720,8 @@ public final class BuildEngineServer {
                                 BuildEvent.TaskStateEvent::taskName))
                         .forEach(state -> tasks.add(new BuildTrace.Task(
                                 state.taskName(), state.state().name(), state.durationMs(),
-                                stacksPerTask.getOrDefault(state.taskName(), List.of()))));
+                                stacksPerTask.getOrDefault(state.taskName(), List.of()),
+                                countersPerTask.getOrDefault(state.taskName(), Map.of()))));
                 new BuildTrace(buildId, rootProject.toString(), EngineVersion.CURRENT,
                         tasks, new java.util.LinkedHashMap<>(diagnosticsPerSeverity),
                         log.copy())
@@ -778,6 +786,18 @@ public final class BuildEngineServer {
             stacksPerTask.put(taskName, List.copyOf(stack));
             for (String line : stack) {
                 consoleLine(BuildEvent.LogEvent.LogLevel.DEBUG, line);
+            }
+        }
+
+        /**
+         * Compteurs d'une tâche terminée (chantier 0) : conservés pour la TRACE
+         * JSON — le banc de performances et le post-mortem les lisent là, le
+         * canal n'en parle jamais (aucun changement de protocole).
+         */
+        @Override
+        public void taskCounters(String taskName, Map<String, Long> counters) {
+            if (counters != null && !counters.isEmpty()) {
+                countersPerTask.put(taskName, Map.copyOf(counters));
             }
         }
 

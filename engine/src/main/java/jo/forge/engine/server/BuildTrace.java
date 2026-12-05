@@ -19,11 +19,17 @@ import java.util.Map;
  *
  * <p>Écriture atomique (temporaire + renommage) : une trace ne peut jamais être à
  * moitié écrite, même sur un arrêt brutal.</p>
+ *
+ * <p>Version 2 du format (chantier 0) : chaque tâche porte ses COMPTEURS de
+ * mesure ({@code compteurs} — fichiers recompilés, classes redexées…), posés
+ * par la tâche via {@code TaskContext.counter} et collectés par l'exécuteur.
+ * Le champ est absent des tâches sans compteur : les lecteurs de la version 1
+ * l'ignorent simplement (ajout rétrocompatible).</p>
  */
 public final class BuildTrace {
 
     /** Version du format de trace. */
-    private static final long VERSION_FORMAT = 1;
+    private static final long VERSION_FORMAT = 2;
 
     /**
      * Rétention des traces (R5, constat L-6) : les plus anciennes sortent,
@@ -35,17 +41,33 @@ public final class BuildTrace {
     /** Caractères autorisés dans un identifiant de build (R5, L-6) : [A-Za-z0-9._-]. */
     private static final String IDENTIFIER_VALID = "[A-Za-z0-9._-]+";
 
-    /** État final d'une tâche dans la trace (pile d'exception si échec, R2). */
-    public record Task(String name, String state, long durationMs, List<String> stack) {
+    /**
+     * État final d'une tâche dans la trace (pile d'exception si échec, R2 ;
+     * compteurs de mesure depuis la version 2 du format, chantier 0).
+     *
+     * @param name      nom de la tâche.
+     * @param state     état terminal.
+     * @param durationMs durée d'exécution.
+     * @param stack     pile d'exception (vide si réussie).
+     * @param compteurs mesures posées par la tâche (vide si aucune).
+     */
+    public record Task(String name, String state, long durationMs, List<String> stack,
+                       Map<String, Long> compteurs) {
 
-        /** Forme sans pile (tâche réussie, ou trace d'avant R2). */
+        /** Forme sans pile ni compteurs (tâche réussie, ou trace d'avant R2). */
         public Task(String name, String state, long durationMs) {
-            this(name, state, durationMs, List.of());
+            this(name, state, durationMs, List.of(), Map.of());
         }
 
-        /** Fige la pile (jamais nulle). */
+        /** Forme sans compteurs (pile seule). */
+        public Task(String name, String state, long durationMs, List<String> stack) {
+            this(name, state, durationMs, stack, Map.of());
+        }
+
+        /** Fige la pile et les compteurs (jamais nuls). */
         public Task {
             stack = stack == null ? List.of() : List.copyOf(stack);
+            compteurs = compteurs == null ? Map.of() : Map.copyOf(compteurs);
         }
     }
 
@@ -110,6 +132,11 @@ public final class BuildTrace {
             carte.put("duréeMs", task.durationMs());
             if (!task.stack().isEmpty()) {
                 carte.put("pile", task.stack());
+            }
+            if (!task.compteurs().isEmpty()) {
+                // Version 2 (chantier 0) : les mesures de la tâche — le banc de
+                // performances les lit ici, l'utilisateur les lit en post-mortem.
+                carte.put("compteurs", new LinkedHashMap<>(task.compteurs()));
             }
             tasksJson.add(carte);
         }

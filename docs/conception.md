@@ -1231,3 +1231,56 @@ séquence de la chaîne de publication).
   (`concurrency` sur le job de publication) : la course ne se rejoue plus.
   La leçon opérationnelle est consignée : les étiquettes de version se
   poussent UNE PAR UNE.
+
+### D-30 — Le banc de performances : mesurer avant d'optimiser (chantier 0, feuille de route)
+
+La feuille de route d'amélioration exige que CHAQUE chantier de performance
+s'appuie sur des chiffres avant/après produits par un banc COMMUN — « on ne
+peut pas améliorer ce qu'on ne mesure pas ». Avant ce chantier, les mesures
+vivaient dans les messages de commit et les rapports d'atelier : ponctuelles,
+non comparables, personne ne pouvait dire si un changement avait accéléré ou
+ralenti la boucle de build. Trois choix structurent le banc livré
+(module `:bench`, `bench/README.md`) :
+
+- **Le banc pilote le VRAI moteur dans une VM séparée, par le contrat.** Pas
+  de moteur in-process, pas de moteur factice : `JavaVmLauncher` + `EngineClient`
+  (le même chemin que la coquille), le classpath du banc étant celui de la VM
+  moteur — l'équivalent JVM du `CLASSPATH` engine.jar + `lib/*.jar`. S1 (« à
+  froid ») est ainsi HONNÊTE : caches vidés (état du projet, seaux dex, cache
+  Maven partagé) et moteur fraîchement lancé ; S2..S7 rejouent sur le MÊME
+  moteur chaud, les éditions restant en place d'un scénario au suivant — la
+  boucle réelle de l'utilisateur. Un scénario qui échoue ARRÊTE son projet :
+  les suivants sont consignés « abandonnés », jamais mesurés sur un état cassé.
+- **Les compteurs vivent dans la trace, pas dans le protocole.** Une tâche
+  pose ses mesures par `TaskContext.counter` (« fichiersRecompiles »,
+  « classesRedexees », « seauxReconstruits »/« seauxRepris ») ; l'exécuteur
+  les vide vers la trace JSON (format v2) sur chaque chemin de sortie. La
+  coquille n'en entend pas parler : AUCUN bump de version de protocole,
+  AUCUNE dégradation à écrire. Au passage, un bogue latent est tombé : le
+  compte de « reprises » du dexage lisait une sentinelle au mauvais nom
+  (« .seau-complet » contre « .bucket-complete ») — il annonçait toujours
+  zéro ; `bucketOfDetaille` dit maintenant reconstruit/repris, et les
+  compteurs mesurent le travail RÉEL.
+- **La référence CI se mesure sur le matériel de la CI, jamais ailleurs.** Le
+  job `bench` compare chaque scénario S2-S5 à
+  `bench/resultats/reference-ci.json` (alerte au-delà de 20 %, le job
+  échoue) ; la référence se régénère UNIQUEMENT par le job manuel
+  `bench-baseline` (workflow dédié), qui la consigne dans le dépôt. Une
+  référence mesurée sur la machine d'un développeur comparerait des
+  machines, pas des builds.
+
+*Options écartées :* un banc in-process (plus simple, mais S1 aurait menti —
+kotlinc en environnement persistant, caches d'objets chauds — et la mémoire
+du moteur serait indissociable de celle du banc) ; des compteurs dans les
+événements du protocole (un bump de version pour de la télémétrie que la
+coquille n'affiche pas) ; une référence posée par un développeur (bruit
+matériel indissociable du bruit logiciel).
+
+*Conséquences :* `docs/performances.md` porte les valeurs de départ et
+l'historique ; chaque PR de performance joint son avant/après (règle 0.3 de
+la feuille de route) ; la mémoire se mesure par lecture `/proc` (RSS du
+moteur échantillonné par scénario, pics propres des enfants) — sans `/proc`,
+le rapport dit `-1`, jamais un faux zéro. Le banc est pur Java
+(ART-compatible) : sa première exécution sur appareil (dexé, lancé par
+`app_process`) validera les mesures mémoire d'ART, procédure consignée dans
+`docs/limites-et-suite.md`.

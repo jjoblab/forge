@@ -333,6 +333,10 @@ public final class EngineConnection {
         }
         EngineConnectionException death = new EngineConnectionException(
                 reason == null ? "Le moteur a fermé le canal" : "Canal du moteur coupé : " + reason);
+        // La RAISON rejoint le journal borné : une requête en attente la reçoit
+        // en exception, mais un build en cours (sans requête pendante) n'aurait
+        // RIEN — la coquille et le banc liraient « mort » sans jamais le pourquoi.
+        logErrors.add(death.getMessage());
         pending.values().forEach(future -> future.completeExceptionally(death));
         pending.clear();
         if (onDead != null) {

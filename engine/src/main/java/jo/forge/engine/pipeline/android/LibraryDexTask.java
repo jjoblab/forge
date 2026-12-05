@@ -152,12 +152,39 @@ final class LibraryDexTask {
      * @throws IOException si le dexage ou la vérification échoue.
      */
     Path bucketOf(Path jar, Path androidJar, TaskContext context) throws IOException {
+        return bucketOfDetaille(jar, androidJar, context).seau();
+    }
+
+    /**
+     * Résultat d'un dexage (chantier 0, banc de performances) : le répertoire du
+     * seau ET s'il a été RECONSTRUIT pendant l'appel — un seau repris tel quel
+     * (sentinelle déjà posée par un build précédent) ne compte pas comme dexage.
+     *
+     * @param seau         le répertoire du seau complet.
+     * @param reconstruit  {@code true} si l'appel a dexé (faux : reprise du cache).
+     */
+    record SeauDexe(Path seau, boolean reconstruit) {
+    }
+
+    /**
+     * Dexe un jar dans son seau (ou reprend le seau existant) en DÉTAILLANT si le
+     * seau a été reconstruit — les compteurs du banc ({@code seauxReconstruits},
+     * {@code seauxRepris}) distinguent le travail réel du travail repris du cache.
+     *
+     * @param jar     le jar à dexer (assaini au passage : {@code module-info} écarté).
+     * @param androidJar jar de la plate-forme (bibliothèque de référence d8).
+     * @param context contexte d'exécution (progression, annulation, diagnostics).
+     * @return le seau et son origine (reconstruit ou repris).
+     * @throws IOException si le dexage ou la vérification échoue.
+     */
+    SeauDexe bucketOfDetaille(Path jar, Path androidJar, TaskContext context)
+            throws IOException {
         Path sanitized = assainir(jar, context);
         String hash = fingerprint(sanitized);
         Path bucket = rootBuckets().resolve(hash);
         Path sentinel = bucket.resolve(SENTINEL);
         if (Files.isRegularFile(sentinel)) {
-            return bucket; // Seau complet d'un build précédent : reprise immédiate.
+            return new SeauDexe(bucket, false); // Seau complet d'un build précédent : reprise immédiate.
         }
         // Seau partiel d'une exécution tuée en cours : on repart proprement.
         removeTree(bucket);
@@ -170,7 +197,7 @@ final class LibraryDexTask {
             dexIntermediate(sanitized, bucket, androidJar, jar, context);
         }
         sceller(bucket, classesExpected.size());
-        return bucket;
+        return new SeauDexe(bucket, true);
     }
 
     /**

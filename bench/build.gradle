@@ -1,0 +1,68 @@
+// Module bench : le banc de performances (chantier 0 de la feuille de route).
+// Pur Java, aucune API Android — il pilote le VRAI moteur lancé dans une VM
+// séparée (JavaVmLauncher en développement et CI, app_process sur appareil),
+// rejoue des scénarios fixes sur les projets d'exemples et produit des rapports
+// comparables d'une exécution à l'autre (bench/resultats/).
+//
+// Les ensembles réflexés du moteur (compilateur Kotlin, plugin Compose, frontal
+// KSP) sont consommés DEPUIS les configurations du moteur : le banc hérite de
+// leurs versions sans jamais les redéclarer — le classpath du banc EST le
+// classpath de la VM moteur qu'il lance, exactement comme la coquille assemble
+// engine.jar + lib/*.jar sur l'appareil.
+
+plugins {
+    id 'application'
+}
+
+group = 'jo.forge'
+version = forgeVersion // source unique : gradle.properties (constat B-7)
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+application {
+    mainClass = 'jo.forge.bench.BenchMain'
+}
+
+dependencies {
+    // Le banc pilote le moteur par le contrat (client) et lit ses traces (json).
+    implementation project(':client')
+    implementation project(':json')
+    // Le moteur au classpath : la VM lancée par le banc reçoit java.class.path —
+    // c'est l'équivalent JVM du CLASSPATH engine.jar + lib/*.jar de la coquille.
+    implementation project(':engine')
+    // Les ensembles réflexés (kotlinc, plugin Compose, frontal KSP) : mêmes
+    // configurations que la tâche « composants » du moteur — versions alignées
+    // par construction, jamais redéclarées ici.
+    runtimeOnly project(path: ':engine', configuration: 'kotlinCompiler')
+    runtimeOnly project(path: ':engine', configuration: 'composeCompiler')
+    runtimeOnly project(path: ':engine', configuration: 'kspFrontend')
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
+}
+
+tasks.named('run') {
+    // Le banc travaille sur des copies des exemples ; le répertoire de travail
+    // par défaut est build/banc — jamais les sources du dépôt. Il doit exister
+    // AVANT le lancement de la JVM (sinon le process ne démarre pas).
+    doFirst {
+        mkdir workingDir
+    }
+    workingDir layout.buildDirectory.dir('banc')
+}

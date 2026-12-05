@@ -230,6 +230,11 @@ public final class CompileJavaTask implements Task {
         EcjCompiler.CompileResult result = EcjCompiler.compile(sources, classpath,
                 platform, exited, module.javaRelease(), context.diagnostics(),
                 context.texts(), processors, generatedDir);
+        // Chantier 0 (banc de performances) : ce que la tâche a réellement
+        // compilé — aujourd'hui la recompilation est TOTALE par module ; quand
+        // l'incrémental par fichier viendra (A-9), ce compteur en mesurera le
+        // périmètre réel (il deviendra le sous-ensemble recompilé).
+        context.counter("fichiersRecompiles", sources.size());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }

@@ -523,6 +523,7 @@ public final class TaskExecutor {
                     ? BuildEvent.TaskState.FROM_CACHE
                     : BuildEvent.TaskState.SUCCEEDED;
             issues.count(stateFinal);
+            events.taskCounters(task.name(), context.compteurs());
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(), stateFinal,
                     System.currentTimeMillis() - start));
@@ -536,6 +537,7 @@ public final class TaskExecutor {
                     finished, blocked, issues, tasksInProgress, true);
         } catch (TaskCancelledException cancellation) {
             issues.count(BuildEvent.TaskState.FAILED);
+            events.taskCounters(task.name(), context.compteurs());
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start, true));
@@ -551,6 +553,7 @@ public final class TaskExecutor {
                     ? failure.getClass().getSimpleName() : failure.getMessage();
             List<String> stack = stackOf(texts, failure);
             issues.count(BuildEvent.TaskState.FAILED);
+            events.taskCounters(task.name(), context.compteurs());
             events.taskFailed(task.name());
             events.failureStack(task.name(), stack);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
@@ -573,6 +576,7 @@ public final class TaskExecutor {
             String message = SevereErrorMessages.messageFor(texts, errorSevere, task.name());
             List<String> stack = stackOf(texts, errorSevere);
             issues.count(BuildEvent.TaskState.FAILED);
+            events.taskCounters(task.name(), context.compteurs());
             events.taskFailed(task.name());
             events.failureStack(task.name(), stack);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
@@ -811,6 +815,20 @@ public final class TaskExecutor {
          */
         default void failureStack(String taskName, List<String> stack) {
         }
+
+        /**
+         * Compteurs d'une tâche terminée (chantier 0, banc de performances) : les
+         * mesures posées par la tâche via {@link TaskContext#counter} rejoignent
+         * la TRACE JSON — ils ne traversent pas le protocole. Émis AVANT l'état
+         * final, sur chaque chemin de sortie de l'exécution (réussite, annulation,
+         * échec) ; une tâche À JOUR n'en émet aucun (elle n'a rien fait).
+         * Implémentation par défaut : ignore (tests sans trace).
+         *
+         * @param taskName nom de la tâche.
+         * @param counters les compteurs posés (copie, jamais nulle).
+         */
+        default void taskCounters(String taskName, Map<String, Long> counters) {
+        }
     }
 
     /** Une tâche inscrite à la pulsation : son contexte et son début. */
@@ -887,6 +905,14 @@ public final class TaskExecutor {
         /** Dernier message de progression posé par la tâche (D-17). */
         private volatile String messageProgress = "";
 
+        /**
+         * Compteurs de la tâche (chantier 0) : posés par {@link #counter},
+         * additionnés par nom — vidés vers la TRACE par l'exécuteur au terme
+         * de la tâche, quel que soit son état final.
+         */
+        private final java.util.Map<String, Long> compteursTache =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
         ContextTask(Task task, BuildEvents events, CancellationFlag cancellation,
                       java.nio.file.Path projectRoot) {
             this.task = task;
@@ -935,6 +961,23 @@ public final class TaskExecutor {
         @Override
         public void markSinceCache() {
             sinceCache = true;
+        }
+
+        /**
+         * Compteur de tâche (chantier 0) : additionné par nom, vidée vers la
+         * trace au terme de l'exécution — voir {@link TaskContext#counter}.
+         */
+        @Override
+        public void counter(String name, long value) {
+            if (name == null || name.isBlank() || value == 0) {
+                return; // Compteur sans nom ou nul : rien à compter.
+            }
+            compteursTache.merge(name, value, Long::sum);
+        }
+
+        /** Les compteurs posés jusqu'ici (copie défensive, jamais nulle). */
+        java.util.Map<String, Long> compteurs() {
+            return java.util.Map.copyOf(compteursTache);
         }
 
         /**
