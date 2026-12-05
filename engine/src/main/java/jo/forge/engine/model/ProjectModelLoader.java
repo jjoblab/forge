@@ -58,17 +58,27 @@ public final class ProjectModelLoader {
     }
 
     /**
-     * Un modèle chargé, avec les avertissements de sa lecture.
+     * Un modèle chargé, avec les avertissements et les entrées d'information de
+     * sa lecture (constat F1 : rien du rapport d'import n'est jeté).
      *
      * @param model     le modèle validé.
      * @param warnings  les avertissements (source du modèle, constructions
      *                  non reconnues) — éventuellement vide.
+     * @param infos     les entrées d'information (constructions neutres hors
+     *                  périmètre) — émises au niveau INFO, toujours dans la trace.
      */
-    public record LoadedModel(ForgeModel model, List<String> warnings) {
+    public record LoadedModel(ForgeModel model, List<String> warnings,
+                              List<String> infos) {
 
-        /** Fige la liste des avertissements. */
+        /** Compatibilité : le modèle sans entrées d'information. */
+        public LoadedModel(ForgeModel model, List<String> warnings) {
+            this(model, warnings, List.of());
+        }
+
+        /** Fige les listes. */
         public LoadedModel {
             warnings = warnings == null ? List.of() : List.copyOf(warnings);
+            infos = infos == null ? List.of() : List.copyOf(infos);
         }
     }
 
@@ -107,7 +117,9 @@ public final class ProjectModelLoader {
                 ForgeModel model = ModelCodec.parse(Files.readString(cache));
                 List<String> warnings = readWarnings(
                         cache.resolveSibling(key + ".warnings.txt"));
-                return strict(projectRoot, new LoadedModel(model, warnings));
+                List<String> infos = readWarnings(
+                        cache.resolveSibling(key + ".infos.txt"));
+                return strict(projectRoot, new LoadedModel(model, warnings, infos));
             } catch (IOException | ModelException unreadable) {
                 // Un cache corrompu n'est JAMAIS fatal : on ré-importe.
             }
@@ -120,7 +132,7 @@ public final class ProjectModelLoader {
         ImportGradle.ResultImport result = ImportGradle.importWarned(projectRoot);
         warnings.addAll(result.warnings());
         LoadedModel loaded = strict(projectRoot,
-                new LoadedModel(result.model(), warnings));
+                new LoadedModel(result.model(), warnings, result.infos()));
         writeCache(cache, loaded);
         return loaded;
     }
@@ -209,7 +221,7 @@ public final class ProjectModelLoader {
                 || name.equals("build.gradle") || name.equals("build.gradle.kts");
     }
 
-    /** Écrit le cache (modèle + avertissements), sans jamais être fatal. */
+    /** Écrit le cache (modèle + avertissements + infos), sans jamais être fatal. */
     private static void writeCache(Path cache, LoadedModel loaded) {
         try {
             Files.createDirectories(cache.getParent());
@@ -217,6 +229,9 @@ public final class ProjectModelLoader {
             Files.writeString(cache.resolveSibling(
                             cache.getFileName().toString().replace(".json", ".warnings.txt")),
                     String.join("\n", loaded.warnings()));
+            Files.writeString(cache.resolveSibling(
+                            cache.getFileName().toString().replace(".json", ".infos.txt")),
+                    String.join("\n", loaded.infos()));
         } catch (IOException unreadable) {
             // Le cache est jetable : son échec n'est jamais le build.
         }

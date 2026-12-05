@@ -543,8 +543,11 @@ class ImportGradleTest {
     /**
      * Critère d'acceptation 6.7.1 : le dépôt Forge LUI-MÊME s'importe — six
      * modules, dépôts non vides (F-4), et zéro avertissement parasite : les
-     * seuls signalements sont les dépendances test* et les configurations
-     * propres du moteur (kotlinCompiler, composeCompiler).
+     * seuls signalements sont les dépendances test*, les configurations
+     * propres du moteur (kotlinCompiler, composeCompiler) — et, depuis le
+     * constat F1 du rapport d'analyse, les constructions qui changent les
+     * sorties (tasks.*, apply, signingConfigs, sourceSets.*) : le dépôt Forge
+     * lui-même en utilise, et l'import le DIT au lieu de se taire.
      */
     @Test
     void RepositoryForgeLuiSameSimporteCleanly() {
@@ -568,9 +571,15 @@ class ImportGradleTest {
                                 // (if (providers.gradleProperty('forge.jvmOnly')…) { return })
                                 // : jamais évaluée par l'import statique — la
                                 // limite D-24 documentée, signalée honnêtement.
-                                || a.contains("jamais évaluée")),
-                "seuls test*, les configurations propres et la garde D-24 de la "
-                        + "coquille sont signalés (jusqu'au lot L3) : " + result.warnings());
+                                || a.contains("jamais évaluée")
+                                // Constat F1 : les constructions qui changent
+                                // les sorties — tasks.withType/named/register,
+                                // apply, sourceSets.*, signingConfigs — passent
+                                // en WARN depuis F1 (le dépôt Forge en utilise).
+                                || a.contains("changer les sorties")),
+                "seuls test*, les configurations propres, la garde D-24 et les "
+                        + "constructions changeant les sorties (F1) sont signalés : "
+                        + result.warnings());
         ForgeModule app = result.model().module("app").orElseThrow();
         assertEquals(ModuleType.APPLICATION, app.type());
         assertEquals("jo.forge.app", app.android().orElseThrow().namespace());

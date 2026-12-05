@@ -67,24 +67,62 @@ public final class GradleModelBuilder {
     private static final Set<String> TEST_SCOPES = Set.of("testImplementation",
             "testApi", "testCompileOnly", "testRuntimeOnly");
 
-    /** Blocs du script de MODULE hors périmètre documenté (silencieux). */
+    /**
+     * Blocs du script de module hors périmètre documenté — NEUTRES pour le
+     * résultat du build (constat F1 du rapport d'analyse : ils restent INFO,
+     * émis au niveau INFO et dans la trace).
+     */
     private static final Set<String> MODULE_BLOCKS_OUT_OF_SCOPE = Set.of(
-            "group", "version", "publishing", "tasks", "configurations", "buildscript",
+            "group", "version", "publishing", "configurations", "buildscript",
             "allprojects", "subprojects", "repositoriesMode", "wrapper",
             "useDependencyLocking", "dependencyLocking", "beforeEvaluate",
-            "afterEvaluate", "evaluationDependsOn", "apply", "description",
+            "evaluationDependsOn", "description",
             "println", "print", "ext", "extra", "java", "plugins");
 
-    /** Préfixes hors périmètre documenté (tâches, ensembles de sources…). */
-    private static final List<String> OUT_OF_SCOPE_PREFIXES = List.of(
-            "tasks.", "rootProject.", "sourceSets.", "ext.", "project.");
+    /**
+     * Blocs du script de module qui peuvent CHANGER LES SORTIES du build
+     * (constat F1) : ils passent en WARN — jamais une disparition silencieuse
+     * de ce que Gradle aurait fait d'autre.
+     */
+    private static final Set<String> MODULE_BLOCKS_CHANGING_OUTPUTS = Set.of(
+            "apply", "tasks", "sourceSets", "afterEvaluate");
 
-    /** Blocs du bloc ANDROID hors périmètre documenté (silencieux, L3 pour la plupart). */
+    /**
+     * Préfixes hors périmètre documenté, NEUTRES (constat F1 : INFO).
+     */
+    private static final List<String> OUT_OF_SCOPE_PREFIXES = List.of(
+            "rootProject.", "ext.", "project.");
+
+    /**
+     * Préfixes qui peuvent changer les sorties du build (constat F1 : WARN).
+     */
+    private static final List<String> OUTPUT_CHANGING_PREFIXES = List.of(
+            "tasks.", "sourceSets.");
+
+    /**
+     * Blocs du bloc ANDROID hors périmètre documenté, NEUTRES (constat F1 : INFO).
+     */
     private static final Set<String> ANDROID_BLOCKS_OUT_OF_SCOPE = Set.of(
-            "buildTypes", "productFlavors", "signingConfigs", "sourceSets", "splits",
-            "externalNativeBuild", "testOptions", "lint", "lintOptions", "dexOptions",
-            "packaging", "packagingOptions", "installationOptions", "adbOptions",
-            "androidResources", "buildOutputs", "composeOptions", "viewBinding");
+            "sourceSets", "splits", "externalNativeBuild", "testOptions", "lint",
+            "lintOptions", "dexOptions", "installationOptions", "adbOptions",
+            "androidResources", "buildOutputs");
+
+    /**
+     * Blocs du bloc ANDROID qui peuvent changer les SORTIES (constat F1 : WARN) —
+     * {@code viewBinding} est l'ancienne forme AGP 4.x ({@code viewBinding {
+     * enabled = true }}) : sans sa lecture, la compilation échoue sur un
+     * {@code cannot find symbol} sans cause visible.
+     */
+    private static final Set<String> ANDROID_BLOCKS_CHANGING_OUTPUTS = Set.of(
+            "signingConfigs", "packaging", "packagingOptions", "viewBinding",
+            "composeOptions");
+
+    /**
+     * Énoncés d'un bloc {@code buildTypes}/{@code productFlavors} qui changent
+     * les sorties : leur présence fait passer TOUT le bloc en WARN (constat F1).
+     */
+    private static final Set<String> BUILD_TYPE_STATEMENTS_CHANGING_OUTPUTS =
+            Set.of("buildConfigField", "resValue", "applicationIdSuffix");
 
     /** Mots-clés du langage : bruit d'expression, jamais des constructions Gradle. */
     private static final Set<String> LANGUAGE_KEYWORDS = Set.of(
@@ -905,6 +943,37 @@ public final class GradleModelBuilder {
                     return javaRelease;
                 }
                 default -> {
+                    if (ANDROID_BLOCKS_CHANGING_OUTPUTS.contains(block.name())) {
+                        // Constat F1 : ce bloc peut changer les sorties du build
+                        // — WARN, jamais une disparition silencieuse.
+                        report.warn(fileName, block.line(), block.column(),
+                                "bloc android « " + block.name() + " » ignoré"
+                                        + " — il peut changer les sorties"
+                                        + " (les liaisons, ressources ou signatures"
+                                        + " qu'il déclare n'existeront pas)");
+                        return javaRelease;
+                    }
+                    if ("buildTypes".equals(block.name())
+                            || "productFlavors".equals(block.name())) {
+                        // Constat F1 : un buildTypes qui déclare buildConfigField,
+                        // resValue ou applicationIdSuffix change les sorties —
+                        // le reste (minifyEnabled…, release) est neutre pour la
+                        // variante debug que Forge construit.
+                        if (blockChangesOutputs(block)) {
+                            report.warn(fileName, block.line(), block.column(),
+                                    "bloc android « " + block.name()
+                                            + " » ignoré — il déclare"
+                                            + " buildConfigField, resValue ou"
+                                            + " applicationIdSuffix : ces champs"
+                                            + " et ressources n'existeront pas");
+                        } else {
+                            report.info(fileName, block.line(), block.column(),
+                                    "bloc android « " + block.name() + " » hors"
+                                            + " périmètre (documenté), ignoré"
+                                            + " — Forge construit la variante debug");
+                        }
+                        return javaRelease;
+                    }
                     if (ANDROID_BLOCKS_OUT_OF_SCOPE.contains(block.name())
                             || LANGUAGE_KEYWORDS.contains(block.name())) {
                         report.info(fileName, block.line(), block.column(),
@@ -1103,6 +1172,26 @@ public final class GradleModelBuilder {
     // ---- Tri des statements hors périmètre ------------------------------------
 
     /**
+     * Un bloc ({@code buildTypes}, {@code productFlavors}) déclare-t-il des
+     * énoncés qui changent les sorties ? ({@code buildConfigField},
+     * {@code resValue}, {@code applicationIdSuffix} — constat F1 : ces champs et
+     * ressources n'existeront pas sous Forge, le bloc entier passe en WARN.)
+     */
+    private static boolean blockChangesOutputs(GradleScriptParser.Block block) {
+        for (GradleScriptParser.Node child : block.children()) {
+            for (GradleScriptParser.Node statement : child instanceof GradleScriptParser.Block nested
+                    ? nested.children() : List.of(child)) {
+                String name = statementName(statement);
+                if (name != null
+                        && BUILD_TYPE_STATEMENTS_CHANGING_OUTPUTS.contains(name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Un statement de haut niveau : connu-hors-périmètre (silencieux, documenté),
      * mot-clé du langage (silencieux), contrôle (jamais évalué, signalé),
      * sinon signalé localisé.
@@ -1110,6 +1199,17 @@ public final class GradleModelBuilder {
     private void visitOutOfScopeStatement(GradleScriptParser.Node node, String fileName) {
         String name = statementName(node);
         if (name != null) {
+            if (MODULE_BLOCKS_CHANGING_OUTPUTS.contains(name)
+                    || OUTPUT_CHANGING_PREFIXES.stream().anyMatch(name::startsWith)) {
+                // Constat F1 : ces constructions peuvent changer les sorties
+                // du build (tâches accrochées, ensembles de sources, script
+                // appliqué) — WARN, avec le pourquoi, jamais un silence.
+                report.warn(fileName, statementLine(node), statementColumn(node),
+                        "construction « " + name + " » ignorée — elle peut"
+                                + " changer les sorties du build (tâches ou"
+                                + " sources déclarées ici ne s'exécuteront pas)");
+                return;
+            }
             if (MODULE_BLOCKS_OUT_OF_SCOPE.contains(name)
                     || OUT_OF_SCOPE_PREFIXES.stream().anyMatch(name::startsWith)) {
                 report.info(fileName, statementLine(node), statementColumn(node),
