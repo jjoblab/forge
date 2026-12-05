@@ -783,3 +783,41 @@ optimise.
     écrite dans chaque rapport ;
   - la machine `dev-jvm` des valeurs de départ est un conteneur de
     développement : ses valeurs absolues ne se comparent qu'entre elles.
+
+## Feuille de route d'amélioration — chantier 5 : banc de fidélité (2026-12-06)
+
+Le chantier 5 est livré : le taux de compatibilité avec Gradle se MESURE.
+
+- **Livré** : module `:fidelity` (pipeline clone→Gradle→Forge→comparer→classer,
+  une seule commande, voir `fidelity/README.md` s'il existe et l'aide de
+  `FideliteMain`), corpus de 34 projets open source FIGÉS au commit
+  (`fidelity/corpus.yml`, épinglés le 2026-12-05), comparaison d'APK sur cinq
+  axes (`fidelity/compare` — lecteur dex maison, dumps aapt2 normalisés,
+  empreintes hors signatures), classement
+  IDENTIQUE/ÉQUIVALENT/ÉCART/NON_PRIS_EN_CHARGE_SIGNALÉ/ÉCHEC/RÉFÉRENCE_EN_ÉCHEC,
+  écarts acceptés consignés avec leur raison (`fidelity/ecarts-acceptes.yml`,
+  vide au départ par décision D-31), page générée `docs/fidelite.md`,
+  workflow `fidelite.yml` (veille hebdomadaire de 8 projets, corpus complet
+  en déclenchement manuel « tout », six lots parallèles, fusion et
+  consignation du tableau de bord).
+- **Tests** : le lecteur dex et la comparaison contre de vrais APK (un APK
+  Forge du banc, posé en ressource de test) ; le corpus (commits épinglés,
+  catégories, schéma) ; la grille de classement ; le tableau de bord.
+- **Limites assumées** :
+  - le test de fumée à l'EXÉCUTION (installer l'APK Forge sur un émulateur,
+    lancer l'activité principale, filtrer `logcat` sur `FATAL EXCEPTION`) est
+    un DEUXIÈME TEMPS explicitement prévu par la feuille de route — non livré,
+    à brancher dans le workflow quand le corpus de comparaison sera stabilisé ;
+  - la première exécution du corpus complet (34 projets) relève de la CI
+    (workflow manuel « tout ») : les résultats nourriront
+    `fidelity/ecarts-acceptes.yml` un écart à la fois, avec leurs raisons ;
+  - les dumps aapt2 (manifeste, arsc) comparent les deux APK avec le MÊME
+    binaire : une divergence de VERSION d'aapt2 entre Gradle et Forge
+    n'est PAS mesurée (elle n'existe pas encore — les deux utilisent la
+    8.5.x) ; le jour où Forge embarquera une version différente, la
+    normalisation des dumps devra s'en saisir ;
+  - les projets du corpus marqués `plugins-non-supportes` (safeargs,
+    google-services, kapt) attendus en `NON_PRIS_EN_CHARGE_SIGNALÉ` : le
+    détecteur lit le vocabulaire des murs d'import du moteur — si un mur
+    change de formulation, le test du corpus le dira (la classe attendue
+    deviendrait ÉCHEC, jamais l'inverse).

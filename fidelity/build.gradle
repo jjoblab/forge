@@ -1,0 +1,59 @@
+// Module fidelity : le banc de fidélité face à Gradle (chantier 5 de la
+// feuille de route). Pur Java, aucune API Android — il clone les projets du
+// corpus au commit figé, les construit avec Gradle (référence) ET avec Forge
+// (moteur JVM lancé comme la coquille), compare les APK (fidelity/compare)
+// et classe : IDENTIQUE, ÉQUIVALENT, ÉCART, NON_PRIS_EN_CHARGE_SIGNALÉ,
+// ÉCHEC. Les résultats alimentent docs/fidelite.md.
+
+plugins {
+    id 'application'
+}
+
+group = 'jo.forge'
+version = forgeVersion // source unique : gradle.properties (constat B-7)
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+application {
+    mainClass = 'jo.forge.fidelite.FideliteMain'
+}
+
+dependencies {
+    // Contrat du client (piloter le moteur) + JSON (rapports) + moteur au
+    // classpath (la VM lancée reçoit java.class.path, comme la coquille).
+    implementation project(':client')
+    implementation project(':json')
+    implementation project(':engine')
+    // Ensembles réflexés du moteur — mêmes configurations que le banc, jamais
+    // de versions redéclarées.
+    runtimeOnly project(path: ':engine', configuration: 'kotlinCompiler')
+    runtimeOnly project(path: ':engine', configuration: 'composeCompiler')
+    runtimeOnly project(path: ':engine', configuration: 'kspFrontend')
+
+    testImplementation project(':engine') // testutil (Projects, AndroidTestTools)
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
+}
+
+tasks.named('run') {
+    doFirst {
+        mkdir workingDir
+    }
+    workingDir layout.buildDirectory.dir('fidelite')
+}

@@ -1325,13 +1325,39 @@ public final class DependencyResolver {
                 managed.put(managedDep.gav(), managedDep.version());
             }
         }
+        // Propriétés INTÉGRÉES de Maven (banc de fidélité, chantier 5 — corpus
+        // markor via flexmark) : les modules d'un même réacteur s'y
+        // référencent par ${project.version} (l'ast frère porte LA version du
+        // POM résolu). Les alias pom.* sont l'ancienne écriture. Le POM RÉSOLU
+        // (dernier de la chaîne) prime — le réacteur à version unique est la
+        // norme ; un parent multi-versions y perdra, cas rare, assumé.
+        RawPom resolved = chain.get(chain.size() - 1);
+        for (String prefix : new String[] {"project.", "pom."}) {
+            properties.put(prefix + "version", resolved.version());
+            properties.put(prefix + "groupId", resolved.group());
+            properties.put(prefix + "artifactId", resolved.artifact());
+        }
+        if (resolved.parent() != null) {
+            properties.put("project.parent.version", resolved.parent().version());
+            properties.put("project.parent.groupId", resolved.parent().group());
+            properties.put("pom.parent.version", resolved.parent().version());
+            properties.put("pom.parent.groupId", resolved.parent().group());
+        }
         // Nomenclatures importées (BOM) : leur gestion fusionne (premier gagne).
         for (RawPom level : chain) {
             for (RawPom.ManagedDep managedDep : level.managed()) {
                 if (managedDep.version() != null && managedDep.version().startsWith("import:")) {
+                    // Banc de fidélité (chantier 5, corpus — markor via
+                    // flexmark) : la version de l'IMPORT porte souvent une
+                    // propriété du POM parent (${commons.junit.version}) —
+                    // substituer AVANT de charger la nomenclature, sinon la
+                    // coordonnée part avec l'interpolation littérale et le
+                    // téléchargement échoue d'une URL absurde.
+                    String bomVersion = substitute(
+                            managedDep.version().substring("import:".length()),
+                            properties);
                     Coordinate bom = new Coordinate(managedDep.gav().group(),
-                            managedDep.gav().artifact(),
-                            managedDep.version().substring("import:".length()));
+                            managedDep.gav().artifact(), bomVersion);
                     PomEffective pomBom = pomEffective(bom, new HashSet<>(seen), 0);
                     if (pomBom.relocation != null) {
                         throw new ResolverException(texts.bomRelocated(bom.toString()));

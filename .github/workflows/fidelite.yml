@@ -1,0 +1,153 @@
+# Banc de fidélité face à Gradle (chantier 5 de la feuille de route).
+#
+# Chaque projet du corpus (fidelity/corpus.yml, commits figés) est construit
+# par GRADLE (référence) et par FORGE, les APK sont comparés (fidelity/compare)
+# et le tableau de bord docs/fidelite.md est RÉGÉNÉRÉ et consigné.
+#
+# Cadence — décision assumée et documentée (docs/fidelite.md) :
+#   - hebdomadaire (dimanche 03:00 UTC) sur le SOUS-ENSEMBLE de veille
+#     (8 projets représentatifs, ~1h30 d'exécution, un seul exécutant) ;
+#   - MANUELLE pour le corpus COMPLET (workflow_dispatch, saisir « tout » —
+#     six exécutants en parallèle) ou pour une sélection précise — le dépôt
+#     est privé et les minutes d'Actions ne sont pas illimitées : le corpus
+#     complet à chaque poussée épuiserait le quota en trois nuits.
+#
+# Le job « tableau » fusionne les résultats des lots, régénère le tableau de
+# bord et le consigne dans le dépôt.
+name: Fidélité
+
+on:
+  schedule:
+    - cron: '0 3 * * 0'  # dimanche 03:00 UTC — le sous-ensemble de veille
+  workflow_dispatch:
+    inputs:
+      projets:
+        description: 'Projets (noms du corpus séparés par des virgules, « tout » pour le corpus complet)'
+        required: false
+        default: 'nowinandroid,compose-jetchat,compose-rally,libretube,grocy-android,markor,architecture-samples,quickstart-messaging'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fidelite
+  cancel-in-progress: false
+
+jobs:
+  # Les lots du corpus : parallèles pour le corpus complet (six exécutants),
+  # le lot 1 seul pour la veille hebdomadaire et les sélections manuelles.
+  corpus:
+    name: Lot ${{ matrix.lot }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        lot: [1, 2, 3, 4, 5, 6]
+    # Lots 2-6 : uniquement en corpus complet (« tout »).
+    if: ${{ matrix.lot == 1 || (github.event_name == 'workflow_dispatch' && github.event.inputs.projets == 'tout') }}
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      PROJETS_LOT: ${{ matrix.lot == 1 && 'nowinandroid,compose-jetchat,compose-reply,compose-rally,compose-jetsnack,compose-owl' ||
+                        matrix.lot == 2 && 'compose-jetlagged,platform-samples,libretube,feeder,tivi,grocy-android' ||
+                        matrix.lot == 3 && 'kvaesitso,mihon,cloudstream,fossify-calendar,jellyfin-android,tusky' ||
+                        matrix.lot == 4 && 'mastodon,duckduckgo-android,element-android,termux,kiwix-android,newpipe' ||
+                        matrix.lot == 5 && 'markor,amaze,nextcloud,wikipedia,architecture-samples,mdc-catalog' ||
+                        matrix.lot == 6 && 'home-assistant,quickstart-messaging,sunflower,wireguard' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurer JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Installer les composants SDK requis
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Cache des clones et du dépôt Gradle du lot
+        # Les clones (commits figés : le contenu ne change que si le corpus
+        # bouge) et le cache de dépendances Gradle du lot survivent aux
+        # exécutions — le téléchargement des dépendances ne se paie qu'une fois.
+        uses: actions/cache@v4
+        with:
+          path: |
+            fidelity/build/fidelite/clones
+            ~/.gradle/caches
+          key: fidelite-lot${{ matrix.lot }}-v1-${{ hashFiles('fidelity/corpus.yml') }}
+          restore-keys: fidelite-lot${{ matrix.lot }}-v1-
+
+      - name: Banc de fidélité (lot ${{ matrix.lot }})
+        run: |
+          # Lot 1 : la sélection demandée (veille hebdomadaire, liste manuelle,
+          # ou sa part du corpus complet) ; lots 2-6 : leur part du corpus.
+          if [ "${{ matrix.lot }}" = "1" ]; then
+            PROJETS="${{ github.event.inputs.projets }}"
+            if [ -z "$PROJETS" ]; then
+              PROJETS="nowinandroid,compose-jetchat,compose-rally,libretube,grocy-android,markor,architecture-samples,quickstart-messaging"
+            fi
+            if [ "$PROJETS" = "tout" ]; then
+              PROJETS="$PROJETS_LOT"
+            fi
+          else
+            PROJETS="$PROJETS_LOT"
+          fi
+          echo "Lot ${{ matrix.lot }} : $PROJETS"
+          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS --delai-max-s 2400" --stacktrace
+
+      - name: Publier les résultats du lot en artefact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fidelite-lot-${{ matrix.lot }}
+          path: fidelity/resultats/*.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # La fusion : un tableau de bord pour tous les lots, consigné dans le dépôt.
+  tableau:
+    name: Fusion et tableau de bord
+    needs: corpus
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurer JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Télécharger les résultats des lots
+        uses: actions/download-artifact@v4
+        with:
+          path: lots
+          pattern: fidelite-lot-*
+          merge-multiple: true
+
+      - name: Fusionner et régénérer le tableau de bord
+        run: |
+          ls lots/*.json >/dev/null 2>&1 || { echo "aucun résultat de lot — tableau inchangé"; exit 0; }
+          ./gradlew --no-daemon :fidelity:installDist -q
+          fidelity/build/install/fidelity/bin/fidelity --fusionner lots/
+
+      - name: Consigner le tableau de bord dans le dépôt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "ci-forge"
+          git config user.email "ci@joide.local"
+          git add docs/fidelite.md fidelity/resultats/*.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "tableau de bord inchangé — rien à consigner"
+            exit 0
+          fi
+          git commit -m "fidelite: tableau de bord régénéré (job Fidélité, $(date -u +%F))"
+          git push

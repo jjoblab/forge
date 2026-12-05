@@ -33,6 +33,8 @@ atomique, contrat application ↔ moteur) est décrite dans la documentation.
 | `client/` | Supervision du moteur : lancement de VM, poignée de main, reconnexion. |
 | `setup/` | Logique d'installation et de mise à jour du moteur, testable sans interface. |
 | `engine/` | Le moteur : cœur, pipelines Java et Android. Construit comme artefact téléchargeable. |
+| `bench/` | Le banc de performances (chantier 0 de la feuille de route) : scénarios S1-S7, rapports comparables. |
+| `fidelity/` | Le banc de fidélité face à Gradle (chantier 5) : corpus de projets open source figés, comparaison d'APK, tableau de bord. |
 | `examples/` | Projets d'exemple construits par le moteur (scripts Gradle source du modèle, `forge.json` en test de parité — D-24). |
 | `tools/` | Scripts de packaging, de publication et hooks de contrôle locaux. |
 | `docs/` | Analyse, revue, conception et suivi du projet. |
@@ -51,6 +53,10 @@ atomique, contrat application ↔ moteur) est décrite dans la documentation.
   dépôt autorisé à citer le moteur de référence).
 - [`docs/limites-et-suite.md`](docs/limites-et-suite.md) — ce qui est fait, ce qui reste, les
   hypothèses retenues.
+- [`docs/performances.md`](docs/performances.md) — valeurs mesurées du banc de
+  performances (chantier 0) : point de départ, historique, cibles.
+- [`docs/fidelite.md`](docs/fidelite.md) — taux de compatibilité avec Gradle mesuré
+  sur le corpus du banc de fidélité (chantier 5) : page GÉNÉRÉE.
 
 ## Mise en place pour contribuer
 

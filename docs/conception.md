@@ -1284,3 +1284,51 @@ le rapport dit `-1`, jamais un faux zéro. Le banc est pur Java
 (ART-compatible) : sa première exécution sur appareil (dexé, lancé par
 `app_process`) validera les mesures mémoire d'ART, procédure consignée dans
 `docs/limites-et-suite.md`.
+
+### D-31 — Le banc de fidélité : un taux de compatibilité mesuré, jamais déclaré (chantier 5, feuille de route)
+
+La feuille de route remplace « ça marche sur nos exemples » par un taux
+MESURÉ et publié. Trois choix structurent le banc livré (module `:fidelity`,
+`fidelity/corpus.yml`, page générée `docs/fidelite.md`) :
+
+- **La comparaison est SÉMANTIQUE là où les compilateurs diffèrent, BYTE à
+  byte là où le contenu doit être identique.** Cinq axes : classes (champs et
+  méthodes, SIGNATURES seules — les corps divergent par construction entre
+  ECJ et javac), manifeste fusionné et table arsc (dumps du MÊME aapt2,
+  normalisés), empreintes des contenus hors signatures (assets, ressources
+  Java), natif. Les signatures d'APK sont exclues : chaque côté signe avec sa
+  clé de débogage. Le lecteur dex est MAISON (en-tête, ids, class_defs,
+  class_data) : déterministe, reproductible, sans outil externe — et sa
+  justesse est testée contre de vrais APK ; les QUATRE listes de class_data
+  recommencent chacune à un index ABSOLU (subtilité mesurée : les traiter en
+  deux listes continues désynchronisait la dernière classe du dex).
+- **Le corpus est FIGÉ au commit, la grille de classement ne pardonne rien.**
+  34 projets open source épinglés par `git ls-remote` (catégories : Java,
+  Kotlin, Compose, Hilt/Room, multimodule, DSL Groovy/Kotlin, catalogues,
+  natif, et des sondeurs VOLONTAIRES de refus franc — safeargs,
+  google-services, kapt : la classe attendue y est
+  `NON_PRIS_EN_CHARGE_SIGNALÉ`, jamais `ÉCHEC`). Un écart non couvert par
+  `fidelity/ecarts-acceptes.yml` (liste vide au départ, chaque règle porte sa
+  RAISON) est un `ÉCART` : c'est la porte « zéro échec silencieux » de la
+  feuille de route — tout APK différent sans raison écrite est un bug
+  bloquant. Une référence Gradle qui ne construit pas est classée
+  `RÉFÉRENCE_EN_ÉCHEC` : hors décompte, Forge n'est pas juge de projets cassés.
+- **La cadence respecte le quota.** Le dépôt est privé : les minutes
+  d'Actions ne sont pas illimitées. Le workflow `fidelite.yml` tourne
+  HEBDOMADAIREMENT sur un sous-ensemble de veille (8 projets, un exécutant) ;
+  le corpus COMPLET (six lots parallèles, fusion des résultats, tableau de
+  bord consigné dans le dépôt) est un déclenchement MANUEL (« tout »). Le
+  test de fumée à l'EXÉCUTION (émulateur, `am start`, `logcat`) reste un
+  deuxième temps, consigné dans limites-et-suite.md.
+
+*Options écartées :* des outils externes de comparaison de dex (désassembleur
+complet, dépendance et nondéterminisme pour un besoin de SIGNATURES) ; un
+corpus à HEAD (irreproductible d'une nuit à l'autre — la mesure du TAUX
+deviendrait la mesure du mouvement des dépôts) ; une exécution complète à
+chaque poussée (épuise le quota d'un dépôt privé en trois nuits).
+
+*Conséquences :* le taux `IDENTIQUE` + `ÉQUIVALENT` est publié dans
+`docs/fidelite.md` (cible initiale 70 %, 90 % à la fin de la phase D de la
+feuille de route) ; chaque chantier qui suit (compilation incrémentale, ABI,
+dex incrémental, R8/AAB) se valide d'abord contre ce banc — une optimisation
+qui change les sorties y est ATTRAPÉE, pas seulement chronométrée.
