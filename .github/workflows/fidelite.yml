@@ -91,14 +91,24 @@ jobs:
             PROJETS="$PROJETS_LOT"
           fi
           echo "Lot 1 : $PROJETS"
-          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS --delai-max-s 2400" --stacktrace
+          # Un fichier de sortie PAR LOT (date + numéro) : les six lots
+          # tournent sur des exécutants SÉPARÉS — un nom commun s'écraserait
+          # au téléchargement fusionné des artefacts (constat du 2026-12-05 :
+          # le lot unique écrivait déjà par-dessus le résultat commis).
+          # NB : GITHUB_ENV sert aux étapes SUIVANTES — le pas présent emploie
+          # la variable shell directement.
+          DATE_ISO=$(date -u +%F)
+          echo "DATE_ISO=$DATE_ISO" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS --delai-max-s 2400 --sortie fidelity/resultats/${DATE_ISO}-lot1.json" --stacktrace
 
       - name: Publier les résultats du lot en artefact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fidelite-lot-1
-          path: fidelity/resultats/*.json
+          # Le fichier de CE lot seulement : les résultats commis dans le
+          # dépôt (fusionne compris) ne repartent pas en artefact.
+          path: fidelity/resultats/*-lot1.json
           retention-days: 30
           if-no-files-found: ignore
 
@@ -151,14 +161,17 @@ jobs:
       - name: Banc de fidélité (lot ${{ matrix.lot }})
         run: |
           echo "Lot ${{ matrix.lot }} : $PROJETS_LOT"
-          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS_LOT --delai-max-s 2400" --stacktrace
+          # Un fichier de sortie PAR LOT (voir le lot 1).
+          DATE_ISO=$(date -u +%F)
+          echo "DATE_ISO=$DATE_ISO" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS_LOT --delai-max-s 2400 --sortie fidelity/resultats/${DATE_ISO}-lot${{ matrix.lot }}.json" --stacktrace
 
       - name: Publier les résultats du lot en artefact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fidelite-lot-${{ matrix.lot }}
-          path: fidelity/resultats/*.json
+          path: fidelity/resultats/*-lot${{ matrix.lot }}.json
           retention-days: 30
           if-no-files-found: ignore
 
@@ -197,7 +210,12 @@ jobs:
         run: |
           git config user.name "ci-forge"
           git config user.email "ci@joide.local"
-          git add docs/fidelite.md fidelity/resultats/*.json 2>/dev/null || true
+          # Le tableau de bord et le résultat FUSIONNÉ seulement : les
+          # fichiers PAR LOT restent des artefacts (30 jours) — commis, ils
+          # repartiraient en artefact au run suivant (le motif d'upload les
+          # attraperait) et dateraient le tableau de bord d'exécutions
+          # anciennes.
+          git add docs/fidelite.md fidelity/resultats/*-corpus-fusionne.json 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "tableau de bord inchangé — rien à consigner"
             exit 0

@@ -236,9 +236,15 @@ public final class FideliteMain {
      */
     private static int fusionner(String[] args, int depuis) throws IOException {
         Path racine = racineDepot();
-        List<TableauDeBord.LigneProjet> lignes = new ArrayList<>();
+        // Un projet = UNE ligne : les lots mesurent des projets DISJOINTS,
+        // mais un résultat ancien (fichier commis, artefact rejoué) ne doit
+        // jamais doubler la ligne — le DERNIER fichier qui parle d'un projet
+        // gagne (les fichiers d'un répertoire se lisent triés, l'ordre des
+        // arguments départage le reste).
+        Map<String, TableauDeBord.LigneProjet> lignesParProjet =
+                new LinkedHashMap<>();
+        Map<String, Object> projetsFusionnes = new LinkedHashMap<>();
         String date = LocalDate.now().toString();
-        List<Object> projetsFusionnes = new ArrayList<>();
         for (int i = depuis; i < args.length; i++) {
             Path source = Path.of(args[i]);
             List<Path> fichiers = new ArrayList<>();
@@ -265,8 +271,9 @@ public final class FideliteMain {
                     if (!(projet instanceof Map<?, ?> p)) {
                         continue;
                     }
-                    lignes.add(new TableauDeBord.LigneProjet(
-                            String.valueOf(p.get("nom")),
+                    String nom = String.valueOf(p.get("nom"));
+                    lignesParProjet.put(nom, new TableauDeBord.LigneProjet(
+                            nom,
                             p.get("categories") instanceof List<?> cats
                                     ? cats.stream().map(String::valueOf).toList()
                                     : List.of(),
@@ -278,10 +285,12 @@ public final class FideliteMain {
                                     ? n1.intValue() : 0,
                             p.get("classesForge") instanceof Number n2
                                     ? n2.intValue() : 0));
-                    projetsFusionnes.add(projet);
+                    projetsFusionnes.put(nom, projet);
                 }
             }
         }
+        List<TableauDeBord.LigneProjet> lignes =
+                new ArrayList<>(lignesParProjet.values());
         Path tableau = racine.resolve("docs/fidelite.md");
         Files.writeString(tableau, TableauDeBord.rendre(
                 new TableauDeBord.Execution(date, lignes), CIBLE_POURCENT),
@@ -292,7 +301,7 @@ public final class FideliteMain {
         Map<String, Object> rapport = new LinkedHashMap<>();
         rapport.put("date", date);
         rapport.put("moteur", jo.forge.engine.EngineVersion.CURRENT);
-        rapport.put("projets", projetsFusionnes);
+        rapport.put("projets", new ArrayList<>(projetsFusionnes.values()));
         Files.writeString(fusionnes, Json.write(rapport), StandardCharsets.UTF_8);
         System.out.println(lignes.size() + " projet(s) fusionné(s) — tableau de bord : "
                 + tableau + " ; résultats : " + fusionnes);
