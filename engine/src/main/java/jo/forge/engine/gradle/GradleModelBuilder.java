@@ -262,6 +262,29 @@ public final class GradleModelBuilder {
                 if (node instanceof GradleScriptParser.Block block
                         && block.name().equals("repositories")) {
                     readRepositories(block, rootName);
+                } else if (node instanceof GradleScriptParser.Block block
+                        && (block.name().equals("allprojects")
+                        || block.name().equals("subprojects"))) {
+                    // Banc de fidélité (chantier 5, corpus — markor) : le style
+                    // Gradle CLASSIQUE déclare les dépôts dans
+                    // allprojects { repositories { … } } — sans cette lecture,
+                    // « Aucun dépôt déclaré » tuait le build avant toute tâche.
+                    // Sémantique Gradle : ces dépôts s'appliquent à tous les
+                    // modules — exactement ceux du script racine pour Forge.
+                    // Le RESTE du bloc (tasks.matching…) reste signalé au
+                    // rapport, comme avant.
+                    for (GradleScriptParser.Node child : block.children()) {
+                        if (child instanceof GradleScriptParser.Block repositories
+                                && repositories.name().equals("repositories")) {
+                            readRepositories(repositories, rootName);
+                            report.info(rootName, block.line(), block.column(),
+                                    "dépôts de « " + block.name()
+                                            + " » importés (s'appliquent à tous"
+                                            + " les modules)");
+                        } else {
+                            visitOutOfScopeStatement(child, rootName);
+                        }
+                    }
                 } else {
                     visitOutOfScopeStatement(node, rootName);
                 }
@@ -633,7 +656,14 @@ public final class GradleModelBuilder {
                         + " le build peut différer de Gradle");
     }
 
-    /** Les dépôts : google() et mavenCentral() sont importés, le reste signalé. */
+    /**
+     * Les dépôts : {@code google()} et {@code mavenCentral()} sont importés ;
+     * {@code maven { url '…' }} l'est AUSSI depuis le banc de fidélité
+     * (chantier 5 — le corpus a mesuré le besoin : jitpack.io et
+     * maven.google.com en URL explicite sont un style répandu, et le MODÈLE
+     * porte déjà des dépôts arbitraires — {@code forge.json} les accepte
+     * depuis l'origine) ; le reste (ivy, dépôts à identifiants…) est signalé.
+     */
     private void readRepositories(GradleScriptParser.Block block, String fileName) {
         for (GradleScriptParser.Node child : block.children()) {
             if (child instanceof GradleScriptParser.Call call) {
@@ -652,10 +682,27 @@ public final class GradleModelBuilder {
                 }
             }
             if (child instanceof GradleScriptParser.Block blockMaven
-                    && (blockMaven.name().equals("maven") || blockMaven.name().equals("ivy"))) {
+                    && blockMaven.name().equals("maven")) {
                 String url = findUrl(blockMaven);
+                if (url != null) {
+                    // Chantier 5 : un dépôt Maven à URL EXPLICITE rejoint le
+                    // modèle tel quel — la résolution sait faire, l'import
+                    // n'avait aucune raison de le refuser.
+                    repositories.add(url);
+                    report.info(fileName, blockMaven.line(), blockMaven.column(),
+                            "dépôt maven importé : " + url);
+                    continue;
+                }
                 report.warn(fileName, blockMaven.line(), blockMaven.column(),
-                        "dépôt " + blockMaven.name() + " non reconnu, ignoré"
+                        "dépôt maven sans URL lisible, ignoré"
+                                + " : dépôts personnalisés hors périmètre");
+                continue;
+            }
+            if (child instanceof GradleScriptParser.Block blockIvy
+                    && blockIvy.name().equals("ivy")) {
+                String url = findUrl(blockIvy);
+                report.warn(fileName, blockIvy.line(), blockIvy.column(),
+                        "dépôt ivy non reconnu, ignoré"
                                 + (url == null ? "" : " (URL " + url + ")")
                                 + " : dépôts personnalisés hors périmètre");
                 continue;

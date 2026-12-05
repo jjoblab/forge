@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.util.List;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -114,7 +115,7 @@ class ImportGradleTest {
         write("settings.gradle", "include ':a'\n");
         write("build.gradle", """
                 repositories {
-                    maven { url 'https://perso.fr/maven' }
+                    ivy { url 'https://perso.fr/ivy' }
                 }
                 """);
         write("a/build.gradle", """
@@ -128,7 +129,7 @@ class ImportGradleTest {
         ImportGradle.ResultImport result = ImportGradle.importWarned(temporary);
         assertTrue(result.warnings().stream().anyMatch(a ->
                         a.contains("perso.fr")),
-                "dépôt personnalisé ignoré avec avertissement : "
+                "dépôt ivy ignoré avec avertissement : "
                         + result.warnings());
         assertTrue(result.warnings().stream().anyMatch(a ->
                         a.contains("outilsVersion")),
@@ -554,8 +555,8 @@ class ImportGradleTest {
         Path rootRepository = Path.of("..").toAbsolutePath().normalize();
         ImportGradle.ResultImport result =
                 ImportGradle.importWarned(rootRepository);
-        assertEquals(7, result.model().modules().size(),
-                "api, json, client, setup, engine, bench, app : "
+        assertEquals(8, result.model().modules().size(),
+                "api, json, client, setup, engine, bench, fidelity, app : "
                         + result.model().modules().stream()
                         .map(ForgeModule::name).toList());
         assertTrue(!result.model().repositories().isEmpty(),
@@ -604,5 +605,41 @@ class ImportGradleTest {
         assertTrue(engine.dependencies().stream()
                         .anyMatch(of -> of instanceof ModuleDependency.ProjectDependency p
                                 && p.module().equals("api")));
+    }
+
+    /**
+     * Chantier 5 (banc de fidélité, corpus — markor) : le style Gradle
+     * CLASSIQUE déclare les dépôts dans {@code allprojects { repositories { … } }}
+     * et en URL EXPLICITES ({@code maven { url '…' }} — jitpack.io…). Sans ces
+     * lectures, « Aucun dépôt déclaré » tuait le build avant toute tâche ; le
+     * modèle porte pourtant des dépôts arbitraires depuis l'origine
+     * (forge.json). Les deux sont importés, le rapport le DIT (INFO).
+     */
+    @Test
+    void depotsAllprojectsEtMavenUrlImportes() throws IOException {
+        write("settings.gradle", "include ':a'\n");
+        write("build.gradle", """
+                allprojects {
+                    repositories {
+                        mavenCentral()
+                        maven { url 'https://jitpack.io' }
+                        maven { url "https://maven.google.com" }
+                    }
+                }
+                """);
+        write("a/build.gradle", """
+                plugins { id 'java-library' }
+                """);
+        ImportGradle.ResultImport result = ImportGradle.importWarned(temporary);
+        List<String> depots = result.model().repositories();
+        assertTrue(depots.contains("https://repo.maven.apache.org/maven2"),
+                "mavenCentral de allprojects : " + depots);
+        assertTrue(depots.contains("https://jitpack.io"),
+                "maven url simple de allprojects : " + depots);
+        assertTrue(depots.contains("https://maven.google.com"),
+                "maven url double guillemet de allprojects : " + depots);
+        assertTrue(result.infos().stream().anyMatch(a -> a.contains("allprojects")),
+                "l'import des dépôts de allprojects se dit (INFO) : "
+                        + result.infos());
     }
 }

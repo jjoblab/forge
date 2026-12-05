@@ -78,6 +78,18 @@ public final class GradleProperties {
                 }
                 continue;
             }
+            // Banc de fidélité (chantier 5, corpus — markor) : le style classique
+            // pose ses valeurs AU MILIEU du bloc qui les consomme
+            // (dependencies { ext.version_x = "…" ; implementation "g:a:${version_x}" })
+            // — Gradle exécute ces affectations à la portée du projet, elles
+            // sont donc visibles ; la collecte descend dans TOUS les blocs,
+            // sauf buildscript/pluginManagement (chez Gradle, l'ext du
+            // buildscript est SÉPARÉ de celui du projet).
+            if (node instanceof GradleScriptParser.Block block
+                    && !block.name().equals("buildscript")
+                    && !block.name().equals("pluginManagement")) {
+                collectScript(block.children());
+            }
             collectAssign(node);
         }
     }

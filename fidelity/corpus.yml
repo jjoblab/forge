@@ -1,0 +1,241 @@
+# Corpus du banc de fidélité (chantier 5 de la feuille de route).
+#
+# 34 projets Android open source représentatifs, FIGÉS au commit indiqué
+# (épinglés le 2026-12-05 par git ls-remote HEAD) : le banc construit chaque
+# projet avec GRADLE (assembleDebug — la référence) et avec FORGE (le moteur
+# sur JVM), compare les APK (fidelity/compare) et classe :
+# IDENTIQUE / ÉQUIVALENT / ÉCART / NON_PRIS_EN_CHARGE_SIGNALÉ / ÉCHEC.
+#
+# Champs :
+#   nom        — identifiant du projet dans les rapports ;
+#   url        — dépôt GitHub (clone https) ;
+#   commit     — commit figé (jamais HEAD : la reproductibilité d'une nuit à
+#                l'autre est la raison d'être du banc) ;
+#   repertoire — sous-répertoire portant le settings.gradle du projet
+#                (« . » si racine) ;
+#   module     — module APPLICATION dont l'APK debug est comparé ;
+#   categories — étiquettes du tableau de bord : java, kotlin, compose, hilt,
+#                ksp, room, multimodule, dsl-groovy, dsl-kotlin, catalogue,
+#                natif, plugins-non-supportes.
+#
+# Les projets marqués plugins-non-supportes sont des sondeurs volontaires :
+# Forge doit les REFUSER avec un message clair (safeargs, google-services,
+# kapt) — la classe attendue est NON_PRIS_EN_CHARGE_SIGNALÉ, jamais ÉCHEC.
+corpus:
+  # --- La référence moderne (tout y est) ---
+  - nom: nowinandroid
+    url: https://github.com/android/nowinandroid
+    commit: 2982e63cb691ad49cd009aab43dc206fee6699c2
+    repertoire: .
+    module: app
+    categories: [kotlin, compose, hilt, ksp, room, multimodule, dsl-kotlin, catalogue]
+
+  # --- Compose (les échantillons officiels, un sous-répertoire par entrée) ---
+  - nom: compose-jetchat
+    url: https://github.com/android/compose-samples
+    commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d
+    repertoire: Jetchat
+    module: app
+    categories: [kotlin, compose]
+  - nom: compose-reply
+    url: https://github.com/android/compose-samples
+    commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d
+    repertoire: Reply
+    module: app
+    categories: [kotlin, compose, catalogue]
+  - nom: compose-rally
+    url: https://github.com/android/compose-samples
+    commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d
+    repertoire: Rally
+    module: app
+    categories: [kotlin, compose]
+  - nom: compose-jetsnack
+    url: https://github.com/android/compose-samples
+    commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d
+    repertoire: Jetsnack
+    module: app
+    categories: [kotlin, compose]
+  - nom: compose-owl
+    url: https://github.com/android/compose-samples
+    commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d
+    repertoire: Owl
+    module: app
+    categories: [kotlin, compose]
+  - nom: compose-jetlagged
+    url: https://github.com/android/compose-samples
+    commit: 924e1b5587f54f1a8b48c39aee0f30c2f503f97d
+    repertoire: JetLagged
+    module: app
+    categories: [kotlin, compose]
+  - nom: platform-samples
+    url: https://github.com/android/platform-samples
+    commit: 2a01001118c8ac66363bb4d38cf5b4155b2e3d24
+    repertoire: .
+    module: app
+    categories: [kotlin, compose, catalogue]
+
+  # --- Compose, applications réelles ---
+  - nom: libretube
+    url: https://github.com/libre-tube/LibreTube
+    commit: 21f35280164c16801e3191e4915ee1b544006c2f
+    repertoire: .
+    module: app
+    categories: [kotlin, compose, dsl-kotlin]
+  - nom: feeder
+    url: https://github.com/SpaceCowboy/Feeder
+    commit: adcbe91c72f4514b19da2aa469c7c04e301e655c
+    repertoire: .
+    module: app
+    categories: [kotlin, compose, catalogue]
+  - nom: tivi
+    url: https://github.com/chrisbanes/tivi
+    commit: a0c62c2c763c83e3a0ecf79b283224374bb06c4a
+    repertoire: .
+    module: app
+    categories: [kotlin, compose, multimodule, dsl-kotlin, catalogue]
+  - nom: grocy-android
+    url: https://github.com/patzly/grocy-android
+    commit: 8921b9f8b6e72fa1df9963594dd8843451c4e46a
+    repertoire: .
+    module: app
+    categories: [kotlin, compose]
+  - nom: kvaesitso
+    url: https://github.com/MM2-0/Kvaesitso
+    commit: 4041cb02ccda941df6e3b90b278ff17deb6f92ae
+    repertoire: .
+    module: app
+    categories: [kotlin, compose, dsl-kotlin, catalogue]
+
+  # --- Kotlin, vues classiques ---
+  - nom: mihon
+    url: https://github.com/mihonapp/mihon
+    commit: 661483bf6cfda5d9c9f3c09cf1cdccd8a7d45847
+    repertoire: .
+    module: app
+    categories: [kotlin, dsl-kotlin, catalogue]
+  - nom: cloudstream
+    url: https://github.com/recloudstream/cloudstream
+    commit: e8331f5d067547868a2aa6af966ba39c0918b2f3
+    repertoire: .
+    module: app
+    categories: [kotlin, dsl-kotlin]
+  - nom: fossify-calendar
+    url: https://github.com/FossifyOrg/Calendar
+    commit: 0d2ed6b21dda7f1689ecb7d7623fdf96e7462bde
+    repertoire: .
+    module: app
+    categories: [kotlin]
+  - nom: jellyfin-android
+    url: https://github.com/jellyfin/jellyfin-android
+    commit: 1b07b1ceb96ba35827d16b88ed47d9912d1098d8
+    repertoire: .
+    module: app
+    categories: [kotlin, multimodule, dsl-kotlin]
+  - nom: tusky
+    url: https://github.com/tuskyapp/Tusky
+    commit: 43ae0bb4556392393a3d759ce42a93f3a003e83a
+    repertoire: .
+    module: app
+    categories: [kotlin, catalogue]
+  - nom: mastodon
+    url: https://github.com/mastodon/mastodon-android
+    commit: 4f503d66bb5a67cd34895325ca41b5e5c6eb03dd
+    repertoire: .
+    module: app
+    categories: [kotlin]
+  - nom: duckduckgo-android
+    url: https://github.com/duckduckgo/Android
+    commit: 12f0ce00dbaec81a47cc5672f1b54daa118c9a01
+    repertoire: .
+    module: app
+    categories: [kotlin, multimodule]
+  - nom: element-android
+    url: https://github.com/vector-im/element-android
+    commit: c19d01cc46b8996f56c11e634a42226045229a1f
+    repertoire: .
+    module: app
+    categories: [kotlin, multimodule, catalogue]
+  - nom: termux
+    url: https://github.com/termux/termux-app
+    commit: 8629e632fcb95da272221be327db653fb24befe9
+    repertoire: .
+    module: app
+    categories: [java, kotlin]
+  - nom: kiwix-android
+    url: https://github.com/kiwix/kiwix-android
+    commit: 7b29e4397c79702628969ebc168df304088f70e5
+    repertoire: .
+    module: app
+    categories: [kotlin, multimodule, natif, catalogue]
+
+  # --- Java ---
+  - nom: newpipe
+    url: https://github.com/TeamNewPipe/NewPipe
+    commit: f707a68bf9ac541434c2a930a19285025d91aacb
+    repertoire: .
+    module: app
+    categories: [java]
+  - nom: markor
+    url: https://github.com/gsantner/markor
+    commit: 11803e48286ddf26372da7730f9cc575786087f4
+    repertoire: .
+    module: app
+    categories: [java]
+  - nom: amaze
+    url: https://github.com/TeamAmaze/AmazeFileManager
+    commit: a4326abf71bd0963ff1c7f9e7405e725121b150d
+    repertoire: .
+    module: app
+    categories: [java, dsl-groovy]
+  - nom: nextcloud
+    url: https://github.com/nextcloud/android
+    commit: bb133569bbf18e5dbb31a78446afcab58f95d35a
+    repertoire: .
+    module: app
+    categories: [java, kotlin, dsl-groovy]
+  - nom: wikipedia
+    url: https://github.com/wikimedia/apps-android-wikipedia
+    commit: 5f5eef60a3b9c2f224eab4c24e809a60feae997a
+    repertoire: .
+    module: app
+    categories: [java, kotlin, dsl-groovy]
+  - nom: architecture-samples
+    url: https://github.com/android/architecture-samples
+    commit: ee66e1526b84c026615df032c705842b7d2a521f
+    repertoire: .
+    module: app
+    categories: [kotlin, dsl-groovy]
+  - nom: mdc-catalog
+    url: https://github.com/material-components/material-components-android
+    commit: 2dd36cdd89691898e72f118cf2fd6bc430f606b7
+    repertoire: catalog
+    module: catalog
+    categories: [java, kotlin, multimodule, dsl-groovy]
+
+  # --- Sondeurs de refus franc (plugins non pris en charge) ---
+  - nom: home-assistant
+    url: https://github.com/home-assistant/android
+    commit: f0e71ae4e8d675ba8e4bcffa48b8d65c7e5eb2cc
+    repertoire: .
+    module: app
+    categories: [kotlin, plugins-non-supportes]
+  - nom: quickstart-messaging
+    url: https://github.com/firebase/quickstart-android
+    commit: 1876477ba95b0fbb893379fdf0b244a87a3d9329
+    repertoire: messaging
+    module: app
+    categories: [kotlin, plugins-non-supportes]
+  - nom: sunflower
+    url: https://github.com/android/sunflower
+    commit: 2a357a31551bb53f3fe80382a9ce6d30bcc8b960
+    repertoire: .
+    module: app
+    categories: [kotlin, room, plugins-non-supportes]
+
+  # --- Natif (.so) ---
+  - nom: wireguard
+    url: https://github.com/WireGuard/wireguard-android
+    commit: e7b3a3c118836e112620b1302a8ba1873ad4daac
+    repertoire: .
+    module: app
+    categories: [kotlin, natif]
