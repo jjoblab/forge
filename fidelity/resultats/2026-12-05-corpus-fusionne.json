@@ -3,25 +3,12 @@
   "moteur": "0.4.8",
   "projets": [
     {
-      "classement": "RÉFÉRENCE_EN_ÉCHEC",
-      "detail": "build Gradle en échec : pas de wrapper Gradle (gradlew) — projet non constructible en référence",
+      "classement": "NON_PRIS_EN_CHARGE_SIGNALÉ",
+      "detail": "Forge a refusé : plugin org.jetbrains.kotlin.plugin.serialization non pris en charge : les classes @Serializable n'auront pas de sérialiseur généré — X.serializer() échouera à la compilation et Json.encodeToString lèvera à l'exécution (supprimez-le ou migrez — l'import refuse un build qui ne peut pas tenir ; script app/build.gradle.kts:22)",
       "classesRéférence": 0,
       "classesForge": 0,
       "écarts": [],
-      "nom": "compose-rally",
-      "categories": [
-        "kotlin",
-        "compose"
-      ],
-      "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
-    },
-    {
-      "classement": "RÉFÉRENCE_EN_ÉCHEC",
-      "detail": "build Gradle en échec : pas de wrapper Gradle (gradlew) — projet non constructible en référence",
-      "classesRéférence": 0,
-      "classesForge": 0,
-      "écarts": [],
-      "nom": "compose-rally",
+      "nom": "compose-jetnews",
       "categories": [
         "kotlin",
         "compose"
