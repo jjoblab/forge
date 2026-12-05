@@ -55,6 +55,7 @@ public final class FideliteMain {
         Path corpusFichier = null;
         Path travail = null;
         Path sortie = null;
+        String nomResultat = null;
         Path tableau = null;
         Path aapt2 = null;
         Path apkReference = null;
@@ -67,6 +68,7 @@ public final class FideliteMain {
                 case "--corpus" -> corpusFichier = Path.of(valeur(++i, args, argument));
                 case "--travail" -> travail = Path.of(valeur(++i, args, argument));
                 case "--sortie" -> sortie = Path.of(valeur(++i, args, argument));
+                case "--resultat" -> nomResultat = valeur(++i, args, argument);
                 case "--tableau" -> tableau = Path.of(valeur(++i, args, argument));
                 case "--aapt2" -> aapt2 = Path.of(valeur(++i, args, argument));
                 case "--delai-max-s" -> delaiMaxS = Long.parseLong(
@@ -94,7 +96,7 @@ public final class FideliteMain {
                 return comparerSeul(apkReference, apkForge, aapt2, sortie);
             }
             return executerCorpus(projetsDemandes, corpusFichier, travail, sortie,
-                    tableau, aapt2, delaiMaxS);
+                    nomResultat, tableau, aapt2, delaiMaxS);
         } catch (IOException | InterruptedException echec) {
             System.err.println("échec du banc de fidélité : " + echec.getMessage());
             return 2;
@@ -128,8 +130,8 @@ public final class FideliteMain {
 
     /** Le mode corpus : cloner, construire, comparer, classer, publier. */
     private static int executerCorpus(String projetsDemandes, Path corpusFichier,
-                                      Path travail, Path sortie, Path tableau,
-                                      Path aapt2, long delaiMaxS)
+                                      Path travail, Path sortie, String nomResultat,
+                                      Path tableau, Path aapt2, long delaiMaxS)
             throws IOException, InterruptedException {
         Path racine = racineDepot();
         if (corpusFichier == null) {
@@ -189,7 +191,13 @@ public final class FideliteMain {
             projetsJson.add(projetJson);
         }
         rapport.put("projets", projetsJson);
-        Path fichierResultats = sortie.resolve(LocalDate.now() + "-corpus.json");
+        // Le nom du fichier de résultats : <date>-corpus.json par défaut ;
+        // --resultat le RENOMME (la CI y passe lot<N>.json : les six lots
+        // tournent sur des exécutants séparés, un nom commun s'écraserait au
+        // téléchargement fusionné des artefacts — --sortie reste le
+        // RÉPERTOIRE, l'option sémantique d'un fichier est ici).
+        Path fichierResultats = sortie.resolve(nomResultat != null
+                ? nomResultat : LocalDate.now() + "-corpus.json");
         Files.writeString(fichierResultats, Json.write(rapport), StandardCharsets.UTF_8);
         Files.writeString(tableau, TableauDeBord.rendre(
                 new TableauDeBord.Execution(LocalDate.now().toString(), lignes),
@@ -339,6 +347,7 @@ public final class FideliteMain {
                 --corpus fichier   corpus.yml (défaut : fidelity/corpus.yml du dépôt)
                 --travail dossier  répertoire de travail (défaut : fidelity/build/fidelite)
                 --sortie dossier   répertoire des résultats (défaut : fidelity/resultats)
+                --resultat fichier nom du fichier de résultats (défaut : <date>-corpus.json)
                 --tableau fichier  tableau de bord généré (défaut : docs/fidelite.md)
                 --aapt2 chemin     binaire aapt2 (défaut : ANDROID_HOME/build-tools)
                 --delai-max-s n    délai maximal par build (défaut : 3600)

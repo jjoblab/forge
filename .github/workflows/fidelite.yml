@@ -99,16 +99,22 @@ jobs:
           # la variable shell directement.
           DATE_ISO=$(date -u +%F)
           echo "DATE_ISO=$DATE_ISO" >> "$GITHUB_ENV"
-          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS --delai-max-s 2400 --sortie fidelity/resultats/${DATE_ISO}-lot1.json" --stacktrace
+          # --resultat RENOMME le fichier de résultats (option dédiée :
+          # --sortie est le RÉPERTOIRE) — un nom PAR LOT, sinon les artefacts
+          # fusionnés s'écrasent les uns les autres.
+          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS --delai-max-s 2400 --resultat ${DATE_ISO}-lot1.json" --stacktrace
 
       - name: Publier les résultats du lot en artefact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fidelite-lot-1
-          # Le fichier de CE lot seulement : les résultats commis dans le
-          # dépôt (fusionne compris) ne repartent pas en artefact.
-          path: fidelity/resultats/*-lot1.json
+          # Le résultat de CE lot et les JOURNAUX des commandes (git, Gradle,
+          # Forge) : l'évidence voyage avec le résultat — les journaux d'un
+          # exécutant éphémère ne se retrouvent autrement jamais.
+          path: |
+            fidelity/resultats/*-lot1.json
+            fidelity/build/fidelite/journaux/
           retention-days: 30
           if-no-files-found: ignore
 
@@ -164,14 +170,16 @@ jobs:
           # Un fichier de sortie PAR LOT (voir le lot 1).
           DATE_ISO=$(date -u +%F)
           echo "DATE_ISO=$DATE_ISO" >> "$GITHUB_ENV"
-          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS_LOT --delai-max-s 2400 --sortie fidelity/resultats/${DATE_ISO}-lot${{ matrix.lot }}.json" --stacktrace
+          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS_LOT --delai-max-s 2400 --resultat ${DATE_ISO}-lot${{ matrix.lot }}.json" --stacktrace
 
       - name: Publier les résultats du lot en artefact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fidelite-lot-${{ matrix.lot }}
-          path: fidelity/resultats/*-lot${{ matrix.lot }}.json
+          path: |
+            fidelity/resultats/*-lot${{ matrix.lot }}.json
+            fidelity/build/fidelite/journaux/
           retention-days: 30
           if-no-files-found: ignore
 
