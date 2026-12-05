@@ -576,9 +576,14 @@ class ImportGradleTest {
                                 // les sorties — tasks.withType/named/register,
                                 // apply, sourceSets.*, signingConfigs — passent
                                 // en WARN depuis F1 (le dépôt Forge en utilise).
-                                || a.contains("changer les sorties")),
-                "seuls test*, les configurations propres, la garde D-24 et les "
-                        + "constructions changeant les sorties (F1) sont signalés : "
+                                || a.contains("changer les sorties")
+                                // Constat F3 : les plugins non pris en charge
+                                // (maven-publish pour la publication locale du
+                                // dépôt) — aucun effet sous Forge, dit tel quel.
+                                || a.contains("non pris en charge")),
+                "seuls test*, les configurations propres, la garde D-24, les "
+                        + "constructions changeant les sorties (F1) et les plugins "
+                        + "non pris en charge (F3) sont signalés : "
                         + result.warnings());
         ForgeModule app = result.model().module("app").orElseThrow();
         assertEquals(ModuleType.APPLICATION, app.type());

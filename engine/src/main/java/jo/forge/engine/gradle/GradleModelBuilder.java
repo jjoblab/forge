@@ -124,6 +124,48 @@ public final class GradleModelBuilder {
     private static final Set<String> BUILD_TYPE_STATEMENTS_CHANGING_OUTPUTS =
             Set.of("buildConfigField", "resValue", "applicationIdSuffix");
 
+    /**
+     * Plugins PRIS EN CHARGE (constat F3 du rapport d'analyse) : appliqués ou
+     * lus avec effet sous Forge. Tout autre plugin est signalé — jamais accepté
+     * en silence.
+     */
+    private static final Set<String> PLUGINS_SUPPORTED = Set.of(
+            "com.android.application", "com.android.library",
+            "org.jetbrains.kotlin.android", "org.jetbrains.kotlin.jvm",
+            "org.jetbrains.kotlin.plugin.compose",
+            "com.google.devtools.ksp",
+            "com.google.dagger.hilt.android",
+            "java", "java-library", "application");
+
+    /**
+     * Plugins qui GÉNÈRENT DU CODE (constat F3) : sans eux, la compilation ou
+     * l'exécution ÉCHOUE (un {@code @Serializable} compile puis lève à
+     * l'exécution, un {@code @Parcelable} ne compile pas) — l'import REFUSE
+     * plutôt que de promettre un build qui ne peut pas tenir.
+     */
+    private static final java.util.Map<String, String> PLUGINS_GENERATING_CODE =
+            java.util.Map.of(
+                    "org.jetbrains.kotlin.plugin.serialization",
+                            "les classes @Serializable n'auront pas de sérialiseur généré"
+                                    + " — X.serializer() échouera à la compilation et"
+                                    + " Json.encodeToString lèvera à l'exécution",
+                    "org.jetbrains.kotlin.plugin.parcelize",
+                            "les classes @Parcelable n'auront ni writeToParcel ni CREATOR"
+                                    + " générés — la compilation échouera",
+                    "kotlin-parcelize",
+                            "les classes @Parcelable n'auront ni writeToParcel ni CREATOR"
+                                    + " générés — la compilation échouera",
+                    "androidx.navigation.safeargs",
+                            "les classes Directions/Args de la navigation ne seront pas"
+                                    + " générées — la compilation échouera sur ces symboles",
+                    "androidx.navigation.safeargs.kotlin",
+                            "les classes Directions/Args de la navigation ne seront pas"
+                                    + " générées — la compilation échouera sur ces symboles",
+                    "com.google.gms.google-services",
+                            "les ressources Firebase ne seront pas générées depuis"
+                                    + " google-services.json — Firebase échouera à"
+                                    + " l'exécution");
+
     /** Mots-clés du langage : bruit d'expression, jamais des constructions Gradle. */
     private static final Set<String> LANGUAGE_KEYWORDS = Set.of(
             "as", "is", "in", "new", "instanceof", "assert", "return", "throw",
@@ -392,12 +434,15 @@ public final class GradleModelBuilder {
             if (child instanceof GradleScriptParser.Call call) {
                 if (call.name().equals("id") && !call.args().isEmpty()
                         && call.args().get(0) instanceof GradleScriptParser.StringArg id) {
+                    classifyPlugin(id.value(), fileName, call.line(), call.column());
                     plugins.add(id.value());
                     continue;
                 }
                 // kotlin("android") ≡ id("org.jetbrains.kotlin.android").
                 if (call.name().equals("kotlin") && !call.args().isEmpty()
                         && call.args().get(0) instanceof GradleScriptParser.StringArg target) {
+                    classifyPlugin("org.jetbrains.kotlin." + target.value(),
+                            fileName, call.line(), call.column());
                     plugins.add("org.jetbrains.kotlin." + target.value());
                     continue;
                 }
@@ -420,6 +465,37 @@ public final class GradleModelBuilder {
                     "plugin non reconnu, ignoré : " + render(child));
         }
         return plugins;
+    }
+
+    /**
+     * Classe un plugin déclaré (constat F3) : pris en charge (silence),
+     * générateur de code (REFUS de l'import — le build ne peut pas tenir),
+     * kapt (WARN dédié — les kapt(…) sont déjà signalés), sinon WARN — le
+     * plugin n'a AUCUN effet sous Forge, l'import le dit au lieu de se taire.
+     * Kotlin Multiplatform garde son signalement best-effort dédié (plus bas,
+     * avec le choix du langage).
+     */
+    private void classifyPlugin(String id, String fileName, int line, int column) {
+        if (PLUGINS_SUPPORTED.contains(id)
+                || id.startsWith("org.jetbrains.kotlin.multiplatform")) {
+            return;
+        }
+        String breakage = PLUGINS_GENERATING_CODE.get(id);
+        if (breakage != null) {
+            throw new ModelException("plugin " + id + " non pris en charge : "
+                    + breakage + " (supprimez-le ou migrez — l'import refuse un build"
+                    + " qui ne peut pas tenir ; script " + fileName + ":" + line + ")");
+        }
+        if ("kotlin-kapt".equals(id) || "org.jetbrains.kotlin.kapt".equals(id)) {
+            report.warn(fileName, line, column,
+                    "plugin " + id + " non pris en charge : kapt n'est pas livrable sous"
+                            + " Forge (KSP est le chemin exécuté — les kapt(…) sont"
+                            + " signalés séparément)");
+            return;
+        }
+        report.warn(fileName, line, column,
+                "plugin " + id + " non pris en charge — aucun effet sous Forge :"
+                        + " le build peut différer de Gradle");
     }
 
     /** Les dépôts : google() et mavenCentral() sont importés, le reste signalé. */
@@ -839,7 +915,10 @@ public final class GradleModelBuilder {
             return;
         }
         catalog.plugin(accessor).ifPresentOrElse(
-                plugin -> plugins.add(plugin.id()),
+                plugin -> {
+                    classifyPlugin(plugin.id(), fileName, call.line(), call.column());
+                    plugins.add(plugin.id());
+                },
                 () -> report.warn(fileName, call.line(), call.column(),
                         "alias de plugin inconnu : libs.plugins." + accessor));
     }
