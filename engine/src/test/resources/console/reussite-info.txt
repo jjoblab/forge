@@ -1,33 +1,23 @@
 [INFO] build de <projet>
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
-[INFO] > Tâche app:resolveDependencies
-[INFO] [app:resolveDependencies] aucune dépendance Maven à résoudre
 [LIFECYCLE] > Tâche app:resolveDependencies
-[INFO] > Tâche core:resolveDependencies
-[INFO] [core:resolveDependencies] aucune dépendance Maven à résoudre
+[INFO]   aucune dépendance Maven à résoudre
 [LIFECYCLE] > Tâche core:resolveDependencies
-[INFO] > Tâche core:compileJava
-[INFO] [core:compileJava] Compilation Java avec ECJ inconnue : 1 fichier(s), classpath 0 entrée(s)
+[INFO]   aucune dépendance Maven à résoudre
 [LIFECYCLE] > Tâche core:compileJava
-[INFO] > Tâche app:compileJava
-[INFO] [app:compileJava] Compilation Java avec ECJ inconnue : 1 fichier(s), classpath 1 entrée(s)
+[INFO]   Compilation Java avec ECJ inconnue : 1 fichier(s), classpath 0 entrée(s)
 [LIFECYCLE] > Tâche app:compileJava
-[INFO] > Tâche core:compileTestJava
-[INFO] [core:compileTestJava] aucune source de test Java — rien à compiler
+[INFO]   Compilation Java avec ECJ inconnue : 1 fichier(s), classpath 1 entrée(s)
 [LIFECYCLE] > Tâche core:compileTestJava
-[INFO] > Tâche core:jar
-[INFO] [core:jar] 2 entrées (0,8 Ko) -> core.jar
+[INFO]   aucune source de test Java — rien à compiler
 [LIFECYCLE] > Tâche core:jar
-[INFO] > Tâche app:compileTestJava
-[INFO] [app:compileTestJava] aucune source de test Java — rien à compiler
+[INFO]   2 entrées (0,8 Ko) -> core.jar
 [LIFECYCLE] > Tâche app:compileTestJava
-[INFO] > Tâche app:jar
-[INFO] [app:jar] 1 entrées (0,7 Ko) -> app.jar
+[INFO]   aucune source de test Java — rien à compiler
 [LIFECYCLE] > Tâche app:jar
-[INFO] > Tâche core:test
-[INFO] [core:test] aucun test — rien à exécuter
+[INFO]   1 entrées (0,7 Ko) -> app.jar
 [LIFECYCLE] > Tâche core:test
-[INFO] > Tâche app:test
-[INFO] [app:test] aucun test — rien à exécuter
+[INFO]   aucun test — rien à exécuter
 [LIFECYCLE] > Tâche app:test
+[INFO]   aucun test — rien à exécuter
 [LIFECYCLE] BUILD RÉUSSI en <durée> — 10 tâches : 10 exécutées

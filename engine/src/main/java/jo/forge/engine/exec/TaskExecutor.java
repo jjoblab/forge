@@ -423,15 +423,18 @@ public final class TaskExecutor {
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(), stateFinal,
                     System.currentTimeMillis() - start));
+            // Constat §3 : les lignes de la tâche suivent son en-tête unique.
+            context.flush();
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, true);
         } catch (TaskCancelledException cancellation) {
             issues.count(BuildEvent.TaskState.FAILED);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
-                    BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
+                    BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start, true));
             events.log(BuildEvent.LogEvent.LogLevel.INFO,
                     texts.taskCancelled(task.name()));
+            context.flush();
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, false);
         } catch (Exception failure) {
@@ -446,6 +449,7 @@ public final class TaskExecutor {
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start));
             events.log(BuildEvent.LogEvent.LogLevel.ERROR,
                     texts.taskFailed(task.name(), cause));
+            context.flush();
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, false);
         } catch (java.lang.Error errorSevere) {
@@ -733,6 +737,18 @@ public final class TaskExecutor {
         /** Posé par {@link #markSinceCache()} pendant l'exécution de la tâche. */
         private volatile boolean sinceCache;
 
+        /**
+         * Le tampon des lignes de console de la tâche (constat §3 du rapport
+         * d'analyse) : elles partent SOUS l'en-tête unique de la tâche, à sa
+         * FIN — jamais orphelines sous la tâche précédente. La trace les
+         * garde préfixées ; le canal les reçoit indentées. File concurrente :
+         * une tâche peut journaliser depuis ses workers.
+         */
+        private final java.util.Queue<BuildEvent.LogEvent.LogLevel> levelsBuffered =
+                new java.util.concurrent.ConcurrentLinkedQueue<>();
+        private final java.util.Queue<String> messagesBuffered =
+                new java.util.concurrent.ConcurrentLinkedQueue<>();
+
         /** Dernier message de progression posé par la tâche (D-17). */
         private volatile String messageProgress = "";
 
@@ -796,28 +812,47 @@ public final class TaskExecutor {
             return new TaskLogger() {
                 @Override
                 public void debug(String message) {
-                    events.log(BuildEvent.LogEvent.LogLevel.DEBUG,
-                            "[" + task.name() + "] " + message);
+                    tampon(BuildEvent.LogEvent.LogLevel.DEBUG, message);
                 }
 
                 @Override
                 public void info(String message) {
-                    events.log(BuildEvent.LogEvent.LogLevel.INFO,
-                            "[" + task.name() + "] " + message);
+                    tampon(BuildEvent.LogEvent.LogLevel.INFO, message);
                 }
 
                 @Override
                 public void warn(String message) {
-                    events.log(BuildEvent.LogEvent.LogLevel.WARN,
-                            "[" + task.name() + "] " + message);
+                    tampon(BuildEvent.LogEvent.LogLevel.WARN, message);
                 }
 
                 @Override
                 public void error(String message) {
-                    events.log(BuildEvent.LogEvent.LogLevel.ERROR,
-                            "[" + task.name() + "] " + message);
+                    tampon(BuildEvent.LogEvent.LogLevel.ERROR, message);
+                }
+
+                @Override
+                public void lifecycle(String message) {
+                    tampon(BuildEvent.LogEvent.LogLevel.LIFECYCLE, message);
+                }
+
+                private void tampon(BuildEvent.LogEvent.LogLevel level, String message) {
+                    // Constat §3 : la ligne attend la FIN de la tâche — elle
+                    // paraîtra SOUS son en-tête unique, jamais orpheline.
+                    levelsBuffered.add(level);
+                    messagesBuffered.add("[" + task.name() + "] " + message);
                 }
             };
+        }
+
+        /**
+         * Vide le tampon de la tâche : à appeler APRÈS l'événement d'état final
+         * — l'en-tête (composé par le serveur) précède, les lignes suivent,
+         * l'ordre du canal reste celui de la tâche.
+         */
+        void flush() {
+            while (!messagesBuffered.isEmpty()) {
+                events.log(levelsBuffered.poll(), messagesBuffered.poll());
+            }
         }
 
         @Override

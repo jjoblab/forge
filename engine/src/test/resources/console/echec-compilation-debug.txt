@@ -1,25 +1,22 @@
 [INFO] build de <projet>
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
-[INFO] > Tâche app:resolveDependencies
-[INFO] [app:resolveDependencies] aucune dépendance Maven à résoudre
 [LIFECYCLE] > Tâche app:resolveDependencies
-[INFO] > Tâche core:resolveDependencies
-[INFO] [core:resolveDependencies] aucune dépendance Maven à résoudre
+[INFO]   aucune dépendance Maven à résoudre
 [LIFECYCLE] > Tâche core:resolveDependencies
-[INFO] > Tâche core:compileJava
-[INFO] [core:compileJava] Compilation Java avec ECJ inconnue : 2 fichier(s), classpath 0 entrée(s)
+[INFO]   aucune dépendance Maven à résoudre
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
-[DEBUG] [core:compileJava] ----------
-[DEBUG] [core:compileJava] 1. ERROR in <projet>/core/src/main/java/demo/core/Fautif.java (at line 4)
-[DEBUG] [core:compileJava] 	int calcul() { return inconnu; }
-[DEBUG] [core:compileJava] 	                      ^^^^^^^
-[DEBUG] [core:compileJava] inconnu cannot be resolved to a variable
-[DEBUG] [core:compileJava] ----------
-[DEBUG] [core:compileJava] 1 problem (1 error)
 [DEBUG] java.lang.IllegalStateException : échec de compilation de core : 1 erreur(s) — voir les diagnostics
 [DEBUG]     à <cadres>
 [LIFECYCLE] > Tâche core:compileJava — ÉCHOUÉE
 [ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur(s) — voir les diagnostics
+[INFO]   Compilation Java avec ECJ inconnue : 2 fichier(s), classpath 0 entrée(s)
+[DEBUG]   ----------
+[DEBUG]   1. ERROR in <projet>/core/src/main/java/demo/core/Fautif.java (at line 4)
+[DEBUG]   	int calcul() { return inconnu; }
+[DEBUG]   	                      ^^^^^^^
+[DEBUG]   inconnu cannot be resolved to a variable
+[DEBUG]   ----------
+[DEBUG]   1 problem (1 error)
 [LIFECYCLE] > Tâche app:compileJava — SAUTÉE
 [LIFECYCLE] > Tâche app:compileTestJava — SAUTÉE
 [LIFECYCLE] > Tâche app:test — SAUTÉE

@@ -38,6 +38,7 @@ class TestTaskTest {
         final List<BuildEvent.TaskStateEvent> states =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<String> log = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<String> diagnostics = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile BuildEvent.BuildFinished end;
         volatile String firstFailure;
 
@@ -54,6 +55,11 @@ class TestTaskTest {
         @Override
         public void log(BuildEvent.LogEvent.LogLevel level, String message) {
             log.add(level + " " + message);
+        }
+
+        @Override
+        public void diagnostic(jo.forge.engine.diag.Diagnostic diagnostic) {
+            diagnostics.add(diagnostic.message());
         }
 
         @Override
@@ -111,7 +117,9 @@ class TestTaskTest {
 
     /**
      * Un test qui ÉCHOUE : la tâche échoue, le build échoue, et le message
-     * du test fautif part dans le journal et les diagnostics.
+     * du test fautif part par la VOIE UNIQUE du diagnostic structuré (constat
+     * §4 : le doublon logger().error() est supprimé — la console rend le
+     * diagnostic, l'éditeur saute à l'échec, la trace garde tout).
      */
     @Test
     @Timeout(120)
@@ -127,8 +135,12 @@ class TestTaskTest {
         assertTrue(events.log.stream()
                         .anyMatch(l -> l.contains("Échec de core:test")),
                 "le message d'échec cite la tâche : " + events.log);
-        assertTrue(events.log.stream().anyMatch(l -> l.contains("échéance")),
-                "le nom du test fautif apparaît : " + events.log);
+        assertTrue(events.diagnostics.stream().anyMatch(d -> d.contains("échéance")),
+                "le nom du test fautif apparaît dans les diagnostics : "
+                        + events.diagnostics);
+        assertTrue(events.log.stream().noneMatch(l -> l.contains("échéance")),
+                "plus de doublon : le test fautif ne revient pas dans le journal : "
+                        + events.log);
     }
 
     /** Un projet d'un module java-library avec un test JUnit 4 (réseau requis). */

@@ -205,11 +205,10 @@ public final class KspTask implements Task {
         }
         context.checkCancelled();
         if (!result.success()) {
-            for (String line : result.consoleLines()) {
-                if (line.startsWith("ksp error:") || line.startsWith("ksp warning:")) {
-                    context.logger().error(line);
-                }
-            }
+            // Constat §4 : les erreurs KSP partent UNE fois — le diagnostic
+            // structuré du compteur (KspRunner) les porte déjà : la console
+            // les rend, l'éditeur saute ; le doublon logger().error()
+            // disparaît.
             throw new IllegalStateException(context.texts()
                     .kspFailed(module.name(), result.errors()));
         }

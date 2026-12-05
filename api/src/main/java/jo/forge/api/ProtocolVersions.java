@@ -103,6 +103,11 @@ public final class ProtocolVersions {
      * intégrité refusée, annulation) — une coquille ne garde plus jamais une barre
      * « en cours » orpheline. Champs additifs en fin de charge : un lecteur plus
      * ancien les ignore, un moteur plus ancien ne les écrit pas.</p>
+     * <p>Version 11 (additive) : {@code TaskStateEvent.cancelled} (constat §5
+     * du rapport d'analyse) — l'état du fil reste {@code FAILED} (un lecteur
+     * ancien le lit comme avant), la console dit « — ANNULÉE » au lieu du
+     * mensonge « — ÉCHOUÉE » : une annulation n'est pas un échec. Champ en fin
+     * de charge, lecture tolérante.</p>
      * <p>Version 10 (additive) : {@code BuildOptions.refreshDependencies} —
      * l'équivalent de {@code --refresh-dependencies} (constats C1-C2 du rapport
      * d'analyse). Le moteur ignore le cache négatif (chaque absence re-sondée)
@@ -110,7 +115,7 @@ public final class ProtocolVersions {
      * additif en fin de charge de la requête : une coquille plus ancienne
      * l'ignore, un moteur plus ancien ne l'écrit pas (faux par défaut).</p>
      */
-    public static final int PROTOCOL_MAX = 10;
+    public static final int PROTOCOL_MAX = 11;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

@@ -126,6 +126,11 @@ public enum Texts {
         return this == FRENCH ? " — ÉCHOUÉE" : " — FAILED";
     }
 
+    /** Le badge d'une tâche interrompue par l'ANNULATION du build (§5). */
+    public String taskBadgeCancelled() {
+        return this == FRENCH ? " — ANNULÉE" : " — CANCELLED";
+    }
+
     /** Le verdict de réussite. */
     public String buildSuccess(String duration, String summary) {
         return this == FRENCH

@@ -110,6 +110,12 @@ public final class BuildConsole {
         if (task.state() == BuildEvent.TaskState.STARTED) {
             return null;
         }
+        // Constat §5 : une tâche interrompue par l'ANNULATION du build porte
+        // le badge ANNULÉE — jamais le mensonge « ÉCHOUÉE » : une annulation
+        // n'est pas un échec, l'utilisateur l'a demandée.
+        if (task.cancelled()) {
+            return texts.taskLine(task.taskName()) + texts.taskBadgeCancelled();
+        }
         String badge = badgeState(task.state());
         return badge == null
                 ? texts.taskLine(task.taskName())

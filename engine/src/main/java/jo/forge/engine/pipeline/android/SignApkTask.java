@@ -103,7 +103,10 @@ public final class SignApkTask implements Task {
         } catch (IOException stepAtomic) {
             Files.move(temporary, signed, StandardCopyOption.REPLACE_EXISTING);
         }
-        context.logger().info(context.texts().apkSigned(signed.getFileName().toString()));
+        // Constat §4 : le livrable se dit au niveau PAR DÉFAUT — avant, la tâche
+        // ne pouvait RIEN dire à LIFECYCLE, même pas où trouver l'APK signé.
+        context.logger().lifecycle(context.texts().apkSigned(
+                signed.getFileName().toString()));
     }
 
     /** APK final signé. */

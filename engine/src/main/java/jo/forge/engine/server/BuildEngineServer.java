@@ -529,9 +529,13 @@ public final class BuildEngineServer {
             // blocage (une tâche longue restait invisible : sa ligne ne venait
             // qu'à l'issue, jamais atteinte).
             if (emitted.state() == BuildEvent.TaskState.STARTED) {
+                // Constat §3.2 : la ligne de démarrage quitte le CANAL —
+                // l'en-tête unique de la tâche vient à son issue, les lignes
+                // tamponnées suivent ; la TRACE garde le démarrage (ce qui
+                // tournait au moment d'un échec reste dit, post-mortem).
                 if (protocol >= 4) {
-                    consoleLine(BuildEvent.LogEvent.LogLevel.INFO,
-                            console.lineStartupTask(emitted));
+                    String startup = console.lineStartupTask(emitted);
+                    log.add(BuildEvent.LogEvent.LogLevel.INFO + " " + startup);
                 }
                 return;
             }
@@ -558,8 +562,15 @@ public final class BuildEngineServer {
             if (protocol >= 4 && !console.visible(emitted)) {
                 return;
             }
+            // Constat §3.3 (E.5) : les lignes d'une tâche partent INDENTÉES sur
+            // le canal, sous leur en-tête unique — le préfixe [tâche] reste
+            // dans la trace (post-mortem, chaque ligne reste nommée).
+            String shown = cleaned;
+            if (cleaned.startsWith("[") && cleaned.contains("] ")) {
+                shown = "  " + cleaned.substring(cleaned.indexOf("] ") + 2);
+            }
             event(BuildEvent.LogEvent.class, new BuildEvent.LogEvent(buildId,
-                    System.currentTimeMillis(), emitted, cleaned));
+                    System.currentTimeMillis(), emitted, shown));
         }
 
         @Override

@@ -204,14 +204,36 @@ public sealed interface BuildEvent permits
     /**
      * Changement d'état d'une tâche du graphe de build.
      *
+     * <p><b>Protocole 11 (additif, constat §5 du rapport d'analyse)</b> :
+     * {@code cancelled} qualifie l'échec d'une tâche INTERROMPUE PAR
+     * L'ANNULATION du build — le fil garde l'état {@code FAILED} (un lecteur
+     * ancien le lit comme avant), la CONSOLE dit « — ANNULÉE » au lieu du
+     * mensonge « — ÉCHOUÉE » : une annulation n'est pas un échec. Champ en fin
+     * de charge, lecture tolérante (faux pour un moteur ancien).</p>
+     *
      * @param buildId    identifiant du build.
      * @param timestamp  horodatage côté moteur.
      * @param taskName   nom complet de la tâche (ex. {@code app:compileJava}).
      * @param state      nouvel état.
      * @param durationMs durée d'exécution (0 pour {@code STARTED}).
+     * @param cancelled  la tâche a été interrompue par l'annulation du build.
      */
     record TaskStateEvent(String buildId, long timestamp, String taskName, TaskState state,
-                          long durationMs) implements BuildEvent {
+                          long durationMs, boolean cancelled) implements BuildEvent {
+
+        /**
+         * Forme héritée (protocoles 1 à 10) : sans information d'annulation.
+         *
+         * @param buildId    identifiant du build.
+         * @param timestamp  horodatage côté moteur.
+         * @param taskName   nom de la tâche.
+         * @param state      état final (ou {@code STARTED}).
+         * @param durationMs durée d'exécution en millisecondes.
+         */
+        public TaskStateEvent(String buildId, long timestamp, String taskName,
+                              TaskState state, long durationMs) {
+            this(buildId, timestamp, taskName, state, durationMs, false);
+        }
     }
 
     /**
