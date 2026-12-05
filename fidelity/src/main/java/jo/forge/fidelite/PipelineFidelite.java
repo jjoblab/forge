@@ -106,14 +106,12 @@ final class PipelineFidelite {
     }
 
     /**
-     * Clone le projet au commit figé (superficiel + épargne du sous-répertoire).
-     * Le clone est MIS EN CACHE par dépôt (les six entrées compose-samples ne
-     * clonent pas six fois le même dépôt).
+     * Clone le projet au commit figé (superficiel — un seul commit, le
+     * working tree est complet). Le clone est MIS EN CACHE par dépôt (les
+     * six entrées compose-samples ne clonent pas six fois le même dépôt).
      */
     private Path cloner(EntreeCorpus entree) throws IOException, InterruptedException {
         Path depot = travail.resolve("clones").resolve(entree.nomDepot());
-        boolean racine = entree.repertoire().equals(".")
-                || entree.repertoire().isEmpty();
         if (!Files.isDirectory(depot.resolve(".git"))) {
             Files.createDirectories(depot.getParent());
             executer(travail, new String[]{
@@ -122,20 +120,17 @@ final class PipelineFidelite {
                     "git", "-C", depot.toString(),
                     "remote", "add", "origin", entree.url()}, 60);
         }
-        if (!racine) {
-            // Épargne du sous-répertoire : les dépôts multi-projets
-            // (compose-samples) ne checkoutent QUE le projet visé — PLUS le
-            // WRAPPER de la racine (constat du premier run CI, 2026-12-05 :
-            // compose-rally classé RÉFÉRENCE_EN_ÉCHEC, « pas de wrapper
-            // Gradle » — les cinq entrées compose-samples portent leur
-            // gradlew à la RACINE du dépôt, pas dans le sous-répertoire).
-            // Toujours rejouer les règles (idempotent) : un clone en CACHE
-            // d'avant ce correctif les acquiert au checkout suivant.
-            executer(travail, new String[]{
-                    "git", "-C", depot.toString(),
-                    "sparse-checkout", "set", "--no-cone",
-                    entree.repertoire(), "/gradlew", "/gradle"}, 60);
-        }
+        // PLUS D'ÉPARGNE DE SOUS-RÉPERTOIRE (constats CI du 2026-12-05, trois
+        // itérations) : le sparse-checkout privait les entrées SOUS-RÉPERTOIRE
+        // du wrapper de la racine (compose-samples), et la re-matérialisation
+        // d'un clone restauré du cache s'est révélée dépendante de la version
+        // de git — le clone est SUPERFICIEL (un commit : le coût réseau est
+        // déjà payé), le working tree complet ne coûte que du disque. Un clone
+        // en cache d'avant ce correctif peut être en mode épargne : le
+        // désactiver, AU MIEUX, rend le checkout suivant complet.
+        executerAuMieux(travail, new String[]{
+                "git", "-C", depot.toString(),
+                "sparse-checkout", "disable"}, 60);
         // Toujours se replacer au commit figé (le clone peut être en cache
         // d'une exécution précédente) : fetch superficiel + checkout forcé.
         executer(travail, new String[]{
@@ -143,34 +138,10 @@ final class PipelineFidelite {
                 "origin", entree.commit()}, 1800);
         executer(travail, new String[]{
                 "git", "-C", depot.toString(), "checkout", "--force",
-                "FETCH_HEAD"}, 60);
+                "FETCH_HEAD"}, 120);
         executer(travail, new String[]{
                 "git", "-C", depot.toString(), "clean", "-fd"}, 120);
-        if (!racine) {
-            // Matérialisation DÉTERMINISTE du wrapper de la racine (second
-            // constat CI du 2026-12-05 : les règles sparse actualisées ne
-            // re-matérialisaient PAS le working tree d'un clone restauré du
-            // cache — la sémantique varie avec la version de git, et
-            // `git checkout <commit> -- <chemin>` refuse un chemin absent de
-            // l'INDEX sparse). `git archive <commit> <chemin> | tar -x`
-            // extrait du commit vers le working tree SANS dépendre de l'état
-            // sparse — au mieux par chemin : un dépôt sans wrapper à la
-            // racine dit son échec franc au moment venu.
-            extraireDuCommit(depot, "gradlew");
-            extraireDuCommit(depot, "gradlew.bat");
-            extraireDuCommit(depot, "gradle");
-        }
         return depot.resolve(entree.repertoire());
-    }
-
-    /**
-     * Extrait UN chemin du commit figé vers le working tree du clone
-     * ({@code git archive | tar -x}) — au mieux : chemin absent du commit,
-     * échec silencieux (l'appelant sait ce que l'absence dira plus loin).
-     */
-    private void extraireDuCommit(Path depot, String chemin) {
-        executerAuMieux(depot, new String[]{"sh", "-c",
-                "git archive FETCH_HEAD -- " + chemin + " | tar -x"}, 30);
     }
 
     /**
@@ -190,7 +161,8 @@ final class PipelineFidelite {
             if (racineDepot == null
                     || !Files.isRegularFile(racineDepot.resolve("gradlew"))) {
                 throw new IOException("pas de wrapper Gradle (gradlew) — projet non"
-                        + " constructible en référence");
+                        + " constructible en référence ; contenu de la racine du"
+                        + " dépôt : " + listeRepertoire(racineProjet.getParent()));
             }
             gradlew = racineDepot.resolve("gradlew");
             commande = "../gradlew";
@@ -371,6 +343,32 @@ final class PipelineFidelite {
             }
         }
         return apks.get(0);
+    }
+
+    /**
+     * Le contenu lisible d'un répertoire pour un message d'échec (premiers
+     * noms, plafonnés) — l'évidence dans le diagnostic, pas dans le journal
+     * d'un exécutant éphémère.
+     */
+    private static String listeRepertoire(Path repertoire) {
+        if (repertoire == null || !Files.isDirectory(repertoire)) {
+            return "(répertoire introuvable : " + repertoire + ")";
+        }
+        try (var liste = Files.list(repertoire)) {
+            StringBuilder texte = new StringBuilder("[");
+            liste.map(p -> p.getFileName().toString())
+                    .sorted()
+                    .limit(12)
+                    .forEach(n -> {
+                        if (texte.length() > 1) {
+                            texte.append(", ");
+                        }
+                        texte.append(n);
+                    });
+            return texte.append("]").toString();
+        } catch (IOException illisible) {
+            return "(illisible)";
+        }
     }
 
     /** Le nom de journal d'une commande : le NOM DE BASE nettoyé — "./gradlew"
