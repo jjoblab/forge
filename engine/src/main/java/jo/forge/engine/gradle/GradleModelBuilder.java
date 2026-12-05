@@ -175,6 +175,22 @@ public final class GradleModelBuilder {
     private final GradleProperties properties = new GradleProperties();
     private VersionCatalog catalog;
 
+    /**
+     * Tâches personnalisées détectées (constat F2) : nom → type déclaré — une
+     * ligne WARN dédiée par tâche à la fin de l'import, avec QUI en dépend
+     * (l'accroche au build, ex. {@code preBuild.dependsOn(copyRes)}).
+     */
+    private final Map<String, String> customTasks = new LinkedHashMap<>();
+
+    /** L'accroche d'une tâche personnalisée : nom → tâches de cycle de vie qui en dépendent. */
+    private final Map<String, Set<String>> hooksOfCustomTask = new LinkedHashMap<>();
+
+    /** Le fichier où une tâche personnalisée est déclarée (rendu du WARN). */
+    private final Map<String, String> fileOfCustomTask = new LinkedHashMap<>();
+
+    /** La position d'une tâche personnalisée (rendu du WARN). */
+    private final Map<String, int[]> positionOfCustomTask = new LinkedHashMap<>();
+
     private GradleModelBuilder(Path root) {
         this.root = root;
     }
@@ -256,8 +272,103 @@ public final class GradleModelBuilder {
         for (String name : moduleNames) {
             modules.add(readModule(name));
         }
+        reportCustomTasks();
         return new ForgeModel(ForgeModel.CURRENT_MODEL_VERSION,
                 new ArrayList<>(repositories), modules);
+    }
+
+    /**
+     * La passe finale des tâches personnalisées (constat F2) : une ligne WARN
+     * par tâche, avec son nom, son type et CE QUI EN DÉPEND — un projet qui
+     * génère des sources, copie des assets ou écrit un fichier de version
+     * avant le build produit un APK DIFFÉRENT, et l'import le DIT au lieu du
+     * WARN générique d'avant.
+     */
+    private void reportCustomTasks() {
+        for (Map.Entry<String, String> task : customTasks.entrySet()) {
+            String name = task.getKey();
+            String file = fileOfCustomTask.getOrDefault(name, "");
+            int[] position = positionOfCustomTask.getOrDefault(name, new int[] {0, 0});
+            Set<String> hooks = hooksOfCustomTask.getOrDefault(name, Set.of());
+            String type = task.getValue() == null ? "?" : task.getValue();
+            String dependence = hooks.isEmpty()
+                    ? "aucune tâche du build n'en dépend"
+                    : String.join(", ", hooks) + " en dépend";
+            report.warn(file, position[0], position[1],
+                    "tâche personnalisée « " + name + " » (" + type
+                            + ") non exécutée — " + dependence
+                            + " ; les sorties peuvent différer de Gradle");
+        }
+    }
+
+    /**
+     * Une déclaration de tâche personnalisée (constat F2) :
+     * {@code tasks.register('copyRes', Copy) { … }},
+     * {@code task copyRes(type: Copy) { … }} — nom et type extraits quand ils
+     * sont statiques, l'accroche recherchée dans les dépendances lues.
+     */
+    private void visitTaskDeclaration(GradleScriptParser.Node node, String name,
+                                      String fileName, int line, int column) {
+        List<GradleScriptParser.Arg> args = node instanceof GradleScriptParser.Block block
+                ? block.args() : statementArgs(node);
+        String taskName = null;
+        String type = null;
+        for (GradleScriptParser.Arg arg : args) {
+            if (taskName == null && arg instanceof GradleScriptParser.StringArg string) {
+                taskName = string.value();
+                continue;
+            }
+            if (taskName != null && type == null
+                    && arg instanceof GradleScriptParser.IdentArg ident
+                    && Character.isUpperCase(ident.name().charAt(0))) {
+                type = ident.name();
+            }
+            if (arg instanceof GradleScriptParser.MapArg map
+                    && map.entries().containsKey("type")
+                    && map.entries().get("type") instanceof GradleScriptParser.IdentArg typeArg) {
+                type = typeArg.name();
+            }
+        }
+        // Groovy : task copyRes(type: Copy) — le NOM peut être le nom d'appel.
+        if (taskName == null && "task".equals(name)) {
+            taskName = null; // tâche anonyme ou forme non lue : le WARN générique suit.
+        }
+        if (taskName == null) {
+            report.warn(fileName, line, column,
+                    "déclaration de tâche non exécutée (nom non lisible) : "
+                            + render(node));
+            return;
+        }
+        if (customTasks.putIfAbsent(taskName, type) == null) {
+            fileOfCustomTask.put(taskName, fileName);
+            positionOfCustomTask.put(taskName, new int[] {line, column});
+        }
+        // Les dependsOn DANS la configuration de la tâche : vers d'autres tâches
+        // personnalisées — la chaîne se raccorde au cycle de vie plus tard.
+        if (node instanceof GradleScriptParser.Block block) {
+            hooksOfBlock(block, taskName, fileName);
+        }
+    }
+
+    /**
+     * Les accroches d'un bloc de configuration : {@code dependsOn('x')} rend la
+     * tâche courante dépendante de x — enregistrée comme accroche de x vers la
+     * tâche courante (le sens du message : « x est attendue par … »).
+     */
+    private void hooksOfBlock(GradleScriptParser.Block block, String taskCurrent,
+                              String fileName) {
+        for (GradleScriptParser.Node child : block.children()) {
+            if (child instanceof GradleScriptParser.Call call
+                    && call.name().equals("dependsOn")) {
+                for (GradleScriptParser.Arg arg : call.args()) {
+                    String target = stringValue(arg);
+                    if (target != null && customTasks.containsKey(target)) {
+                        hooksOfCustomTask.computeIfAbsent(target,
+                                k -> new LinkedHashSet<>()).add(taskCurrent);
+                    }
+                }
+            }
+        }
     }
 
     // ---- Réglages -------------------------------------------------------------
@@ -1379,6 +1490,56 @@ public final class GradleModelBuilder {
     private void visitOutOfScopeStatement(GradleScriptParser.Node node, String fileName) {
         String name = statementName(node);
         if (name != null) {
+            // Constat F2 : détection DÉDIÉE des tâches personnalisées — nom,
+            // type et accroches, une ligne par tâche (la passe finale compose).
+            if (name.equals("tasks.register") || name.equals("task")) {
+                visitTaskDeclaration(node, name, fileName,
+                        statementLine(node), statementColumn(node));
+                return;
+            }
+            if (name.endsWith(".dependsOn")) {
+                // preBuild.dependsOn('copyRes') : l'accroche de la tâche
+                // personnalisée au cycle de vie — le prefix porte le dépendant.
+                String dependent = name.substring(0, name.length() - ".dependsOn".length());
+                for (GradleScriptParser.Arg arg : statementArgs(node)) {
+                    String target = stringValue(arg);
+                    if (target != null && customTasks.containsKey(target)) {
+                        hooksOfCustomTask.computeIfAbsent(target,
+                                k -> new LinkedHashSet<>()).add(dependent);
+                    }
+                }
+                report.warn(fileName, statementLine(node), statementColumn(node),
+                        "construction « " + name + " » ignorée — elle peut"
+                                + " changer les sorties du build (tâches ou"
+                                + " sources déclarées ici ne s'exécuteront pas)");
+                return;
+            }
+            if (name.equals("tasks.named") || name.equals("tasks.withType")
+                    || name.startsWith("tasks.configure")) {
+                // tasks.named('preBuild') { dependsOn('copyRes') } : le nom
+                // qualifie le DÉPENDANT, le bloc porte la dépendance.
+                List<GradleScriptParser.Arg> args = statementArgs(node);
+                String dependent = args.isEmpty() ? null : stringValue(args.get(0));
+                if (node instanceof GradleScriptParser.Block block) {
+                    for (GradleScriptParser.Node child : block.children()) {
+                        if (child instanceof GradleScriptParser.Call call
+                                && call.name().equals("dependsOn") && dependent != null) {
+                            for (GradleScriptParser.Arg arg : call.args()) {
+                                String target = stringValue(arg);
+                                if (target != null && customTasks.containsKey(target)) {
+                                    hooksOfCustomTask.computeIfAbsent(target,
+                                            k -> new LinkedHashSet<>()).add(dependent);
+                                }
+                            }
+                        }
+                    }
+                }
+                report.warn(fileName, statementLine(node), statementColumn(node),
+                        "construction « " + name + " » ignorée — elle peut"
+                                + " changer les sorties du build (tâches ou"
+                                + " sources déclarées ici ne s'exécuteront pas)");
+                return;
+            }
             if (MODULE_BLOCKS_CHANGING_OUTPUTS.contains(name)
                     || OUTPUT_CHANGING_PREFIXES.stream().anyMatch(name::startsWith)) {
                 // Constat F1 : ces constructions peuvent changer les sorties

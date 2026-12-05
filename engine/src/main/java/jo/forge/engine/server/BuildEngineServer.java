@@ -350,6 +350,18 @@ public final class BuildEngineServer {
                 events.log(BuildEvent.LogEvent.LogLevel.INFO,
                         texts.modelImport(info));
             }
+            // E.8 (constats F2/F4) : tout écart avec Gradle apparaît AU MOINS
+            // comme un compte au niveau PAR DÉFAUT — le build ne peut plus
+            // réussir en silence avec des tâches personnalisées non exécutées.
+            // Les avis du CHARGEUR (dépréciation de forge.json) ne sont pas des
+            // écarts d'import : ils ne comptent pas.
+            long deviations = loaded.warnings().stream()
+                    .filter(w -> !w.startsWith("forge.json"))
+                    .count();
+            if (deviations > 0) {
+                events.log(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
+                        texts.importDeviations((int) deviations));
+            }
             ForgeModel model = loaded.model();
             List<jo.forge.engine.tasks.Task> tasks = JavaPipeline.tasksFor(model, root,
                     request.options().offline(), request.options().abi(), engineHome,
