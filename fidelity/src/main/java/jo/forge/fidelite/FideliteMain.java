@@ -257,7 +257,12 @@ public final class FideliteMain {
             Path source = Path.of(args[i]);
             List<Path> fichiers = new ArrayList<>();
             if (Files.isDirectory(source)) {
-                try (var liste = Files.list(source)) {
+                // Parcours RÉCURSIF (constat du run CI du 2026-12-05 : les
+                // artefacts téléchargés avec merge-multiple CONSERVENT leur
+                // structure — le résultat du lot vit à lots/resultats/*.json,
+                // les journaux à lots/build/…/journaux — un listage plat ne
+                // voyait RIEN et le tableau restait inchangé).
+                try (var liste = Files.walk(source)) {
                     liste.filter(p -> p.getFileName().toString().endsWith(".json"))
                             .sorted().forEach(fichiers::add);
                 }
