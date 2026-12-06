@@ -1542,3 +1542,78 @@ incrémentaux écrits avant ce chantier lisent des empreintes d'ABI
 différentes : le premier build qui suit la mise à jour recompile une fois
 (honnête, DIT par les raisons du chantier 2), les suivants vivent du
 pacte.
+
+### D-35 — Dex et APK incrémentaux : la classe pour unité, l'entrée pour unité (chantier 4, feuille de route)
+
+Le maillon restant de la boucle S3/S4 : la compilation était
+incrémentale, le dex NE L'ÉTAIT PAS. La voie finale (D-19) dexait le jar
+ENTIER du module à chaque changement — un corps de méthode touché
+redexait TOUTES ses classes ; le jar d'un frère reconstruit rebondissait
+pareil ; et l'empaquetage REÉCRIVAIT l'APK entier, re-déflatant chaque
+entrée de l'APK de base d'aapt2. Trois gestes referment la chaîne :
+
+- **le dex PAR CLASSE des programmes-répertoires** (`ModuleClassDexer`) :
+  chaque `.class` du module et des frères vit dans une case de cache à
+  hash de contenu (`<cache>/minApi<N>-module-v1/<sha256>.dex`, le motif
+  des seaux D-16) ; seules les classes MODIFIÉES repassent par d8 (UN
+  passage intermédiaire `DexFilePerClassFile` pour tout le lot), puis une
+  FUSION d8 bornée au programme réassemble les cases en `classes.dex`.
+  La fusion elle-même est reprise telle quelle quand ses entrées ne
+  changent pas (sentinelle d'empreinte : un programme intact ne coûte
+  RIEN). L'ordre APK de D-19 demeure — le module d'abord, ses classes
+  ombragent celles des bibliothèques — et les jars Maven gardent leurs
+  seaux. La RÉPARTITION multidex reste stable d'un build à l'autre :
+  l'ordre des programmes est fixe, la fusion reçoit ses entrées triées
+  par nom de classe, d8 découpe lui-même au-delà de 64 k références.
+- **la mise à jour SUR PLACE de l'APK** (`AlignedZipWriter` +
+  `ApkEntryIndex`) : le principe de `zipflinger` d'AGP. L'index du build
+  précédent (`unsigned.apk.index`, fichier voisin) mémorise l'empreinte
+  du contenu non compressé de chaque entrée : une entrée inchangée est
+  RECOPIÉE BRUTE — ses octets compressés d'origine, sans décompression ni
+  recompression — et quand l'empreinte du FICHIER d'APK de base d'aapt2
+  est la même, ses entrées ne sont même pas relues. L'écriture est
+  ALIGNÉE : 4 octets sur les entrées non compressées (16 KiB pour un
+  `lib/<abi>/*.so` non compressé), un champ extra factice — le geste de
+  `zipalign`, qui devient inutile.
+- **la signature reste ENTIÈRE** : la v2 porte sur tout le fichier, et le
+  geste incrémental d'apksig n'existe pas en API publique. La mesure est
+  désormais un compteur du banc (`signDurationMs`) — signer quelques Mo
+  coûte peu, l'essentiel du gain vit dans l'écriture du zip.
+
+*Frontières assumées :* la voie par classe ne s'applique qu'à
+`minApi ≥ 26` — sous 26, le désucrage dépend de l'univers des jars (D-16)
+et un passage par classe émettrait des synthétiques globaux qui
+n'appartiennent à AUCUNE classe ; la détection d'un seul de ces fichiers
+déclenche le repli honnête vers le jar complet du programme (DIT en
+INFO, jamais un résultat faux). Le desugaring des nids (Java 11+) reste
+local à chaque classe — le format dex n'a pas d'attributs de nid, d8
+l'insère dans la classe même, la case de cache reste juste.
+
+*Équivalence prouvée par test :* le passage incrémental (une classe
+changée, les autres reprises du cache) produit les MÊMES octets que le
+passage complet sur le même état — d8 en mode `DexFilePerClassFile` dexe
+chaque classe indépendamment de son lot, et la fusion reçoit les mêmes
+entrées triées. L'APK mis à jour sur place vaut la reconstruction
+complète OCTET PAR OCTET (l'incrémental recopie les octets compressés du
+précédent, le complet les re-déflate au même niveau : mêmes octets), et
+l'APK signé passe `apksigner verify` avec son alignement préservé.
+
+*Options écartées :* un dex final PAR CLASSE assemblé par copie (des
+centaines de `classes*.dex` par APK, chacun son en-tête et son pool de
+chaînes — le multidex légendaire) ; cacher la FUSION par empreinte
+d'entrée seulement sans sentinelle de sortie (une mort brutale en pleine
+fusion laisserait un répertoire de travail menteur) ; déléguer
+l'alignement à zipalign (un outil de plus à embarquer, un passage de
+plus sur le fichier, pour un bourrage que l'écrivain pose en écrivant).
+
+*Conséquences :* à S3/S4 le compteur `classesRedexees` tombe à la classe
+touchée (les frères inchangés ne re-fusionnent même pas), l'empaquetage
+recopie l'arsc et les ressources inchangées et ne réécrit que les dex
+changés. Les compteurs du banc suivent le geste (`moduleClassesCached`,
+`apkEntriesCopied`, `apkEntriesWritten`, `signDurationMs`). La politique
+de compression reste la règle historique (tout déflaté sauf `.arsc`
+stocké et aligné ; les `.so` de l'APK de base restent compressés tant
+que `extractNativeLibs=false` n'est pas négocié au manifeste —
+l'écrivain SAIT aligner sur 16 KiB, la politique viendra avec la
+décision). L'index d'APK n'est pas une sortie de l'oracle : sa perte ne
+coûte qu'une reconstruction complète, jamais un faux résultat.

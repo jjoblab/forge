@@ -900,3 +900,66 @@ relaye de la coquille.
     — un corps public Kotlin touché recompile les consommateurs ; l'ABI
     d'une classe Kotlin compte aussi ses métadonnées ENTIERES (une
     signature PRIVÉE ajoutée les change).
+
+## Feuille de route d'amélioration — chantier 4 : dex et APK incrémentaux (2026-12-06)
+
+- **Livré** : le dex PAR CLASSE des programmes-répertoires (module et
+  frères — `ModuleClassDexer` : case de cache à hash de contenu par
+  `.class`, UN passage d8 `DexFilePerClassFile` pour le lot des
+  manquantes, fusion d8 bornée au programme reprise par sentinelle
+  d'empreinte, repli honnête au jar complet sur synthétiques globaux) ;
+  la mise à jour SUR PLACE de l'APK (`AlignedZipWriter` + `ApkEntryIndex`
+  : entrées inchangées RECOPIÉES BRUTES, base d'aapt2 non relue quand son
+  empreinte ne change pas, entrées stockées ALIGNÉES sur 4 octets —
+  16 KiB pour un `.so` non compressé, zipalign inutile) ; la signature
+  mesurée (compteur `signDurationMs` — elle reste ENTIÈRE, le geste
+  incrémental d'apksig n'existe pas en API publique). Décision D-35 dans
+  `conception.md`.
+- **Tests** : `ModuleClassDexerTest` (équivalence OCTET PAR OCTET du
+  passage incrémental contre le passage complet, reprise du cache ET de
+  la fusion, suppression d'une classe — elle disparaît du dex fusionné,
+  frontière minSdk 24/28 des voies de l'oracle), `IncrementalApkTest`
+  (zip aligné lisible par `java.util.zip`, APK incrémental = APK complet
+  octet par octet et entrée par entrée, APK signé qui passe
+  `apksigner verify` v1+v2 avec alignement préservé), suite engine
+  complète verte.
+- **Compteurs du banc** : `classesRedexees` (les classes réellement
+  repassées par d8 — le critère S3/S4 de la feuille de route),
+  `moduleClassesCached`, `apkEntriesCopied`, `apkEntriesWritten`,
+  `signDurationMs`.
+- **Correctif latent refermé** : depuis la v0.4.3 (constat C4), le
+  répertoire de dex avait QUITTÉ les entrées de l'oracle de
+  l'empaquetage — un dex changé seul laissait `packageApk` À JOUR et
+  livrait un APK PÉRIMÉ. Le banc S3 l'a pris sur le fait
+  (`packageApk` n'apparaissait plus dans les tâches exécutées) ;
+  le répertoire revient dans les entrées, mesuré.
+- **Limites levées** : « un changement de corps redexe TOUT le module »
+  (le jar entier de D-19) ; « l'empaquetage réécrit l'APK entier à chaque
+  dex changé » ; « pas d'alignement (zipalign inutile, non embarqué —
+  mais absent aussi) » ; « APK périmé sur un changement de dex seul »
+  (le correctif C4 ci-dessus).
+- **Limites assumées** :
+  - la voie par classe est bornée à `minApi ≥ 26` (la frontière SANS
+    désucrage de D-16/D-19) : sous 26, le désucrage dépend de l'univers
+    des jars et émettrait des synthétiques globaux — les seaux D-16
+    demeurent (le repli honnête existe AUSSI à ≥ 26 si d8 en émet un
+    jour pour une construction non prévue) ;
+  - la FUSION du programme repasse à chaque changement de SES classes
+    (d8 indexé sur les cases, borné au programme) — elle est reprise
+    telle quelle quand rien n'y change, mais un programme qui change
+    re-fusionne toutes ses classes : c'est le prix de l'exactitude
+    multidex (d8 redécoupe seul au-delà de 64 k références) ;
+  - les `.so` de l'APK de base restent COMPRESSÉS (la règle historique) :
+    l'écrivain SAIT aligner sur 16 KiB, mais stocker un `.so` non
+    compressé n'a de sens qu'avec `extractNativeLibs=false` au manifeste
+    — la politique viendra avec la décision, pas avant ;
+  - l'index d'APK (`unsigned.apk.index`) n'est PAS une sortie de l'oracle
+    (c'est un cache) : sa perte ou sa corruption vaut reconstruction
+    complète, jamais un faux résultat — et un APK produit par une version
+    antérieure n'a pas d'index : premier build complet, les suivants
+    incrémentaux ;
+  - la copie brute des entrées inchangées suppose que l'APK précédent a
+    été écrit PAR cet écrivain (même déflateur, même niveau) : la
+    comparaison se fait sur l'empreinte du CONTENU, jamais sur les octets
+    compressés — un index qui mentirait (décalage illisible) échoue
+    nommément et la reconstruction complète reprend.
