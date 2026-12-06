@@ -237,8 +237,14 @@ public final class JavaPipeline {
                 }
             }
             LinkedHashSet<Path> classpath = new LinkedHashSet<>();
-            closingCompilationPublic(module, perName, classpath,
+            // Chantier 3 : les noms des frères de la fermeture — leurs
+            // fichiers d'ABI remplacent leurs répertoires de classes dans
+            // l'oracle des consommateurs (le pacte du chantier 3).
+            LinkedHashSet<String> brothers = new LinkedHashSet<>();
+            closingCompilationPublic(module, perName, classpath, brothers,
                     new HashSet<>(), projectRoot);
+            List<Path> abiBrothers = ModuleAbi.filesOf(layout,
+                    new ArrayList<>(brothers));
 
             ResolveDependenciesTask resolve = new ResolveDependenciesTask(module, layout,
                     ResolveDependenciesTask.rootsOf(perName, module),
@@ -255,7 +261,8 @@ public final class JavaPipeline {
             boolean ksp = !module.kspProcessors().isEmpty();
             KspTask taskKsp = ksp
                     ? new KspTask(module, layout, dependencies,
-                            new ArrayList<>(classpath), platformJava,
+                            new ArrayList<>(classpath), abiBrothers,
+                            platformJava,
                             resolve.pathClasspath(), resolve.pathClasspathKsp(),
                             optionsKsp(module),
                             engineHome)
@@ -277,15 +284,18 @@ public final class JavaPipeline {
                     dependenciesKotlin.add(taskKsp.name());
                 }
                 tasks.add(new KotlinCompilerTask(module, layout, dependenciesKotlin,
-                        new ArrayList<>(classpath), platformJava,
+                        new ArrayList<>(classpath), abiBrothers, platformJava,
                         resolve.pathClasspath(), List.of(), jarKotlinCompiler,
                         jarPluginComposed, rootsKsp));
                 List<String> dependenciesJava = new ArrayList<>(dependencies);
                 dependenciesJava.add(module.kotlinCompileTaskName());
-                List<Path> classpathJava = new ArrayList<>(classpath);
-                classpathJava.addAll(layout.classesMainDirs(module.name()));
+                // Chantier 3 : le Java du module compile contre les classes
+                // Kotlin FRAÎCHES de SON module (par CONTENU) et contre les
+                // FRÈRES par leur FICHIER D'ABI.
                 tasks.add(new CompileJavaTask(module, layout, dependenciesJava,
-                        classpathJava, rootsKsp, platformJava,
+                        new ArrayList<>(classpath),
+                        layout.classesMainDirs(module.name()), abiBrothers,
+                        rootsKsp, platformJava,
                         resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             } else {
                 List<String> dependenciesJava = new ArrayList<>(dependencies);
@@ -293,7 +303,8 @@ public final class JavaPipeline {
                     dependenciesJava.add(taskKsp.name());
                 }
                 tasks.add(new CompileJavaTask(module, layout, dependenciesJava,
-                        new ArrayList<>(classpath), rootsKsp, platformJava,
+                        new ArrayList<>(classpath), List.of(), abiBrothers,
+                        rootsKsp, platformJava,
                         resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             }
             tasks.add(new JarTask(module, layout));
@@ -306,15 +317,15 @@ public final class JavaPipeline {
             // l'exemple kotlin-dsl), le Java de test suit CONTRE ses classes.
             List<String> dependenciesTest = new ArrayList<>(dependencies);
             if (module.isKotlin()) {
-                List<Path> classpathTestKotlin = new ArrayList<>(classpath);
-                classpathTestKotlin.addAll(layout.classesMainDirs(module.name()));
                 tasks.add(new KotlinTestCompilerTask(module, layout, dependencies,
-                        classpathTestKotlin, platformJava,
+                        new ArrayList<>(classpath),
+                        layout.classesMainDirs(module.name()), abiBrothers,
+                        platformJava,
                         resolve.pathClasspathTest(), jarKotlinCompiler,
                         jarPluginComposed));
             }
             tasks.add(new CompileTestJavaTask(module, layout, dependenciesTest,
-                    new ArrayList<>(classpath), platformJava,
+                    new ArrayList<>(classpath), abiBrothers, platformJava,
                     resolve.pathClasspathTest()));
             tasks.add(new TestTask(module, layout, resolve.pathClasspathTest()));
         }
@@ -373,13 +384,16 @@ public final class JavaPipeline {
 
     public static void closingCompilationPublic(ForgeModule module,
             Map<String, ForgeModule> perName, LinkedHashSet<Path> accumulator,
-            Set<String> visits, Path projectRoot) {
-        closingCompilation(module, perName, accumulator, visits, projectRoot);
+            LinkedHashSet<String> brothers, Set<String> visits,
+            Path projectRoot) {
+        closingCompilation(module, perName, accumulator, brothers, visits,
+                projectRoot);
     }
 
     private static void closingCompilation(ForgeModule module,
             Map<String, ForgeModule> perName, LinkedHashSet<Path> accumulator,
-            Set<String> visits, Path projectRoot) {
+            LinkedHashSet<String> brothers, Set<String> visits,
+            Path projectRoot) {
         if (!visits.add(module.name())) {
             return;
         }
@@ -390,8 +404,14 @@ public final class JavaPipeline {
             // de compilation sinon (superclasses permutées + bases Hilt_).
             accumulator.addAll(jo.forge.engine.pipeline.android.RewriteHiltTask.classesEffective(
                     new ProjectLayout(projectRoot), target));
+            // Chantier 3 : le NOM du frère — son FICHIER D'ABI est ce que les
+            // consommateurs hashent (un corps de méthode touché chez lui ne
+            // les réveille plus).
+            if (target != null) {
+                brothers.add(target.name());
+            }
             // Les dépendances exportées par la cible (api) deviennent visibles aussi.
-            closingApi(target, perName, accumulator, visits, projectRoot);
+            closingApi(target, perName, accumulator, brothers, visits, projectRoot);
         }
     }
 
@@ -400,7 +420,8 @@ public final class JavaPipeline {
      * transmettent aux consommateurs).
      */
     private static void closingApi(ForgeModule module, Map<String, ForgeModule> perName,
-            LinkedHashSet<Path> accumulator, Set<String> visits, Path projectRoot) {
+            LinkedHashSet<Path> accumulator, LinkedHashSet<String> brothers,
+            Set<String> visits, Path projectRoot) {
         if (!visits.add(module.name())) {
             return;
         }
@@ -414,7 +435,10 @@ public final class JavaPipeline {
                 // compilation ET une absence du DEX.
                 accumulator.addAll(jo.forge.engine.pipeline.android.RewriteHiltTask.classesEffective(
                         new ProjectLayout(projectRoot), target));
-                closingApi(target, perName, accumulator, visits, projectRoot);
+                if (target != null) {
+                    brothers.add(target.name());
+                }
+                closingApi(target, perName, accumulator, brothers, visits, projectRoot);
             }
         }
     }

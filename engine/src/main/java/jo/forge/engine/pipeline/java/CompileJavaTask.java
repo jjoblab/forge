@@ -43,12 +43,14 @@ import java.util.stream.Stream;
 public final class CompileJavaTask implements Task {
 
     /** Version du code de cette tâche (invalide les passages précédents si elle change). */
-    static final String TASK_VERSION = "4";
+    static final String TASK_VERSION = "5";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
     private final List<String> compileDependencies;
     private final List<Path> classpathDirs;
+    private final List<Path> classesOwn;
+    private final List<Path> abiBrothers;
     private final List<Path> sourcesAdditional;
     private final List<Path> platform;
     private final Path classpathFile;
@@ -99,10 +101,34 @@ public final class CompileJavaTask implements Task {
                            List<Path> sourcesAdditional,
                            List<Path> platform, Path classpathFile,
                            Path processorFile) {
+        this(module, layout, compileDependencies, classpathDirs, List.of(),
+                List.of(), sourcesAdditional, platform, classpathFile,
+                processorFile);
+    }
+
+    /**
+     * Crée la tâche avec le pacte d'ABI du chantier 3.
+     *
+     * @param classesOwn    répertoires de classes PROPRES au module au
+     *                      classpath (le Kotlin fraîchement compilé du
+     *                      module Kotlin) — hashés par leur CONTENU.
+     * @param abiBrothers   fichiers d'ABI des frères — hashés À LA PLACE des
+     *                      répertoires de classes des frères : un frère
+     *                      reconstruit sans changer d'ABI ne réveille plus
+     *                      les consommateurs.
+     */
+    public CompileJavaTask(ForgeModule module, ProjectLayout layout,
+                           List<String> compileDependencies, List<Path> classpathDirs,
+                           List<Path> classesOwn, List<Path> abiBrothers,
+                           List<Path> sourcesAdditional,
+                           List<Path> platform, Path classpathFile,
+                           Path processorFile) {
         this.module = module;
         this.layout = layout;
         this.compileDependencies = List.copyOf(compileDependencies);
         this.classpathDirs = List.copyOf(classpathDirs);
+        this.classesOwn = List.copyOf(classesOwn);
+        this.abiBrothers = List.copyOf(abiBrothers);
         this.sourcesAdditional = List.copyOf(sourcesAdditional);
         this.platform = List.copyOf(platform);
         this.classpathFile = classpathFile;
@@ -124,7 +150,13 @@ public final class CompileJavaTask implements Task {
     @Override
     public TaskIO io() {
         List<Path> entries = new ArrayList<>(layout.existingSourceDirs(module));
-        entries.addAll(classpathDirs);
+        // Chantier 3 : les FRÈRES participent par leur FICHIER D'ABI — un
+        // corps de méthode touché chez le frère ne réveille pas ce module ;
+        // les répertoires PROPRES restent par CONTENU (le Kotlin du module
+        // vient d'y être compilé). Sans fichiers d'ABI (les vieux montages),
+        // les répertoires de classes restent l'entrée honnête.
+        entries.addAll(abiBrothers.isEmpty()
+                ? classpathDirs : classesOwn);
         // Les sources GÉNÉRÉES (R, BuildConfig, liaisons) participent à
         // l'empreinte PAR LEUR CONTENU : un BuildConfig modifié, un layout
         // renommé ou une ressource ajoutée recompile le module, même sans
@@ -136,6 +168,7 @@ public final class CompileJavaTask implements Task {
         // platform mis à jour recompile les modules qui l'utilisent.
         List<Path> files = new ArrayList<>(List.of(classpathFile));
         files.addAll(platform);
+        files.addAll(abiBrothers);
         // v0.4.3 : le chemin de processeurs (ses JARS, par contenu) et les
         // sources générées participent à l'oracle — changer de version de
         // processeur ou d'entrée générée recompile.
@@ -191,6 +224,11 @@ public final class CompileJavaTask implements Task {
         Path exited = layout.classesJavaDir(module.name());
         if (sources.isEmpty()) {
             Files.createDirectories(exited);
+            // Chantier 3 : l'ABI du module reste celle de ses classes — même
+            // vide de Java, le Kotlin du module (ou l'absence de classes)
+            // s'y écrit pour les consommateurs.
+            ModuleAbi.writeIfChanged(layout.moduleAbiFile(module.name()),
+                    layout.classesMainDirs(module.name()));
             context.logger().info(context.texts().noJavaSources());
             return;
         }
@@ -200,6 +238,14 @@ public final class CompileJavaTask implements Task {
         // répertoire que s'il a des classes — ECJ dit « incorrect classpath »
         // pour une entrée absente, même s'il compile malgré tout).
         for (Path dir : classpathDirs) {
+            if (Files.isDirectory(dir)) {
+                classpath.add(dir);
+            }
+        }
+        // Chantier 3 : les classes PROPRES du module (le Kotlin fraîchement
+        // compilé d'un module Kotlin) suivent les frères — l'ordre du montage
+        // historique (frères, puis classes du module).
+        for (Path dir : classesOwn) {
             if (Files.isDirectory(dir)) {
                 classpath.add(dir);
             }
@@ -266,6 +312,12 @@ public final class CompileJavaTask implements Task {
                     .annotationProcessorsGenerated(generated,
                             layout.root().relativize(generatedDir).toString()));
         }
+        // Chantier 3 : l'empreinte d'ABI du module — le pacte des
+        // consommateurs. Elle couvre les répertoires java ET kotlin du
+        // module (le jar n'y voit qu'un module), écrite SI ELLE CHANGE
+        // seulement (la date du fichier est l'entrée de leurs oracles).
+        ModuleAbi.writeIfChanged(layout.moduleAbiFile(module.name()),
+                layout.classesMainDirs(module.name()));
     }
 
     // ---- La compilation incrémentale (chantier 2) ----------------------------
@@ -299,7 +351,9 @@ public final class CompileJavaTask implements Task {
         Path stateFile = layout.stateDir().resolve(module.name())
                 .resolve("java-incr.bin");
         String contextFingerprint = IncrementalState.contextFingerprint(
-                module.javaRelease(), classpathFile, classpathDirs, platform);
+                module.javaRelease(), classpathFile,
+                abiBrothers.isEmpty() ? classpathDirs : classesOwn,
+                abiBrothers, platform);
         IncrementalState state = incrementalState(context, stateFile, contextFingerprint,
                 processors);
         IncrementalCompilation planificateur = new IncrementalCompilation(

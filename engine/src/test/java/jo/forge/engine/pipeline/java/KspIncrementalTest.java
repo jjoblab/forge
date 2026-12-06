@@ -88,44 +88,51 @@ class KspIncrementalTest {
     }
 
     /** L'empreinte du contexte : tout ce qui change le résultat sans toucher
-     * aux sources l'invalide. */
+     * aux sources l'invalide — le frère y passe par son FICHIER D'ABI
+     * (chantier 3), pas par le contenu de son répertoire. */
     @Test
     void contextFingerprintChangesWithTheWorld() throws IOException {
         Path classpath = write(tmp.resolve("classpath.json"), "[1]");
         Path processors = write(tmp.resolve("classpath-ksp.json"), "[2]");
-        Path brother = tmp.resolve("frere/build/classes");
-        Files.createDirectories(brother);
-        write(brother.resolve("Frere.class"), "octets");
+        Path abiBrother = write(tmp.resolve("frere/build/abi/fingerprint.txt"),
+                "empreinte-du-frere");
         Path platform = write(tmp.resolve("android.jar"), "jar");
         Path runner = write(tmp.resolve("ksp.jar"), "runner");
 
         String reference = KspIncremental.contextFingerprint("app", classpath,
-                processors, List.of(brother), List.of(platform),
+                processors, List.of(), List.of(abiBrother), List.of(platform),
                 Map.of("room.schemaLocation", "schemas"), List.of(runner),
                 "2.0");
         assertEquals(reference, KspIncremental.contextFingerprint("app",
-                classpath, processors, List.of(brother), List.of(platform),
+                classpath, processors, List.of(), List.of(abiBrother),
+                List.of(platform),
                 Map.of("room.schemaLocation", "schemas"), List.of(runner),
                 "2.0"), "même monde : même empreinte");
 
-        // Le frère reconstruit (contenu changé) — c'est le cas qui épargnera
-        // les consommateurs au chantier 3, il DOIT être vu.
-        write(brother.resolve("Frere.class"), "octets reconstruits");
+        // Le frère reconstruit SANS changer d'ABI (le fichier ne bouge pas —
+        // writeIfChanged du chantier 3) : le contexte non plus — c'est le
+        // geste qui épargne les consommateurs d'un corps de méthode touché.
+
+        // L'ABI du frère CHANGÉE (signature publique touchée) : le contexte voit.
+        write(abiBrother, "empreinte-autre");
         assertNotEquals(reference, KspIncremental.contextFingerprint("app",
-                classpath, processors, List.of(brother), List.of(platform),
+                classpath, processors, List.of(), List.of(abiBrother),
+                List.of(platform),
                 Map.of("room.schemaLocation", "schemas"), List.of(runner),
-                "2.0"), "frère reconstruit : contexte changé");
+                "2.0"), "ABI du frère changée : contexte changé");
 
         // Une option de processeur changée.
-        write(brother.resolve("Frere.class"), "octets");
+        write(abiBrother, "empreinte-du-frere");
         assertNotEquals(reference, KspIncremental.contextFingerprint("app",
-                classpath, processors, List.of(brother), List.of(platform),
+                classpath, processors, List.of(), List.of(abiBrother),
+                List.of(platform),
                 Map.of("room.schemaLocation", "autre"), List.of(runner),
                 "2.0"), "option changée : contexte changé");
 
         // Le frontal changé (composant mis à jour).
         assertNotEquals(reference, KspIncremental.contextFingerprint("app",
-                classpath, processors, List.of(brother), List.of(platform),
+                classpath, processors, List.of(), List.of(abiBrother),
+                List.of(platform),
                 Map.of("room.schemaLocation", "schemas"),
                 List.of(write(tmp.resolve("ksp-2.jar"), "runner 2")), "2.0"),
                 "frontal changé : contexte changé");

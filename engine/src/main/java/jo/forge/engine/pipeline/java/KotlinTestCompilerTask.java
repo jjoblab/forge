@@ -42,12 +42,14 @@ import java.util.stream.Stream;
 public final class KotlinTestCompilerTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "1";
+    static final String TASK_VERSION = "2";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
     private final List<String> compileDependencies;
     private final List<Path> classpathDirs;
+    private final List<Path> classesOwn;
+    private final List<Path> abiBrothers;
     private final List<Path> platform;
     private final Path classpathFileTest;
     private final Path jarCompiler;
@@ -74,10 +76,31 @@ public final class KotlinTestCompilerTask implements Task {
                                   List<Path> classpathDirs, List<Path> platform,
                                   Path classpathFileTest, Path jarCompiler,
                                   Path jarComposedPlugin) {
+        this(module, layout, compileDependencies, classpathDirs, List.of(),
+                List.of(), platform, classpathFileTest, jarCompiler,
+                jarComposedPlugin);
+    }
+
+    /**
+     * Crée la tâche avec le pacte d'ABI du chantier 3.
+     *
+     * @param classesOwn    classes MAIN du module au classpath de test —
+     *                      hashées par leur CONTENU.
+     * @param abiBrothers   fichiers d'ABI des frères — hashés À LA PLACE des
+     *                      répertoires des frères.
+     */
+    public KotlinTestCompilerTask(ForgeModule module, ProjectLayout layout,
+                                  List<String> compileDependencies,
+                                  List<Path> classpathDirs, List<Path> classesOwn,
+                                  List<Path> abiBrothers, List<Path> platform,
+                                  Path classpathFileTest, Path jarCompiler,
+                                  Path jarComposedPlugin) {
         this.module = module;
         this.layout = layout;
         this.compileDependencies = List.copyOf(compileDependencies);
         this.classpathDirs = List.copyOf(classpathDirs);
+        this.classesOwn = List.copyOf(classesOwn);
+        this.abiBrothers = List.copyOf(abiBrothers);
         this.platform = List.copyOf(platform);
         this.classpathFileTest = classpathFileTest;
         this.jarCompiler = jarCompiler;
@@ -100,9 +123,13 @@ public final class KotlinTestCompilerTask implements Task {
     @Override
     public TaskIO io() {
         List<Path> entries = new ArrayList<>(directoriesTest());
-        entries.addAll(classpathDirs);
+        // Chantier 3 : les FRÈRES par leur FICHIER D'ABI, les classes MAIN
+        // du module par leur CONTENU (les vieux montages sans fichiers d'ABI
+        // gardent les répertoires honnêtes).
+        entries.addAll(abiBrothers.isEmpty() ? classpathDirs : classesOwn);
         List<Path> files = new ArrayList<>(List.of(classpathFileTest));
         files.addAll(platform);
+        files.addAll(abiBrothers);
         Map<String, String> properties = new java.util.TreeMap<>(
                 Map.of("jvmTarget", Integer.toString(module.javaRelease()),
                         "compilateur", "kotlinc:" + KotlinCompiler.compilerVersion()));
@@ -123,11 +150,19 @@ public final class KotlinTestCompilerTask implements Task {
 
     /** La sonde Compose du classpath de TEST (frères + jars de test résolus). */
     private boolean classpathComposed() throws IOException {
-        List<Path> classpath = new ArrayList<>(classpathDirs);
+        List<Path> classpath = classpathComplet();
         if (Files.isRegularFile(classpathFileTest)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFileTest));
         }
         return KotlinCompiler.moduleComposed(classpath);
+    }
+
+    /** Le classpath de COMPILATION de test : les frères, puis les classes
+     * MAIN du module (l'ordre du montage historique). */
+    private List<Path> classpathComplet() {
+        List<Path> classpath = new ArrayList<>(classpathDirs);
+        classpath.addAll(classesOwn);
+        return classpath;
     }
 
     @Override
@@ -143,7 +178,7 @@ public final class KotlinTestCompilerTask implements Task {
         List<Path> sourcesJava = collection(KotlinCompiler::isSourceJava);
         context.logger().debug(context.texts().kotlinTestSourcesCount(sources.size(),
                 sourcesJava.size()));
-        List<Path> classpath = new ArrayList<>(classpathDirs);
+        List<Path> classpath = classpathComplet();
         if (Files.isRegularFile(classpathFileTest)) {
             classpath.addAll(ClasspathFile.readJarsCompilation(classpathFileTest));
         }

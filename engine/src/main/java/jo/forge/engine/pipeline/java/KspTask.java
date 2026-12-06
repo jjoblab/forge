@@ -55,12 +55,13 @@ import java.util.stream.Stream;
 public final class KspTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "2";
+    static final String TASK_VERSION = "3";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
     private final List<String> dependenciesAnalysis;
     private final List<Path> classpathDirs;
+    private final List<Path> abiBrothers;
     private final List<Path> platform;
     private final Path classpathFile;
     private final Path processorsFile;
@@ -113,10 +114,30 @@ public final class KspTask implements Task {
                    List<Path> platform, Path classpathFile,
                    Path processorsFile, java.util.Map<String, String> processorOptions,
                    Path engineHome) {
+        this(module, layout, dependenciesAnalysis, classpathDirs, List.of(),
+                platform, classpathFile, processorsFile, processorOptions,
+                engineHome);
+    }
+
+    /**
+     * Crée la tâche avec le pacte d'ABI du chantier 3.
+     *
+     * @param abiBrothers fichiers d'ABI des frères — hashés À LA PLACE des
+     *                    répertoires de classes des frères dans l'oracle et
+     *                    le contexte incrémental : un frère reconstruit sans
+     *                    changer d'ABI ne réveille pas ce module.
+     */
+    public KspTask(ForgeModule module, ProjectLayout layout,
+                   List<String> dependenciesAnalysis, List<Path> classpathDirs,
+                   List<Path> abiBrothers, List<Path> platform,
+                   Path classpathFile, Path processorsFile,
+                   java.util.Map<String, String> processorOptions,
+                   Path engineHome) {
         this.module = module;
         this.layout = layout;
         this.dependenciesAnalysis = List.copyOf(dependenciesAnalysis);
         this.classpathDirs = List.copyOf(classpathDirs);
+        this.abiBrothers = List.copyOf(abiBrothers);
         this.platform = List.copyOf(platform);
         this.classpathFile = classpathFile;
         this.processorsFile = processorsFile;
@@ -139,9 +160,16 @@ public final class KspTask implements Task {
     @Override
     public TaskIO io() {
         List<Path> entries = new ArrayList<>(layout.existingSourceDirs(module));
-        entries.addAll(classpathDirs);
+        // Chantier 3 : les FRÈRES participent par leur FICHIER D'ABI (un
+        // corps de méthode touché chez le frère ne réveille pas ce module) ;
+        // sans fichiers d'ABI (les vieux montages), les répertoires de
+        // classes restent l'entrée honnête.
+        if (abiBrothers.isEmpty()) {
+            entries.addAll(classpathDirs);
+        }
         List<Path> files = new ArrayList<>(List.of(classpathFile, processorsFile));
         files.addAll(platform);
+        files.addAll(abiBrothers);
         // Les jars du frontal : le classpath du moteur (JVM de développement
         // et tests) ou le composant installé (appareil — le jar dexé n'a plus
         // d'entrées .class, la sonde par classe y rend vide : c'est le FICHIER
@@ -209,8 +237,10 @@ public final class KspTask implements Task {
         Path stateFile = layout.stateDir().resolve(module.name())
                 .resolve("ksp-incr.bin");
         String contextFingerprint = KspIncremental.contextFingerprint(
-                module.name(), classpathFile, processorsFile, classpathDirs,
-                platform, processorOptions, KspRunner.jarsRunner(engineHome),
+                module.name(), classpathFile, processorsFile,
+                abiBrothers.isEmpty() ? classpathDirs : List.of(),
+                abiBrothers, platform, processorOptions,
+                KspRunner.jarsRunner(engineHome),
                 KspRunner.LANGUAGE_VERSION);
         KspIncremental.State state = KspIncremental.load(stateFile);
         KspRunner.Increment increment = KspRunner.Increment.FULL;

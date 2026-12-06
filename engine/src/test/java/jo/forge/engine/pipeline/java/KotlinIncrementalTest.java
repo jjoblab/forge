@@ -90,7 +90,7 @@ class KotlinIncrementalTest {
         sources.sort(Path::compareTo);
         KotlinIncremental.State state = KotlinIncremental.load(stateFile);
         String context = KotlinIncremental.contextFingerprint(17, 17, null,
-                List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(),
                 KotlinCompiler.compilerVersion());
         List<Path> modified;
         List<Path> removed = List.of();
@@ -240,7 +240,7 @@ class KotlinIncrementalTest {
         // Un état d'un AUTRE contexte ne matche plus : la boucle de la tâche
         // repart en complet (vérifié par l'empreinte elle-même).
         String autre = KotlinIncremental.contextFingerprint(11, 11, null,
-                List.of(), List.of(), List.of(), "autre-compilateur");
+                List.of(), List.of(), List.of(), List.of(), "autre-compilateur");
         assertFalse(autre.equals(state.contextFingerprint()),
                 "un contexte différent a une empreinte différente");
     }

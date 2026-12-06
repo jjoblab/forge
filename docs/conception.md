@@ -1476,3 +1476,67 @@ classes, la règle honnête du chantier 2 — c'est le chantier 3 (l'ABI des
 frères) qui les épargnera ; S3 mesuré à 325 ms (référence Gradle 342 ms).
 La montée en ligne Kotlin 2.2.10 / KSP 2.2.10-2.0.2 (déjà au cache des
 corpus de fidélité) accompagne le chantier.
+
+### D-34 — L'évitement de compilation entre modules : le pacte d'ABI (chantier 3, feuille de route)
+
+Le constat du chantier 2 : les CONSOMMATEURS d'un frère reconstruit
+restaient en compilation complète — l'oracle d'up-to-date et les états
+incrémentaux hashaient le CONTENU du répertoire de classes du frère, et un
+corps de méthode touché réécrivait TOUT le répertoire (dates comprises).
+Pourtant la compilation du consommateur ne dépend que de l'ABI du frère —
+ses signatures publiques et protégées, pas ses corps. La réponse est un
+PACTE en trois gestes :
+
+- **le frère PUBLIE son ABI** : chaque tâche qui produit les classes
+  effectives d'un module (les deux compilations, la réécriture Hilt — le
+  consommateur voit la COPIE) calcule l'empreinte d'ABI du module
+  (`build/abi/fingerprint.txt` — par classe : l'empreinte d'ABI du
+  chantier 2.A, l'empreinte de ses constantes de compilation, et pour une
+  classe KOTLIN ses métadonnées `@kotlin.Metadata` et le CORPS de ses
+  méthodes publiques) et l'écrit SI ELLE CHANGE SEULEMENT — la DATE du
+  fichier est l'entrée des oracles des consommateurs, la réécrire à
+  l'identique les réveillerait pour rien (le geste qui défait le chantier).
+- **le consommateur HASH L'ABI, pas les classes** : les entrées « classpath »
+  des oracles (compileJava, compileKotlin, KSP, compilations de test) et
+  les empreintes de CONTEXTE des états incrémentaux (java-incr.bin,
+  kotlin-incr.bin, ksp-incr.bin) prennent le fichier d'ABI du frère à la
+  place de son répertoire de classes. Un frère reconstruit sans changer
+  d'ABI n'existe plus pour le consommateur : À JOUR. Les répertoires
+  PROPRES du module (le Kotlin fraîchement compilé d'un module mixte)
+  restent hashés par contenu — le pacte ne porte que la frontière ENTRE
+  modules.
+- **le dex et l'empaquetage restent liés aux classes RÉELLES** : la
+  feuille de route le demande — le pacte ne concerne QUE la compilation.
+
+L'ABI d'une classe Kotlin mérite le détail : les métadonnées
+`@kotlin/Metadata` y entrent ENTIÈRES (rendues par les valeurs
+d'annotation — une signature privée ajoutée les change, conservatisme
+assumé) et le corps de ses méthodes PUBLIQUES — les fonctions `inline` y
+recopient leurs instructions chez l'appelant, CONSTANTES CHARGÉES
+(résolues du pool : l'octet d'un `ldc` ne porte qu'un INDICE — mesuré :
+« corps » et « corps autre » produisent les MÊMES octets d'instruction)
+et SYMBOLES APPELÉS (classe, nom, descripteur) compris. Le conservatisme
+vise aussi les corps publics NON inline (les délier exigerait de parser
+les métadonnées protobuf de Kotlin) : un corps public Kotlin touché
+recompile les consommateurs — Java, lui, reste PRÉCIS (corps exclus, ABI
+seule).
+
+*Options écartées :* hasher le FICHIER de classes entier d'une classe
+Kotlin (un numéro de ligne touché réveillerait tous les consommateurs) ;
+parser les métadonnées protobuf pour délier l'inline du reste (le coût
+d'aujourd'hui ne vaut pas le gain du conservatisme) ; publier l'ABI par
+TÂCHE dédiée dans le graphe (une tâche de plus dans le protocole, pour un
+calcul que les compilations font déjà en passant).
+
+*Conséquences :* à S3 (corps de méthode touché dans `core`) le consommateur
+reste À JOUR — seuls `core:compileJava`, le jar, le dex et l'empaquetage
+s'exécutent ; à S5 (signature publique, valeur de constante) et sur le
+corps d'une `inline` Kotlin publique, le consommateur est RECOMPILÉ — le
+pacte ne pardonne pas un changement d'ABI. Les annotations comptent avec
+leurs VALEURS (`@JvmName("a")` n'est pas `@JvmName("b")` — les valeurs des
+annotations d'une classe Java entraient déjà dans sa fermeture du
+chantier 2, elles changent aujourd'hui plus finement). Les états
+incrémentaux écrits avant ce chantier lisent des empreintes d'ABI
+différentes : le premier build qui suit la mise à jour recompile une fois
+(honnête, DIT par les raisons du chantier 2), les suivants vivent du
+pacte.

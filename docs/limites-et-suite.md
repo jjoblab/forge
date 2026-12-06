@@ -887,12 +887,16 @@ relaye de la coquille.
     mais le chantier 2 (incrémental Java, Kotlin, KSP) est LIVRÉ : à S3 le
     module touché recompile SON fichier, KSP rejoint par son frontal
     incrémental (les sources intactes y retrouvent leurs générés par les
-    sauvegardes du frontal — le geste du plugin Gradle) ; les CONSOMMATEURS
-    d'un frère reconstruit restent complets (contexte changé par le contenu
-    du répertoire de classes : la règle honnête du chantier 2) — c'est le
-    chantier 3 (l'ABI des frères) qui les épargnera ;
+    sauvegardes du frontal — le geste du plugin Gradle) ;
   - l'incrémental KSP de KSP2 2.2.10 vit dans l'ANALYSE, pas dans la
     préservation des sorties (le TODO assumé du plugin Gradle : la racine
     des générés est purgée à chaque passage, le frontal rétablit les
     intacts depuis ses sauvegardes) — quand l'amont le fera, le geste du
-    moteur suivra.
+    moteur suivra ;
+  - le pacte d'ABI du chantier 3 épargne les CONSOMMATEURS d'un frère
+    reconstruit sans changer d'ABI (corps de méthode Java touché : À
+    JOUR), mais son ABI Kotlin est CONSERVATRICE sur les corps publics
+    (les délier de l'inline exigerait de parser les métadonnées protobuf)
+    — un corps public Kotlin touché recompile les consommateurs ; l'ABI
+    d'une classe Kotlin compte aussi ses métadonnées ENTIERES (une
+    signature PRIVÉE ajoutée les change).

@@ -211,16 +211,18 @@ final class KspIncremental {
     /**
      * L'empreinte du CONTEXTE d'un passage KSP : tout ce qui, sans changer
      * une source, change le résultat — le classpath d'analyse (jars par leur
-     * fichier de résolution, répertoires des frères par leur CONTENU), la
-     * bibliothèque de plate-forme, les JARS DE PROCESSEURS (leur résolution
-     * fait foi : changer de version de Room régénère), les options passées
-     * aux processeurs, et le FRONTAL lui-même (ses jars : une mise à jour du
-     * composant ksp invalide).
+     * fichier de résolution, répertoires PROPRES par leur CONTENU, FRÈRES par
+     * leur FICHIER D'ABI — chantier 3 : un frère reconstruit sans changer
+     * d'ABI n'invalide plus le contexte), la bibliothèque de plate-forme,
+     * les JARS DE PROCESSEURS (leur résolution fait foi : changer de version
+     * de Room régénère), les options passées aux processeurs, et le FRONTAL
+     * lui-même (ses jars : une mise à jour du composant ksp invalide).
      *
      * @param module         le nom du module.
      * @param classpathFile  le fichier de classpath Maven résolu du module.
      * @param processorsFile le fichier du chemin de processeurs résolu.
-     * @param classpathDirs  répertoires de classes des frères de l'analyse.
+     * @param classesOwn     répertoires de classes PROPRES au module.
+     * @param abisBrothers   les fichiers d'ABI des frères (chantier 3).
      * @param platform       la bibliothèque de plate-forme ({@code android.jar}).
      * @param options        les options passées aux processeurs.
      * @param runnerJars     les jars du frontal (classpath ou composant).
@@ -229,7 +231,8 @@ final class KspIncremental {
      */
     static String contextFingerprint(String module, Path classpathFile,
                                      Path processorsFile,
-                                     List<Path> classpathDirs,
+                                     List<Path> classesOwn,
+                                     List<Path> abisBrothers,
                                      List<Path> platform,
                                      Map<String, String> options,
                                      List<Path> runnerJars,
@@ -241,10 +244,14 @@ final class KspIncremental {
                 classpathFile)).append('\n');
         canonical.append("processors ").append(IncrementalState.fileFingerprint(
                 processorsFile)).append('\n');
-        for (Path directory : classpathDirs) {
+        for (Path directory : classesOwn) {
             canonical.append("dir ").append(directory).append(' ')
                     .append(IncrementalState.directoryFingerprint(directory))
                     .append('\n');
+        }
+        for (Path abi : abisBrothers) {
+            canonical.append("abi ").append(abi).append(' ')
+                    .append(IncrementalState.fileFingerprint(abi)).append('\n');
         }
         for (Path jar : platform) {
             canonical.append("platform ").append(jar).append(' ')
