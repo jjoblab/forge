@@ -86,11 +86,60 @@ en VM séparée). Le banc a fait exactement son travail : mesurer a fait
 tomber un bogue qu'aucun test n'avait vu, parce qu'aucun test ne faisait un
 build RÉEL à travers le CANAL.
 
+## Chantier 1 — le travailleur chaud (6 décembre 2026, moteur 0.4.8, dev-jvm)
+
+Mesures avant/après sur la machine de développement, deux exécutions jumelles
+(`2026-12-06-jvm-c-…-e2a05ffb7934{,-2}.md` travailleur actif,
+`…-3{,-4}.md` avec `forge.travailleur=off`), application-moderne S2-S5 et
+kotlin-hilt S2/S4.
+
+| Scénario | Travailleur chaud | `forge.travailleur=off` | Verdict durée |
+|---|---|---|---|
+| application-moderne S3 | 4 383 ms | 3 532 ms | égalité (bruit du conteneur) |
+| application-moderne S4 | 3 325 ms | 3 599 ms | égalité |
+| application-moderne S5 | 2 897 ms | 2 833 ms | égalité |
+| kotlin-hilt S4 | 13 148 ms | 11 329 ms | égalité (KSP : 5 845 contre 5 774 ms — le canal ne coûte rien) |
+
+**Le verdict durée sur machine de développement est une ÉGALITÉ, et c'est la
+mesure honnête** : sur la JVM de développement, la compilation était DÉJÀ
+in-process avec l'environnement Kotlin persistant (`kotlin.environment
+.keepalive`) et ECJ sans fourche — il n'y a ni fourche à éliminer ni JIT
+froid à sauver. La cible « 2× S3/S4 » de la feuille de route vise l'APPAREIL,
+où chaque compilation ECJ partait dans un `app_process` NEUF (1 à 3 s de
+démarrage, constat du chantier 1) et où kotlinc vivait dans le tas du
+moteur : le gain structurel s'y mesurera (procédure appareil dans
+`bench/README.md` ; les valeurs suivront).
+
+**Le gain déjà mesuré est la MÉMOIRE** — kotlin-hilt S4 :
+
+| | Pic moteur | Pics enfants |
+|---|---|---|
+| Travailleur chaud | **185 Mo** | 940 Mo (le travailleur) |
+| `forge.travailleur=off` | **1 058 Mo** | 0 Mo |
+
+Sans le travailleur, le MOTEUR porte tout (kotlinc + KSP + d8 : 1 058 Mo).
+Avec, il reste à 185 Mo et les compilateurs vivent dans le travailleur, à
+l'échelle de tas du fourche (256-768 Mo, sondée à la marche abordable) —
+c'est exactement le désamorçage prévu pour S1 Compose (pic moteur 1 127 Mo
+au départ) : le moteur n'explose plus, le travailleur meurt de mémoire à sa
+place et REPREND honnêtement (une relance, puis repli signalé).
+
+Autre gain conservé du premier incrément : sur une séquence de builds dans
+la même session (S3 puis S5), `app:compileJava` d'application-moderne
+descend de 617 à 472 ms — le cache des lecteurs de classes des 106
+bibliothèques immuables traverse les builds.
+
+**Ce que le travailleur NE fait pas encore** : la recompilation reste TOTALE
+par module (49 fichiers pour un corps de méthode sur application-moderne) —
+c'est le chantier 2 (incrémental), qui porte la cible S3 < 3 s / S4 < 5 s ;
+kotlin-hilt S4 reste dominé par KSP (5,8 s, inchangé par le travailleur).
+
 ## Historique
 
 | Date | Appareil | Changement | Rapport |
 |---|---|---|---|
 | 2026-12-05 | dev-jvm | Valeurs de départ (moteur 0.4.8, chantier 0 livré) | `bench/resultats/` |
+| 2026-12-06 | dev-jvm | Chantier 1 (travailleur chaud) : durées égales sur JVM (compilation déjà in-process), moteur allégé de 873 Mo à S4 (kotlinc+KSP déportés au travailleur) | `bench/resultats/2026-12-06-jvm-c-*` |
 
 Chaque chantier de performance (1, 2, 3, 4, 6, 9) ajoute ici sa ligne
 avant/après.

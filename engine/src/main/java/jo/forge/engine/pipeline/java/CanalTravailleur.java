@@ -59,6 +59,18 @@ final class CanalTravailleur {
     /** Le travailleur décline une requête (mémoire…) — charge : la raison. */
     static final byte ERREUR = 7;
 
+    /** Requête de compilation Kotlin — charge : document d'arguments Kotlin. */
+    static final byte KOTLIN_REQ = 8;
+
+    /** Réponse Kotlin — charge : document de résultat + ligne de stats W. */
+    static final byte KOTLIN_RES = 9;
+
+    /** Requête de passage KSP — charge : document d'arguments KSP. */
+    static final byte KSP_REQ = 10;
+
+    /** Réponse KSP — charge : document de résultat KSP + ligne de stats W. */
+    static final byte KSP_RES = 11;
+
     /** La raison d'un déclin : l'enfant a manqué de mémoire. */
     static final String RAISON_MEMOIRE = "memoire";
 

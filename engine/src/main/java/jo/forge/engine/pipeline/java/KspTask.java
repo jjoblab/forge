@@ -193,13 +193,35 @@ public final class KspTask implements Task {
                 String.join(", ", module.kspProcessors()),
                 sourcesKotlin.size() + sourcesJava.size(),
                 libraries.size()));
-        KspRunner.Result result = KspRunner.run(module.name(), context.texts(),
-                sourcesKotlin, sourcesJava,
-                layout.existingSourceDirs(module), libraries, processors,
-                generatedSourcesDir(),
-                layout.generatedKspStateDir(module.name()),
-                context.diagnostics(), layout.moduleDir(module.name()),
-                processorOptions, engineHome);
+        // Chantier 1 : le passage KSP dans le TRAVAILLEUR CHAUD d'abord — le
+        // frontal y vit avec kotlinc (tas dédié, JIT traversant les builds) ;
+        // le repli (null) suit le chemin historique dans le moteur. L'opération
+        // TOOL couvre les deux chemins.
+        long idOutil = OutilTrace.ouvrir(context, name(), "ksp");
+        KspRunner.Result result;
+        try {
+            KspRunner.Result chaud = CompilerWorker.ksp(module.name(),
+                    context.texts(), sourcesKotlin, sourcesJava,
+                    layout.existingSourceDirs(module), libraries, processors,
+                    generatedSourcesDir(),
+                    layout.generatedKspStateDir(module.name()),
+                    context.diagnostics(), layout.moduleDir(module.name()),
+                    processorOptions, engineHome);
+            result = chaud != null ? chaud : KspRunner.run(module.name(),
+                    context.texts(), sourcesKotlin, sourcesJava,
+                    layout.existingSourceDirs(module), libraries, processors,
+                    generatedSourcesDir(),
+                    layout.generatedKspStateDir(module.name()),
+                    context.diagnostics(), layout.moduleDir(module.name()),
+                    processorOptions, engineHome);
+        } catch (IOException echec) {
+            OutilTrace.fermer(context, idOutil, "ksp", false, echec);
+            throw echec;
+        } catch (RuntimeException echec) {
+            OutilTrace.fermer(context, idOutil, "ksp", false, echec);
+            throw echec;
+        }
+        OutilTrace.fermer(context, idOutil, "ksp", result.success(), null);
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }

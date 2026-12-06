@@ -120,6 +120,8 @@ public final class CompilerWorkerMain {
             derniereActivite = System.currentTimeMillis();
             switch (trame.genre()) {
                 case CanalTravailleur.JAVA_REQ -> traiterCompilation(trame.charge());
+                case CanalTravailleur.KOTLIN_REQ -> traiterKotlin(trame.charge());
+                case CanalTravailleur.KSP_REQ -> traiterKsp(trame.charge());
                 case CanalTravailleur.PING -> canal.ecrire(CanalTravailleur.PONG,
                         statistiques());
                 case CanalTravailleur.VIDAGE -> {
@@ -183,6 +185,117 @@ public final class CompilerWorkerMain {
             } catch (IOException ignored) {
                 // Le canal est mort avec le reste.
             }
+        }
+    }
+
+    /**
+     * Une requête de compilation KOTLIN (chantier 1) : le document
+     * d'arguments Kotlin en entrée, le document de résultat + ligne W en
+     * sortie. Le compilateur chargé UNE fois pour toutes dans CE processus —
+     * c'est le cœur du travailleur chaud (le keepalive d'environnement y
+     * reste actif, le JIT traverse les builds).
+     */
+    private void traiterKotlin(String document) throws IOException {
+        try {
+            KotlinCompiler.KotlinArgs args = KotlinCompiler.parseArgsKotlin(document);
+            gardeMemoire();
+            List<Diagnostic> diagnostics = new ArrayList<>();
+            long debut = System.nanoTime();
+            KotlinCompiler.CompileResult resultat = KotlinCompiler.compiler(
+                    args.sources(), args.sourcesJava(), args.classpath(),
+                    args.platform(), args.jarCompiler(), args.plugins(),
+                    args.outputDir(), args.jvmTarget(), diagnostics::add,
+                    args.texts());
+            long compilationMs = (System.nanoTime() - debut) / 1_000_000;
+            String charge = HeadlessCompilerFork.documentResult(
+                    resultat.success(), resultat.consoleLines(),
+                    resultat.errorCount(), diagnostics)
+                    + ligneW(compilationMs);
+            canal.ecrire(CanalTravailleur.KOTLIN_RES, charge);
+        } catch (OutOfMemoryError memoire) {
+            direMemoireEtMourir();
+        } catch (Throwable severe) {
+            decliner(severe);
+        }
+    }
+
+    /**
+     * Un passage KSP (chantier 1) : le frontal tourne dans le travailleur —
+     * tas dédié, hors du moteur. Un MUR HONNÊTE de {@link KspRunner}
+     * (frontal absent, aucun fournisseur, écrasement) n'est PAS une panne du
+     * travailleur : il devient un résultat d'échec FRANC — le moteur rend
+     * l'échec tel quel, sans rejouer localement un mur qui se dresserait
+     * identique.
+     */
+    private void traiterKsp(String document) throws IOException {
+        try {
+            KspRunner.KspArgs args = KspRunner.parseArgsKsp(document);
+            gardeMemoire();
+            List<Diagnostic> diagnostics = new ArrayList<>();
+            long debut = System.nanoTime();
+            KspRunner.Result resultat;
+            try {
+                resultat = KspRunner.run(args.module(), args.texts(),
+                        args.sourcesKotlin(), args.sourcesJava(),
+                        args.sourcesRoots(), args.libraries(),
+                        args.jarsProcessors(), args.outputDir(), args.stateDir(),
+                        diagnostics::add, args.projectDir(), args.options(),
+                        args.engineHome());
+            } catch (IllegalStateException mur) {
+                diagnostics.add(Diagnostic.error(KspRunner.TOOL, mur.getMessage()));
+                canal.ecrire(CanalTravailleur.KSP_RES,
+                        KspRunner.documentResultKsp(new KspRunner.Result(
+                                false, 1, 0, 0, 0, 0, List.of()), diagnostics)
+                                + ligneW(elapsed(debut)));
+                return;
+            }
+            long compilationMs = (System.nanoTime() - debut) / 1_000_000;
+            canal.ecrire(CanalTravailleur.KSP_RES,
+                    KspRunner.documentResultKsp(resultat, diagnostics)
+                            + ligneW(compilationMs));
+        } catch (OutOfMemoryError memoire) {
+            direMemoireEtMourir();
+        } catch (Throwable severe) {
+            decliner(severe);
+        }
+    }
+
+    /** La ligne de statistiques W (compilation seule — pas de caches ECJ). */
+    private static String ligneW(long compilationMs) {
+        return "W\t" + compilationMs + "\t0\t0\n";
+    }
+
+    /** Les millisecondes écoulées depuis un départ en nanos. */
+    private static long elapsed(long debutNanos) {
+        return (System.nanoTime() - debutNanos) / 1_000_000;
+    }
+
+    /**
+     * Le tas du travailleur est épuisé : le DIRE au moteur (il redescendra
+     * son échelle) puis mourir — un tas OOM ne se soigne pas sur place.
+     */
+    private void direMemoireEtMourir() throws IOException {
+        try {
+            canal.ecrire(CanalTravailleur.ERREUR,
+                    CanalTravailleur.RAISON_MEMOIRE);
+        } catch (IOException ignored) {
+            // Le canal aussi est mort : le moteur verra la mort.
+        }
+        System.exit(3);
+    }
+
+    /**
+     * Une panne franche : la pile part sur stderr (le moteur la collecte),
+     * un déclin explicite répond à la requête — le moteur retombera sur son
+     * chemin historique, jamais un build pendu.
+     */
+    private void decliner(Throwable severe) throws IOException {
+        severe.printStackTrace(System.err);
+        try {
+            canal.ecrire(CanalTravailleur.ERREUR,
+                    severe.getClass().getSimpleName());
+        } catch (IOException ignored) {
+            // Le canal est mort avec le reste.
         }
     }
 

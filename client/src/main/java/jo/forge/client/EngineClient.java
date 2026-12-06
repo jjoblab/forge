@@ -345,6 +345,29 @@ public final class EngineClient {
     }
 
     /**
+     * Notifie le moteur d'une PRESSION MÉMOIRE du système (protocole 13,
+     * chantier 1 de la feuille de route) : la coquille traduit ici son
+     * {@code onTrimMemory} — elle est la composante visible du processus, elle
+     * seule reçoit le signal. Le moteur relayera à son travailleur de
+     * compilation : vidage des caches, ou arrêt franc si critique (il
+     * redémarrera paresseusement à la prochaine compilation).
+     *
+     * <p>Notification SANS réponse : l'envoi est immédiat, rien n'est attendu.
+     * Best effort : si le canal est mort, l'exception part — l'appelant
+     * l'avale (le moteur mort n'a plus de travailleur à soulager).</p>
+     *
+     * @param critique {@code true} si le système est à court de mémoire
+     *                 ({@code TRIM_MEMORY_RUNNING_LOW} et au-delà) : arrêt
+     *                 franc du travailleur ; {@code false} : simple vidage des
+     *                 caches.
+     * @throws IOException si l'écriture sur le canal échoue (moteur mort).
+     */
+    public void memoryPressure(boolean critique) throws IOException {
+        connection.send(FrameType.MEMORY_PRESSURE,
+                out -> MessageIO.writeMemoryPressure(out, critique));
+    }
+
+    /**
      * Le processus du moteur (chantier 0, banc de performances) : le banc mesure
      * le pic mémoire par lecture de {@code /proc} et surveille ses enfants
      * (aapt2, processus compilateur) — un usage LECTURE, jamais un arrêt sauvage.

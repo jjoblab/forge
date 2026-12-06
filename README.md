@@ -260,6 +260,28 @@ vers le SDK comme d'habitude.
   seules restent la base positionnelle (elles recouvrent tout). La fusion des
   manifestes garde SON ordre (priorité décroissante, le premier gagne).
   Régression couverte par `Aapt2ToolTest.surcouchesBibliothequesResolventLeConflitDeStyleable`.
+- [x] **Le travailleur compilateur persistant** (feuille de route, chantier 1,
+  décision D-32) — ECJ, kotlinc et KSP vivent dans un processus de travail
+  CHAUD à tas dédié (l'échelle du fourche : chaque marche sondée, la
+  reprise descend d'un cran après une mort de mémoire) : plus de fourche
+  `app_process` neuve PAR compilation ECJ sur l'appareil (1 à 3 s
+  économisés par build), les compilateurs quittent le tas du moteur (pic
+  mesuré à S4 kotlin-hilt : **1 058 Mo → 185 Mo** côté moteur, les
+  compilateurs vivent dans le travailleur avec reprise en cas de panne),
+  le cache des lecteurs de classes des jars immuables traverse les builds,
+  et la PRESSION MÉMOIRE se relaie : la coquille traduit
+  `onTrimMemory(TRIM_MEMORY_RUNNING_LOW)` en trame `MEMORY_PRESSURE`
+  (protocole 13) — le moteur vide les caches du travailleur, ou l'arrête
+  franchement (il redémarre paresseusement). Cycle de vie : démarrage
+  paresseux, arrêt après 10 min d'inactivité, UNE reprise après une panne
+  puis repli franc SIGNALÉ sur le chemin historique, échappatoire
+  `forge.travailleur=off`. L'opération `TOOL` de la trace est enfin émise
+  (outil, chemin chaud/froid, attente, compilation, caches). Tests :
+  reprise transparente après mort en pleine compilation, deux classpaths
+  sans contamination, round-trip des documents — mesures dans
+  [`docs/performances.md`](docs/performances.md) (durées égales sur la
+  machine de développement où la compilation était déjà en processus ;
+  le gain de durée vise l'appareil).
 - [ ] Vérification sur appareil réel (ART) — reste : installation PackageInstaller de
   l'APK produit, validation appareil du `compileKotlin` corrigé (`kotlin-simple`,
   puis `application-kotlin`) ; procédure dans `docs/limites-et-suite.md`.

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.zip.ZipFile;
 
 /**
@@ -316,6 +317,193 @@ final class KspRunner {
      */
     public static List<Path> jarsRunner() {
         return jarsRunner(null);
+    }
+
+    // ---- Le document du travailleur chaud (chantier 1) -----------------------
+
+    /** Le marqueur du document d'arguments KSP du travailleur. */
+    static final String MARKER_KSP_ARGS = "forge-ksp-args 1";
+
+    /** Les arguments KSP sérialisés pour le travailleur chaud. */
+    record KspArgs(String module, Texts texts, List<Path> sourcesKotlin,
+                   List<Path> sourcesJava, List<Path> sourcesRoots,
+                   List<Path> libraries, List<Path> jarsProcessors,
+                   Path outputDir, Path stateDir, Path projectDir,
+                   Map<String, String> options, Path engineHome) {
+    }
+
+    /**
+     * Le document d'arguments KSP EN TEXTE (chantier 1) : le travailleur chaud
+     * exécute le passage KSP dans son processus — tas dédié, JIT chaud, hors du
+     * moteur. Le motif du document du fourche ECJ : une valeur par ligne,
+     * chemins absolus échappés, clés inconnues ignorées par le bout qui lit.
+     */
+    static String documentArgsKsp(String module, Texts texts,
+                                  List<Path> sourcesKotlin, List<Path> sourcesJava,
+                                  List<Path> sourcesRoots, List<Path> libraries,
+                                  List<Path> jarsProcessors, Path outputDir,
+                                  Path stateDir, Path projectDir,
+                                  Map<String, String> options, Path engineHome) {
+        StringBuilder writer = new StringBuilder();
+        writer.append(MARKER_KSP_ARGS).append('\n');
+        writer.append("module ").append(HeadlessCompilerFork.escape(module)).append('\n');
+        writer.append("texts ").append(texts.name()).append('\n');
+        writer.append("out ").append(absolu(outputDir)).append('\n');
+        writer.append("state ").append(absolu(stateDir)).append('\n');
+        writer.append("project ").append(absolu(projectDir)).append('\n');
+        writer.append("enginehome ")
+                .append(engineHome == null ? "-" : absolu(engineHome)).append('\n');
+        for (Path root : sourcesRoots) {
+            writer.append("root ").append(absolu(root)).append('\n');
+        }
+        for (Path source : sourcesKotlin) {
+            writer.append("srcK ").append(absolu(source)).append('\n');
+        }
+        for (Path source : sourcesJava) {
+            writer.append("srcJ ").append(absolu(source)).append('\n');
+        }
+        for (Path library : libraries) {
+            writer.append("lib ").append(absolu(library)).append('\n');
+        }
+        for (Path jar : jarsProcessors) {
+            writer.append("processor ").append(absolu(jar)).append('\n');
+        }
+        for (Map.Entry<String, String> option : new TreeMap<>(options).entrySet()) {
+            writer.append("option ").append(HeadlessCompilerFork.escape(
+                    option.getKey() + "=" + option.getValue())).append('\n');
+        }
+        return writer.toString();
+    }
+
+    /**
+     * Le document d'arguments KSP DEPUIS un texte — l'inverse exact de
+     * {@link #documentArgsKsp}.
+     */
+    static KspArgs parseArgsKsp(String document) throws IOException {
+        String module = "";
+        Texts texts = Texts.FRENCH;
+        List<Path> sourcesKotlin = new ArrayList<>();
+        List<Path> sourcesJava = new ArrayList<>();
+        List<Path> sourcesRoots = new ArrayList<>();
+        List<Path> libraries = new ArrayList<>();
+        List<Path> jarsProcessors = new ArrayList<>();
+        Map<String, String> options = new LinkedHashMap<>();
+        Path outputDir = null;
+        Path stateDir = null;
+        Path projectDir = null;
+        Path engineHome = null;
+        String[] lignes = document.split("\n", -1);
+        if (lignes.length == 0 || !MARKER_KSP_ARGS.equals(lignes[0])) {
+            throw new IOException("marqueur KSP inattendu : "
+                    + (lignes.length == 0 ? "(vide)" : lignes[0]));
+        }
+        for (int i = 1; i < lignes.length; i++) {
+            String ligne = lignes[i];
+            if (ligne.isEmpty()) {
+                continue;
+            }
+            int espace = ligne.indexOf(' ');
+            if (espace < 0) {
+                continue;
+            }
+            String cle = ligne.substring(0, espace);
+            String valeur = HeadlessCompilerFork.unescape(
+                    ligne.substring(espace + 1));
+            switch (cle) {
+                case "module" -> module = valeur;
+                case "texts" -> texts = Texts.valueOf(valeur);
+                case "out" -> outputDir = Path.of(valeur);
+                case "state" -> stateDir = Path.of(valeur);
+                case "project" -> projectDir = Path.of(valeur);
+                case "enginehome" -> engineHome =
+                        "-".equals(valeur) ? null : Path.of(valeur);
+                case "root" -> sourcesRoots.add(Path.of(valeur));
+                case "srcK" -> sourcesKotlin.add(Path.of(valeur));
+                case "srcJ" -> sourcesJava.add(Path.of(valeur));
+                case "lib" -> libraries.add(Path.of(valeur));
+                case "processor" -> jarsProcessors.add(Path.of(valeur));
+                case "option" -> {
+                    int egal = valeur.indexOf('=');
+                    if (egal > 0) {
+                        options.put(valeur.substring(0, egal),
+                                valeur.substring(egal + 1));
+                    }
+                }
+                default -> {
+                    // Clé inconnue : ignorée.
+                }
+            }
+        }
+        if (outputDir == null || stateDir == null || projectDir == null) {
+            throw new IOException("arguments KSP incomplets : sortie=" + outputDir
+                    + ", état=" + stateDir + ", projet=" + projectDir);
+        }
+        return new KspArgs(module, texts, sourcesKotlin, sourcesJava,
+                sourcesRoots, libraries, jarsProcessors, outputDir, stateDir,
+                projectDir, options, engineHome);
+    }
+
+    /**
+     * Le document de résultat KSP : le document de résultat du fourche
+     * (diagnostics, console, succès) PLUS la ligne {@code K} des compteurs
+     * propres au passage (erreurs, avertissements, générés Kotlin/Java/
+     * ressources) — les lignes inconnues sont ignorées par le parse du fourche.
+     */
+    static String documentResultKsp(Result resultat,
+                                    List<Diagnostic> diagnostics) {
+        return HeadlessCompilerFork.documentResult(resultat.success(),
+                resultat.consoleLines(), resultat.errors(), diagnostics)
+                + "K\t" + resultat.errors() + "\t" + resultat.warnings() + "\t"
+                + resultat.generatedKotlin() + "\t" + resultat.generatedJava()
+                + "\t" + resultat.generatedResources() + "\n";
+    }
+
+    /** Le résultat KSP d'un document : la base du fourche + les compteurs K. */
+    record KspPasse(HeadlessCompilerFork.ForkResult base, int warnings,
+                    int generatedKotlin, int generatedJava,
+                    int generatedResources) {
+    }
+
+    /**
+     * Le document de résultat KSP DEPUIS un texte : le parse du fourche pour
+     * la base (succès, console, diagnostics), la ligne {@code K} pour les
+     * compteurs — {@code null} si la base est illisible (une panne de
+     * protocole, pas un résultat).
+     */
+    static KspPasse parseResultKsp(String document) {
+        HeadlessCompilerFork.ForkResult base =
+                HeadlessCompilerFork.parseResultDocument(document);
+        if (base == null) {
+            return null;
+        }
+        int warnings = 0;
+        int generatedKotlin = 0;
+        int generatedJava = 0;
+        int generatedResources = 0;
+        for (String ligne : document.split("\n", -1)) {
+            if (!ligne.startsWith("K\t")) {
+                continue;
+            }
+            String[] parties = ligne.split("\t");
+            if (parties.length == 6) {
+                try {
+                    warnings = Integer.parseInt(parties[2].trim());
+                    generatedKotlin = Integer.parseInt(parties[3].trim());
+                    generatedJava = Integer.parseInt(parties[4].trim());
+                    generatedResources = Integer.parseInt(parties[5].trim());
+                } catch (NumberFormatException ignored) {
+                    // Compteurs illisibles : zéros, la base reste la vérité.
+                }
+            }
+        }
+        return new KspPasse(base, warnings, generatedKotlin, generatedJava,
+                generatedResources);
+    }
+
+    /** Le chemin absolu échappé d'une ligne de document. */
+    private static String absolu(Path path) {
+        return HeadlessCompilerFork.escape(
+                path.toAbsolutePath().normalize().toString());
     }
 
     /**

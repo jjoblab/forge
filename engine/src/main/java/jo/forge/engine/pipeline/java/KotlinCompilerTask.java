@@ -252,10 +252,30 @@ public final class KotlinCompilerTask implements Task {
                     jarComposedPlugin.getFileName().toString(),
                     versionRuntimeCompose()));
         }
-        KotlinCompiler.CompileResult result = KotlinCompiler.compiler(sources,
-                sourcesJava, classpath, platform, jarCompiler, plugins,
-                layout.classesKotlinDir(module.name()),
-                module.javaRelease(), context.diagnostics(), context.texts());
+        // Chantier 1 : kotlinc dans le TRAVAILLEUR CHAUD d'abord — compilateur
+        // chargé une fois pour toutes, tas dédié, JIT traversant les builds ;
+        // le repli (null) suit le chemin historique dans le processus du
+        // moteur, DIT en avertissement. L'opération TOOL de la trace couvre
+        // les DEUX chemins (worker=chaud|froid).
+        long idOutil = OutilTrace.ouvrir(context, name(), "kotlinc");
+        KotlinCompiler.CompileResult result;
+        try {
+            KotlinCompiler.CompileResult chaud = CompilerWorker.compilerKotlin(
+                    sources, sourcesJava, classpath, platform, jarCompiler,
+                    plugins, layout.classesKotlinDir(module.name()),
+                    module.javaRelease(), context.diagnostics(), context.texts());
+            result = chaud != null ? chaud : KotlinCompiler.compiler(sources,
+                    sourcesJava, classpath, platform, jarCompiler, plugins,
+                    layout.classesKotlinDir(module.name()),
+                    module.javaRelease(), context.diagnostics(), context.texts());
+        } catch (IOException echec) {
+            OutilTrace.fermer(context, idOutil, "kotlinc", false, echec);
+            throw echec;
+        } catch (RuntimeException echec) {
+            OutilTrace.fermer(context, idOutil, "kotlinc", false, echec);
+            throw echec;
+        }
+        OutilTrace.fermer(context, idOutil, "kotlinc", result.success(), null);
         // Chantier 0 (banc de performances) : les .kt réellement compilés et
         // les .java passés en résolution jointe — mêmes clés que compileJava,
         // le banc agrège sans connaître le langage.

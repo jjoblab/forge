@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -68,8 +69,46 @@ final class CompilerWorker {
     /** L'inactivité par défaut (secondes) — la feuille de route : 10 min. */
     static final long INACTIVITE_DEFAUT_S = 600;
 
+    /** Le chemin du rapport : servi par le travailleur chaud. */
+    static final String CHEMIN_CHAUD = "chaud";
+
+    /** Le chemin du rapport : le chemin historique a servi (repli). */
+    static final String CHEMIN_FROID = "froid";
+
     /** Le plafond des lignes de stderr du travailleur gardées pour preuve. */
     private static final int MAX_LIGNES_STDERR = 50;
+
+    /**
+     * Le rapport du DERNIER passage sur CE fil (opération TOOL de la trace,
+     * chantier 1) : le chemin pris (chaud ou froid), l'attente dans la voie
+     * unique, la compilation côté travailleur, la taille des caches. Les
+     * tâches s'exécutent chacune sur SON fil de l'exécuteur et leurs appels
+     * de compilateur sont synchrones : ce que le passage écrit ici, la tâche
+     * le lit juste après sur le même fil — jamais de bavure entre tâches.
+     */
+    record Rapport(String chemin, long attenteMs, long compilationMs,
+                   int jars, int lecteurs) {
+    }
+
+    private static final ThreadLocal<Rapport> DERNIER_RAPPORT =
+            new ThreadLocal<>();
+
+    /**
+     * Le rapport du dernier passage du travailleur sur le fil APPELANT — la
+     * tâche le lit après sa compilation pour l'opération TOOL de la trace
+     * ({@code worker=chaud|froid}, attente, compilation, caches).
+     *
+     * @return le rapport, ou {@code null} si aucun passage n'a eu lieu sur ce
+     *         fil (compilations sans travailleur du tout).
+     */
+    static Rapport dernierRapport() {
+        return DERNIER_RAPPORT.get();
+    }
+
+    /** Oublie le rapport du fil appelant (les tests repartent propres). */
+    static void oublierRapport() {
+        DERNIER_RAPPORT.remove();
+    }
 
     private static final Object VERROU = new Object();
     private static volatile CompilerWorker instance;
@@ -104,16 +143,9 @@ final class CompilerWorker {
                                                   Texts texts,
                                                   List<Path> processorPath,
                                                   Path generatedDir) {
-        if ("off".equalsIgnoreCase(System.getProperty(PROPRIETE_OFF, "").trim())
-                || System.getProperty(CompilerWorkerMain.MARK_ENFANT) != null
-                || System.getProperty(HeadlessCompilerFork.MARK_CHILD) != null) {
-            // Échappatoire explicite, ou nous SOMMES un enfant : jamais de
-            // travailleur dans un travailleur.
-            return null;
-        }
-        if (System.currentTimeMillis() < refroidiJusque) {
-            // Refroidissement après une double panne : repli silencieux (la
-            // panne a déjà été dite une fois).
+        if (coupe()) {
+            // Échappatoire explicite, enfant, ou refroidissement après une
+            // double panne : repli silencieux sur le chemin historique.
             return null;
         }
         return worker().compilerJavaPasse(sources, libraries, exited, release,
@@ -147,24 +179,156 @@ final class CompilerWorker {
             Path generatedDir) {
         String document = HeadlessCompilerFork.documentArgs(sources, libraries,
                 exited, release, texts, processorPath, generatedDir);
+        String charge = passer(CanalTravailleur.JAVA_REQ,
+                CanalTravailleur.JAVA_RES, document, sink, texts);
+        if (charge == null) {
+            return null;
+        }
+        Rapport rapport = DERNIER_RAPPORT.get();
+        return consommer(charge, sink, texts,
+                rapport == null ? 0 : rapport.attenteMs());
+    }
+
+    // ---- Kotlin et KSP dans le travailleur ----------------------------------
+
+    /**
+     * Compile du Kotlin par le travailleur chaud si possible.
+     *
+     * @return le résultat du travailleur, ou {@code null} pour dire à
+     *         l'appelant (la tâche) de suivre le chemin historique (l'appel
+     * local à {@link KotlinCompiler#compiler} — le même compilateur, dans le
+     * processus du moteur).
+     */
+    static KotlinCompiler.CompileResult compilerKotlin(List<Path> sources,
+                                                        List<Path> sourcesJava,
+                                                        List<Path> classpath,
+                                                        List<Path> platform,
+                                                        Path jarCompiler,
+                                                        List<Path> plugins,
+                                                        Path outputDir,
+                                                        int jvmTarget,
+                                                        DiagnosticSink sink,
+                                                        Texts texts) {
+        if (coupe()) {
+            return null;
+        }
+        String document = KotlinCompiler.documentArgsKotlin(sources, sourcesJava,
+                classpath, platform, jarCompiler, plugins, outputDir, jvmTarget,
+                texts);
+        String charge = worker().passer(CanalTravailleur.KOTLIN_REQ,
+                CanalTravailleur.KOTLIN_RES, document, sink, texts);
+        if (charge == null) {
+            return null;
+        }
+        HeadlessCompilerFork.ForkResult resultat =
+                HeadlessCompilerFork.parseResultDocument(charge);
+        if (resultat == null) {
+            // Document illisible : une panne de protocole, pas un résultat —
+            // le repli local suit (l'avertissement a déjà été dit par passer).
+            return null;
+        }
+        for (Diagnostic diagnostic : resultat.diagnostics()) {
+            sink.report(diagnostic);
+        }
+        return new KotlinCompiler.CompileResult(resultat.success(),
+                resultat.consoleLines(), resultat.errors());
+    }
+
+    /**
+     * Exécute un passage KSP par le travailleur chaud si possible.
+     *
+     * @return le résultat du travailleur, ou {@code null} pour dire à
+     *         l'appelant (la tâche) de suivre le chemin historique
+     *         ({@link KspRunner#run} dans le processus du moteur).
+     */
+    static KspRunner.Result ksp(String module, Texts texts,
+                                List<Path> sourcesKotlin, List<Path> sourcesJava,
+                                List<Path> sourcesRoots, List<Path> libraries,
+                                List<Path> jarsProcessors, Path outputDir,
+                                Path stateDir, DiagnosticSink sink,
+                                Path projectDir, Map<String, String> options,
+                                Path engineHome) {
+        if (coupe()) {
+            return null;
+        }
+        String document = KspRunner.documentArgsKsp(module, texts, sourcesKotlin,
+                sourcesJava, sourcesRoots, libraries, jarsProcessors, outputDir,
+                stateDir, projectDir, options, engineHome);
+        String charge = worker().passer(CanalTravailleur.KSP_REQ,
+                CanalTravailleur.KSP_RES, document, sink, texts);
+        if (charge == null) {
+            return null;
+        }
+        KspRunner.KspPasse passe = KspRunner.parseResultKsp(charge);
+        if (passe == null) {
+            // Document illisible : repli local, l'avertissement est déjà dit.
+            return null;
+        }
+        for (Diagnostic diagnostic : passe.base().diagnostics()) {
+            sink.report(diagnostic);
+        }
+        return new KspRunner.Result(passe.base().success(),
+                passe.base().errors(), passe.warnings(), passe.generatedKotlin(),
+                passe.generatedJava(), passe.generatedResources(),
+                passe.base().consoleLines());
+    }
+
+    // ---- Une requête, une voie ----------------------------------------------
+
+    /**
+     * Les gardes communes : l'échappatoire explicite
+     * ({@code forge.travailleur=off}), l'interdiction d'emboîter les
+     * travailleurs (ce processus est un enfant), le refroidissement après
+     * une double panne. Une coupe dit le rapport froid — le chemin
+     * historique servira la requête.
+     */
+    private static boolean coupe() {
+        boolean coupee = "off".equalsIgnoreCase(
+                System.getProperty(PROPRIETE_OFF, "").trim())
+                || System.getProperty(CompilerWorkerMain.MARK_ENFANT) != null
+                || System.getProperty(HeadlessCompilerFork.MARK_CHILD) != null
+                || System.currentTimeMillis() < refroidiJusque;
+        if (coupee) {
+            DERNIER_RAPPORT.set(new Rapport(CHEMIN_FROID, 0, 0, 0, 0));
+        }
+        return coupee;
+    }
+
+    /**
+     * La requête GÉNÉRIQUE au travailleur : UNE reprise en cas de panne,
+     * puis le repli franc. La voie est unique (méthode synchronisée) —
+     * l'attente des requêtes qui font la queue se mesure et se dit.
+     *
+     * @return la charge de la réponse du travailleur, ou {@code null} pour
+     *         dire à l'appelant de suivre son chemin historique.
+     */
+    private synchronized String passer(byte genreRequete, byte genreReponse,
+                                        String document, DiagnosticSink sink,
+                                        Texts texts) {
         for (int tentative = 0; tentative < 2; tentative++) {
             CanalTravailleur ouvert = canal(sink, texts);
             if (ouvert == null) {
                 // Lancement impossible (échelle épuisée, classpath inconnu) :
                 // repli franc — le canal() a déjà dit l'avertissement.
                 refroidir();
+                DERNIER_RAPPORT.set(new Rapport(CHEMIN_FROID, 0, 0, 0, 0));
                 return null;
             }
             long avant = System.nanoTime();
             try {
-                ouvert.ecrire(CanalTravailleur.JAVA_REQ, document);
+                ouvert.ecrire(genreRequete, document);
                 CanalTravailleur.Trame reponse = ouvert.lire();
                 if (reponse == null) {
                     throw new IOException("canal fermé en pleine requête");
                 }
-                long attenteMs = (System.nanoTime() - avant) / 1_000_000;
-                if (reponse.genre() == CanalTravailleur.JAVA_RES) {
-                    return consommer(reponse.charge(), sink, texts, attenteMs);
+                long dureeMs = (System.nanoTime() - avant) / 1_000_000;
+                if (reponse.genre() == genreReponse) {
+                    long[] statistiques = ligneW(reponse.charge());
+                    DERNIER_RAPPORT.set(new Rapport(CHEMIN_CHAUD,
+                            Math.max(0, dureeMs - statistiques[0]),
+                            statistiques[0], (int) statistiques[1],
+                            (int) statistiques[2]));
+                    return reponse.charge();
                 }
                 if (reponse.genre() == CanalTravailleur.ERREUR) {
                     throw new IOException("le travailleur décline : "
@@ -200,6 +364,7 @@ final class CompilerWorker {
         refroidir();
         sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
                 null, texts.workerRepli(tailleStderr()), EcjCompiler.TOOL));
+        DERNIER_RAPPORT.set(new Rapport(CHEMIN_FROID, 0, 0, 0, 0));
         return null;
     }
 

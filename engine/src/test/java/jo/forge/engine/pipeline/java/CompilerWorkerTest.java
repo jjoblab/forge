@@ -9,16 +9,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -233,6 +236,142 @@ class CompilerWorkerTest {
         } finally {
             System.clearProperty(CompilerWorker.PROPRIETE_OFF);
         }
+    }
+
+    /**
+     * KOTLIN par le travailleur chaud (chantier 1, la suite du plan) : le
+     * MÊME processus persistant sert ECJ puis kotlinc, la compilation Kotlin
+     * réussit, le rapport du fil dit le chemin CHAUD — et deux classpaths
+     * différents ne se contaminent PAS (l'environnement Kotlin persistant du
+     * travailleur ne fait pas fuir un jar d'un build dans l'autre).
+     */
+    @Test
+    void kotlinParLeTravailleurSansContamination(@TempDir Path temp) throws Exception {
+        Assumptions.assumeTrue(KotlinCompiler.available(),
+                "compilateur Kotlin absent du classpath de test");
+        // Le travailleur se réchauffe côté ECJ d'abord (le MÊME processus doit
+        // servir la compilation Kotlin qui suit — c'est la promesse).
+        Path java = ecrireSources(temp.resolve("src-java"), 2);
+        assertTrue(HeadlessCompiler.compiler(List.copyOf(listeJava(java)),
+                List.of(plateforme), temp.resolve("classes-java"), 17,
+                diagnostics::add, Texts.FRENCH, List.of(), null).success(),
+                "le passage ECJ réchauffe le travailleur");
+        Process avantKotlin = CompilerWorker.processusVivant();
+        assertTrue(avantKotlin != null && avantKotlin.isAlive(),
+                "le travailleur vit après le passage ECJ");
+
+        // Deux jars aux classes différentes (montés par le moteur, motif du
+        // test ECJ) : le Kotlin compile CONTRE l'un puis l'autre — jamais une
+        // classe de l'un ne doit résoudre contre l'autre.
+        Path jarUn = jar(temp, "kt-un", "int unSeul()");
+        Path jarDeux = jar(temp, "kt-deux", "int deuxSeul()");
+        CompilerWorker.oublierRapport();
+        assertTrue(kotlinContre(temp, "un", jarUn, "unSeul").success(),
+                "le Kotlin compile contre le jar un (travailleur chaud)");
+        CompilerWorker.Rapport rapport = CompilerWorker.dernierRapport();
+        assertTrue(rapport != null && CompilerWorker.CHEMIN_CHAUD
+                        .equals(rapport.chemin()),
+                "le rapport du fil dit le passage CHAUD : " + rapport);
+        assertTrue(kotlinContre(temp, "deux", jarDeux, "deuxSeul").success(),
+                "le Kotlin compile contre le jar deux (pas de contamination)");
+        assertFalse(kotlinContre(temp, "fuite", jarUn, "deuxSeul").success(),
+                "deuxSeul NE compile PAS contre le jar un — l'environnement"
+                        + " Kotlin persistant ne fuit pas d'un build à l'autre");
+        // Le MÊME travailleur a tout servi (la promesse de persistance).
+        Process apres = CompilerWorker.processusVivant();
+        assertTrue(apres == avantKotlin && apres.isAlive(),
+                "le MÊME travailleur a servi ECJ et les compilations Kotlin");
+    }
+
+    /** Compile un petit fichier Kotlin qui appelle la méthode donnée du jar. */
+    private KotlinCompiler.CompileResult kotlinContre(Path temp, String nom,
+                                                      Path jar, String methode)
+            throws IOException {
+        Path source = temp.resolve(nom + ".kt");
+        Files.writeString(source, "fun principale_" + nom + "() {"
+                + " println(com.exemple.Salut." + methode + "()) }",
+                StandardCharsets.UTF_8);
+        return CompilerWorker.compilerKotlin(List.of(source), List.of(),
+                List.of(jar), List.of(), null, List.of(),
+                temp.resolve("classes-kt-" + nom), 17, diagnostics::add,
+                Texts.FRENCH);
+    }
+
+    /**
+     * Les DOCUMENTS du travailleur (chantier 1) : les arguments et résultats
+     * Kotlin et KSP traversent le canal — un aller-retour exact (chemins
+     * exotiques compris : espaces, antislashs, tabulations) sinon le travailleur
+     * compile autre chose que ce que la tâche a demandé.
+     */
+    @Test
+    void documentsKotlinEtKspAllerRetour() throws Exception {
+        Path exotique = Path.of(temporaireDocs(), "un chemin avec espace"
+                + File.separator + "tab\tet" + File.separator + "anti\\slash");
+        // Kotlin : arguments.
+        String documentKotlin = KotlinCompiler.documentArgsKotlin(
+                List.of(exotique.resolve("A.kt")),
+                List.of(exotique.resolve("B.java")),
+                List.of(exotique.resolve("lib.jar")),
+                List.of(exotique.resolve("android.jar")),
+                exotique.resolve("kotlin-compiler.jar"),
+                List.of(exotique.resolve("plugin.jar")),
+                exotique.resolve("classes"), 17, Texts.FRENCH);
+        KotlinCompiler.KotlinArgs argsKotlin =
+                KotlinCompiler.parseArgsKotlin(documentKotlin);
+        assertEquals(exotique.resolve("A.kt"), argsKotlin.sources().get(0));
+        assertEquals(exotique.resolve("B.java"), argsKotlin.sourcesJava().get(0));
+        assertEquals(exotique.resolve("lib.jar"), argsKotlin.classpath().get(0));
+        assertEquals(exotique.resolve("android.jar"), argsKotlin.platform().get(0));
+        assertEquals(exotique.resolve("kotlin-compiler.jar"),
+                argsKotlin.jarCompiler());
+        assertEquals(exotique.resolve("plugin.jar"), argsKotlin.plugins().get(0));
+        assertEquals(exotique.resolve("classes"), argsKotlin.outputDir());
+        assertEquals(17, argsKotlin.jvmTarget());
+        assertEquals(Texts.FRENCH, argsKotlin.texts());
+
+        // KSP : arguments (une option avec un '=' dans la VALEUR : elle doit
+        // survivre au découpage clé=valeur).
+        String documentKsp = KspRunner.documentArgsKsp("app", Texts.ENGLISH,
+                List.of(exotique.resolve("A.kt")), List.of(exotique.resolve("B.java")),
+                List.of(exotique.resolve("src")),
+                List.of(exotique.resolve("lib.jar")),
+                List.of(exotique.resolve("processor.jar")),
+                exotique.resolve("generated"), exotique.resolve("state"),
+                exotique.resolve("projet"),
+                Map.of("ksp.option", "valeur=avec=egal"), exotique);
+        KspRunner.KspArgs argsKsp = KspRunner.parseArgsKsp(documentKsp);
+        assertEquals("app", argsKsp.module());
+        assertEquals(Texts.ENGLISH, argsKsp.texts());
+        assertEquals(exotique.resolve("src"), argsKsp.sourcesRoots().get(0));
+        assertEquals(exotique.resolve("processor.jar"),
+                argsKsp.jarsProcessors().get(0));
+        assertEquals(exotique.resolve("generated"), argsKsp.outputDir());
+        assertEquals(exotique.resolve("state"), argsKsp.stateDir());
+        assertEquals(exotique.resolve("projet"), argsKsp.projectDir());
+        assertEquals(exotique, argsKsp.engineHome());
+        assertEquals("valeur=avec=egal", argsKsp.options().get("ksp.option"));
+
+        // KSP : résultat (document du fourche + ligne K des compteurs).
+        List<Diagnostic> diagnosticsKsp = List.of(new Diagnostic(
+                jo.forge.api.BuildEvent.Severity.ERROR, "A.kt", 3, 5,
+                "kapt", "erreur de montage", "ksp"));
+        String documentResultat = KspRunner.documentResultKsp(new KspRunner.Result(
+                false, 2, 7, 11, 13, 17, List.of("console")), diagnosticsKsp);
+        KspRunner.KspPasse passe = KspRunner.parseResultKsp(documentResultat);
+        assertFalse(passe.base().success());
+        assertEquals(2, passe.base().errors());
+        assertEquals(7, passe.warnings());
+        assertEquals(11, passe.generatedKotlin());
+        assertEquals(13, passe.generatedJava());
+        assertEquals(17, passe.generatedResources());
+        assertEquals(1, passe.base().diagnostics().size());
+        assertEquals("erreur de montage",
+                passe.base().diagnostics().get(0).message());
+    }
+
+    /** Un répertoire temporaire pour les chemins exotiques du round-trip. */
+    private static String temporaireDocs() throws IOException {
+        return Files.createTempDirectory("forge-docs").toString();
     }
 
     // ---- Les montages -------------------------------------------------------

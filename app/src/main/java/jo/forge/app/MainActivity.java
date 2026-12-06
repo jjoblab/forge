@@ -16,6 +16,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -451,6 +452,46 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         executor.shutdownNow();
         super.onDestroy();
+    }
+
+    /**
+     * Le relais de PRESSION MÉMOIRE (chantier 1 de la feuille de route) :
+     * l'activité est la composante VISIBLE du processus, elle seule reçoit
+     * {@code onTrimMemory} d'Android. Quand le système est à court
+     * ({@code TRIM_MEMORY_RUNNING_LOW} et les niveaux plus graves encore), le
+     * travailleur de compilation CHAUD du moteur doit rendre SA mémoire — un
+     * travailleur arrêté redémarre paresseusement à la prochaine compilation,
+     * la mémoire de l'appareil ne se négocie pas.
+     *
+     * <p>Best effort : un moteur absent ou mort n'a rien à soulager —
+     * l'exception de l'envoi s'avale. Un moteur ancien (protocole < 13)
+     * couperait le canal en la recevant : la version installée du moteur et
+     * celle de la coquille sont livrées ENSEMBLE (elles négocient toujours
+     * une version commune), ce cas ne peut survenir que d'une installation
+     * mixte — le canal coupé est alors le moindre mal, le moteur redémarre.</p>
+     */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level != TRIM_MEMORY_RUNNING_LOW
+                && level != TRIM_MEMORY_RUNNING_CRITICAL
+                && level != TRIM_MEMORY_COMPLETE) {
+            // UI_HIDDEN et niveaux d'arrière-plan : le travailleur a SON
+            // propre arrêt d'inactivité (10 min) — pas de signal pour lui.
+            return;
+        }
+        EngineClient engine = engineCurrent.get();
+        if (engine == null) {
+            engine = lastClient.get();
+        }
+        if (engine == null) {
+            return;
+        }
+        try {
+            engine.memoryPressure(true);
+        } catch (IOException deadEngine) {
+            // Moteur mort ou canal fermé : rien à soulager.
+        }
     }
 
     /**

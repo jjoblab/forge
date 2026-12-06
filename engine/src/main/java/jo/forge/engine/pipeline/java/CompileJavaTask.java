@@ -227,9 +227,23 @@ public final class CompileJavaTask implements Task {
                     module.annotationProcessors().size(),
                     String.join(", ", module.annotationProcessors())));
         }
-        EcjCompiler.CompileResult result = EcjCompiler.compile(sources, classpath,
-                platform, exited, module.javaRelease(), context.diagnostics(),
-                context.texts(), processors, generatedDir);
+        // Chantier 1 : l'opération TOOL de la trace — la compilation ECJ y
+        // devient LISIBLE (worker=chaud|froid, attente, compilation, caches),
+        // et son issue accompagne la fermeture (règle 1 : tout début a une fin).
+        long idOutil = OutilTrace.ouvrir(context, name(), "ecj");
+        EcjCompiler.CompileResult result;
+        try {
+            result = EcjCompiler.compile(sources, classpath,
+                    platform, exited, module.javaRelease(), context.diagnostics(),
+                    context.texts(), processors, generatedDir);
+        } catch (RuntimeException echec) {
+            OutilTrace.fermer(context, idOutil, "ecj", false, echec);
+            throw echec;
+        } catch (IOException echec) {
+            OutilTrace.fermer(context, idOutil, "ecj", false, echec);
+            throw echec;
+        }
+        OutilTrace.fermer(context, idOutil, "ecj", result.success(), null);
         // Chantier 0 (banc de performances) : ce que la tâche a réellement
         // compilé — aujourd'hui la recompilation est TOTALE par module ; quand
         // l'incrémental par fichier viendra (A-9), ce compteur en mesurera le

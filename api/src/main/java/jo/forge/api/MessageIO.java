@@ -213,6 +213,33 @@ public final class MessageIO {
         return new Pong(in.readLong());
     }
 
+    // ---- Pression mémoire (protocole 13, chantier 1) ------------------------
+
+    /**
+     * Encode une notification de pression mémoire (charge utile : un booléen
+     * « critique » — arrêt franc du travailleur de compilation — ou simple
+     * vidage des caches).
+     *
+     * @param out      flux destination.
+     * @param critique {@code true} pour la pression critique.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeMemoryPressure(DataOutput out, boolean critique)
+            throws IOException {
+        out.writeBoolean(critique);
+    }
+
+    /**
+     * Décode une notification de pression mémoire.
+     *
+     * @param in flux source.
+     * @return {@code true} si la pression est critique (arrêt franc).
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static boolean readMemoryPressure(DataInput in) throws IOException {
+        return in.readBoolean();
+    }
+
     // ---- Builds ------------------------------------------------------------
 
     /**

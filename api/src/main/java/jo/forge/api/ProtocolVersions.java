@@ -103,6 +103,16 @@ public final class ProtocolVersions {
      * intégrité refusée, annulation) — une coquille ne garde plus jamais une barre
      * « en cours » orpheline. Champs additifs en fin de charge : un lecteur plus
      * ancien les ignore, un moteur plus ancien ne les écrit pas.</p>
+     * <p>Version 13 (additive, chantier 1 de la feuille de route) : trame
+     * {@code MEMORY_PRESSURE} coquille → moteur. La coquille est la composante
+     * VISIBLE du processus : elle seule reçoit {@code onTrimMemory} d'Android.
+     * La trame — SANS réponse, c'est une notification — dit au moteur de
+     * relayer la pression à son travailleur de compilation chaud (vidage des
+     * caches, ou arrêt franc si critique : il redémarrera paresseusement).
+     * Une coquille ne l'envoie qu'après avoir négocié 13 ; une trame
+     * {@code MEMORY_PRESSURE} d'un canal qui n'a pas négocié cette version
+     * dénonce un canal désordonné — refus {@code PROTOCOL_ERROR}, jamais un
+     * build tué.</p>
      * <p>Version 12 (additive) : arbre d'opérations ({@code OperationStarted},
      * {@code OperationProgress}, {@code OperationFinished} — §10 du rapport
      * d'analyse, constats B7-B8) : chaque nœud du build (build, tâche,
@@ -126,7 +136,7 @@ public final class ProtocolVersions {
      * additif en fin de charge de la requête : une coquille plus ancienne
      * l'ignore, un moteur plus ancien ne l'écrit pas (faux par défaut).</p>
      */
-    public static final int PROTOCOL_MAX = 12;
+    public static final int PROTOCOL_MAX = 13;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

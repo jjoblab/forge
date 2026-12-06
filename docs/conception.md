@@ -1332,3 +1332,88 @@ chaque poussée (épuise le quota d'un dépôt privé en trois nuits).
 feuille de route) ; chaque chantier qui suit (compilation incrémentale, ABI,
 dex incrémental, R8/AAB) se valide d'abord contre ce banc — une optimisation
 qui change les sorties y est ATTRAPÉE, pas seulement chronométrée.
+
+### D-32 — Le travailleur chaud : les compilateurs dans un processus persistant, l'isolation par l'échelle de tas (chantier 1, feuille de route)
+
+Le constat du chantier 1 : chaque compilation ECJ partait dans un
+`app_process` NEUF (1 à 3 s de démarrage par build, choix v0.4.7 dicté par
+les manques de mémoire), et kotlinc comme KSP vivaient dans LE tas du
+moteur — 1 058 Mo de pic moteur à un S4 kotlin-hilt (mesuré par le banc du
+chantier 0), à la limite d'un appareil modeste. La réponse est un processus
+de travail PERSISTANT (`CompilerWorkerMain`, lancé paresseusement) qui
+héberge ECJ, kotlinc et KSP, relié au moteur par un canal privé. Quatre
+choix le structurent :
+
+- **Un canal PRIVÉ, pas le protocole public.** `CanalTravailleur` : trames
+  longueur-préfixées (`[int32][int8 genre][charge UTF-8]`) sur les flux
+  standards du travailleur, charges = les documents TEXTE du fourche
+  (arguments, résultats — formats éprouvés par ses tests aller-retour,
+  extraits en sérialiseurs partagés). Le contrat moteur↔coquille (`api`) ne
+  change PAS pour le travailleur : les deux bouts vivent, changent et sont
+  livrés ENSEMBLE. Le travailleur détourne `System.out` vers stderr AVANT
+  tout travail (motif `EngineMain`, leçon d8 du chantier 0 : un compilateur
+  bavard ne corrompra jamais le canal) ; les requêtes sont sérialisées sur
+  UNE voie (l'attente s'y mesure et s'y dit) — la mémoire d'un appareil est
+  le goulot, pas la parallélisation des compilateurs.
+- **L'isolation par les DONNÉES, pas par les chargeurs.** Une requête ne voit
+  JAMAIS l'état d'une autre : options et classpath reconstruits à chaque
+  requête, KSP garde son `URLClassLoader` jetable par passage (le cache du
+  chargeur par ensemble de jars processeurs, envisagé, est ÉCARTÉ : l'état
+  statique des processeurs à travers un chargeur partagé n'a aucune garantie
+  d'isolation — exactement le « jamais un résultat faux » de la règle 0.3).
+  Seuls les caches de JARS IMMUABLES traversent les builds (empreinte
+  chemin+taille+date, `CacheBibliotheques` : les `ClassFileReader` ECJ et
+  rien d'autre — les répertoires de classes des frères, qui changent à chaque
+  build, ne sont jamais cachés). La garde des 75 % : un tas occupé au-delà
+  du seuil APRÈS un `System.gc()` vide les caches — le travailleur préfère
+  relire des jars que mourir.
+- **Une échelle de tas avec reprise, pas une promesse de mémoire.** Le tas
+  du travailleur reprend l'échelle du fourche (256-768 Mo), chaque marche
+  sondée par la poignée PING/PONG du démarrage (une VM qui n'obtient pas son
+  tas meurt là, en une seconde, pas au bout de trente secondes de
+  compilation), les marches que la mémoire vive ne peut pas porter écartées,
+  la marche INFÉRIEURE prise à la reprise après une mort de mémoire. Une
+  PANNE en pleine requête donne UNE relance, puis le repli franc sur le
+  chemin historique (fourche sur ART, in-process sinon), DIT en
+  avertissement ; après une double panne, cinq minutes de refroidissement
+  sans spam. Échappatoire de diagnostic : `forge.travailleur=off` (annexe B :
+  l'optimisation reste désactivable).
+- **La pression mémoire se RELAYE, elle ne se devine pas.** La coquille est
+  la composante VISIBLE du processus : seule elle reçoit
+  `onTrimMemory(TRIM_MEMORY_RUNNING_LOW)` d'Android. Nouvelle trame
+  `MEMORY_PRESSURE` (protocole 13, additive, SANS réponse) coquille→moteur ;
+  le moteur relaie sur un fil DÉDIÉ (jamais derrière la voie du travailleur :
+  les trames suivantes, dont `CANCEL_BUILD`, restent lisibles) : vidage des
+  caches, ou ARRÊT FRANC si critique — un travailleur mort redémarre
+  paresseusement, la mémoire de l'appareil ne se négocie pas.
+
+L'opération `TOOL` de la trace (définie depuis le protocole 12, jamais
+émise) trouve ENFIN son émetteur : chaque tâche de compilation ouvre
+l'opération de son outil (ecj, kotlinc, ksp) et la ferme avec le rapport du
+passage (`worker=chaud|froid`, attente dans la voie, compilation côté
+travailleur, taille des caches) — le rapport voyage par `ThreadLocal` : les
+tâches s'exécutent chacune sur leur fil et leurs compilations sont
+synchrones, ce que le passage écrit, la tâche le lit juste après, jamais de
+bavure entre tâches.
+
+*Options écartées :* le cache du chargeur KSP par ensemble de jars
+processeurs (aucune garantie d'isolation de l'état statique des
+processeurs — le gain ne vaut pas le risque d'un résultat faux) ; une
+socket locale au lieu des flux standards (un descripteur de plus à
+nettoyer, aucun gain : le travailleur est TOUJOURS enfant du moteur) ; un
+travailleur PAR MODULE (deux compilateurs chauds sur un appareil 4 Go :
+l'inverse du but) ; l'arrêt du travailleur par le moteur au terme du build
+(les 10 min d'inactivité par chien de garde INTERNE couvrent le cas sans
+syntonisation fragile : le travailleur se surveille lui-même, le canal fermé
+le tue aussi).
+
+*Conséquences :* les mesures du banc (dev-jvm) disent une ÉGALITÉ de durée
+sur la machine de développement — honnête : la compilation y était déjà
+in-process avec keepalive — mais un moteur allégé de 873 Mo à S4
+kotlin-hilt (185 Mo contre 1 058 : kotlinc et KSP vivent maintenant dans
+l'échelle de tas du travailleur, avec reprise) ; le gain de DURÉE (fin des
+fourches 1-3 s par compilation ECJ) se mesure sur l'appareil, procédure
+consignée. La cible 2× de la feuille de route se joue donc surtout avec le
+chantier 2 (incrémental : S3 recompile encore 49 fichiers pour un corps de
+méthode). Le protocole passe à 13 (purement additif, refus `PROTOCOL_ERROR`
+d'un canal désordonné, motif TASKS_REQUEST).
