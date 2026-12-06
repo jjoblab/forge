@@ -1114,7 +1114,10 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Installe le dernier APK produit par un build réussi (confirmation système).
+     * Installe le dernier APK produit par un build réussi — par le PLAN
+     * d'installation (chantier 9, étape 1) : à jour → rien à faire ; dex seuls
+     * changés → la voie rapide (réinstallation silencieuse quand le système
+     * l'accorde) ; changement structurel → réinstallation complète.
      */
     private void installerLastApk() {
         Path apk = lastApkBuilt();
@@ -1123,10 +1126,47 @@ public class MainActivity extends Activity {
             return;
         }
         executor.submit(() -> {
+            // Le plan : l'instantané d'index de la dernière installation
+            // contre l'index du build courant (voisins de l'APK).
+            Path indexInstalled = apk.resolveSibling("installed.apk.index");
+            Path indexCurrent = apk.resolveSibling("unsigned.apk.index");
+            InstallPlan.Plan plan = InstallPlan.of(indexInstalled, indexCurrent);
+            if (plan.kind() == InstallPlan.Kind.UP_TO_DATE) {
+                runOnUiThread(() -> displaySummary(getString(
+                        R.string.install_up_to_date)));
+                return;
+            }
+            boolean fast = plan.kind() == InstallPlan.Kind.DEX_ONLY;
             try {
-                ApkInstaller.installer(this, apk);
-                runOnUiThread(() -> displaySummary(
-                        getString(R.string.install_started, apk.getFileName())));
+                ApkInstaller.installer(this, apk, (success, message) -> {
+                    if (success) {
+                        // L'instantané se pose : la prochaine comparaison part
+                        // de l'APK RÉELLEMENT installé (jamais d'index qui
+                        // mentirait sur une installation échouée).
+                        executor.submit(() -> {
+                            try {
+                                java.nio.file.Files.copy(indexCurrent,
+                                        indexInstalled,
+                                        java.nio.file.StandardCopyOption
+                                                .REPLACE_EXISTING);
+                                runOnUiThread(() -> displaySummary(getString(
+                                        R.string.install_done, message)));
+                            } catch (Exception unwritable) {
+                                runOnUiThread(() -> displaySummary(getString(
+                                        R.string.install_done, message)));
+                                // L'instantané manquant ne ment pas : la
+                                // prochaine installation sera complète.
+                            }
+                        });
+                    } else {
+                        runOnUiThread(() -> displaySummary(getString(
+                                R.string.install_failed, message)));
+                    }
+                });
+                runOnUiThread(() -> displaySummary(getString(
+                        fast ? R.string.install_started_fast
+                             : R.string.install_started,
+                        apk.getFileName())));
             } catch (Exception failure) {
                 runOnUiThread(() -> displaySummary(getString(R.string.install_error,
                         failure.getMessage() == null
