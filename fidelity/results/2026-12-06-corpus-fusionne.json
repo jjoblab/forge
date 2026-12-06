@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-06",
+  "moteur": "0.4.8",
+  "projets": [
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : code 1 : ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug -x lint — > Run with --scan to get full insights from a Build Scan (powered by Develocity). | > Get more help at https://help.gradle.org. |  | BUILD FAILED in 13m 19s | 841 actionable tasks: 614 executed, 227 from cache | Configuration cache entry stored.",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "nowinandroid",
+      "categories": [
+        "kotlin",
+        "compose",
+        "hilt",
+        "ksp",
+        "room",
+        "multimodule",
+        "dsl-kotlin",
+        "catalogue"
+      ],
+      "commit": "2982e63cb691ad49cd009aab43dc206fee6699c2"
+    },
+    {
+      "classement": "NON_PRIS_EN_CHARGE_SIGNALÉ",
+      "detail": "Forge a refusé : plugin org.jetbrains.kotlin.plugin.serialization non pris en charge : les classes @Serializable n'auront pas de sérialiseur généré — X.serializer() échouera à la compilation et Json.encodeToString lèvera à l'exécution (supprimez-le ou migrez — l'import refuse un build qui ne peut pas tenir ; script app/build.gradle.kts:23)",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "compose-jetchat",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
+    },
+    {
+      "classement": "NON_PRIS_EN_CHARGE_SIGNALÉ",
+      "detail": "Forge a refusé : plugin org.jetbrains.kotlin.plugin.serialization non pris en charge : les classes @Serializable n'auront pas de sérialiseur généré — X.serializer() échouera à la compilation et Json.encodeToString lèvera à l'exécution (supprimez-le ou migrez — l'import refuse un build qui ne peut pas tenir ; script app/build.gradle.kts:22)",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "compose-jetnews",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
+    },
+    {
+      "classement": "NON_PRIS_EN_CHARGE_SIGNALÉ",
+      "detail": "Forge a refusé : plugin org.jetbrains.kotlin.plugin.parcelize non pris en charge : les classes @Parcelable n'auront ni writeToParcel ni CREATOR générés — la compilation échouera (supprimez-le ou migrez — l'import refuse un build qui ne peut pas tenir ; script app/build.gradle.kts:7)",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "libretube",
+      "categories": [
+        "kotlin",
+        "compose",
+        "dsl-kotlin"
+      ],
+      "commit": "21f35280164c16801e3191e4915ee1b544006c2f"
+    },
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : code 1 : ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug -x lint — > Run with --info or --debug option to get more log output. | > Run with --scan to get full insights from a Build Scan (powered by Develocity). | > Get more help at https://help.gradle.org. |  | BUILD FAILED in 42s | 13 actionable tasks: 13 executed",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "grocy-android",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "8921b9f8b6e72fa1df9963594dd8843451c4e46a"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "2 tâches actionnables : 1 exécutée, 1 échouée, 2 sautées (non actionnables) ; dernières lignes : error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/DraggableScrollbarScrollView.java:89:47 — The method getContext() is undefined for the type DraggableScrollbarScrollView | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/DraggableScrollbarScrollView.java:90:43 — The method getVerticalScrollbarWidth() is undefined for the type DraggableScrollbarScrollView | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:10:8 — The import android.annotation cannot be resolved | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:11:8 — The import android.app.Dialog cannot be resolved | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:12:8 — The import android.os.Bundle cannot be resolved | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:13:8 — The import android.text.format cannot be resolved | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:14:8 — The import android.view.LayoutInflater cannot be resolved | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:15:8 — The import android.view.View cannot be resolved",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "markor",
+      "categories": [
+        "java"
+      ],
+      "commit": "11803e48286ddf26372da7730f9cc575786087f4"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "5 tâches actionnables : 4 exécutées, 1 échouée, 12 sautées (non actionnables) ; dernières lignes : > Tâche shared-test:compileKotlin — SAUTÉE | > Tâche shared-test:compileJava — SAUTÉE | > Tâche shared-test:rewriteHilt — SAUTÉE | > Tâche shared-test:jar — SAUTÉE | ÉCHEC : le build a échoué à la tâche app:kspKotlin. | * Ce qui s'est passé : java.lang.reflect.InvocationTargetException: null — tâche app:kspKotlin, 26 erreurs, 0 avertissement | * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/ | BUILD ÉCHOUÉ à la tâche app:kspKotlin en 3 min 30 s — 5 tâches actionnables : 4 exécutées, 1 échouée, 12 sautées (non actionnables)",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "architecture-samples",
+      "categories": [
+        "kotlin",
+        "dsl-groovy"
+      ],
+      "commit": "ee66e1526b84c026615df032c705842b7d2a521f"
+    },
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : code 1 : ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug -x lint —     Possible solution: Make sure the project directory exists and is writable. |  | * Try: | > Run with --scan to get full insights from a Build Scan (powered by Develocity). |  | BUILD FAILED in 12s",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "quickstart-messaging",
+      "categories": [
+        "kotlin",
+        "plugins-non-supportes"
+      ],
+      "commit": "1876477ba95b0fbb893379fdf0b244a87a3d9329"
+    }
+  ]
+}
