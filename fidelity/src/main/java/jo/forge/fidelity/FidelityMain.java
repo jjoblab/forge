@@ -61,6 +61,7 @@ public final class FidelityMain {
         Path apkReference = null;
         Path apkForge = null;
         long maxDurationS = 3600;
+        boolean compareRelease = false;
         for (int i = 0; i < args.length; i++) {
             String argument = args[i];
             switch (argument) {
@@ -73,6 +74,7 @@ public final class FidelityMain {
                 case "--aapt2" -> aapt2 = Path.of(value(++i, args, argument));
                 case "--max-duration-s" -> maxDurationS = Long.parseLong(
                         value(++i, args, argument));
+                case "--release" -> compareRelease = true;
                 case "--compare" -> {
                     apkReference = Path.of(value(++i, args, argument));
                     apkForge = Path.of(value(++i, args, argument));
@@ -96,7 +98,7 @@ public final class FidelityMain {
                 return compareSingle(apkReference, apkForge, aapt2, output);
             }
             return runCorpus(requestedProjects, corpusFile, work, output,
-                    resultName, dashboard, aapt2, maxDurationS);
+                    resultName, dashboard, aapt2, maxDurationS, compareRelease);
         } catch (IOException | InterruptedException failure) {
             System.err.println("échec du banc de fidélité : " + failure.getMessage());
             return 2;
@@ -131,7 +133,8 @@ public final class FidelityMain {
     /** Le mode corpus : cloner, construire, comparer, classer, publier. */
     private static int runCorpus(String requestedProjects, Path corpusFile,
                                       Path work, Path output, String resultName,
-                                      Path dashboard, Path aapt2, long maxDurationS)
+                                      Path dashboard, Path aapt2, long maxDurationS,
+                                      boolean compareRelease)
             throws IOException, InterruptedException {
         Path root = repoRoot();
         if (corpusFile == null) {
@@ -168,7 +171,7 @@ public final class FidelityMain {
         Files.createDirectories(forgeHome.resolve("engines")
                 .resolve(jo.forge.engine.EngineVersion.CURRENT));
         FidelityPipeline pipeline = new FidelityPipeline(work, forgeHome,
-                locateAapt2(aapt2), accepted, maxDurationS);
+                locateAapt2(aapt2), accepted, maxDurationS, compareRelease);
 
         List<Dashboard.ProjectRow> lines = new ArrayList<>();
         Map<String, Object> report = new LinkedHashMap<>();
@@ -180,10 +183,19 @@ public final class FidelityMain {
                     .substring(0, 8) + ") ===");
             FidelityPipeline.ProjectResult result = pipeline.run(entry);
             System.out.println("    " + result.verdict() + " — " + result.detail());
+            if (result.release() != null) {
+                System.out.println("    release : " + result.release().verdict()
+                        + " — " + result.release().detail());
+            }
             lines.add(new Dashboard.ProjectRow(entry.name(),
                     entry.categories(), result.verdict(), result.detail(),
                     result.deviations().size(), result.referenceClassCount(),
-                    result.forgeClassCount()));
+                    result.forgeClassCount(),
+                    result.release() == null ? null : result.release().verdict(),
+                    result.release() == null ? null : result.release().detail(),
+                    result.release() == null ? 0 : result.release().referenceCount(),
+                    result.release() == null ? 0 : result.release().forgeCount(),
+                    result.release() == null ? 0 : result.release().commonCount()));
             Map<String, Object> projectJson = new LinkedHashMap<>(result.json());
             projectJson.put("nom", entry.name());
             projectJson.put("categories", entry.categories());
@@ -285,6 +297,23 @@ public final class FidelityMain {
                         continue;
                     }
                     String name = String.valueOf(p.get("nom"));
+                    // Le bloc release (chantier 7) voyage avec la ligne — le
+                    // tableau de bord le montre dans sa colonne dédiée.
+                    String releaseVerdict = null;
+                    String releaseDetail = null;
+                    int releaseReferenceCount = 0;
+                    int releaseForgeCount = 0;
+                    int releaseCommonCount = 0;
+                    if (p.get("release") instanceof Map<?, ?> release) {
+                        releaseVerdict = String.valueOf(release.get("classement"));
+                        releaseDetail = String.valueOf(release.get("detail"));
+                        releaseReferenceCount = release.get("classesRéférence")
+                                instanceof Number n3 ? n3.intValue() : 0;
+                        releaseForgeCount = release.get("classesForge")
+                                instanceof Number n4 ? n4.intValue() : 0;
+                        releaseCommonCount = release.get("classesCommunes")
+                                instanceof Number n5 ? n5.intValue() : 0;
+                    }
                     rowsByProject.put(name, new Dashboard.ProjectRow(
                             name,
                             p.get("categories") instanceof List<?> cats
@@ -297,7 +326,10 @@ public final class FidelityMain {
                             p.get("classesRéférence") instanceof Number n1
                                     ? n1.intValue() : 0,
                             p.get("classesForge") instanceof Number n2
-                                    ? n2.intValue() : 0));
+                                    ? n2.intValue() : 0,
+                            releaseVerdict, releaseDetail,
+                            releaseReferenceCount, releaseForgeCount,
+                            releaseCommonCount));
                     mergedProjects.put(name, project);
                 }
             }
@@ -356,6 +388,9 @@ public final class FidelityMain {
                 --dashboard fichier  tableau de bord généré (défaut : docs/fidelite.md)
                 --aapt2 chemin     binaire aapt2 (défaut : ANDROID_HOME/build-tools)
                 --max-duration-s n    délai maximal par build (défaut : 3600)
+                --release          comparer AUSSI la variante release (chantier 7 :
+                                   assembleRelease des deux côtés, liste des classes
+                                   conservées à la tolérance de 5 % — documentée)
                 --compare a f     comparer deux APK et afficher les écarts
 
                 Classement : IDENTIQUE, ÉQUIVALENT (écarts acceptés), ÉCART

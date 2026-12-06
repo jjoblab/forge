@@ -46,8 +46,10 @@ public final class ExplodedAar {
      * (classes.jar, libs, res, assets, manifeste, métadonnées…). Une version
      * future qui en extrait davantage (jni/, R.txt…) incrémente — les
      * explosions existantes se refont, jamais une périmée réutilisée en silence.
+     * Chantier 7 : v3 — le {@code proguard.txt} CONSOMMATEUR y est extrait
+     * (les règles R8 des AAR rejoignent la minification release).
      */
-    static final int FORMAT_EXPLOSION = 2;
+    static final int FORMAT_EXPLOSION = 3;
 
     /** Chemin de l'API AAR dans le zip. */
     private static final String PATH_CLASSES = "classes.jar";
@@ -61,6 +63,9 @@ public final class ExplodedAar {
     private static final String PATH_ASSETS = "assets";
     private static final String PATH_METADATA =
             "META-INF/com/android/build/gradle/aar-metadata.properties";
+
+    /** Les règles ProGuard CONSOMMATEUR de l'AAR (chantier 7). */
+    private static final String PATH_PROGUARD = "proguard.txt";
 
     /** Attribut {@code package} du manifeste (texte binaire compressé, mais lisible). */
     private static final Pattern PACKAGE_MANIFEST = Pattern.compile(
@@ -165,9 +170,14 @@ public final class ExplodedAar {
                         || name.equals(PATH_METADATA)) {
                     Files.createDirectories(target.getParent());
                     copy(zip, entered, target);
+                } else if (name.equals(PATH_PROGUARD)) {
+                    // Chantier 7 : les règles CONSOMMATEUR de l'AAR — la
+                    // minification release les fusionne (le geste d'AGP).
+                    Files.createDirectories(target.getParent());
+                    copy(zip, entered, target);
                 }
-                // Le reste (proguard.txt, lint.jar, inspector.jar, baseline-prof,
-                // R.txt…) n'est pas consommé en v1 — écart consigné.
+                // Le reste (lint.jar, inspector.jar, baseline-prof, R.txt…)
+                // n'est pas consommé — écart consigné.
             }
         }
         if (!aClasses) {

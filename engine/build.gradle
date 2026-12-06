@@ -70,6 +70,23 @@ dependencies {
     // seulement — aucune dépendance de compilation entre moteur et client.
     testImplementation project(':client')
 
+    // bundletool (chantier 7) : la VALIDATION des bundles AAB construits par
+    // bundleRelease — en TEST seulement, le moteur produit ses bundles seul
+    // (la validation sur appareil reste la coquille, voir limites-et-suite).
+    // Les transitives de bundletool (guava, protobuf…) sont EXCLUES : elles
+    // pollueraient le classpath des AUTRES tests (le frontal KSP2 embarque ses
+    // propres versions relocalisées — un test de collision l'a mesuré).
+    testImplementation('com.android.tools.build:bundletool:1.17.0') {
+        transitive = false
+    }
+    // Seules les dépendances DONT bundletool a besoin à l'exécution (guava,
+    // protobuf, aapt2-proto — les descriptors com.android.aapt du bundle)
+    // — pas ses autres transitives (dagger, auto-value… : un test de
+    // collision avec le frontal KSP2 les a exclues).
+    testRuntimeOnly 'com.google.guava:guava:33.3.1-jre'
+    testRuntimeOnly 'com.google.protobuf:protobuf-java:3.25.5'
+    testRuntimeOnly 'com.android.tools.build:aapt2-proto:7.3.0-alpha07-8248216'
+
     // Compilateur Java embarqué (pur Java, EPL-2.0 — voir docs/distribution.md §7).
     implementation 'org.eclipse.jdt:ecj:3.36.0'
 

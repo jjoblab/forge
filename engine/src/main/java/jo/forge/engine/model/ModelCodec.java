@@ -240,6 +240,50 @@ public final class ModelCodec {
                     }
                     a.put("resValues", resValues);
                 }
+                // Chantier 7 : la variante release du bloc buildTypes.release.
+                if (facet.release().declared()) {
+                    Map<String, Object> r = new java.util.LinkedHashMap<>();
+                    if (facet.release().minifyEnabled()) {
+                        r.put("minifyEnabled", true);
+                    }
+                    if (facet.release().shrinkResources()) {
+                        r.put("shrinkResources", true);
+                    }
+                    if (!facet.release().proguardFiles().isEmpty()) {
+                        r.put("proguardFiles", facet.release().proguardFiles());
+                    }
+                    if (facet.release().signingStoreFile() != null) {
+                        r.put("signingStoreFile", facet.release().signingStoreFile());
+                    }
+                    if (facet.release().signingKeyAlias() != null) {
+                        r.put("signingKeyAlias", facet.release().signingKeyAlias());
+                    }
+                    if (!facet.release().buildConfigFields().isEmpty()) {
+                        List<Object> fields = new ArrayList<>();
+                        for (AndroidFacet.BuildConfigField field
+                                : facet.release().buildConfigFields()) {
+                            Map<String, Object> ch = new java.util.LinkedHashMap<>();
+                            ch.put("type", field.type());
+                            ch.put("name", field.name());
+                            ch.put("value", field.value());
+                            fields.add(ch);
+                        }
+                        r.put("buildConfigFields", fields);
+                    }
+                    if (!facet.release().resValues().isEmpty()) {
+                        List<Object> resValues = new ArrayList<>();
+                        for (AndroidFacet.ResValue resValue
+                                : facet.release().resValues()) {
+                            Map<String, Object> v = new java.util.LinkedHashMap<>();
+                            v.put("type", resValue.type());
+                            v.put("name", resValue.name());
+                            v.put("value", resValue.value());
+                            resValues.add(v);
+                        }
+                        r.put("resValues", resValues);
+                    }
+                    a.put("release", r);
+                }
                 m.put("android", a);
             });
             modules.add(m);
@@ -456,10 +500,63 @@ public final class ModelCodec {
                                 path + ".buildFeatures.compose", false)),
                 fields,
                 markers,
-                readResValues(raw, path));
+                readResValues(raw, path),
+                readReleaseType(raw, path));
         checkRelativePaths(path, res, "res");
         checkRelativePaths(path, assets, "assets");
         return facet;
+    }
+
+    /**
+     * La variante RELEASE de la facette (chantier 7) : objet optionnel
+     * {@code release} — absent : {@link AndroidFacet.ReleaseBuildType#NONE}
+     * (les défauts d'AGP, clé de débogage avec AVERTISSEMENT à la signature).
+     */
+    private static AndroidFacet.ReleaseBuildType readReleaseType(Map<String, Object> raw,
+                                                                 String path) {
+        if (!(raw.get("release") instanceof Map<?, ?>)) {
+            return AndroidFacet.ReleaseBuildType.NONE;
+        }
+        Map<String, Object> release = asObject(raw.get("release"), path + ".release");
+        List<AndroidFacet.BuildConfigField> fields = new ArrayList<>();
+        List<Map<String, Object>> fieldsRaw = asObjectList(
+                release.get("buildConfigFields"), path + ".release.buildConfigFields",
+                List.of());
+        for (int i = 0; i < fieldsRaw.size(); i++) {
+            String c = path + ".release.buildConfigFields[" + i + "]";
+            Map<String, Object> field = fieldsRaw.get(i);
+            fields.add(new AndroidFacet.BuildConfigField(
+                    asString(field.get("type"), c + ".type"),
+                    asString(field.get("name"), c + ".name"),
+                    asString(field.get("value"), c + ".value")));
+        }
+        List<AndroidFacet.ResValue> resValues = new ArrayList<>();
+        List<Map<String, Object>> resRaw = asObjectList(
+                release.get("resValues"), path + ".release.resValues", List.of());
+        for (int i = 0; i < resRaw.size(); i++) {
+            String c = path + ".release.resValues[" + i + "]";
+            Map<String, Object> entry = resRaw.get(i);
+            resValues.add(new AndroidFacet.ResValue(
+                    asString(entry.get("type"), c + ".type"),
+                    asString(entry.get("name"), c + ".name"),
+                    asString(entry.get("value"), c + ".value")));
+        }
+        return new AndroidFacet.ReleaseBuildType(
+                asBoolean(release.get("minifyEnabled"),
+                        path + ".release.minifyEnabled", false),
+                asBoolean(release.get("shrinkResources"),
+                        path + ".release.shrinkResources", false),
+                asStringList(release.get("proguardFiles"),
+                        path + ".release.proguardFiles", List.of()),
+                release.containsKey("signingStoreFile")
+                        ? asString(release.get("signingStoreFile"),
+                                path + ".release.signingStoreFile")
+                        : null,
+                release.containsKey("signingKeyAlias")
+                        ? asString(release.get("signingKeyAlias"),
+                                path + ".release.signingKeyAlias")
+                        : null,
+                fields, resValues);
     }
 
     /**

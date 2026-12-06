@@ -9,6 +9,17 @@ plugins {
 android {
     namespace 'demo.app'
     compileSdk 34
+
+    // Chantier 7 : le chemin de publication de l'exemple de référence — la
+    // minification R8 (les règles consommateurs des AAR sont extraites et
+    // fusionnées par le moteur), les règles du projet, et la signature release
+    // (le signingConfig : sans lui, la clé de débogage signe, AVERTISSEMENT DIT).
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
 }
 
 dependencies {

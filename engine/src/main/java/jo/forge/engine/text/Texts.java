@@ -1502,6 +1502,102 @@ public enum Texts {
                 : "unsigned APK assembled: " + name + " (" + size + ")";
     }
 
+    /** Le bundle AAB assemblé (chantier 7). */
+    public String bundleAssembled(String name, String size) {
+        return this == FRENCH
+                ? "bundle AAB assemblé : " + name + " (" + size + ")"
+                : "AAB bundle assembled: " + name + " (" + size + ")";
+    }
+
+    /** Le manifeste proto absent de la liaison bundle (chantier 7). */
+    public String bundleManifestMissing(String module) {
+        return this == FRENCH
+                ? "manifeste proto absent de la liaison bundle de " + module
+                        + " — la liaison --proto-format a-t-elle tourné ?"
+                : "proto manifest missing from the bundle link of " + module
+                        + " — did the --proto-format link run?";
+    }
+
+    /** L'échec de signature du bundle (chantier 7). */
+    public String bundleSigningFailed(String module, String detail) {
+        return this == FRENCH
+                ? "échec de la signature du bundle de " + module + " : " + detail
+                : "signing the bundle of " + module + " failed: " + detail;
+    }
+
+    /** La release signée avec la clé de DÉBOGAGE (chantier 7). */
+    public String releaseSignedWithDebugKey(String module) {
+        return this == FRENCH
+                ? module + " : pas de signingConfig release — l'APK est signé"
+                        + " avec la clé de DÉBOGAGE (le Play la refusera ;"
+                        + " définissez buildTypes.release.signingConfig)"
+                : module + ": no release signingConfig — the APK is signed with"
+                        + " the DEBUG key (Play will reject it; define"
+                        + " buildTypes.release.signingConfig)";
+    }
+
+    /** Le magasin de signature release introuvable (chantier 7). */
+    public String releaseKeystoreMissing(String module, String store) {
+        return this == FRENCH
+                ? "magasin de signature de " + module + " introuvable : " + store
+                : "signing keystore of " + module + " not found: " + store;
+    }
+
+    /** Le mot de passe de signature absent de l'environnement (chantier 7). */
+    public String releasePasswordMissing(String variable) {
+        return this == FRENCH
+                ? "mot de passe de signature absent : posez la variable"
+                        + " d'environnement " + variable + " (la coquille la"
+                        + " demande — jamais écrite dans les journaux)"
+                : "signing password missing: set the " + variable
+                        + " environment variable (the shell asks for it —"
+                        + " never written to logs)";
+    }
+
+    /** L'alias de clé introuvable dans le magasin (chantier 7). */
+    public String releaseKeyAliasMissing(String module, String alias) {
+        return this == FRENCH
+                ? "alias de clé « " + alias + " » introuvable dans le magasin de "
+                        + module
+                : "key alias \"" + alias + "\" not found in the keystore of "
+                        + module;
+    }
+
+    /** La règle ProGuard du projet introuvable (chantier 7). */
+    public String releaseRuleMissing(String module, String file) {
+        return this == FRENCH
+                ? "règle ProGuard introuvable pour " + module + " : " + file
+                        + " — minification sans cette règle"
+                : "missing ProGuard rule for " + module + ": " + file
+                        + " — minifying without it";
+    }
+
+    /** La progression de la minification R8 (chantier 7). */
+    public String r8MinifyProgress(int programs, int rules) {
+        return this == FRENCH
+                ? "minification R8 : " + programs + " programmes, " + rules
+                        + " fichiers de règles"
+                : "R8 minification: " + programs + " programs, " + rules
+                        + " rule files";
+    }
+
+    /** Le programme minifié (chantier 7). */
+    public String r8Minified(String module, long usageBytes) {
+        return this == FRENCH
+                ? "minification R8 de " + module + " terminée (retraité : "
+                        + usageBytes + " octets d'utilisation)"
+                : "R8 minification of " + module + " done (usage: " + usageBytes
+                        + " bytes)";
+    }
+
+    /** L'échec de la minification R8 (chantier 7). */
+    public String r8MinifyFailed(String module) {
+        return this == FRENCH
+                ? "échec de la minification R8 de " + module
+                        + " — voir les diagnostics"
+                : "R8 minification of " + module + " failed — see the diagnostics";
+    }
+
     /** Le paquet du cache distant rejeté (chantier 6) — calcul local. */
     public String remoteCacheRejected(String key, String reason) {
         return this == FRENCH
@@ -1557,10 +1653,11 @@ public enum Texts {
      */
     public String taskBundleNotBuilt(String asked) {
         return this == FRENCH
-                ? asked + " : Forge construit l'APK (variante debug), pas le"
-                + " bundle .aab — demandez assembleDebug"
-                : asked + ": Forge builds the APK (debug variant), never the"
-                + " .aab bundle — ask for assembleDebug";
+                ? asked + " : le bundle de la variante debug n'existe pas —"
+                + " demandez bundleRelease (le bundle .aab de publication,"
+                + " chantier 7) ou assembleDebug"
+                : asked + ": no debug-variant bundle — ask for bundleRelease"
+                + " (the release .aab bundle) or assembleDebug";
     }
 
     /**

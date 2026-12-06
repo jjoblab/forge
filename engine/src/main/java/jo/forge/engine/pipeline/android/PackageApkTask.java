@@ -55,6 +55,14 @@ public final class PackageApkTask implements Task {
     private final ProcessResourcesTask resources;
     private final DexTask dex;
     private final List<Path> javaResourceDirs;
+    /** La variante construite (debug — le quotidien ; release — chantier 7). */
+    private final String variant;
+    /** Le répertoire des dex à embarquer (la sortie MINIFIÉE pour la release). */
+    private final Path dexDirectory;
+    /** Le nom de la tâche (packageApk, packageRelease). */
+    private final String taskName;
+    /** Les dépendances dures (surcharge de la release — chantier 7). */
+    private final List<String> dependenciesHard;
 
     /**
      * Crée la tâche.
@@ -86,20 +94,54 @@ public final class PackageApkTask implements Task {
     public PackageApkTask(ForgeModule module, ProjectLayout layout,
                           ProcessResourcesTask resources, DexTask dex,
                           List<Path> javaResourceDirs) {
+        this(module, layout, resources, dex, javaResourceDirs,
+                ProjectLayout.VARIANT_DEBUG, null, "packageApk", null);
+    }
+
+    /**
+     * Crée la tâche d'empaquetage d'une VARIANTE (chantier 7) : la release
+     * embarque les dex MINIFIÉS (le répertoire de la tâche R8 quand la
+     * minification est active, celui du dex debug sinon) et vit sous
+     * {@code intermediates/apk/release/}.
+     *
+     * @param module    module Android.
+     * @param layout    disposition du projet.
+     * @param ressources tâche de ressources DE LA VARIANTE (APK de base).
+     * @param dex       tâche de dex DEBUG (le fichier de classpath y vit).
+     * @param répertoiresRessourcesJava répertoires de ressources Java.
+     * @param variante  la variante ({@code debug} ou {@code release}).
+     * @param répertoireDex le répertoire des dex à embarquer (null : celui du dex debug).
+     * @param nomTâche  le nom de la tâche (sans préfixe module).
+     * @param dépendances les dépendances dures (null : ressources + dex,
+     *                    la forme historique).
+     */
+    public PackageApkTask(ForgeModule module, ProjectLayout layout,
+                          ProcessResourcesTask resources, DexTask dex,
+                          List<Path> javaResourceDirs, String variant,
+                          Path dexDirectory, String taskName,
+                          List<String> dependencies) {
         this.module = module;
         this.layout = layout;
         this.resources = resources;
         this.dex = dex;
         this.javaResourceDirs = List.copyOf(javaResourceDirs);
+        this.variant = variant;
+        this.dexDirectory = dexDirectory != null ? dexDirectory
+                : dex.directoryDex();
+        this.taskName = taskName;
+        this.dependenciesHard = dependencies;
     }
 
     @Override
     public String name() {
-        return module.name() + ":packageApk";
+        return module.name() + ":" + taskName;
     }
 
     @Override
     public List<String> dependencies() {
+        if (dependenciesHard != null) {
+            return dependenciesHard;
+        }
         return List.of(resources.name(), dex.name());
     }
 
@@ -114,7 +156,7 @@ public final class PackageApkTask implements Task {
         // laissait l'empaquetage À JOUR et livrait un APK PÉRIMÉ (mesuré au
         // banc : S3 n'exécutait plus packageApk). Le répertoire revient.
         List<Path> entered = new ArrayList<>(javaResourceDirs);
-        entered.add(dex.directoryDex());
+        entered.add(dexDirectory);
         if (Files.isRegularFile(dex.classpathFile())) {
             // C4 : les jars d'exécution portent les ressources Java — leur
             // présence dans les entrées invalide l'empaquetage à chaque
@@ -123,7 +165,9 @@ public final class PackageApkTask implements Task {
         }
         return new TaskIO(List.of(resources.apkBase()),
                 entered,
-                Map.of("module", module.name()),
+                java.util.Map.ofEntries(
+                        java.util.Map.entry("module", module.name()),
+                        java.util.Map.entry("variante", variant)),
                 List.of(apkNoSigned()), TASK_VERSION);
     }
 
@@ -158,13 +202,13 @@ public final class PackageApkTask implements Task {
         // numérique — classes.dex avant classes2.dex… et classes10 après classes9.
         List<Path> filesDex = new ArrayList<>();
         try (DirectoryStream<Path> walk = Files.newDirectoryStream(
-                dex.directoryDex(), "classes*.dex")) {
+                dexDirectory, "classes*.dex")) {
             walk.forEach(filesDex::add);
         }
         filesDex.sort(Comparator.comparingInt(PackageApkTask::indexDex));
         if (filesDex.isEmpty()) {
             throw new IOException(context.texts()
-                    .dexMissingAtPackaging(dex.directoryDex().toString()));
+                    .dexMissingAtPackaging(dexDirectory.toString()));
         }
 
         // Constat C4 : les ressources Java du module et des bibliothèques —
@@ -352,7 +396,7 @@ public final class PackageApkTask implements Task {
     /** APK non signé. */
     Path apkNoSigned() {
         return layout.intermediatesDir(module.name()).resolve("apk")
-                .resolve(ProjectLayout.VARIANT_DEBUG).resolve("unsigned.apk");
+                .resolve(variant).resolve("unsigned.apk");
     }
 
     /**

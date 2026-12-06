@@ -373,6 +373,66 @@ public final class AndroidPipeline {
                 javaResourceDirs);
         tasks.add(packaging);
         tasks.add(new SignApkTask(module, layout, packaging));
+
+        // Chantier 7 (D-37) : la chaîne RELEASE — le chemin de publication.
+        // Elle réutilise les classes compilées de la variante debug (mêmes
+        // sources, même classpath) et vit sous ses propres intermédiaires
+        // (intermediates/…/release/) : la liaison RELIE avec les règles de
+        // conservation du manifeste, la minification R8 réduit le programme
+        // ENTIER quand buildTypes.release le demande, l'empaquetage et la
+        // signature produisent l'APK release, la liaison PROTO et l'assemblage
+        // produisent le bundle AAB. Sans buildTypes.release DÉCLARÉ, la chaîne
+        // reste les défauts d'AGP (pas de minification, clé de débogage avec
+        // AVERTISSEMENT) — jamais un refus silencieux.
+        if (module.type() == ModuleType.APPLICATION) {
+            ProcessResourcesTask linkRelease = new ProcessResourcesTask(module,
+                    layout, aapt2, androidJar, resolve.pathClasspath(),
+                    ProjectLayout.VARIANT_RELEASE, false,
+                    "processResourcesRelease");
+            tasks.add(linkRelease);
+            MinifyReleaseTask minify = null;
+            if (facet.release().minifyEnabled()) {
+                // La minification suit la compilation (les classes effectives
+                // du module, Hilt compris) et la liaison release (ses règles
+                // de manifeste nourrissent R8).
+                List<String> dependenciesMinify = new ArrayList<>(depsDex);
+                dependenciesMinify.add(linkRelease.name());
+                minify = new MinifyReleaseTask(module, layout, linkRelease,
+                        RewriteHiltTask.classesEffective(layout, module),
+                        classesDependencies, resolve.pathClasspath(), androidJar,
+                        dependenciesMinify);
+                tasks.add(minify);
+            }
+            // La dépendance de l'empaquetage release : la chaîne amont (liaison
+            // release, puis la minification ou le DEX DEBUG — sans minification,
+            // l'APK release embarque les dex de la variante debug).
+            List<String> dependenciesPackagingRelease = new ArrayList<>(
+                    List.of(linkRelease.name()));
+            dependenciesPackagingRelease.add(minify != null ? minify.name()
+                    : dex.name());
+            PackageApkTask packagingRelease = new PackageApkTask(module, layout,
+                    linkRelease, dex, javaResourceDirs,
+                    ProjectLayout.VARIANT_RELEASE,
+                    minify != null ? minify.directoryDex() : null,
+                    "packageRelease", dependenciesPackagingRelease);
+            tasks.add(packagingRelease);
+            tasks.add(new SignApkTask(module, layout, packagingRelease,
+                    ProjectLayout.VARIANT_RELEASE, "signRelease"));
+            // Le bundle : la liaison PROTO (ressources et manifeste en protobuf)
+            // puis l'assemblage AAB signé.
+            ProcessResourcesTask linkBundle = new ProcessResourcesTask(module,
+                    layout, aapt2, androidJar, resolve.pathClasspath(),
+                    ProjectLayout.VARIANT_RELEASE, true, "linkResourcesBundle");
+            tasks.add(linkBundle);
+            List<String> dependenciesBundle = new ArrayList<>(
+                    List.of(linkBundle.name()));
+            // Sans minification, le bundle embarque les dex de la variante
+            // debug : la tâche de dex est la dépendance.
+            dependenciesBundle.add(minify != null ? minify.name() : dex.name());
+            tasks.add(new BundleReleaseTask(module, layout, linkBundle,
+                    minify != null ? minify.directoryDex() : dex.directoryDex(),
+                    dependenciesBundle));
+        }
         return tasks;
     }
 

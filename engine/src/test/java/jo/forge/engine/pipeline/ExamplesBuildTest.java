@@ -444,6 +444,9 @@ class ExamplesBuildTest {
         Path root = root(example);
         ForgeModel model = ProjectModelLoader.load(root).model();
         List<Task> tasks = JavaPipeline.tasksFor(model, root, false, "x86_64");
+        // Chantier 7 : le chemin du serveur — la cible (demande vide = le
+        // graphe debug, la chaîne release ne s'exécute que demandée).
+        tasks = LifecycleTasks.target(root, tasks, List.of());
         TaskGraph graph = TaskGraph.of(tasks);
         FingerprintStore store = new FingerprintStore(
                 new ProjectLayout(root).stateDir(), root, warning -> { });
