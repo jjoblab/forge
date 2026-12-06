@@ -388,13 +388,13 @@ public final class ModelCodec {
      */
     private static ModuleDependency.MavenDependency parseCoordinate(String coord,
                                                                     DependencyScope scope) {
-        String[] parties = coord.split(":");
-        if (parties.length != 3 || parties[0].isBlank() || parties[1].isBlank()
-                || parties[2].isBlank()) {
+        String[] parts = coord.split(":");
+        if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank()
+                || parts[2].isBlank()) {
             throw new ModelException("Coordonnée Maven mal formée : \"" + coord
                     + "\" (attendu groupe:artefact:version)");
         }
-        return new ModuleDependency.MavenDependency(parties[0], parties[1], parties[2], scope);
+        return new ModuleDependency.MavenDependency(parts[0], parts[1], parts[2], scope);
     }
 
     /**

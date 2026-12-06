@@ -31,7 +31,7 @@ import jo.forge.engine.model.ProjectModelLoader;
 import jo.forge.engine.model.ModelException;
 import jo.forge.engine.pipeline.LifecycleTasks;
 import jo.forge.engine.pipeline.ProjectLayout;
-import jo.forge.engine.pipeline.java.TravailleurChaud;
+import jo.forge.engine.pipeline.java.WarmWorker;
 import jo.forge.engine.pipeline.java.JavaPipeline;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.CancellationFlag;
@@ -240,13 +240,13 @@ public final class BuildEngineServer {
                 // attendre derrière elle — les trames suivantes (dont
                 // CANCEL_BUILD) doivent rester lisibles. Une notification sans
                 // réponse : la coquille n'attend rien, le moteur n'accuse rien.
-                boolean critique = decode(frame, MessageIO::readMemoryPressure);
-                final boolean critiqueFinal = critique;
-                Thread relais = new Thread(() ->
-                        TravailleurChaud.pressionMemoire(critiqueFinal),
+                boolean critical = decode(frame, MessageIO::readMemoryPressure);
+                final boolean finalCritical = critical;
+                Thread relay = new Thread(() ->
+                        WarmWorker.memoryPressure(finalCritical),
                         "forge-pression-memoire");
-                relais.setDaemon(true);
-                relais.start();
+                relay.setDaemon(true);
+                relay.start();
             }
             case SHUTDOWN -> {
                 reply(frame, FrameType.SHUTDOWN, out -> { });
@@ -514,7 +514,7 @@ public final class BuildEngineServer {
         private final BuildConsole console;
         private final Texts texts;
         private final AtomicReference<String> firstFailure = new AtomicReference<>();
-        private final BoundedJournal log = new BoundedJournal(BoundedJournal.DEFAULT_CAPACITY);
+        private final BoundedLog log = new BoundedLog(BoundedLog.DEFAULT_CAPACITY);
         private final Map<String, BuildEvent.TaskStateEvent> statesTasks =
                 new java.util.concurrent.ConcurrentHashMap<>();
         private final Map<String, List<String>> stacksPerTask =

@@ -75,7 +75,7 @@ class CaptureDiagnosticsEngineTest {
      * Régression constatée sur appareil (v0.2.3) : « code de sortie : inconnu (processus
      * encore vivant ou code non encore publié) » pour un moteur pourtant mort — une
      * sentinelle muette (interrompue, en retard) ne doit jamais faire mentir le
-     * diagnostic. {@code codeSortie()} se guérit seul : processus fini sans publication
+     * diagnostic. {@code exitCode()} se guérit seul : processus fini sans publication
      * = {@code waitFor} immédiat et code publié sur place.
      */
     @Test

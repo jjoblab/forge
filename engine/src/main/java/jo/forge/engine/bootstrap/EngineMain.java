@@ -64,14 +64,14 @@ public final class EngineMain {
      *             de repli, le français historique sinon).
      */
     public static void main(String[] args) {
-        PrintStream canal = System.out;
+        PrintStream channel = System.out;
         PrintStream diagnostics = System.err;
         System.setOut(diagnostics);
         languageDefault(args);
         boolean fake = Arrays.asList(args).contains("--fake");
         Runnable server = fake
-                ? () -> launchFake(canal, diagnostics)
-                : () -> launchReal(canal, diagnostics);
+                ? () -> launchFake(channel, diagnostics)
+                : () -> launchReal(channel, diagnostics);
         server.run();
     }
 
@@ -95,8 +95,8 @@ public final class EngineMain {
     /**
      * Lance le moteur scripté (étape 2).
      */
-    private static void launchFake(PrintStream canal, PrintStream diagnostics) {
-        FakeEngineServer server = new FakeEngineServer(canal, diagnostics);
+    private static void launchFake(PrintStream channel, PrintStream diagnostics) {
+        FakeEngineServer server = new FakeEngineServer(channel, diagnostics);
         try {
             server.serve(System.in);
             System.exit(0);
@@ -113,8 +113,8 @@ public final class EngineMain {
     /**
      * Lance le vrai moteur de build (étape 8 et suivantes).
      */
-    private static void launchReal(PrintStream canal, PrintStream diagnostics) {
-        BuildEngineServer server = new BuildEngineServer(canal, diagnostics);
+    private static void launchReal(PrintStream channel, PrintStream diagnostics) {
+        BuildEngineServer server = new BuildEngineServer(channel, diagnostics);
         try {
             server.serve(System.in);
             System.exit(0);

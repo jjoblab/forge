@@ -62,7 +62,7 @@ public final class AndroidToolsLocator {
                 // Répertoire build-tools absent ou illisible : continue.
             }
         }
-        throw new IllegalStateException(messageAapt2Introuvable(abi));
+        throw new IllegalStateException(aapt2NotFoundMessage(abi));
     }
 
     /**
@@ -78,7 +78,7 @@ public final class AndroidToolsLocator {
      * @param abi ABI demandée (ex. {@code arm64-v8a}).
      * @return le message complet.
      */
-    static String messageAapt2Introuvable(String abi) {
+    static String aapt2NotFoundMessage(String abi) {
         return "aapt2 introuvable pour " + abi + " — installez le composant aapt2-"
                 + abi + " (assistant du moteur) ou définissez forge.aapt2 / ANDROID_HOME";
     }

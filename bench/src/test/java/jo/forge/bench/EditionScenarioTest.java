@@ -18,102 +18,102 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Les scénarios du banc : les MÉCANIQUES d'édition (remplacer, insérer,
  * refus sur marqueur absent ou multiple) et la SÉLECTION des scénarios par
  * projet. Les cibles RÉELLES des exemples sont vérifiées par
- * {@link ProjetBancTest}.
+ * {@link BenchProjectTest}.
  */
 class EditionScenarioTest {
 
     @TempDir
     Path temp;
 
-    private Path ecrire(String contenu) throws IOException {
-        Path fichier = temp.resolve("cible.txt");
-        Files.writeString(fichier, contenu, StandardCharsets.UTF_8);
-        return fichier;
+    private Path write(String content) throws IOException {
+        Path file = temp.resolve("cible.txt");
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file;
     }
 
     @Test
-    void remplacerChangeLaSeuleOccurrence() throws IOException {
-        Path fichier = ecrire("salut(\"Bonjour, \" + nom);\n");
+    void replaceChangesTheOnlyOccurrence() throws IOException {
+        Path file = write("salut(\"Bonjour, \" + nom);\n");
         new EditionScenario("cible.txt", EditionScenario.Type.REMPLACER,
-                "\"Bonjour, \"", "\"Bonsoir, \"").appliquer(temp);
-        assertEquals("salut(\"Bonsoir, \" + nom);\n", Files.readString(fichier));
+                "\"Bonjour, \"", "\"Bonsoir, \"").apply(temp);
+        assertEquals("salut(\"Bonsoir, \" + nom);\n", Files.readString(file));
     }
 
     @Test
-    void remplacerRefuseUnMarqueurAbsent() throws IOException {
-        Path fichier = ecrire("rien à voir\n");
+    void replaceRejectsAMissingMarker() throws IOException {
+        Path file = write("rien à voir\n");
         assertThrows(IllegalStateException.class, () -> new EditionScenario(
                 "cible.txt", EditionScenario.Type.REMPLACER, "absent", "x")
-                .appliquer(temp));
+                .apply(temp));
         // Le fichier reste intact : un refus ne détruit rien.
-        assertEquals("rien à voir\n", Files.readString(fichier));
+        assertEquals("rien à voir\n", Files.readString(file));
     }
 
     @Test
-    void remplacerRefuseUnMarqueurMultiple() throws IOException {
-        ecrire("un\ndeux\nun\n");
+    void replaceRejectsADuplicateMarker() throws IOException {
+        write("un\ndeux\nun\n");
         assertThrows(IllegalStateException.class, () -> new EditionScenario(
                 "cible.txt", EditionScenario.Type.REMPLACER, "un", "x")
-                .appliquer(temp));
+                .apply(temp));
     }
 
     @Test
-    void insererAvantPlaceLeContenuAvantLaLigne() throws IOException {
-        Path fichier = ecrire("a\n    marquage\nb\n");
-        new EditionScenario("cible.txt", EditionScenario.Type.INSERER_AVANT,
-                "marquage", "ajout1\najout2").appliquer(temp);
-        assertEquals("a\najout1\najout2\n    marquage\nb\n", Files.readString(fichier));
+    void insertBeforePlacesContentBeforeTheLine() throws IOException {
+        Path file = write("a\n    marquage\nb\n");
+        new EditionScenario("cible.txt", EditionScenario.Type.INSERT_BEFORE,
+                "marquage", "ajout1\najout2").apply(temp);
+        assertEquals("a\najout1\najout2\n    marquage\nb\n", Files.readString(file));
     }
 
     @Test
-    void insererApresPlaceLeContenuApresLaLigne() throws IOException {
-        Path fichier = ecrire("dependencies {\n    api project(':core')\n}\n");
-        new EditionScenario("cible.txt", EditionScenario.Type.INSERER_APRES,
+    void insertAfterPlacesContentAfterTheLine() throws IOException {
+        Path file = write("dependencies {\n    api project(':core')\n}\n");
+        new EditionScenario("cible.txt", EditionScenario.Type.INSERT_AFTER,
                 "dependencies {",
                 "    implementation 'com.google.code.gson:gson:2.10.1'")
-                .appliquer(temp);
+                .apply(temp);
         assertEquals("""
                 dependencies {
                     implementation 'com.google.code.gson:gson:2.10.1'
                     api project(':core')
                 }
-                """, Files.readString(fichier));
+                """, Files.readString(file));
         // La dépendance est bien DANS le bloc : après « dependencies { »,
         // avant la fermante.
-        String texte = Files.readString(fichier);
-        int ouverture = texte.indexOf("dependencies {");
-        int fermante = texte.lastIndexOf('}');
-        int dependance = texte.indexOf("implementation 'com.google.code.gson");
-        assertTrue(ouverture < dependance && dependance < fermante,
+        String text = Files.readString(file);
+        int opening = text.indexOf("dependencies {");
+        int closing = text.lastIndexOf('}');
+        int dependency = text.indexOf("implementation 'com.google.code.gson");
+        assertTrue(opening < dependency && dependency < closing,
                 "la dépendance doit vivre dans le bloc dependencies");
     }
 
     @Test
-    void insererRefuseUneCibleIntrouvable() {
+    void insertRejectsAMissingTarget() {
         assertThrows(IllegalStateException.class, () -> new EditionScenario(
-                "introuvable.txt", EditionScenario.Type.INSERER_AVANT, "x", "y")
-                .appliquer(temp));
+                "introuvable.txt", EditionScenario.Type.INSERT_BEFORE, "x", "y")
+                .apply(temp));
     }
 
     @Test
-    void laSelectionGardeS1EtS2EtRespecteLapplicabilite() {
-        ProjetBanc multiModules = ProjetBanc.deNom("multi-modules-java");
+    void selectionKeepsS1S2AndHonorsApplicability() {
+        BenchProject multiModules = BenchProject.byName("multi-modules-java");
         // Demande explicite de S3 seul : S3 seul — le banc ajoute l'échauffement
         // non mesuré, jamais un S1 qui viderait les caches par surprise.
-        List<CodeScenario> codes = multiModules.scenariosEffectifs(
+        List<CodeScenario> codes = multiModules.effectiveScenarios(
                 List.of(CodeScenario.S3));
         assertEquals(List.of(CodeScenario.S3), codes);
         // S1/S2 demandés : applicables à tout projet.
         assertEquals(List.of(CodeScenario.S1, CodeScenario.S2),
-                multiModules.scenariosEffectifs(List.of(CodeScenario.S1, CodeScenario.S2)));
+                multiModules.effectiveScenarios(List.of(CodeScenario.S1, CodeScenario.S2)));
         // S4 (Kotlin) n'existe pas dans ce projet Java pur : même demandé, absent.
-        assertTrue(multiModules.scenariosEffectifs(
+        assertTrue(multiModules.effectiveScenarios(
                 List.of(CodeScenario.S4)).stream().noneMatch(c -> c == CodeScenario.S4));
         // Sans sélection : tout l'applicable, S1/S2 compris.
-        List<CodeScenario> tout = multiModules.scenariosEffectifs(null);
-        assertTrue(tout.containsAll(List.of(CodeScenario.S1, CodeScenario.S2,
+        List<CodeScenario> all = multiModules.effectiveScenarios(null);
+        assertTrue(all.containsAll(List.of(CodeScenario.S1, CodeScenario.S2,
                 CodeScenario.S3, CodeScenario.S5, CodeScenario.S7)));
-        assertFalse(tout.contains(CodeScenario.S4));
-        assertFalse(tout.contains(CodeScenario.S6));
+        assertFalse(all.contains(CodeScenario.S4));
+        assertFalse(all.contains(CodeScenario.S6));
     }
 }

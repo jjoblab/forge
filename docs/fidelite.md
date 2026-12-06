@@ -7,11 +7,11 @@ Page GÉNÉRÉE par le banc de fidélité (chantier 5) — le corpus, la méthod
 - Chaque projet du corpus ([fidelity/corpus.yml](../fidelity/corpus.yml), commit figé) est construit par **Gradle** (`assembleDebug`, son propre wrapper — la référence) et par **Forge** (le moteur en VM séparée, comme la coquille).
 - Les APK sont comparés sur cinq axes ([fidelity/compare](../fidelity/), module `:fidelity`) : **classes** (champs et méthodes, signatures — les corps diffèrent forcément entre ECJ et javac), **manifeste** fusionné (dump aapt2 normalisé), **ressources** (table arsc + liste des res/), **contenus** (empreintes des assets et ressources Java), **natif** (lib/&lt;abi&gt;/*.so).
 - Les signatures d'APK sont exclues : chaque côté signe avec sa clé de débogage.
-- Classement : `IDENTIQUE` (aucun écart), `ÉQUIVALENT` (écarts acceptés, listés dans [fidelity/ecarts-acceptes.yml](../fidelity/ecarts-acceptes.yml)), `ÉCART` (écart non expliqué — l'objectif zéro en fait un bug bloquant : Forge a produit un APK différent sans le dire), `NON_PRIS_EN_CHARGE_SIGNALÉ` (refus franc, message clair), `ÉCHEC` (build Forge rompu), `RÉFÉRENCE_EN_ÉCHEC` (Gradle lui-même n'a pas construit — hors décompte).
+- Verdicts : `IDENTIQUE` (aucun écart), `ÉQUIVALENT` (écarts acceptés, listés dans [fidelity/accepted-deviations.yml](../fidelity/accepted-deviations.yml)), `ÉCART` (écart non expliqué — l'objectif zéro en fait un bug bloquant : Forge a produit un APK différent sans le dire), `NON_PRIS_EN_CHARGE_SIGNALÉ` (refus franc, message clair), `ÉCHEC` (build Forge rompu), `RÉFÉRENCE_EN_ÉCHEC` (Gradle lui-même n'a pas construit — hors décompte).
 
 ## Exécution du 2026-12-05
 
-| Classement | Projets |
+| Verdicts | Projets |
 |---|---|
 | IDENTIQUE | 0 |
 | ÉQUIVALENT | 0 |
@@ -24,7 +24,7 @@ Page GÉNÉRÉE par le banc de fidélité (chantier 5) — le corpus, la méthod
 
 ## Projets
 
-| Projet | Catégories | Classement | Classes (réf./Forge) | Détail |
+| Projet | Catégories | Verdicts | Classes (réf./Forge) | Détail |
 |---|---|---|---|---|
 | compose-jetnews | kotlin, compose | NON_PRIS_EN_CHARGE_SIGNALÉ | 0 / 0 | Forge a refusé : plugin org.jetbrains.kotlin.plugin.serialization non pris en charge : le… |
 

@@ -31,17 +31,17 @@ class NegativeCacheTest {
     @Test
     void markerIsBoundToItsRepositoryList() {
         ResolverCache cache = new ResolverCache(temporary);
-        cache.markIntrouvable(DEMO, "pom", List.of("https://repo.maven.apache.org/maven2"));
+        cache.markNotFound(DEMO, "pom", List.of("https://repo.maven.apache.org/maven2"));
 
-        assertTrue(cache.markedIntrouvableRecently(DEMO, "pom",
+        assertTrue(cache.markedNotFoundRecently(DEMO, "pom",
                         List.of("https://repo.maven.apache.org/maven2")),
                 "même liste de dépôts : le marqueur tient");
-        assertFalse(cache.markedIntrouvableRecently(DEMO, "pom",
+        assertFalse(cache.markedNotFoundRecently(DEMO, "pom",
                         List.of("https://repo.maven.apache.org/maven2",
                                 "https://jitpack.io")),
                 "un dépôt AJOUTÉ débloque immédiatement — le marqueur d'une autre "
                         + "liste ne se lit pas");
-        assertFalse(cache.markedIntrouvableRecently(DEMO, "pom", List.of()),
+        assertFalse(cache.markedNotFoundRecently(DEMO, "pom", List.of()),
                 "une liste réduite ne lit pas non plus le marqueur d'avant");
     }
 
@@ -49,9 +49,9 @@ class NegativeCacheTest {
     @Test
     void markerIgnoresRepositoryOrder() {
         ResolverCache cache = new ResolverCache(temporary);
-        cache.markIntrouvable(DEMO, "jar",
+        cache.markNotFound(DEMO, "jar",
                 List.of("https://a.exemple.com/maven", "https://b.exemple.com/maven"));
-        assertTrue(cache.markedIntrouvableRecently(DEMO, "jar",
+        assertTrue(cache.markedNotFoundRecently(DEMO, "jar",
                         List.of("https://b.exemple.com/maven", "https://a.exemple.com/maven")),
                 "réordonner les dépôts reste la MÊME résolution");
     }
@@ -60,14 +60,14 @@ class NegativeCacheTest {
     @Test
     void markerExpiresAfter24Hours() throws Exception {
         ResolverCache cache = new ResolverCache(temporary);
-        cache.markIntrouvable(DEMO, "pom", List.of("https://depot.exemple.com/maven"));
+        cache.markNotFound(DEMO, "pom", List.of("https://depot.exemple.com/maven"));
         // Un marqueur écrit « il y a 25 heures » : expiré, on retente.
         Path marker = cache.directoryOf(DEMO).resolve("introuvable-pom");
-        String empreinte = Files.readString(marker).split("\n").length >= 2
+        String fingerprint = Files.readString(marker).split("\n").length >= 2
                 ? Files.readString(marker).split("\n")[1] : "";
         Files.writeString(marker,
-                Instant.now().minusSeconds(25 * 3600).toEpochMilli() + "\n" + empreinte);
-        assertFalse(cache.markedIntrouvableRecently(DEMO, "pom",
+                Instant.now().minusSeconds(25 * 3600).toEpochMilli() + "\n" + fingerprint);
+        assertFalse(cache.markedNotFoundRecently(DEMO, "pom",
                         List.of("https://depot.exemple.com/maven")),
                 "un marqueur de plus de 24 h est expiré");
     }
@@ -76,8 +76,8 @@ class NegativeCacheTest {
     @Test
     void legacyMarkerWithoutFingerprintStillHolds() {
         ResolverCache cache = new ResolverCache(temporary);
-        cache.markIntrouvable(DEMO, "module");
-        assertTrue(cache.markedIntrouvableRecently(DEMO, "module", List.of()),
+        cache.markNotFound(DEMO, "module");
+        assertTrue(cache.markedNotFoundRecently(DEMO, "module", List.of()),
                 "le marqueur hérité (sans empreinte) bloque comme avant");
     }
 
@@ -90,10 +90,10 @@ class NegativeCacheTest {
     void refreshDependenciesReprobesTheMarkedAbsence() throws Exception {
         try (LocalRepository repository = LocalRepository.start()) {
             // Premier passage : la dépendance manque → échec propre, marqueur posé.
-            Path racineCache = temporary.resolve("cache");
+            Path cacheRoot = temporary.resolve("cache");
             try {
                 new DependencyResolver(List.of(repository.url()),
-                        new ResolverCache(racineCache), false,
+                        new ResolverCache(cacheRoot), false,
                         warning -> { }, false, -1,
                         new ResolutionResultCache(temporary.resolve("résolutions")),
                         null, new DownloadProgress() { })
@@ -112,21 +112,21 @@ class NegativeCacheTest {
             repository.publishJar(DEMO, new byte[] {1, 2, 3});
 
             // …mais la MÊME liste de dépôts reste bloquée par le marqueur récent.
-            assertFalse(resolveQuietly(racineCache, repository, false),
+            assertFalse(resolveQuietly(cacheRoot, repository, false),
                     "sans rafraîchissement, le marqueur récent tient");
 
             // --refresh-dependencies : le marqueur est ignoré, l'absence re-sondée.
-            assertTrue(resolveQuietly(racineCache, repository, true),
+            assertTrue(resolveQuietly(cacheRoot, repository, true),
                     "avec --refresh-dependencies, la dépendance publiée est trouvée");
         }
     }
 
     /** Une résolution silencieuse : vrai si elle réussit, faux si elle échoue. */
-    private boolean resolveQuietly(Path racineCache, LocalRepository repository,
+    private boolean resolveQuietly(Path cacheRoot, LocalRepository repository,
                                    boolean refresh) {
         try {
             new DependencyResolver(List.of(repository.url()),
-                    new ResolverCache(racineCache), false,
+                    new ResolverCache(cacheRoot), false,
                     warning -> { }, false, -1,
                     new ResolutionResultCache(temporary.resolve("résolutions")),
                     null, new DownloadProgress() { }, refresh)

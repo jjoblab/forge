@@ -75,9 +75,9 @@ class ResolveDependenciesTaskTest {
                     "app/build/intermediates/resolved/classpath.json")));
 
             // Second build : tout à jour (le classpath résolu n'a pas changé).
-            Recorder secondPassage = new Recorder();
-            assertTrue(execute(secondPassage).success());
-            assertTrue(secondPassage.tasksPerState(
+            Recorder secondPass = new Recorder();
+            assertTrue(execute(secondPass).success());
+            assertTrue(secondPass.tasksPerState(
                     jo.forge.api.BuildEvent.TaskState.UP_TO_DATE).size() >= 3,
                     "résolution + compilation + jar à jour au second passage");
         }

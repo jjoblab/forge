@@ -523,7 +523,7 @@ public final class TaskExecutor {
                     ? BuildEvent.TaskState.FROM_CACHE
                     : BuildEvent.TaskState.SUCCEEDED;
             issues.count(stateFinal);
-            events.taskCounters(task.name(), context.compteurs());
+            events.taskCounters(task.name(), context.counters());
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(), stateFinal,
                     System.currentTimeMillis() - start));
@@ -537,7 +537,7 @@ public final class TaskExecutor {
                     finished, blocked, issues, tasksInProgress, true);
         } catch (TaskCancelledException cancellation) {
             issues.count(BuildEvent.TaskState.FAILED);
-            events.taskCounters(task.name(), context.compteurs());
+            events.taskCounters(task.name(), context.counters());
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
                     BuildEvent.TaskState.FAILED, System.currentTimeMillis() - start, true));
@@ -553,7 +553,7 @@ public final class TaskExecutor {
                     ? failure.getClass().getSimpleName() : failure.getMessage();
             List<String> stack = stackOf(texts, failure);
             issues.count(BuildEvent.TaskState.FAILED);
-            events.taskCounters(task.name(), context.compteurs());
+            events.taskCounters(task.name(), context.counters());
             events.taskFailed(task.name());
             events.failureStack(task.name(), stack);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
@@ -576,7 +576,7 @@ public final class TaskExecutor {
             String message = SevereErrorMessages.messageFor(texts, errorSevere, task.name());
             List<String> stack = stackOf(texts, errorSevere);
             issues.count(BuildEvent.TaskState.FAILED);
-            events.taskCounters(task.name(), context.compteurs());
+            events.taskCounters(task.name(), context.counters());
             events.taskFailed(task.name());
             events.failureStack(task.name(), stack);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
@@ -910,7 +910,7 @@ public final class TaskExecutor {
          * additionnés par nom — vidés vers la TRACE par l'exécuteur au terme
          * de la tâche, quel que soit son état final.
          */
-        private final java.util.Map<String, Long> compteursTache =
+        private final java.util.Map<String, Long> taskCounters =
                 new java.util.concurrent.ConcurrentHashMap<>();
 
         ContextTask(Task task, BuildEvents events, CancellationFlag cancellation,
@@ -972,12 +972,12 @@ public final class TaskExecutor {
             if (name == null || name.isBlank() || value == 0) {
                 return; // Compteur sans nom ou nul : rien à compter.
             }
-            compteursTache.merge(name, value, Long::sum);
+            taskCounters.merge(name, value, Long::sum);
         }
 
         /** Les compteurs posés jusqu'ici (copie défensive, jamais nulle). */
-        java.util.Map<String, Long> compteurs() {
-            return java.util.Map.copyOf(compteursTache);
+        java.util.Map<String, Long> counters() {
+            return java.util.Map.copyOf(taskCounters);
         }
 
         /**
@@ -1066,30 +1066,30 @@ public final class TaskExecutor {
             return new TaskLogger() {
                 @Override
                 public void debug(String message) {
-                    tampon(BuildEvent.LogEvent.LogLevel.DEBUG, message);
+                    buffer(BuildEvent.LogEvent.LogLevel.DEBUG, message);
                 }
 
                 @Override
                 public void info(String message) {
-                    tampon(BuildEvent.LogEvent.LogLevel.INFO, message);
+                    buffer(BuildEvent.LogEvent.LogLevel.INFO, message);
                 }
 
                 @Override
                 public void warn(String message) {
-                    tampon(BuildEvent.LogEvent.LogLevel.WARN, message);
+                    buffer(BuildEvent.LogEvent.LogLevel.WARN, message);
                 }
 
                 @Override
                 public void error(String message) {
-                    tampon(BuildEvent.LogEvent.LogLevel.ERROR, message);
+                    buffer(BuildEvent.LogEvent.LogLevel.ERROR, message);
                 }
 
                 @Override
                 public void lifecycle(String message) {
-                    tampon(BuildEvent.LogEvent.LogLevel.LIFECYCLE, message);
+                    buffer(BuildEvent.LogEvent.LogLevel.LIFECYCLE, message);
                 }
 
-                private void tampon(BuildEvent.LogEvent.LogLevel level, String message) {
+                private void buffer(BuildEvent.LogEvent.LogLevel level, String message) {
                     // Constat §3 : la ligne attend la FIN de la tâche — elle
                     // paraîtra SOUS son en-tête unique, jamais orpheline.
                     levelsBuffered.add(level);

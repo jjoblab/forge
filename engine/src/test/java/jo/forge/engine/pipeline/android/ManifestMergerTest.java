@@ -215,8 +215,8 @@ class ManifestMergerTest {
         byte[] bytes = Files.readAllBytes(exited);
         SafeDom.refuseDoctype(bytes);
         DocumentBuilder constructeur = SafeDom.newParseur(true);
-        Document relu = constructeur.parse(new ByteArrayInputStream(bytes));
-        Element root = relu.getDocumentElement();
+        Document reread = constructeur.parse(new ByteArrayInputStream(bytes));
+        Element root = reread.getDocumentElement();
         assertEquals("demo.app", root.getAttribute("package"));
         Element application = (Element) root
                 .getElementsByTagName("application").item(0);
@@ -349,9 +349,9 @@ class ManifestMergerTest {
         // exige d'un document bien formé).
         byte[] bytes = Files.readAllBytes(exited);
         SafeDom.refuseDoctype(bytes);
-        Document relu = SafeDom.newParseur(true)
+        Document reread = SafeDom.newParseur(true)
                 .parse(new ByteArrayInputStream(bytes));
-        assertNotNull(relu.getElementsByTagName("provider"));
+        assertNotNull(reread.getElementsByTagName("provider"));
     }
 
     /** tools:node="remove" : l'élément est RETIRÉ de la fusion (sémantique AGP). */
@@ -441,9 +441,9 @@ class ManifestMergerTest {
                 "aucun préfixe non déclaré ne survit : " + merge);
         // La sortie relit PAR URI (l'espace de noms est le même, seul le
         // préfixe a changé).
-        Document relu = SafeDom.newParseur(true).parse(
+        Document reread = SafeDom.newParseur(true).parse(
                 new ByteArrayInputStream(Files.readAllBytes(exited)));
-        Element application = (Element) relu.getDocumentElement()
+        Element application = (Element) reread.getDocumentElement()
                 .getElementsByTagName("application").item(0);
         assertEquals("Démo", application.getAttributeNodeNS(
                 "http://schemas.android.com/apk/res/android", "label").getValue());
@@ -479,10 +479,10 @@ class ManifestMergerTest {
         assertTrue(merge.contains("package=\"com.exemple.monapp\""),
                 "l'identifiant effectif est injecté sur la racine : " + merge);
         // La sortie relit : c'est un manifeste qu'aapt2 peut lier.
-        Document relu = SafeDom.newParseur(true).parse(
+        Document reread = SafeDom.newParseur(true).parse(
                 new ByteArrayInputStream(Files.readAllBytes(exited)));
         assertEquals("com.exemple.monapp",
-                relu.getDocumentElement().getAttribute("package"));
+                reread.getDocumentElement().getAttribute("package"));
     }
 
     /** Un manifeste qui DÉCLARE son package le garde — jamais de surcharge. */

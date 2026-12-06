@@ -243,21 +243,21 @@ public final class PackageApkTask implements Task {
         return !name.endsWith(".arsc") && !name.endsWith(".dex");
     }
 
-    private static void write(ZipOutputStream zip, String name, byte[] contenu,
+    private static void write(ZipOutputStream zip, String name, byte[] content,
                                boolean compressed) throws IOException {
         ZipEntry entered = new ZipEntry(name);
         entered.setTime(TIMESTAMP_FIXED);
         if (!compressed) {
             entered.setMethod(ZipEntry.STORED);
-            entered.setSize(contenu.length);
+            entered.setSize(content.length);
             entered.setCrc(new java.util.zip.CRC32() {
                 {
-                    update(contenu);
+                    update(content);
                 }
             }.getValue());
         }
         zip.putNextEntry(entered);
-        zip.write(contenu);
+        zip.write(content);
         zip.closeEntry();
     }
 }

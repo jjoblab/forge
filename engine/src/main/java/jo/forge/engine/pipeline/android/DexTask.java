@@ -163,7 +163,7 @@ public final class DexTask implements Task {
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
-        gardeHilt(context);
+        hiltGuard(context);
         int minSdk = module.android().orElseThrow().minSdk();
         boolean wayFinal = minSdk >= 26; // D-19 : assemblage par copie, sans fusion.
         // Les programmes : les classes du module (emballées en jar déterministe),
@@ -340,7 +340,7 @@ public final class DexTask implements Task {
      * sonde dit oui, la garde se tait (la réécriture, elle, ÉCHOUE
      * honnêtement si une base générée manque).
      */
-    private void gardeHilt(TaskContext context) throws IOException {
+    private void hiltGuard(TaskContext context) throws IOException {
         if (RewriteHiltTask.onPath(module)) {
             return;
         }

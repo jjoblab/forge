@@ -399,9 +399,9 @@ class OperationTreeTest {
         try {
             byte[] sum = java.security.MessageDigest.getInstance("SHA-1").digest(bytes);
             StringBuilder hex = new StringBuilder(sum.length * 2);
-            for (byte octet : sum) {
-                hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
-                hex.append(Character.forDigit(octet & 0xF, 16));
+            for (byte b : sum) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
             }
             return hex.toString();
         } catch (Exception impossible) {

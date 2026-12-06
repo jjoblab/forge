@@ -174,8 +174,8 @@ public final class FingerprintStore implements UpToDateOracle {
      */
     private Path fileOf(String nameTask) {
         StringBuilder hex = new StringBuilder();
-        for (byte octet : nameTask.getBytes(StandardCharsets.UTF_8)) {
-            hex.append(String.format("%02x", octet));
+        for (byte b : nameTask.getBytes(StandardCharsets.UTF_8)) {
+            hex.append(String.format("%02x", b));
         }
         return tasksDir.resolve(hex + ".state");
     }
@@ -185,9 +185,9 @@ public final class FingerprintStore implements UpToDateOracle {
      */
     private Enregistrement read(Path file, String nameTask) {
         try {
-            byte[] contenu = Files.readAllBytes(file);
+            byte[] content = Files.readAllBytes(file);
             DataInputStream in = new DataInputStream(
-                    new ByteArrayInputStream(contenu));
+                    new ByteArrayInputStream(content));
             if (in.readInt() != MAGIC) {
                 warnings.warn(texts.fingerprintCorrupted(nameTask));
                 return null;
@@ -197,7 +197,7 @@ public final class FingerprintStore implements UpToDateOracle {
                 return null;
             }
             int length = in.readInt();
-            if (length < 0 || length > contenu.length) {
+            if (length < 0 || length > content.length) {
                 warnings.warn(texts.fingerprintCorruptedLength(nameTask));
                 return null;
             }
@@ -286,9 +286,9 @@ public final class FingerprintStore implements UpToDateOracle {
 
     private static String hex(byte[] bytes) {
         StringBuilder text = new StringBuilder(bytes.length * 2);
-        for (byte octet : bytes) {
-            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            text.append(Character.forDigit(octet & 0xF, 16));
+        for (byte b : bytes) {
+            text.append(Character.forDigit((b >> 4) & 0xF, 16));
+            text.append(Character.forDigit(b & 0xF, 16));
         }
         return text.toString();
     }

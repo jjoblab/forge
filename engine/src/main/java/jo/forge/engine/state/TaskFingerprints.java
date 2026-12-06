@@ -216,9 +216,9 @@ public final class TaskFingerprints {
 
     private static String hex(byte[] bytes) {
         StringBuilder text = new StringBuilder(bytes.length * 2);
-        for (byte octet : bytes) {
-            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            text.append(Character.forDigit(octet & 0xF, 16));
+        for (byte b : bytes) {
+            text.append(Character.forDigit((b >> 4) & 0xF, 16));
+            text.append(Character.forDigit(b & 0xF, 16));
         }
         return text.toString();
     }

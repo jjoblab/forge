@@ -1006,14 +1006,14 @@ public enum Texts {
     }
 
     /** Une base Hilt_ générée est absente de la sortie compilée (échec honnête). */
-    public String hiltBaseMissing(String module, String classe, String base) {
+    public String hiltBaseMissing(String module, String className, String base) {
         return this == FRENCH
-                ? "module " + module + " : la classe " + classe + " est"
+                ? "module " + module + " : la classe " + className + " est"
                         + " @AndroidEntryPoint mais sa base générée " + base
                         + " est absente de la sortie compilée — le processeur"
                         + " hilt l'a-t-il générée (ksp 'com.google.dagger"
                         + ":hilt-compiler:…' sur le chemin) ?"
-                : "module " + module + ": class " + classe + " is"
+                : "module " + module + ": class " + className + " is"
                         + " @AndroidEntryPoint but its generated base " + base
                         + " is missing from the compiled output — did the hilt"
                         + " processor generate it (ksp 'com.google.dagger"
@@ -1957,18 +1957,18 @@ public enum Texts {
      * moteur : le taux de cache et les temps mesurés.
      *
      * @param bibliotheques le nombre de jars gardés en cache.
-     * @param attenteMs     l'attente de la requête dans la voie unique (ms).
-     * @param compilationMs la durée de la compilation elle-même (ms).
+     * @param waitMs     l'attente de la requête dans la voie unique (ms).
+     * @param compileMs la durée de la compilation elle-même (ms).
      */
-    public String workerChaud(int bibliotheques, long attenteMs,
-                              long compilationMs) {
+    public String warmWorkerStats(int libraries, long waitMs,
+                              long compileMs) {
         return this == FRENCH
-                ? "compilateur : travailleur chaud (cache : " + bibliotheques
-                        + " bibliothèques, attente " + attenteMs + " ms,"
-                        + " compilation " + compilationMs + " ms)"
-                : "compiler: warm worker (cache: " + bibliotheques
-                        + " libraries, " + attenteMs + " ms wait, "
-                        + compilationMs + " ms compile)";
+                ? "compilateur : travailleur chaud (cache : " + libraries
+                        + " bibliothèques, attente " + waitMs + " ms,"
+                        + " compilation " + compileMs + " ms)"
+                : "compiler: warm worker (cache: " + libraries
+                        + " libraries, " + waitMs + " ms wait, "
+                        + compileMs + " ms compile)";
     }
 
     /**
@@ -1977,7 +1977,7 @@ public enum Texts {
      *
      * @param detail la cause lisible (dernières lignes de stderr).
      */
-    public String workerReprise(String detail) {
+    public String warmWorkerRestarted(String detail) {
         return this == FRENCH
                 ? "le travailleur chaud est mort en pleine requête — reprise"
                         + " dans un travailleur neuf (" + detail + ")"
@@ -1991,7 +1991,7 @@ public enum Texts {
      *
      * @param detail la cause lisible.
      */
-    public String workerRepli(String detail) {
+    public String warmWorkerFallback(String detail) {
         return this == FRENCH
                 ? "compilation sans le travailleur chaud (repli sur le chemin"
                         + " historique : " + detail + ")"
@@ -2005,7 +2005,7 @@ public enum Texts {
      *
      * @param mb le tas de la reprise (Mo).
      */
-    public String workerTasReduit(int mb) {
+    public String warmWorkerHeapReduced(int mb) {
         return this == FRENCH
                 ? "le travailleur chaud a manqué de mémoire — redémarrage à un"
                         + " tas de " + mb + " Mo"

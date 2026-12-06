@@ -224,9 +224,9 @@ public final class MessageIO {
      * @param critique {@code true} pour la pression critique.
      * @throws IOException en cas d'erreur d'écriture.
      */
-    public static void writeMemoryPressure(DataOutput out, boolean critique)
+    public static void writeMemoryPressure(DataOutput out, boolean critical)
             throws IOException {
-        out.writeBoolean(critique);
+        out.writeBoolean(critical);
     }
 
     /**

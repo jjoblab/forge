@@ -196,7 +196,7 @@ public final class HttpTransport {
             try {
                 return downloadToFileOnce(url, destination, urlSum,
                         coordinate, repository);
-            } catch (Cancelled | Introuvable interruption) {
+            } catch (Cancelled | NotFound interruption) {
                 throw interruption;
             } catch (IOException failure) {
                 if (!isTransient(failure) || attempt == ATTEMPTS_MAX) {
@@ -259,7 +259,7 @@ public final class HttpTransport {
         HttpURLConnection connection = open(url);
         int code = connection.getResponseCode();
         if (code == HttpURLConnection.HTTP_NOT_FOUND || code == 410) {
-            throw new Introuvable(url);
+            throw new NotFound(url);
         }
         if (code != HttpURLConnection.HTTP_OK) {
             throw new IOException(texts.httpCode(code, url));
@@ -514,19 +514,19 @@ public final class HttpTransport {
 
     private static String hex(byte[] sum) {
         StringBuilder text = new StringBuilder(sum.length * 2);
-        for (byte octet : sum) {
-            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            text.append(Character.forDigit(octet & 0xF, 16));
+        for (byte b : sum) {
+            text.append(Character.forDigit((b >> 4) & 0xF, 16));
+            text.append(Character.forDigit(b & 0xF, 16));
         }
         return text.toString();
     }
 
     /** Signal d'absence définitive (à mémoriser dans le cache négatif). */
-    static final class Introuvable extends IOException {
+    static final class NotFound extends IOException {
 
         private static final long serialVersionUID = 1L;
 
-        Introuvable(String url) {
+        NotFound(String url) {
             super("introuvable : " + url);
         }
     }

@@ -489,12 +489,12 @@ public final class HeadlessCompilerFork {
     static ForkArgs readArgs(Path file) throws IOException {
         try (BufferedReader reader = Files.newBufferedReader(file,
                 StandardCharsets.UTF_8)) {
-            StringBuilder texte = new StringBuilder();
-            String ligne;
-            while ((ligne = reader.readLine()) != null) {
-                texte.append(ligne).append('\n');
+            StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                text.append(line).append('\n');
             }
-            return parseArgsDocument(texte.toString());
+            return parseArgsDocument(text.toString());
         }
     }
 
@@ -536,22 +536,22 @@ public final class HeadlessCompilerFork {
         Texts texts = Texts.FRENCH;
         Path exited = null;
         Path generatedDir = null;
-        String[] lignes = document.split("\n", -1);
-        if (lignes.length == 0 || !MARKER_ARGS.equals(lignes[0])) {
+        String[] lines = document.split("\n", -1);
+        if (lines.length == 0 || !MARKER_ARGS.equals(lines[0])) {
             throw new IOException("marqueur inattendu : "
-                    + (lignes.length == 0 ? "(vide)" : lignes[0]));
+                    + (lines.length == 0 ? "(vide)" : lines[0]));
         }
-        for (int i = 1; i < lignes.length; i++) {
-            String ligne = lignes[i];
-            if (ligne.isEmpty()) {
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.isEmpty()) {
                 continue;
             }
-            int space = ligne.indexOf(' ');
+            int space = line.indexOf(' ');
             if (space < 0) {
                 continue;
             }
-            String key = ligne.substring(0, space);
-            String value = unescape(ligne.substring(space + 1));
+            String key = line.substring(0, space);
+            String value = unescape(line.substring(space + 1));
             switch (key) {
                 case "release" -> release = Integer.parseInt(value);
                 case "texts" -> texts = Texts.valueOf(value);
@@ -654,12 +654,12 @@ public final class HeadlessCompilerFork {
     static ForkResult readResult(Path file) throws IOException {
         try (BufferedReader reader = Files.newBufferedReader(file,
                 StandardCharsets.UTF_8)) {
-            StringBuilder texte = new StringBuilder();
-            String ligne;
-            while ((ligne = reader.readLine()) != null) {
-                texte.append(ligne).append('\n');
+            StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                text.append(line).append('\n');
             }
-            return parseResultDocument(texte.toString());
+            return parseResultDocument(text.toString());
         }
     }
 
@@ -690,12 +690,12 @@ public final class HeadlessCompilerFork {
         int errors = 0;
         List<String> consoleLines = new ArrayList<>();
         List<Diagnostic> diagnostics = new ArrayList<>();
-        String[] lignes = document.split("\n", -1);
-        if (lignes.length == 0 || !MARKER_RESULT.equals(lignes[0])) {
+        String[] lines = document.split("\n", -1);
+        if (lines.length == 0 || !MARKER_RESULT.equals(lines[0])) {
             return null;
         }
-        for (int i = 1; i < lignes.length; i++) {
-            String line = lignes[i];
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i];
             if (line.startsWith("C ")) {
                 consoleLines.add(unescape(line.substring(2)));
             } else if (line.startsWith("D ")) {

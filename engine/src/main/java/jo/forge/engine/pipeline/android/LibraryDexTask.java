@@ -520,12 +520,12 @@ final class LibraryDexTask {
                 }
             }
             StringBuilder hex = new StringBuilder();
-            for (byte octet : digest.digest()) {
+            for (byte b : digest.digest()) {
                 if (hex.length() >= 24) {
                     break;
                 }
-                hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
-                hex.append(Character.forDigit(octet & 0xF, 16));
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
             }
             return hex.toString();
         } catch (java.security.NoSuchAlgorithmException impossible) {
@@ -556,12 +556,12 @@ final class LibraryDexTask {
             digest.update((byte) 0x1F);
         }
         StringBuilder hex = new StringBuilder();
-        for (byte octet : digest.digest()) {
+        for (byte b : digest.digest()) {
             if (hex.length() >= 12) {
                 break;
             }
-            hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            hex.append(Character.forDigit(octet & 0xF, 16));
+            hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+            hex.append(Character.forDigit(b & 0xF, 16));
         }
         return hex.toString();
     }

@@ -49,17 +49,17 @@ class EngineStdoutGuardTest {
     @TempDir
     Path temporary;
 
-    private LocalRepository depot;
+    private LocalRepository repo;
 
     @BeforeEach
-    void demarrerDepot() throws IOException {
-        depot = LocalRepository.start();
+    void startRepo() throws IOException {
+        repo = LocalRepository.start();
     }
 
     @AfterEach
-    void arreterDepot() {
-        if (depot != null) {
-            depot.close();
+    void stopRepo() {
+        if (repo != null) {
+            repo.close();
         }
     }
 
@@ -70,17 +70,17 @@ class EngineStdoutGuardTest {
      */
     @Test
     @Timeout(300)
-    void unBuildQuiFaitEcrireD8SurStdoutNeCorromptPasLeCanal() throws Exception {
+    void aBuildWhereD8WritesToStdoutDoesNotCorruptTheChannel() throws Exception {
         Assumptions.assumeTrue(AndroidTestTools.available(),
                 "le SDK Android est requis (aapt2, android.jar)");
 
-        Path jarCoroutines = jarDeClasse("kotlinx.coroutines.flow.FlowCollector");
+        Path jarCoroutines = classJar("kotlinx.coroutines.flow.FlowCollector");
         Assumptions.assumeTrue(jarCoroutines != null,
                 "kotlinx-coroutines absent du classpath de test");
 
         jo.forge.engine.deps.Coordinate coordonnee = new jo.forge.engine.deps.Coordinate(
                 "org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm", "1.7.3");
-        depot.publishPom(coordonnee, """
+        repo.publishPom(coordonnee, """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <project xmlns="http://maven.apache.org/POM/4.0.0">
                   <modelVersion>4.0.0</modelVersion>
@@ -89,43 +89,43 @@ class EngineStdoutGuardTest {
                   <version>1.7.3</version>
                 </project>
                 """);
-        depot.publishJar(coordonnee, Files.readAllBytes(jarCoroutines));
+        repo.publishJar(coordonnee, Files.readAllBytes(jarCoroutines));
 
-        Path projet = projetAndroid(depot);
+        Path project = androidProject(repo);
 
-        CompletableFuture<BuildEvent.BuildFinished> fin =
+        CompletableFuture<BuildEvent.BuildFinished> end =
                 new CompletableFuture<>();
-        List<String> echecs = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> failures = new java.util.concurrent.CopyOnWriteArrayList<>();
         EngineClient client = EngineClient.launch(new JavaVmLauncher(),
                 new VmSpec(List.of(System.getProperty("java.class.path")),
                         "jo.forge.engine.bootstrap.EngineMain", 1024, List.of()),
-                "test-garde", evenement -> {
-                    if (evenement instanceof BuildEvent.BuildFinished termine) {
-                        fin.complete(termine);
-                    } else if (evenement instanceof BuildEvent.TaskStateEvent etat
-                            && etat.state() == BuildEvent.TaskState.FAILED) {
-                        echecs.add("tâche échouée : " + etat.taskName());
-                    } else if (evenement instanceof BuildEvent.DiagnosticEvent diagnostic
+                "test-garde", event -> {
+                    if (event instanceof BuildEvent.BuildFinished finished) {
+                        end.complete(finished);
+                    } else if (event instanceof BuildEvent.TaskStateEvent state
+                            && state.state() == BuildEvent.TaskState.FAILED) {
+                        failures.add("tâche échouée : " + state.taskName());
+                    } else if (event instanceof BuildEvent.DiagnosticEvent diagnostic
                             && diagnostic.severity() == BuildEvent.Severity.ERROR) {
-                        echecs.add(diagnostic.file() + ":" + diagnostic.line() + " — "
+                        failures.add(diagnostic.file() + ":" + diagnostic.line() + " — "
                                 + diagnostic.message());
-                    } else if (evenement instanceof BuildEvent.LogEvent ligne
-                            && ligne.level() == BuildEvent.LogEvent.LogLevel.ERROR) {
-                        echecs.add("log : " + ligne.message());
+                    } else if (event instanceof BuildEvent.LogEvent line
+                            && line.level() == BuildEvent.LogEvent.LogLevel.ERROR) {
+                        failures.add("log : " + line.message());
                     }
                 }, () -> { }, null);
         try {
             client.startBuild(new BuildRequest("garde-" + UUID.randomUUID(),
-                    projet.toString(),
+                    project.toString(),
                     new BuildOptions(2, false, false, false, 4096, "x86_64",
                             BuildEvent.LogEvent.LogLevel.LIFECYCLE, List.of("assemble"),
                             "fr"))).get(60, TimeUnit.SECONDS);
-            BuildEvent.BuildFinished termine = fin.get(240, TimeUnit.SECONDS);
-            assertTrue(termine.success(),
+            BuildEvent.BuildFinished finished = end.get(240, TimeUnit.SECONDS);
+            assertTrue(finished.success(),
                     "le build doit RÉUSSIR : les écritures d8 sur stdout sont"
                             + " détournées vers stderr par EngineMain — message : "
-                            + termine.message() + " ; diagnostics : "
-                            + String.join(" | ", echecs));
+                            + finished.message() + " ; diagnostics : "
+                            + String.join(" | ", failures));
         } finally {
             client.shutdown().get(15, TimeUnit.SECONDS);
             client.kill();
@@ -138,10 +138,10 @@ class EngineStdoutGuardTest {
      * personnalisés ({@code maven { url … }}) sont hors périmètre de l'import
      * statique (D-24), et le test vise la GARDE du canal, pas l'import.
      */
-    private Path projetAndroid(LocalRepository depot) throws IOException {
-        Path racine = temporary.resolve("projet");
-        Files.createDirectories(racine);
-        Files.writeString(racine.resolve("forge.json"), """
+    private Path androidProject(LocalRepository repo) throws IOException {
+        Path root = temporary.resolve("projet");
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("forge.json"), """
                 { "modelVersion": 1,
                   "repositories": [ "%s" ],
                   "modules": [
@@ -153,15 +153,15 @@ class EngineStdoutGuardTest {
                                    "minSdk": 28, "targetSdk": 34,
                                    "namespace": "demo.garde" } }
                   ] }
-                """.formatted(depot.url()));
-        Files.createDirectories(racine.resolve("app/src/main/res/values"));
-        Files.writeString(racine.resolve("app/src/main/res/values/strings.xml"), """
+                """.formatted(repo.url()));
+        Files.createDirectories(root.resolve("app/src/main/res/values"));
+        Files.writeString(root.resolve("app/src/main/res/values/strings.xml"), """
                 <?xml version="1.0" encoding="utf-8"?>
                 <resources>
                     <string name="app_name">Garde</string>
                 </resources>
                 """);
-        Files.writeString(racine.resolve("app/src/main/AndroidManifest.xml"), """
+        Files.writeString(root.resolve("app/src/main/AndroidManifest.xml"), """
                 <?xml version="1.0" encoding="utf-8"?>
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
                     <application android:label="@string/app_name">
@@ -169,8 +169,8 @@ class EngineStdoutGuardTest {
                     </application>
                 </manifest>
                 """);
-        Files.createDirectories(racine.resolve("app/src/main/java/demo/garde"));
-        Files.writeString(racine.resolve("app/src/main/java/demo/garde/Vide.java"), """
+        Files.createDirectories(root.resolve("app/src/main/java/demo/garde"));
+        Files.writeString(root.resolve("app/src/main/java/demo/garde/Vide.java"), """
                 package demo.garde;
 
                 import kotlinx.coroutines.flow.FlowCollector;
@@ -180,16 +180,16 @@ class EngineStdoutGuardTest {
                     }
                 }
                 """);
-        return racine;
+        return root;
     }
 
     /** Le jar qui porte une classe (null si introuvable). */
-    private static Path jarDeClasse(String nomClasse) {
+    private static Path classJar(String className) {
         try {
-            Class<?> classe = Class.forName(nomClasse);
-            var location = classe.getProtectionDomain().getCodeSource().getLocation();
+            Class<?> type = Class.forName(className);
+            var location = type.getProtectionDomain().getCodeSource().getLocation();
             return Path.of(location.toURI());
-        } catch (Exception introuvable) {
+        } catch (Exception notFound) {
             return null;
         }
     }

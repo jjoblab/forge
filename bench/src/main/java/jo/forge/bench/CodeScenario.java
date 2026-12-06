@@ -6,7 +6,7 @@ package jo.forge.bench;
  * l'autre, sur les projets d'exemples du dépôt.
  *
  * <p>Chaque code porte son sens ; l'applicabilité dépend du projet (un projet
- * Java pur n'a pas de scénario Kotlin — voir {@link ProjetBanc}).</p>
+ * Java pur n'a pas de scénario Kotlin — voir {@link BenchProject}).</p>
  */
 public enum CodeScenario {
 
@@ -31,19 +31,19 @@ public enum CodeScenario {
     /** Ajout d'une dépendance Maven. */
     S7("Ajout d'une dépendance Maven");
 
-    private final String sens;
+    private final String meaning;
 
-    CodeScenario(String sens) {
-        this.sens = sens;
+    CodeScenario(String meaning) {
+        this.meaning = meaning;
     }
 
     /** Le sens lisible du scénario (français, affiché dans les rapports). */
-    public String sens() {
-        return sens;
+    public String meaning() {
+        return meaning;
     }
 
     /** Analyse un code (« S3 »), insensible à la casse ; null si inconnu. */
-    public static CodeScenario de(String code) {
+    public static CodeScenario of(String code) {
         if (code == null) {
             return null;
         }

@@ -36,8 +36,8 @@ class SevereErrorMessagesTest {
             // Premier toucher : l'initialiseur lève, la machine enveloppe.
             Class.forName(StaticBomb.class.getName());
             throw new AssertionError("l'initialiseur devait lever");
-        } catch (ClassNotFoundException introuvable) {
-            throw new AssertionError("classe de test introuvable", introuvable);
+        } catch (ClassNotFoundException notFound) {
+            throw new AssertionError("classe de test introuvable", notFound);
         } catch (ExceptionInInitializerError wrapper) {
             error = wrapper;
         }

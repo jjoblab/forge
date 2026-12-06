@@ -275,7 +275,7 @@ vers le SDK comme d'habitude.
   franchement (il redémarre paresseusement). Cycle de vie : démarrage
   paresseux, arrêt après 10 min d'inactivité, UNE reprise après une panne
   puis repli franc SIGNALÉ sur le chemin historique, échappatoire
-  `forge.travailleur=off`. L'opération `TOOL` de la trace est enfin émise
+  `forge.worker=off`. L'opération `TOOL` de la trace est enfin émise
   (outil, chemin chaud/froid, attente, compilation, caches). Tests :
   reprise transparente après mort en pleine compilation, deux classpaths
   sans contamination, round-trip des documents — mesures dans

@@ -17,10 +17,10 @@ import java.util.List;
  * <ul>
  *   <li>{@link Type#REMPLACER} : remplace l'unique occurrence du marqueur par
  *       le contenu (S3, S4 : corps de méthode) ;</li>
- *   <li>{@link Type#INSERER_AVANT} : insère le contenu avant la ligne portant
+ *   <li>{@link Type#INSERT_BEFORE} : insère le contenu avant la ligne portant
  *       l'unique marqueur (S5 : nouvelle méthode publique ; S6 : entrée de
  *       ressource) ;</li>
- *   <li>{@link Type#INSERER_APRES} : insère le contenu après l'unique ligne
+ *   <li>{@link Type#INSERT_AFTER} : insère le contenu après l'unique ligne
  *       portant le marqueur (S7 : ligne de dépendance DANS le bloc
  *       {@code dependencies}).</li>
  * </ul>
@@ -28,19 +28,19 @@ import java.util.List;
  * @param chemin   chemin relatif à la racine du projet (séparateurs « / »).
  * @param type     la forme de l'édition.
  * @param marqueur le texte recherché (REMPLACER : occurrence unique remplacée ;
- *                 INSERER_AVANT : ligne unique portant ce texte).
+ *                 INSERT_BEFORE : ligne unique portant ce texte).
  * @param contenu  le texte de remplacement ou d'insertion.
  */
-public record EditionScenario(String chemin, Type type, String marqueur, String contenu) {
+public record EditionScenario(String path, Type type, String marker, String content) {
 
     /** La forme de l'édition. */
     public enum Type {
         /** Remplace l'unique occurrence du marqueur par le contenu. */
         REMPLACER,
         /** Insère le contenu avant l'unique ligne portant le marqueur. */
-        INSERER_AVANT,
+        INSERT_BEFORE,
         /** Insère le contenu après l'unique ligne portant le marqueur. */
-        INSERER_APRES
+        INSERT_AFTER
     }
 
     /**
@@ -52,60 +52,60 @@ public record EditionScenario(String chemin, Type type, String marqueur, String 
      *         plusieurs fois (scénario désynchronisé de l'exemple — à corriger
      *         dans la définition, jamais silencieusement).
      */
-    public void appliquer(Path racine) throws IOException {
-        Path cible = racine.resolve(chemin);
-        if (!Files.isRegularFile(cible)) {
-            throw new IllegalStateException("cible du scénario introuvable : " + chemin);
+    public void apply(Path root) throws IOException {
+        Path target = root.resolve(path);
+        if (!Files.isRegularFile(target)) {
+            throw new IllegalStateException("cible du scénario introuvable : " + path);
         }
-        String texte = Files.readString(cible, StandardCharsets.UTF_8);
+        String text = Files.readString(target, StandardCharsets.UTF_8);
         switch (type) {
             case REMPLACER -> {
-                int occurrences = compterOccurrences(texte, marqueur);
+                int occurrences = countOccurrences(text, marker);
                 if (occurrences != 1) {
                     throw new IllegalStateException("marqueur présent " + occurrences
-                            + " fois (1 attendu) dans " + chemin + " : " + marqueur);
+                            + " fois (1 attendu) dans " + path + " : " + marker);
                 }
-                Files.writeString(cible, texte.replace(marqueur, contenu),
+                Files.writeString(target, text.replace(marker, content),
                         StandardCharsets.UTF_8);
             }
-            case INSERER_AVANT, INSERER_APRES -> {
-                List<String> lignes = texte.lines().toList();
-                List<String> lignesNouvelles = new ArrayList<>(lignes.size() + 4);
-                int trouvees = 0;
-                for (String ligne : lignes) {
-                    if (ligne.contains(marqueur)) {
-                        trouvees++;
-                        if (type == Type.INSERER_AVANT) {
-                            for (String inserted : contenu.split("\n", -1)) {
-                                lignesNouvelles.add(inserted);
+            case INSERT_BEFORE, INSERT_AFTER -> {
+                List<String> lines = text.lines().toList();
+                List<String> newLines = new ArrayList<>(lines.size() + 4);
+                int found = 0;
+                for (String line : lines) {
+                    if (line.contains(marker)) {
+                        found++;
+                        if (type == Type.INSERT_BEFORE) {
+                            for (String inserted : content.split("\n", -1)) {
+                                newLines.add(inserted);
                             }
                         }
-                        lignesNouvelles.add(ligne);
-                        if (type == Type.INSERER_APRES) {
-                            for (String inserted : contenu.split("\n", -1)) {
-                                lignesNouvelles.add(inserted);
+                        newLines.add(line);
+                        if (type == Type.INSERT_AFTER) {
+                            for (String inserted : content.split("\n", -1)) {
+                                newLines.add(inserted);
                             }
                         }
                     } else {
-                        lignesNouvelles.add(ligne);
+                        newLines.add(line);
                     }
                 }
-                if (trouvees != 1) {
-                    throw new IllegalStateException("marqueur présent " + trouvees
-                            + " fois (1 attendu) dans " + chemin + " : " + marqueur);
+                if (found != 1) {
+                    throw new IllegalStateException("marqueur présent " + found
+                            + " fois (1 attendu) dans " + path + " : " + marker);
                 }
-                Files.writeString(cible, String.join("\n", lignesNouvelles) + "\n",
+                Files.writeString(target, String.join("\n", newLines) + "\n",
                         StandardCharsets.UTF_8);
             }
         }
     }
 
-    private static int compterOccurrences(String texte, String marqueur) {
+    private static int countOccurrences(String text, String marker) {
         int count = 0;
         int index = 0;
-        while ((index = texte.indexOf(marqueur, index)) >= 0) {
+        while ((index = text.indexOf(marker, index)) >= 0) {
             count++;
-            index += marqueur.length();
+            index += marker.length();
         }
         return count;
     }

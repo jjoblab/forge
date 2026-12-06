@@ -106,7 +106,7 @@ public final class EngineClient {
      * @param eventConsumer consommateur des événements de build (appelé depuis le thread
      *                      lecteur ; doit être rapide et non bloquant).
      * @param onDead        rappel de mort du moteur (redémarrage, diagnostic).
-     * @param journalMoteur consommateur des lignes de stderr du moteur (null : journal
+     * @param engineLog consommateur des lignes de stderr du moteur (null : journal
      *                      interne seul) ; appelé depuis le fil de drainage.
      * @return le client connecté, protocole négocié.
      * @throws EngineConnection.EngineConnectionException si le lancement, la poignée de
@@ -362,9 +362,9 @@ public final class EngineClient {
      *                 caches.
      * @throws IOException si l'écriture sur le canal échoue (moteur mort).
      */
-    public void memoryPressure(boolean critique) throws IOException {
+    public void memoryPressure(boolean critical) throws IOException {
         connection.send(FrameType.MEMORY_PRESSURE,
-                out -> MessageIO.writeMemoryPressure(out, critique));
+                out -> MessageIO.writeMemoryPressure(out, critical));
     }
 
     /**

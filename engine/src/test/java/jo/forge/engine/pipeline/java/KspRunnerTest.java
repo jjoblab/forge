@@ -118,7 +118,7 @@ class KspRunnerTest {
             }
             """;
 
-    /** Un processeur qui journalise une ERREUR : la tâche doit échouer même si le code de sortie dit OK. */
+    /** Un processeur qui journalise une DECLINED : la tâche doit échouer même si le code de sortie dit OK. */
     private static final String PROCESSOR_ERRONE = """
             package processeurs;
 
@@ -172,7 +172,7 @@ class KspRunnerTest {
     void realProcessorRunsAndGeneratesKotlin() throws Exception {
         Path src = writeSource();
         Path out = tmp.resolve("genere");
-        Path etat = tmp.resolve("etat");
+        Path state = tmp.resolve("etat");
 
         // Le classpath d'analyse d'un VRAI module porte au moins la stdlib —
         // un module Kotlin sans elle n'est analysable par personne.
@@ -181,7 +181,7 @@ class KspRunnerTest {
                 List.of(src.resolve("demo/Source.kt")), List.of(),
                 List.of(src), List.of(stdlib),
                 List.of(processorJar(PROCESSOR, "processeurs.GenerateurKspProcessor")),
-                out, etat, sink, tmp, java.util.Map.of(), null);
+                out, state, sink, tmp, java.util.Map.of(), null);
 
         assertTrue(result.success(), "le passage KSP réussit : " + result);
         assertEquals(0, result.errors(), "aucune erreur comptée");
@@ -194,11 +194,11 @@ class KspRunnerTest {
                 "la source générée porte le contenu du processeur : " + generated);
         assertEquals(1, result.generatedKotlin(), "un fichier Kotlin généré");
         // Les états vivent HORS de la racine des sources (jamais collectés).
-        assertTrue(Files.isDirectory(etat), "le répertoire d'états est créé à part");
+        assertTrue(Files.isDirectory(state), "le répertoire d'états est créé à part");
     }
 
     /**
-     * Le contrat du journal : une ERREUR journalisée échoue le passage — même
+     * Le contrat du journal : une DECLINED journalisée échoue le passage — même
      * si le code de sortie dit OK, la génération est incomplète (mesuré sur
      * KSP2 : un processeur avorte et le frontal rend OK quand même).
      */

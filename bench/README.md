@@ -12,7 +12,7 @@ le contrat du module `client` — exactement comme la coquille.
 ./gradlew :bench:run
 
 # Un projet, deux scénarios :
-./gradlew :bench:run --args="--projets multi-modules-java --scenarios S2,S3"
+./gradlew :bench:run --args="--projects multi-modules-java --scenarios S2,S3"
 
 # Le mode CI (S2-S5 sur multi-modules-java et kotlin-hilt, comparaison à la
 # référence, sortie 1 si régression > 20 % ET > 400 ms absolus — sous ce
@@ -32,7 +32,7 @@ banc SANS Gradle dans le dos :
 
 ```bash
 ./gradlew :bench:installDist
-bench/build/install/bench/bin/bench --args="--projets application-compose"
+bench/build/install/bench/bin/bench --args="--projects application-compose"
 ```
 
 ## Les scénarios
@@ -47,9 +47,9 @@ bench/build/install/bench/bin/bench --args="--projets application-compose"
 | S6 | Ressource modifiée (`strings.xml`) |
 | S7 | Dépendance Maven ajoutée (`com.google.code.gson:gson:2.10.1`) |
 
-Les modifications sont scriptées par projet (`ProjetBanc.java`) : chaque
+Les modifications sont scriptées par projet (`BenchProject.java`) : chaque
 marqueur doit exister exactement une fois dans l'exemple — le test
-`ProjetBancTest` attrape une cible cassée avant la mesure, jamais pendant.
+`BenchProjectTest` attrape une cible cassée avant la mesure, jamais pendant.
 
 S1 lance un moteur fraîchement démarré sur des caches vidés ; sans S1, le
 banc bâtit d'abord un échauffement NON MESURÉ (S2 n'a de sens que sur un état
@@ -61,7 +61,7 @@ mesurés sur un état cassé.
 ## Ce qui est mesuré
 
 - **durées** : totale et par tâche (événements `TaskStateEvent` + trace) ;
-- **compteurs** (trace JSON du moteur, format version 2) : `fichiersRecompiles`
+- **compteurs** (trace JSON du moteur, format version 2) : `recompiledFiles`
   (`compileJava`/`compileKotlin`), `classesRedexees`,
   `seauxReconstruits`/`seauxRepris` (`dex`) ;
 - **octets téléchargés** : somme des `DownloadEvent` terminés ;
@@ -71,14 +71,14 @@ mesurés sur un état cassé.
 
 ## Les rapports
 
-`bench/resultats/<date>-<appareil>.md` (lisible) et `.json` (comparable,
+`bench/results/<date>-<appareil>.md` (lisible) et `.json` (comparable,
 même structure à chaque exécution). Deux exécutions le même jour ne
 s'écrasent pas (`-2`, `-3`…). Les valeurs de départ et l'historique vivent
 dans `docs/performances.md`.
 
 ## La référence CI et l'alerte de régression
 
-Le mode `--ci` compare chaque scénario à `bench/resultats/reference-ci.json`
+Le mode `--ci` compare chaque scénario à `bench/results/reference-ci.json`
 (20 % de tolérance sur la durée). La référence se régénère **sur le matériel
 de la CI** avec le job manuel `bench-baseline` du workflow `ci.yml` — une
 référence mesurée ailleurs comparerait des machines, pas des builds. Sans
@@ -89,7 +89,7 @@ référence, le job compare rien et le dit.
 Le banc est pur Java (lecture `/proc`, aucune API de bureau, Java 17
 désucrable) : dexé avec le moteur, il se lance sous `app_process` avec le
 même classpath que la coquille. Le pilotage `JavaVmLauncher` devient
-`DeviceVmLauncher` (`client/`) et l'appareil se nomme (`--appareil
+`DeviceVmLauncher` (`client/`) et l'appareil se nomme (`--device
 pixel-7`). La procédure appareil complète est décrite dans
 `docs/limites-et-suite.md` ; la première exécution appareil validera les
 mesures mémoire (les `VmRSS`/`VmHWM` d'ART se lisent comme ceux de Linux).

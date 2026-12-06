@@ -237,13 +237,13 @@ class PipelineCodeGenerationTest {
             try (ZipFile zip = new ZipFile(apk.toFile())) {
                 byte[] dex = zip.getInputStream(zip.getEntry("classes.dex"))
                         .readAllBytes();
-                String contenu = new String(dex,
+                String content = new String(dex,
                         java.nio.charset.StandardCharsets.ISO_8859_1);
-                assertTrue(contenu.contains("demo/app/databinding/ActivityMainBinding"),
+                assertTrue(content.contains("demo/app/databinding/ActivityMainBinding"),
                         "la liaison générée est dexée");
-                assertTrue(contenu.contains("androidx/viewbinding/ViewBinding"),
+                assertTrue(content.contains("androidx/viewbinding/ViewBinding"),
                         "le runtime ajouté automatiquement est dexé");
-                assertTrue(contenu.contains("demo/app/BuildConfig"),
+                assertTrue(content.contains("demo/app/BuildConfig"),
                         "le BuildConfig généré est dexé");
             }
         }

@@ -105,9 +105,9 @@ class ImportGradleTest {
         ForgeModel model = ImportGradle.importer(temporary);
         // Le JSON produit est relu par le codec officiel : l'import ne crée jamais
         // un modèle que le moteur refuserait.
-        ForgeModel relu = jo.forge.engine.model.ModelCodec.parse(
+        ForgeModel reread = jo.forge.engine.model.ModelCodec.parse(
                 jo.forge.engine.model.ModelCodec.write(model));
-        assertEquals(model, relu);
+        assertEquals(model, reread);
     }
 
     @Test
@@ -235,9 +235,9 @@ class ImportGradleTest {
 
         // Le modèle réimporté est relisible par le codec (boucle import →
         // forge.json → moteur).
-        ForgeModel relu = jo.forge.engine.model.ModelCodec.parse(
+        ForgeModel reread = jo.forge.engine.model.ModelCodec.parse(
                 jo.forge.engine.model.ModelCodec.write(result.model()));
-        assertEquals(result.model(), relu);
+        assertEquals(result.model(), reread);
     }
 
     /**
@@ -360,10 +360,10 @@ class ImportGradleTest {
                 "les deux DSL produisent le MÊME modèle (critère 6.7.3)");
     }
 
-    private void write(String path, String contenu) throws IOException {
+    private void write(String path, String content) throws IOException {
         Path file = temporary.resolve(path);
         file.getParent().toFile().mkdirs();
-        java.nio.file.Files.writeString(file, contenu);
+        java.nio.file.Files.writeString(file, content);
     }
 
     /**

@@ -34,10 +34,10 @@ class ManifestTest {
                 .encodeToString(pair.getPublic().getEncoded());
     }
 
-    private static String signer(byte[] contenu) throws Exception {
+    private static String signer(byte[] content) throws Exception {
         Signature signature = Signature.getInstance("SHA256withECDSA");
         signature.initSign(pair.getPrivate());
-        signature.update(contenu);
+        signature.update(content);
         return Base64.getEncoder().encodeToString(signature.sign());
     }
 
@@ -71,8 +71,8 @@ class ManifestTest {
         assertEquals(List.of("engine-core"), manifest.component("kotlin").depends());
 
         // Ré-écriture et re-lecture : mêmes données.
-        EngineManifest relu = ManifestCodec.parse(ManifestCodec.write(manifest));
-        assertEquals(manifest, relu);
+        EngineManifest reread = ManifestCodec.parse(ManifestCodec.write(manifest));
+        assertEquals(manifest, reread);
     }
 
     @Test
@@ -180,15 +180,15 @@ class ManifestTest {
     }
 
     @Test
-    void signatureValidThenFalsifiee() throws Exception {
-        byte[] contenu = "{\"ok\": true}".getBytes(StandardCharsets.UTF_8);
+    void signatureValidThenFalsified() throws Exception {
+        byte[] content = "{\"ok\": true}".getBytes(StandardCharsets.UTF_8);
         ManifestVerifier verifier = new ManifestVerifier(keyPublicBase64);
-        assertTrue(verifier.verify(contenu, signer(contenu)),
+        assertTrue(verifier.verify(content, signer(content)),
                 "la signature valide doit être acceptée");
 
         // Un seul octet changé : rejet net.
         byte[] falsified = "{\"ok\": false}".getBytes(StandardCharsets.UTF_8);
-        assertFalse(verifier.verify(falsified, signer(contenu)),
+        assertFalse(verifier.verify(falsified, signer(content)),
                 "une signature d'un autre contenu doit être refusée");
     }
 

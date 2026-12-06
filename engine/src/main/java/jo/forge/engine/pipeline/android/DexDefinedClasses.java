@@ -50,9 +50,9 @@ final class DexDefinedClasses {
         if (bytes[0] != 'd' || bytes[1] != 'e' || bytes[2] != 'x' || bytes[3] != '\n') {
             throw new IOException("magic dex absent : " + dex.getFileName());
         }
-        int nbStrings = u4(bytes, 56);
+        int stringCount = u4(bytes, 56);
         int debugStrings = u4(bytes, 60);
-        int nbTypes = u4(bytes, 64);
+        int typeCount = u4(bytes, 64);
         int debugTypes = u4(bytes, 68);
         int nbClasses = u4(bytes, 96);
         int debugClasses = u4(bytes, 100);
@@ -64,15 +64,15 @@ final class DexDefinedClasses {
         for (int i = 0; i < nbClasses; i++) {
             int idxClazz = u4Bounded(bytes, debugClasses + SIZE_CLASS_DEF * i,
                     SIZE_IN_HEAD, "class_def " + i + " de " + dex.getFileName());
-            if (idxClazz < 0 || idxClazz >= nbTypes) {
+            if (idxClazz < 0 || idxClazz >= typeCount) {
                 throw new IOException("class_idx hors table des types (" + idxClazz
-                        + "/" + nbTypes + ") : " + dex.getFileName());
+                        + "/" + typeCount + ") : " + dex.getFileName());
             }
             int idxDescriptor = u4Bounded(bytes, debugTypes + 4L * idxClazz,
                     SIZE_IN_HEAD, "type_id de " + dex.getFileName());
-            if (idxDescriptor < 0 || idxDescriptor >= nbStrings) {
+            if (idxDescriptor < 0 || idxDescriptor >= stringCount) {
                 throw new IOException("descriptor_idx hors table des chaînes ("
-                        + idxDescriptor + "/" + nbStrings + ") : " + dex.getFileName());
+                        + idxDescriptor + "/" + stringCount + ") : " + dex.getFileName());
             }
             int dataString = u4Bounded(bytes, debugStrings + 4L * idxDescriptor,
                     SIZE_IN_HEAD, "string_id de " + dex.getFileName());

@@ -3,7 +3,7 @@
 # - build   : JDK 17 + SDK Android (plateforme 34, build-tools 34), tests JVM des modules
 #             purs (api, client, setup, engine) et assemblage de la coquille (app).
 # - bench   : banc de performances (chantier 0) — scénarios S2-S5 sur JVM, alerte si un
-#             scénario régresse de plus de 20 % contre bench/resultats/reference-ci.json
+#             scénario régresse de plus de 20 % contre bench/results/reference-ci.json
 #             (la référence se régénère avec le workflow bench-baseline.yml, sur ce
 #             matériel-ci — jamais ailleurs).
 name: CI
@@ -165,7 +165,7 @@ jobs:
         # l'échauffement de kotlin-hilt ne retélécharge pas Hilt à chaque PR.
         uses: actions/cache@v4
         with:
-          path: bench/build/banc/forge-home/cache
+          path: bench/build/bench/forge-home/cache
           key: banc-maven-v1-${{ hashFiles('examples/**/build.gradle*', 'examples/**/gradle/libs.versions.toml', 'gradle.properties') }}
           restore-keys: banc-maven-v1-
 
@@ -177,7 +177,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: banc-rapports
-          path: bench/resultats/*.md
+          path: bench/results/*.md
           retention-days: 14
 
   release:

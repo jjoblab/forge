@@ -163,25 +163,25 @@ public final class KotlinTestCompilerTask implements Task {
         }
         // Chantier 1 : kotlinc (tests) dans le travailleur chaud d'abord, le
         // repli local suit — l'opération TOOL couvre les deux chemins.
-        long idOutil = OutilTrace.ouvrir(context, name(), "kotlinc");
+        long toolId = ToolTrace.open(context, name(), "kotlinc");
         KotlinCompiler.CompileResult result;
         try {
-            KotlinCompiler.CompileResult chaud = CompilerWorker.compilerKotlin(
+            KotlinCompiler.CompileResult warm = CompilerWorker.compilerKotlin(
                     sources, sourcesJava, classpath, platform, jarCompiler,
                     plugins, directoryExited(), module.javaRelease(),
                     context.diagnostics(), context.texts());
-            result = chaud != null ? chaud : KotlinCompiler.compiler(sources,
+            result = warm != null ? warm : KotlinCompiler.compiler(sources,
                     sourcesJava, classpath, platform, jarCompiler, plugins,
                     directoryExited(), module.javaRelease(), context.diagnostics(),
                     context.texts());
-        } catch (IOException echec) {
-            OutilTrace.fermer(context, idOutil, "kotlinc", false, echec);
-            throw echec;
-        } catch (RuntimeException echec) {
-            OutilTrace.fermer(context, idOutil, "kotlinc", false, echec);
-            throw echec;
+        } catch (IOException failure) {
+            ToolTrace.close(context, toolId, "kotlinc", false, failure);
+            throw failure;
+        } catch (RuntimeException failure) {
+            ToolTrace.close(context, toolId, "kotlinc", false, failure);
+            throw failure;
         }
-        OutilTrace.fermer(context, idOutil, "kotlinc", result.success(), null);
+        ToolTrace.close(context, toolId, "kotlinc", result.success(), null);
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }

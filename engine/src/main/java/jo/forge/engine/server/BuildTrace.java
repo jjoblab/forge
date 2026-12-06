@@ -52,7 +52,7 @@ public final class BuildTrace {
      * @param compteurs mesures posées par la tâche (vide si aucune).
      */
     public record Task(String name, String state, long durationMs, List<String> stack,
-                       Map<String, Long> compteurs) {
+                       Map<String, Long> counters) {
 
         /** Forme sans pile ni compteurs (tâche réussie, ou trace d'avant R2). */
         public Task(String name, String state, long durationMs) {
@@ -67,7 +67,7 @@ public final class BuildTrace {
         /** Fige la pile et les compteurs (jamais nuls). */
         public Task {
             stack = stack == null ? List.of() : List.copyOf(stack);
-            compteurs = compteurs == null ? Map.of() : Map.copyOf(compteurs);
+            counters = counters == null ? Map.of() : Map.copyOf(counters);
         }
     }
 
@@ -126,19 +126,19 @@ public final class BuildTrace {
         root.put("duréeMs", durationMs);
         List<Object> tasksJson = new ArrayList<>();
         for (Task task : tasks) {
-            Map<String, Object> carte = new LinkedHashMap<>();
-            carte.put("nom", task.name());
-            carte.put("état", task.state());
-            carte.put("duréeMs", task.durationMs());
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("nom", task.name());
+            map.put("état", task.state());
+            map.put("duréeMs", task.durationMs());
             if (!task.stack().isEmpty()) {
-                carte.put("pile", task.stack());
+                map.put("pile", task.stack());
             }
-            if (!task.compteurs().isEmpty()) {
+            if (!task.counters().isEmpty()) {
                 // Version 2 (chantier 0) : les mesures de la tâche — le banc de
                 // performances les lit ici, l'utilisateur les lit en post-mortem.
-                carte.put("compteurs", new LinkedHashMap<>(task.compteurs()));
+                map.put("compteurs", new LinkedHashMap<>(task.counters()));
             }
-            tasksJson.add(carte);
+            tasksJson.add(map);
         }
         root.put("tâches", tasksJson);
         root.put("diagnostics", diagnosticsPerSeverity);

@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-05",
+  "moteur": "0.4.8",
+  "projets": [
+    {
+      "classement": "ÉCHEC",
+      "detail": "2 tâches actionnables : 1 du cache, 1 échouée, 2 sautées (non actionnables) ; dernières lignes : error: /home/z/my-project/repos/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:59:34 — The method getArguments() is undefined for the type FileInfoDialog | error: /home/z/my-project/repos/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:61:9 — LayoutInflater cannot be resolved to a type | error: /home/z/my-project/repos/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:61:35 — LayoutInflater cannot be resolved | error: /home/z/my-project/repos/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:61:55 — The method getActivity() is undefined for the type FileInfoDialog | error: /home/z/my-project/repos/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:65:9 — Window cannot be resolved to a type | error: /home/z/my-project/repos/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:66:25 — The method getWindow() is undefined for the type AlertDialog | error: /home/z/my-project/repos/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:67:25 — WindowManager cannot be resolved to a variable | error: /home/z/my-project/repos/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:67:66 — WindowManager cannot be resolved to a variable",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "markor",
+      "categories": [
+        "java"
+      ],
+      "commit": "11803e48286ddf26372da7730f9cc575786087f4"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "5 tâches actionnables : 2 exécutées, 2 du cache, 1 échouée, 12 sautées (non actionnables) ; dernières lignes : > Tâche shared-test:compileKotlin — SAUTÉE | > Tâche shared-test:compileJava — SAUTÉE | > Tâche shared-test:rewriteHilt — SAUTÉE | > Tâche shared-test:jar — SAUTÉE | ÉCHEC : le build a échoué à la tâche app:kspKotlin. | * Ce qui s'est passé : java.lang.reflect.InvocationTargetException: null — tâche app:kspKotlin, 30 erreurs, 0 avertissement | * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/ | BUILD ÉCHOUÉ à la tâche app:kspKotlin en 9 s — 5 tâches actionnables : 2 exécutées, 2 du cache, 1 échouée, 12 sautées (non actionnables)",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "architecture-samples",
+      "categories": [
+        "kotlin",
+        "dsl-groovy"
+      ],
+      "commit": "ee66e1526b84c026615df032c705842b7d2a521f"
+    }
+  ]
+}
