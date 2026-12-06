@@ -365,41 +365,41 @@ public final class EcjCompiler {
             List<Path> sources, Path outputDir) {
         Map<String, List<String>> association = new java.util.LinkedHashMap<>();
         List<Path> produites;
-        try (var parcours = Files.walk(outputDir)) {
-            produites = parcours.filter(Files::isRegularFile)
+        try (var walk = Files.walk(outputDir)) {
+            produites = walk.filter(Files::isRegularFile)
                     .filter(f -> f.getFileName().toString().endsWith(".class"))
                     .sorted()
                     .toList();
-        } catch (IOException illisible) {
+        } catch (IOException unreadable) {
             return java.util.Map.of(); // Sortie illisible : pas d'association.
         }
-        for (Path classe : produites) {
+        for (Path className : produites) {
             try {
-                AnalyseBytecode.Analyse analyse = AnalyseBytecode.lire(classe);
-                if (analyse.fichierSource() == null
-                        || analyse.fichierSource().isEmpty()) {
+                BytecodeAnalysis.Analyse analysis = BytecodeAnalysis.read(className);
+                if (analysis.fichierSource() == null
+                        || analysis.fichierSource().isEmpty()) {
                     continue;
                 }
-                String nomInterne = analyse.nomClasse();
-                int dollar = nomInterne.indexOf('$');
-                String premierNiveau = dollar > 0
-                        ? nomInterne.substring(0, dollar) : nomInterne;
-                int barre = premierNiveau.lastIndexOf('/');
-                String paquet = barre > 0 ? premierNiveau.substring(0, barre)
+                String internalName = analysis.className();
+                int dollar = internalName.indexOf('$');
+                String topLevel = dollar > 0
+                        ? internalName.substring(0, dollar) : internalName;
+                int barre = topLevel.lastIndexOf('/');
+                String pkg = barre > 0 ? topLevel.substring(0, barre)
                         : "";
-                String cleRelative = (paquet.isEmpty() ? ""
-                        : paquet + "/") + analyse.fichierSource();
+                String relativeKey = (pkg.isEmpty() ? ""
+                        : pkg + "/") + analysis.fichierSource();
                 for (Path source : sources) {
-                    String chemin = source.toAbsolutePath().normalize()
+                    String path = source.toAbsolutePath().normalize()
                             .toString().replace('\\', '/');
-                    if (chemin.endsWith(cleRelative)) {
+                    if (path.endsWith(relativeKey)) {
                         association.computeIfAbsent(source.toAbsolutePath()
-                                .normalize().toString(), cle -> new ArrayList<>())
-                                .add(nomInterne);
+                                .normalize().toString(), key -> new ArrayList<>())
+                                .add(internalName);
                         break;
                     }
                 }
-            } catch (IOException illisible) {
+            } catch (IOException unreadable) {
                 // Une classe illisible : elle ne sera pas associée — l'état
                 // exigera l'association complète et ne s'écrira pas.
             }
@@ -420,14 +420,14 @@ public final class EcjCompiler {
     }
 
     /**
-     * Résultat d'une compilation. Les {@code classesParSource} (chantier 2)
+     * Résultat d'une compilation. Les {@code classesBySource} (chantier 2)
      * disent quelle source a produit quelles classes — l'association vient du
      * COMPILATEUR (le requestor ECJ), pas d'une heuristique de nom : un
      * fichier peut définir plusieurs classes de premier niveau.
      */
     public record CompileResult(boolean success, List<String> consoleLines,
                                 int errorCount,
-                                java.util.Map<String, java.util.List<String>> classesParSource) {
+                                java.util.Map<String, java.util.List<String>> classesBySource) {
 
         /** Le résultat historique (sans association — repli complet). */
         public CompileResult(boolean success, List<String> consoleLines,

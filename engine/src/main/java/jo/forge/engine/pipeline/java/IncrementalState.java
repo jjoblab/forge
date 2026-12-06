@@ -26,7 +26,7 @@ import java.util.TreeMap;
  *       internes et anonymes comprises (c'est la liste de SUPPRESSION : un
  *       fichier modifié y perd ses classes orphelines) ;</li>
  *   <li><b>par CLASSE produite</b> (nom interne) : l'analyse de bytecode
- *       ({@link AnalyseBytecode.Analyse} — empreinte d'ABI, types
+ *       ({@link BytecodeAnalysis.Analyse} — empreinte d'ABI, types
  *       référencés, constantes de compilation) ;</li>
  *   <li><b>le CONTEXTE</b> : l'empreinte de ce qui entoure les sources —
  *       niveau Java, entrées du classpath (jars par leur résolution,
@@ -41,10 +41,10 @@ import java.util.TreeMap;
  * références de types sont sérialisées en SOUS-FORME de paquet (les
  * {@code java/lang/String} du pool) : rien à désérialiser de plus.</p>
  */
-final class EtatIncremental {
+final class IncrementalState {
 
     /** La magie du fichier d'état. */
-    private static final String MAGIE = "FJIC";
+    private static final String MAGIC = "FJIC";
 
     /** La version du format (toute rupture invalide l'état, sans bruit). */
     private static final int VERSION = 1;
@@ -56,31 +56,31 @@ final class EtatIncremental {
      * les inline, le bytecode de l'appelant n'en garde AUCUNE trace, la
      * fermeture conservatrice passe par le TEXTE).
      */
-    record SourceEtat(String empreinte, List<String> classes,
-                      List<String> qualifiees) {
+    record SourceState(String fingerprint, List<String> classes,
+                      List<String> qualified) {
 
         /** L'état historique sans qualifications (jamais lu : compat). */
-        SourceEtat(String empreinte, List<String> classes) {
-            this(empreinte, classes, List.of());
+        SourceState(String fingerprint, List<String> classes) {
+            this(fingerprint, classes, List.of());
         }
     }
 
-    private final Map<String, SourceEtat> sources;
-    private final Map<String, AnalyseBytecode.Analyse> analyses;
-    private final String empreinteContexte;
+    private final Map<String, SourceState> sources;
+    private final Map<String, BytecodeAnalysis.Analyse> analyses;
+    private final String contextFingerprint;
 
-    private EtatIncremental(Map<String, SourceEtat> sources,
-                            Map<String, AnalyseBytecode.Analyse> analyses,
-                            String empreinteContexte) {
+    private IncrementalState(Map<String, SourceState> sources,
+                            Map<String, BytecodeAnalysis.Analyse> analyses,
+                            String contextFingerprint) {
         this.sources = sources;
         this.analyses = analyses;
-        this.empreinteContexte = empreinteContexte;
+        this.contextFingerprint = contextFingerprint;
     }
 
     /** Un état vide du contexte donné (le point de départ d'un premier build). */
-    static EtatIncremental vide(String empreinteContexte) {
-        return new EtatIncremental(new LinkedHashMap<>(),
-                new LinkedHashMap<>(), empreinteContexte);
+    static IncrementalState vide(String contextFingerprint) {
+        return new IncrementalState(new LinkedHashMap<>(),
+                new LinkedHashMap<>(), contextFingerprint);
     }
 
     /**
@@ -88,26 +88,26 @@ final class EtatIncremental {
      * build suivant : analyses fraîches des recompilées, analyses conservées
      * des intactes).
      */
-    static EtatIncremental deTables(Map<String, SourceEtat> sources,
-                                    Map<String, AnalyseBytecode.Analyse> analyses,
-                                    String empreinteContexte) {
-        return new EtatIncremental(new LinkedHashMap<>(sources),
-                new LinkedHashMap<>(analyses), empreinteContexte);
+    static IncrementalState fromTables(Map<String, SourceState> sources,
+                                    Map<String, BytecodeAnalysis.Analyse> analyses,
+                                    String contextFingerprint) {
+        return new IncrementalState(new LinkedHashMap<>(sources),
+                new LinkedHashMap<>(analyses), contextFingerprint);
     }
 
     /** Les sources connues (chemin relatif → état). */
-    Map<String, SourceEtat> sources() {
+    Map<String, SourceState> sources() {
         return sources;
     }
 
     /** Les analyses de classes (nom interne → analyse). */
-    Map<String, AnalyseBytecode.Analyse> analyses() {
+    Map<String, BytecodeAnalysis.Analyse> analyses() {
         return analyses;
     }
 
     /** L'empreinte du contexte enregistrée. */
-    String empreinteContexte() {
-        return empreinteContexte;
+    String contextFingerprint() {
+        return contextFingerprint;
     }
 
     // ---- Le chargement et l'écriture ----------------------------------------
@@ -122,53 +122,53 @@ final class EtatIncremental {
      * @param fichier {@code .forge/state/<module>/java-incr.bin}.
      * @return l'état, ou {@code null}.
      */
-    static EtatIncremental charger(Path fichier) {
-        if (!Files.isRegularFile(fichier)) {
+    static IncrementalState load(Path file) {
+        if (!Files.isRegularFile(file)) {
             return null;
         }
-        try (DataInputStream entree = new DataInputStream(
-                Files.newInputStream(fichier))) {
-            if (!MAGIE.equals(entree.readUTF()) || entree.readInt() != VERSION) {
+        try (DataInputStream in = new DataInputStream(
+                Files.newInputStream(file))) {
+            if (!MAGIC.equals(in.readUTF()) || in.readInt() != VERSION) {
                 return null;
             }
-            String empreinteContexte = entree.readUTF();
-            int nombreSources = entree.readInt();
-            Map<String, SourceEtat> sources = new LinkedHashMap<>();
+            String contextFingerprint = in.readUTF();
+            int nombreSources = in.readInt();
+            Map<String, SourceState> sources = new LinkedHashMap<>();
             for (int i = 0; i < nombreSources; i++) {
-                String chemin = entree.readUTF();
-                String empreinte = entree.readUTF();
-                int nombreClasses = entree.readInt();
+                String path = in.readUTF();
+                String fingerprint = in.readUTF();
+                int nombreClasses = in.readInt();
                 List<String> classes = new ArrayList<>(nombreClasses);
                 for (int c = 0; c < nombreClasses; c++) {
-                    classes.add(entree.readUTF());
+                    classes.add(in.readUTF());
                 }
-                int nombreQualifiees = entree.readInt();
-                List<String> qualifiees = new ArrayList<>(nombreQualifiees);
+                int nombreQualifiees = in.readInt();
+                List<String> qualified = new ArrayList<>(nombreQualifiees);
                 for (int q = 0; q < nombreQualifiees; q++) {
-                    qualifiees.add(entree.readUTF());
+                    qualified.add(in.readUTF());
                 }
-                sources.put(chemin, new SourceEtat(empreinte, classes,
-                        qualifiees));
+                sources.put(path, new SourceState(fingerprint, classes,
+                        qualified));
             }
-            int nombreAnalyses = entree.readInt();
-            Map<String, AnalyseBytecode.Analyse> analyses = new LinkedHashMap<>();
+            int nombreAnalyses = in.readInt();
+            Map<String, BytecodeAnalysis.Analyse> analyses = new LinkedHashMap<>();
             for (int i = 0; i < nombreAnalyses; i++) {
-                String classe = entree.readUTF();
-                String superclasse = entree.readUTF();
-                boolean constantes = entree.readBoolean();
-                String abi = entree.readUTF();
-                String empreinteConstantes = entree.readUTF();
-                int nombreReferences = entree.readInt();
+                String className = in.readUTF();
+                String superclassName = in.readUTF();
+                boolean constants = in.readBoolean();
+                String abi = in.readUTF();
+                String constantsFingerprint = in.readUTF();
+                int nombreReferences = in.readInt();
                 List<String> references = new ArrayList<>(nombreReferences);
                 for (int r = 0; r < nombreReferences; r++) {
-                    references.add(entree.readUTF());
+                    references.add(in.readUTF());
                 }
-                analyses.put(classe, new AnalyseBytecode.Analyse(classe,
-                        superclasse, new java.util.TreeSet<>(references),
-                        constantes, abi, empreinteConstantes, ""));
+                analyses.put(className, new BytecodeAnalysis.Analyse(className,
+                        superclassName, new java.util.TreeSet<>(references),
+                        constants, abi, constantsFingerprint, ""));
             }
-            return new EtatIncremental(sources, analyses, empreinteContexte);
-        } catch (IOException illisible) {
+            return new IncrementalState(sources, analyses, contextFingerprint);
+        } catch (IOException unreadable) {
             return null;
         }
     }
@@ -182,48 +182,48 @@ final class EtatIncremental {
      * @param fichier la destination.
      * @throws IOException si l'écriture échoue.
      */
-    void ecrire(Path fichier) throws IOException {
-        Files.createDirectories(fichier.getParent());
-        Path temporaire = fichier.resolveSibling(
-                fichier.getFileName() + ".part");
-        try (DataOutputStream sortie = new DataOutputStream(
+    void write(Path file) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path temporaire = file.resolveSibling(
+                file.getFileName() + ".part");
+        try (DataOutputStream out = new DataOutputStream(
                 Files.newOutputStream(temporaire))) {
-            sortie.writeUTF(MAGIE);
-            sortie.writeInt(VERSION);
-            sortie.writeUTF(empreinteContexte);
-            sortie.writeInt(sources.size());
-            for (Map.Entry<String, SourceEtat> entree
+            out.writeUTF(MAGIC);
+            out.writeInt(VERSION);
+            out.writeUTF(contextFingerprint);
+            out.writeInt(sources.size());
+            for (Map.Entry<String, SourceState> in
                     : new TreeMap<>(sources).entrySet()) {
-                sortie.writeUTF(entree.getKey());
-                sortie.writeUTF(entree.getValue().empreinte());
-                sortie.writeInt(entree.getValue().classes().size());
-                for (String classe : entree.getValue().classes()) {
-                    sortie.writeUTF(classe);
+                out.writeUTF(in.getKey());
+                out.writeUTF(in.getValue().fingerprint());
+                out.writeInt(in.getValue().classes().size());
+                for (String className : in.getValue().classes()) {
+                    out.writeUTF(className);
                 }
-                List<String> qualifiees = entree.getValue().qualifiees();
-                sortie.writeInt(qualifiees == null ? 0 : qualifiees.size());
-                if (qualifiees != null) {
-                    for (String qualifiee : qualifiees) {
-                        sortie.writeUTF(qualifiee);
+                List<String> qualified = in.getValue().qualified();
+                out.writeInt(qualified == null ? 0 : qualified.size());
+                if (qualified != null) {
+                    for (String qualifiee : qualified) {
+                        out.writeUTF(qualifiee);
                     }
                 }
             }
-            sortie.writeInt(analyses.size());
-            for (Map.Entry<String, AnalyseBytecode.Analyse> entree
+            out.writeInt(analyses.size());
+            for (Map.Entry<String, BytecodeAnalysis.Analyse> in
                     : new TreeMap<>(analyses).entrySet()) {
-                AnalyseBytecode.Analyse analyse = entree.getValue();
-                sortie.writeUTF(entree.getKey());
-                sortie.writeUTF(analyse.superclasse());
-                sortie.writeBoolean(analyse.constantesDefinies());
-                sortie.writeUTF(analyse.empreinteAbi());
-                sortie.writeUTF(analyse.empreinteConstantes());
-                sortie.writeInt(analyse.typesReferences().size());
-                for (String reference : analyse.typesReferences()) {
-                    sortie.writeUTF(reference);
+                BytecodeAnalysis.Analyse analysis = in.getValue();
+                out.writeUTF(in.getKey());
+                out.writeUTF(analysis.superclassName());
+                out.writeBoolean(analysis.definesConstants());
+                out.writeUTF(analysis.abiFingerprint());
+                out.writeUTF(analysis.constantsFingerprint());
+                out.writeInt(analysis.typesReferences().size());
+                for (String reference : analysis.typesReferences()) {
+                    out.writeUTF(reference);
                 }
             }
         }
-        Files.move(temporaire, fichier,
+        Files.move(temporaire, file,
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
@@ -244,33 +244,33 @@ final class EtatIncremental {
      * @param plateforme   la bibliothèque de plate-forme.
      * @return l'empreinte SHA-256 hexadécimale.
      */
-    static String empreinteContexte(int release, Path classpathJars,
+    static String contextFingerprint(int release, Path classpathJars,
                                     List<Path> classpathDirs,
                                     List<Path> plateforme) {
         StringBuilder canonique = new StringBuilder(512);
         canonique.append("release ").append(release).append('\n');
-        canonique.append("jars ").append(empreinteFichier(classpathJars))
+        canonique.append("jars ").append(fileFingerprint(classpathJars))
                 .append('\n');
-        for (Path repertoire : classpathDirs) {
-            canonique.append("dir ").append(repertoire).append(' ')
-                    .append(empreinteRepertoire(repertoire)).append('\n');
+        for (Path directory : classpathDirs) {
+            canonique.append("dir ").append(directory).append(' ')
+                    .append(directoryFingerprint(directory)).append('\n');
         }
         for (Path jar : plateforme) {
             canonique.append("platform ").append(jar).append(' ')
-                    .append(empreinteFichier(jar)).append('\n');
+                    .append(fileFingerprint(jar)).append('\n');
         }
-        return hacher(canonique.toString());
+        return hash(canonique.toString());
     }
 
     /** L'empreinte rapide d'un fichier (chemin, taille, date — pas son contenu). */
-    private static String empreinteFichier(Path fichier) {
+    private static String fileFingerprint(Path file) {
         try {
-            if (!Files.isRegularFile(fichier)) {
+            if (!Files.isRegularFile(file)) {
                 return "absent";
             }
-            return Files.size(fichier) + "@"
-                    + Files.getLastModifiedTime(fichier).toMillis();
-        } catch (IOException illisible) {
+            return Files.size(file) + "@"
+                    + Files.getLastModifiedTime(file).toMillis();
+        } catch (IOException unreadable) {
             return "illisible";
         }
     }
@@ -280,18 +280,18 @@ final class EtatIncremental {
      * {@code .class} avec taille et date — un frère reconstruit y change
      * TOUT (ses fichiers sont réécrits), un frère intact n'y bouge rien.
      */
-    private static String empreinteRepertoire(Path repertoire) {
-        if (!Files.isDirectory(repertoire)) {
+    private static String directoryFingerprint(Path directory) {
+        if (!Files.isDirectory(directory)) {
             return "absent";
         }
-        StringBuilder contenu = new StringBuilder(256);
-        try (var parcours = Files.walk(repertoire)) {
-            parcours.filter(Files::isRegularFile)
+        StringBuilder content = new StringBuilder(256);
+        try (var walk = Files.walk(directory)) {
+            walk.filter(Files::isRegularFile)
                     .filter(f -> f.getFileName().toString().endsWith(".class"))
                     .sorted()
                     .forEach(f -> {
                         try {
-                            contenu.append(repertoire.relativize(f)).append(':')
+                            content.append(directory.relativize(f)).append(':')
                                     .append(Files.size(f)).append('@')
                                     .append(Files.getLastModifiedTime(f)
                                             .toMillis()).append(';');
@@ -300,48 +300,48 @@ final class EtatIncremental {
                             // liste suivante le dira.
                         }
                     });
-        } catch (IOException illisible) {
+        } catch (IOException unreadable) {
             return "illisible";
         }
-        return hacher(contenu.toString());
+        return hash(content.toString());
     }
 
     /** L'empreinte SHA-256 d'un texte. */
-    static String hacher(String canonique) {
+    static String hash(String canonique) {
         try {
             MessageDigest condensat = MessageDigest.getInstance("SHA-256");
-            byte[] somme = condensat.digest(
+            byte[] sum = condensat.digest(
                     canonique.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hexa = new StringBuilder(64);
-            for (byte octet : somme) {
-                hexa.append(Character.forDigit((octet >> 4) & 0xf, 16))
-                        .append(Character.forDigit(octet & 0xf, 16));
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : sum) {
+                hex.append(Character.forDigit((b >> 4) & 0xf, 16))
+                        .append(Character.forDigit(b & 0xf, 16));
             }
-            return hexa.toString();
+            return hex.toString();
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 indisponible", impossible);
         }
     }
 
     /** L'empreinte SHA-256 d'un contenu binaire. */
-    static String hacher(byte[] contenu) {
+    static String hash(byte[] content) {
         try {
             MessageDigest condensat = MessageDigest.getInstance("SHA-256");
-            byte[] somme = condensat.digest(contenu);
-            StringBuilder hexa = new StringBuilder(64);
-            for (byte octet : somme) {
-                hexa.append(Character.forDigit((octet >> 4) & 0xf, 16))
-                        .append(Character.forDigit(octet & 0xf, 16));
+            byte[] sum = condensat.digest(content);
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : sum) {
+                hex.append(Character.forDigit((b >> 4) & 0xf, 16))
+                        .append(Character.forDigit(b & 0xf, 16));
             }
-            return hexa.toString();
+            return hex.toString();
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 indisponible", impossible);
         }
     }
 
     /** Le chemin relatif unifié (séparateurs {@code /}) d'une source au projet. */
-    static String cleSource(Path projet, Path source) {
-        String relatif = projet.relativize(
+    static String sourceKey(Path project, Path source) {
+        String relatif = project.relativize(
                 source.toAbsolutePath().normalize()).toString()
                 .replace('\\', '/');
         return relatif.isEmpty() ? source.getFileName().toString() : relatif;

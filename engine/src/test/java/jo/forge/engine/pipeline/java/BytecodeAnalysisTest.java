@@ -26,17 +26,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * d'ABI lus d'un {@code .class} RÉELLEMENT produit par ECJ — jamais d'une
  * fixture figée (la justesse du format est contre le compilateur du jour).
  */
-class AnalyseBytecodeTest {
+class BytecodeAnalysisTest {
 
     /** Le numéro des montages (répertoires uniques). */
-    private static final java.util.concurrent.atomic.AtomicLong NUMERO =
+    private static final java.util.concurrent.atomic.AtomicLong NUMBER =
             new java.util.concurrent.atomic.AtomicLong();
 
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private Path plateforme;
 
     @BeforeEach
-    void avant() throws IOException {
+    void before() throws IOException {
         diagnostics.clear();
         plateforme = AndroidTestTools.androidJar();
         Assumptions.assumeTrue(plateforme != null,
@@ -99,33 +99,33 @@ class AnalyseBytecodeTest {
                     Personne personne();
                 }
                 """);
-        AnalyseBytecode.Analyse analyse =
-                AnalyseBytecode.lire(classes.resolve("demo/Sujet.class"));
-        assertEquals("demo/Sujet", analyse.nomClasse());
-        assertEquals("java/util/ArrayList", analyse.superclasse());
+        BytecodeAnalysis.Analyse analysis =
+                BytecodeAnalysis.read(classes.resolve("demo/Sujet.class"));
+        assertEquals("demo/Sujet", analysis.className());
+        assertEquals("java/util/ArrayList", analysis.superclassName());
         // Les formes attendues — super, interface, champ, appel, annotation,
         // exception, générique de signature, enum de la valeur, new.
-        assertTrue(analyse.typesReferences().contains("demo/Autre"),
+        assertTrue(analysis.typesReferences().contains("demo/Autre"),
                 "le champ et l'appel référencent Autre : "
-                        + analyse.typesReferences());
-        assertTrue(analyse.typesReferences().contains("demo/Troisieme"),
+                        + analysis.typesReferences());
+        assertTrue(analysis.typesReferences().contains("demo/Troisieme"),
                 "l'argument générique de signature référence Troisieme : "
-                        + analyse.typesReferences());
-        assertTrue(analyse.typesReferences().contains("demo/AnnotationVue"),
+                        + analysis.typesReferences());
+        assertTrue(analysis.typesReferences().contains("demo/AnnotationVue"),
                 "l'annotation RUNTIME de méthode est référencée : "
-                        + analyse.typesReferences());
-        assertTrue(analyse.typesReferences().contains("demo/Personne"),
+                        + analysis.typesReferences());
+        assertTrue(analysis.typesReferences().contains("demo/Personne"),
                 "l'énumération de la valeur d'annotation est référencée : "
-                        + analyse.typesReferences());
-        assertTrue(analyse.typesReferences().contains("java/io/IOException"),
+                        + analysis.typesReferences());
+        assertTrue(analysis.typesReferences().contains("java/io/IOException"),
                 "l'exception déclarée est référencée : "
-                        + analyse.typesReferences());
-        assertTrue(analyse.typesReferences().contains("java/lang/Runnable"),
-                "l'interface est référencée : " + analyse.typesReferences());
-        assertTrue(analyse.typesReferences().contains("java/util/Map"),
+                        + analysis.typesReferences());
+        assertTrue(analysis.typesReferences().contains("java/lang/Runnable"),
+                "l'interface est référencée : " + analysis.typesReferences());
+        assertTrue(analysis.typesReferences().contains("java/util/Map"),
                 "le type générique de base est référencé : "
-                        + analyse.typesReferences());
-        assertFalse(analyse.constantesDefinies(),
+                        + analysis.typesReferences());
+        assertFalse(analysis.definesConstants(),
                 "Sujet ne définit pas de constante de compilation");
     }
 
@@ -148,9 +148,9 @@ class AnalyseBytecodeTest {
                     private static int compteur = 0;
                 }
                 """);
-        AnalyseBytecode.Analyse analyse =
-                AnalyseBytecode.lire(classes.resolve("demo/Regle.class"));
-        assertTrue(analyse.constantesDefinies(),
+        BytecodeAnalysis.Analyse analysis =
+                BytecodeAnalysis.read(classes.resolve("demo/Regle.class"));
+        assertTrue(analysis.definesConstants(),
                 "MAX et NOM sont des constantes de compilation (ConstantValue)");
         // Le tableau n'est PAS inlinable (pas de ConstantValue), le compteur
         // n'est pas final : ils ne comptent pas — mais la PRÉSENCE d'au moins
@@ -164,7 +164,7 @@ class AnalyseBytecodeTest {
      * chantier 3 (l'ABI entre modules) et la fermeture limitée du chantier 2.
      */
     @Test
-    void empreinteAbiChangeSurDéclarationsSeules(@TempDir Path temp)
+    void abiFingerprintChangesOnDéclarationsSeules(@TempDir Path temp)
             throws Exception {
         String sourceBase = """
                 package demo;
@@ -175,34 +175,34 @@ class AnalyseBytecodeTest {
                 }
                 """;
         Path classes = compiler(temp, sourceBase);
-        String abiBase = AnalyseBytecode.lire(
-                classes.resolve("demo/Service.class")).empreinteAbi();
+        String abiBase = BytecodeAnalysis.read(
+                classes.resolve("demo/Service.class")).abiFingerprint();
 
         // Corps modifié : l'ABI ne change PAS.
         Path classesCorps = compiler(temp, sourceBase.replace("x * 2", "x * 3"));
-        assertEquals(abiBase, AnalyseBytecode.lire(
-                        classesCorps.resolve("demo/Service.class")).empreinteAbi(),
+        assertEquals(abiBase, BytecodeAnalysis.read(
+                        classesCorps.resolve("demo/Service.class")).abiFingerprint(),
                 "un corps de méthode ne change pas l'ABI");
 
         // Méthode publique AJOUTÉE : l'ABI change.
         Path classesAjout = compiler(temp, sourceBase.replace("private int secret",
                 "public int publie(int y) { return y; }\n    private int secret"));
-        assertNotEquals(abiBase, AnalyseBytecode.lire(
-                        classesAjout.resolve("demo/Service.class")).empreinteAbi(),
+        assertNotEquals(abiBase, BytecodeAnalysis.read(
+                        classesAjout.resolve("demo/Service.class")).abiFingerprint(),
                 "une méthode publique ajoutée change l'ABI");
 
         // Méthode PRIVÉE modifiée : l'ABI ne change PAS.
         Path classesPrive = compiler(temp, sourceBase.replace("x + 1", "x + 2"));
-        assertEquals(abiBase, AnalyseBytecode.lire(
-                        classesPrive.resolve("demo/Service.class")).empreinteAbi(),
+        assertEquals(abiBase, BytecodeAnalysis.read(
+                        classesPrive.resolve("demo/Service.class")).abiFingerprint(),
                 "un membre privé ne change pas l'ABI");
 
         // SIGNATURE publique modifiée : l'ABI change.
-        Path classesSignature = compiler(temp,
+        Path signatureClasses = compiler(temp,
                 sourceBase.replace("calculer(int x) { return x * 2; }",
                         "calculer(long x) { return (int) x; }"));
-        assertNotEquals(abiBase, AnalyseBytecode.lire(
-                        classesSignature.resolve("demo/Service.class")).empreinteAbi(),
+        assertNotEquals(abiBase, BytecodeAnalysis.read(
+                        signatureClasses.resolve("demo/Service.class")).abiFingerprint(),
                 "une signature publique modifiée change l'ABI");
 
         // Annotation RUNTIME publique posée : l'ABI change (le consommateur
@@ -210,8 +210,8 @@ class AnalyseBytecodeTest {
         Path classesAnnotee = compiler(temp,
                 sourceBase.replace("public int calculer",
                         "@java.lang.Deprecated public int calculer"));
-        assertNotEquals(abiBase, AnalyseBytecode.lire(
-                        classesAnnotee.resolve("demo/Service.class")).empreinteAbi(),
+        assertNotEquals(abiBase, BytecodeAnalysis.read(
+                        classesAnnotee.resolve("demo/Service.class")).abiFingerprint(),
                 "une annotation runtime posée sur une méthode publique change"
                         + " l'ABI");
     }
@@ -240,16 +240,16 @@ class AnalyseBytecodeTest {
                 """);
         assertTrue(Files.isRegularFile(classes.resolve("demo/Contenant$Interne.class")),
                 "la classe interne produit Contenant$Interne.class");
-        AnalyseBytecode.Analyse anonyme = AnalyseBytecode.lire(
+        BytecodeAnalysis.Analyse anonyme = BytecodeAnalysis.read(
                 classes.resolve("demo/Contenant$1.class"));
-        assertEquals("demo/Contenant$1", anonyme.nomClasse());
-        assertTrue(analyseTypesContiennent(anonyme, "java/lang/Runnable"),
+        assertEquals("demo/Contenant$1", anonyme.className());
+        assertTrue(analysisTypesContain(anonyme, "java/lang/Runnable"),
                 "l'anonyme implémente Runnable : " + anonyme.typesReferences());
     }
 
-    private static boolean analyseTypesContiennent(AnalyseBytecode.Analyse analyse,
+    private static boolean analysisTypesContain(BytecodeAnalysis.Analyse analysis,
                                                    String type) {
-        return analyse.typesReferences().contains(type);
+        return analysis.typesReferences().contains(type);
     }
 
     // ---- Le montage ----------------------------------------------------------
@@ -259,22 +259,22 @@ class AnalyseBytecodeTest {
         // Un répertoire PAR montage (compteur : jamais de collision de haché)
         // — le nom de fichier doit être celui de la classe publique qu'il
         // porte (exigence du compilateur).
-        Path racine = Files.createDirectories(temp.resolve(
-                "src-" + Long.toHexString(NUMERO.incrementAndGet())));
-        List<Path> fichiers = new ArrayList<>();
+        Path root = Files.createDirectories(temp.resolve(
+                "src-" + Long.toHexString(NUMBER.incrementAndGet())));
+        List<Path> files = new ArrayList<>();
         for (String source : sources) {
-            Path fichier = racine.resolve(nomDeClasse(source) + ".java");
-            Files.writeString(fichier, source, StandardCharsets.UTF_8);
-            fichiers.add(fichier);
+            Path file = root.resolve(nomDeClasse(source) + ".java");
+            Files.writeString(file, source, StandardCharsets.UTF_8);
+            files.add(file);
         }
-        Path sortie = temp.resolve("classes-" + racine.getFileName());
-        EcjCompiler.CompileResult resultat = HeadlessCompiler.compiler(
-                fichiers, List.of(plateforme), sortie, 17,
+        Path output = temp.resolve("classes-" + root.getFileName());
+        EcjCompiler.CompileResult result = HeadlessCompiler.compiler(
+                files, List.of(plateforme), output, 17,
                 diagnostics::add, Texts.FRENCH, List.of(), null);
-        assertTrue(resultat.success(),
-                "le montage compile : " + resultat.consoleLines()
+        assertTrue(result.success(),
+                "le montage compile : " + result.consoleLines()
                         + " " + diagnostics);
-        return sortie;
+        return output;
     }
 
     /** Le nom simple du PREMIER type du source (pour le fichier). */
@@ -284,16 +284,16 @@ class AnalyseBytecodeTest {
             int position = source.indexOf(mot);
             if (position >= 0) {
                 String reste = source.substring(position + mot.length()).trim();
-                StringBuilder nom = new StringBuilder();
+                StringBuilder name = new StringBuilder();
                 for (char caractère : reste.toCharArray()) {
                     if (Character.isJavaIdentifierPart(caractère)) {
-                        nom.append(caractère);
+                        name.append(caractère);
                     } else {
                         break;
                     }
                 }
-                if (!nom.isEmpty()) {
-                    return nom.toString();
+                if (!name.isEmpty()) {
+                    return name.toString();
                 }
             }
         }

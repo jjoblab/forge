@@ -210,28 +210,28 @@ final class AnnotationProcessing {
             }
             try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(
                     jar.toFile())) {
-                var entree = zip.getEntry(
+                var entry = zip.getEntry(
                         "META-INF/gradle/incremental.annotation.processors");
-                if (entree == null) {
+                if (entry == null) {
                     return false; // Aucune déclaration : conservateur.
                 }
-                try (var in = zip.getInputStream(entree)) {
-                    for (String ligne : new String(in.readAllBytes(),
+                try (var in = zip.getInputStream(entry)) {
+                    for (String line : new String(in.readAllBytes(),
                             java.nio.charset.StandardCharsets.UTF_8)
                             .split("\\R")) {
-                        String declaration = ligne.split("#", 2)[0].trim();
+                        String declaration = line.split("#", 2)[0].trim();
                         if (declaration.isEmpty()) {
                             continue;
                         }
-                        String[] parties = declaration.split(",", 2);
-                        String comportement = parties.length > 1
-                                ? parties[1].trim() : "";
+                        String[] parts = declaration.split(",", 2);
+                        String comportement = parts.length > 1
+                                ? parts[1].trim() : "";
                         if (!"isolating".equals(comportement)) {
                             return false; // Aggregating, dynamic, inconnu.
                         }
                     }
                 }
-            } catch (IOException illisible) {
+            } catch (IOException unreadable) {
                 return false; // Jar illisible : conservateur.
             }
         }

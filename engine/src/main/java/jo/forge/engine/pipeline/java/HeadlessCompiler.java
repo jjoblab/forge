@@ -180,7 +180,7 @@ final class HeadlessCompiler {
                                                                List<Path> processorPath,
                                                                Path generatedDir)
             throws IOException {
-        java.util.Map<String, java.util.List<String>> classesParSource =
+        java.util.Map<String, java.util.List<String>> classesBySource =
                 new java.util.LinkedHashMap<>();
         List<Path> directories = new ArrayList<>();
         List<ZipFile> jars = new ArrayList<>();
@@ -223,9 +223,9 @@ final class HeadlessCompiler {
             List<String> console = new ArrayList<>();
             int errors = compilerInternal(sources, environment, levelJdk(release),
                     exited, sink, console, texts, processorPath, generatedDir,
-                    classesParSource);
+                    classesBySource);
             return new EcjCompiler.CompileResult(errors == 0, console, errors,
-                    classesParSource);
+                    classesBySource);
         } finally {
             for (ZipFile jar : jars) {
                 try {
@@ -262,18 +262,18 @@ final class HeadlessCompiler {
      * juste (une heuristique de nom raterait les classes de premier niveau
      * supplémentaires d'un fichier).
      *
-     * @param classesParSource la table remplie par le compilateur (peut être
+     * @param classesBySource la table remplie par le compilateur (peut être
      *                         null : personne n'observe).
      */
-    static int compilerInterne(List<Path> sources, INameEnvironment environment,
+    static int compileInternal(List<Path> sources, INameEnvironment environment,
                                int release, Path exited, DiagnosticSink sink,
                                List<String> console, Texts texts,
                                List<Path> processorPath, Path generatedDir,
-                               java.util.Map<String, java.util.List<String>> classesParSource)
+                               java.util.Map<String, java.util.List<String>> classesBySource)
             throws IOException {
         return compilerInternal(sources, environment, levelJdk(release), exited,
                 sink, console, texts, processorPath, generatedDir,
-                classesParSource);
+                classesBySource);
     }
 
     /**
@@ -289,7 +289,7 @@ final class HeadlessCompiler {
                                        List<String> console, Texts texts,
                                        List<Path> processorPath,
                                        Path generatedDir,
-                                       java.util.Map<String, java.util.List<String>> classesParSource)
+                                       java.util.Map<String, java.util.List<String>> classesBySource)
             throws IOException {
         CompilerOptions options = new CompilerOptions();
         options.complianceLevel = level;
@@ -351,10 +351,10 @@ final class HeadlessCompiler {
                                 new String(clazz.fileName()) + ".class");
                         Files.createDirectories(destination.getParent());
                         Files.write(destination, clazz.getBytes());
-                        if (classesParSource != null) {
-                            classesParSource.computeIfAbsent(
+                        if (classesBySource != null) {
+                            classesBySource.computeIfAbsent(
                                     new String(result.getFileName()),
-                                    cle -> new ArrayList<>())
+                                    key -> new ArrayList<>())
                                     .add(new String(clazz.fileName()));
                         }
                     } catch (IOException failureWriting) {

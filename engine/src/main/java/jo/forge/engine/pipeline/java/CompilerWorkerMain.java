@@ -23,11 +23,11 @@ import java.util.List;
  * chaque build repart à froid : pas de JIT chaud, pas de classes lues
  * conservées, une à trois secondes de démarrage à chaque fois (constat du
  * chantier 1). Ici, le processus VIT : le cache des
- * {@link CacheBibliotheques} (lecteurs ECJ des jars immuables) traverse les
+ * {@link JarCache} (lecteurs ECJ des jars immuables) traverse les
  * builds, le JIT reste chaud.</p>
  *
  * <p><b>Le protocole</b> : le canal privé du travailleur
- * ({@link CanalTravailleur}) sur ses flux standards. Les charges sont les
+ * ({@link WorkerChannel}) sur ses flux standards. Les charges sont les
  * documents texte du fourche (arguments, résultats) — éprouvés, testés
  * aller-retour. Une requête à la fois : le moteur sérialise, le travailleur
  * traite dans l'ordre.</p>
@@ -50,22 +50,22 @@ import java.util.List;
 public final class CompilerWorkerMain {
 
     /** La marque de l'enfant : ce processus ne relance JAMAIS de travailleur. */
-    static final String MARK_ENFANT = "forge.travailleur.child";
+    static final String CHILD_MARK = "forge.worker.child";
 
     /** L'inactivité par défaut avant arrêt volontaire (secondes). */
-    static final long INACTIVITE_DEFAUT_S = 600;
+    static final long DEFAULT_IDLE_TIMEOUT_S = 600;
 
     /** Le seuil d'occupation (après GC) qui vide les caches. */
-    static final double SEUIL_OCCUPATION = 0.75;
+    static final double OCCUPANCY_THRESHOLD = 0.75;
 
-    private final CanalTravailleur canal;
-    private final CacheBibliotheques cache = CacheBibliotheques.PARTAGE;
-    private final long inactiviteS;
-    private volatile long derniereActivite = System.currentTimeMillis();
+    private final WorkerChannel channel;
+    private final JarCache cache = JarCache.SHARED;
+    private final long idleTimeoutS;
+    private volatile long lastActivity = System.currentTimeMillis();
 
-    private CompilerWorkerMain(CanalTravailleur canal, long inactiviteS) {
-        this.canal = canal;
-        this.inactiviteS = inactiviteS;
+    private CompilerWorkerMain(WorkerChannel channel, long idleTimeoutS) {
+        this.channel = channel;
+        this.idleTimeoutS = idleTimeoutS;
     }
 
     /**
@@ -77,25 +77,25 @@ public final class CompilerWorkerMain {
     public static void main(String[] args) {
         // La marque AVANT tout : ce processus compile, il ne re-fourche ni ne
         // re-travaille.
-        System.setProperty(MARK_ENFANT, "1");
+        System.setProperty(CHILD_MARK, "1");
         System.setProperty(HeadlessCompilerFork.MARK_CHILD, "1");
-        long inactiviteS = INACTIVITE_DEFAUT_S;
+        long idleTimeoutS = DEFAULT_IDLE_TIMEOUT_S;
         if (args.length > 0) {
             try {
-                inactiviteS = Long.parseLong(args[0]);
+                idleTimeoutS = Long.parseLong(args[0]);
             } catch (NumberFormatException ignored) {
                 // Le défaut reste.
             }
         }
         // Le CANAL capturé AVANT tout, puis stdout détourné vers stderr : un
         // compilateur bavard ne corrompra jamais les trames.
-        PrintStream canal = System.out;
+        PrintStream channel = System.out;
         System.setOut(System.err);
-        CompilerWorkerMain travailleur = new CompilerWorkerMain(
-                new CanalTravailleur(System.in, canal), inactiviteS);
+        CompilerWorkerMain worker = new CompilerWorkerMain(
+                new WorkerChannel(System.in, channel), idleTimeoutS);
         try {
-            travailleur.servir();
-        } catch (IOException canalMort) {
+            worker.servir();
+        } catch (IOException deadChannel) {
             // Le moteur est parti (canal fermé) ou le canal a cassé : sortir
             // proprement, sans pile bruyante — c'est une fin NORMALE.
             System.exit(0);
@@ -107,36 +107,36 @@ public final class CompilerWorkerMain {
      * l'arrêt demandé ou la mort du canal.
      */
     private void servir() throws IOException {
-        Thread chienDeGarde = new Thread(this::surveillerInactivite,
-                "forge-travailleur-inactivite");
-        chienDeGarde.setDaemon(true);
-        chienDeGarde.start();
+        Thread watchdog = new Thread(this::watchIdle,
+                "forge-worker-idle");
+        watchdog.setDaemon(true);
+        watchdog.start();
         while (true) {
-            CanalTravailleur.Trame trame = canal.lire();
-            if (trame == null) {
+            WorkerChannel.Frame frame = channel.read();
+            if (frame == null) {
                 // Fermeture propre du canal : le moteur est parti.
                 return;
             }
-            derniereActivite = System.currentTimeMillis();
-            switch (trame.genre()) {
-                case CanalTravailleur.JAVA_REQ -> traiterCompilation(trame.charge());
-                case CanalTravailleur.KOTLIN_REQ -> traiterKotlin(trame.charge());
-                case CanalTravailleur.KSP_REQ -> traiterKsp(trame.charge());
-                case CanalTravailleur.PING -> canal.ecrire(CanalTravailleur.PONG,
-                        statistiques());
-                case CanalTravailleur.VIDAGE -> {
-                    cache.vider();
+            lastActivity = System.currentTimeMillis();
+            switch (frame.kind()) {
+                case WorkerChannel.JAVA_REQ -> handleCompilation(frame.payload());
+                case WorkerChannel.KOTLIN_REQ -> handleKotlin(frame.payload());
+                case WorkerChannel.KSP_REQ -> handleKsp(frame.payload());
+                case WorkerChannel.PING -> channel.write(WorkerChannel.PONG,
+                        stats());
+                case WorkerChannel.FLUSH_CACHES -> {
+                    cache.clear();
                     System.gc();
-                    canal.ecrire(CanalTravailleur.PONG, statistiques());
+                    channel.write(WorkerChannel.PONG, stats());
                 }
-                case CanalTravailleur.ARRET -> {
+                case WorkerChannel.STOP -> {
                     return;
                 }
                 default -> {
                     // Genre inconnu (un moteur de demain) : le dire et
                     // continuer — jamais mourir d'un message inattendu.
                     System.err.println("travailleur : genre de trame ignoré : "
-                            + trame.genre());
+                            + frame.kind());
                 }
             }
         }
@@ -146,43 +146,43 @@ public final class CompilerWorkerMain {
      * Une requête de compilation Java : document d'arguments du fourche en
      * entrée, document de résultat + ligne de statistiques W en sortie.
      */
-    private void traiterCompilation(String document) throws IOException {
+    private void handleCompilation(String document) throws IOException {
         try {
             HeadlessCompilerFork.ForkArgs args =
                     HeadlessCompilerFork.parseArgsDocument(document);
-            gardeMemoire();
+            memoryGuard();
             List<Diagnostic> diagnostics = new ArrayList<>();
             List<String> console = new ArrayList<>();
-            long debut = System.nanoTime();
-            EcjCompiler.CompileResult resultat = compilerChaud(args,
+            long start = System.nanoTime();
+            EcjCompiler.CompileResult result = warmCompile(args,
                     diagnostics::add, console);
-            long compilationMs = (System.nanoTime() - debut) / 1_000_000;
-            String corps = HeadlessCompilerFork.documentResult(
-                    resultat.success(), resultat.consoleLines(),
-                    resultat.errorCount(), diagnostics);
-            StringBuilder charge = new StringBuilder(corps);
-            for (java.util.Map.Entry<String, java.util.List<String>> entree
-                    : new java.util.TreeMap<>(resultat.classesParSource())
+            long compileMs = (System.nanoTime() - start) / 1_000_000;
+            String body = HeadlessCompilerFork.documentResult(
+                    result.success(), result.consoleLines(),
+                    result.errorCount(), diagnostics);
+            StringBuilder payload = new StringBuilder(body);
+            for (java.util.Map.Entry<String, java.util.List<String>> entry
+                    : new java.util.TreeMap<>(result.classesBySource())
                     .entrySet()) {
-                for (String classe : entree.getValue()) {
-                    charge.append("E ").append(
-                            HeadlessCompilerFork.escape(entree.getKey()))
+                for (String className : entry.getValue()) {
+                    payload.append("E ").append(
+                            HeadlessCompilerFork.escape(entry.getKey()))
                             .append("\t")
-                            .append(HeadlessCompilerFork.escape(classe))
+                            .append(HeadlessCompilerFork.escape(className))
                             .append("\n");
                 }
             }
-            charge.append("W\t").append(compilationMs).append("\t")
-                    .append(cache.nombreJars()).append("\t")
-                    .append(cache.nombreLecteurs()).append("\n");
-            canal.ecrire(CanalTravailleur.JAVA_RES, charge.toString());
-        } catch (OutOfMemoryError memoire) {
+            payload.append("W\t").append(compileMs).append("\t")
+                    .append(cache.jarCount()).append("\t")
+                    .append(cache.readerCount()).append("\n");
+            channel.write(WorkerChannel.JAVA_RES, payload.toString());
+        } catch (OutOfMemoryError memory) {
             // Le tas du travailleur est épuisé : le DIRE au moteur (il
             // redescendra son échelle) puis mourir — un tas OOM ne se soigne
             // pas sur place.
             try {
-                canal.ecrire(CanalTravailleur.ERREUR,
-                        CanalTravailleur.RAISON_MEMOIRE);
+                channel.write(WorkerChannel.DECLINED,
+                        WorkerChannel.REASON_MEMORY);
             } catch (IOException ignored) {
                 // Le canal aussi est mort : le moteur verra la mort.
             }
@@ -193,7 +193,7 @@ public final class CompilerWorkerMain {
             // retombera sur son chemin historique, jamais un build pendu.
             severe.printStackTrace(System.err);
             try {
-                canal.ecrire(CanalTravailleur.ERREUR,
+                channel.write(WorkerChannel.DECLINED,
                         severe.getClass().getSimpleName());
             } catch (IOException ignored) {
                 // Le canal est mort avec le reste.
@@ -208,25 +208,25 @@ public final class CompilerWorkerMain {
      * c'est le cœur du travailleur chaud (le keepalive d'environnement y
      * reste actif, le JIT traverse les builds).
      */
-    private void traiterKotlin(String document) throws IOException {
+    private void handleKotlin(String document) throws IOException {
         try {
             KotlinCompiler.KotlinArgs args = KotlinCompiler.parseArgsKotlin(document);
-            gardeMemoire();
+            memoryGuard();
             List<Diagnostic> diagnostics = new ArrayList<>();
-            long debut = System.nanoTime();
-            KotlinCompiler.CompileResult resultat = KotlinCompiler.compiler(
+            long start = System.nanoTime();
+            KotlinCompiler.CompileResult result = KotlinCompiler.compiler(
                     args.sources(), args.sourcesJava(), args.classpath(),
                     args.platform(), args.jarCompiler(), args.plugins(),
                     args.outputDir(), args.jvmTarget(), diagnostics::add,
                     args.texts());
-            long compilationMs = (System.nanoTime() - debut) / 1_000_000;
-            String charge = HeadlessCompilerFork.documentResult(
-                    resultat.success(), resultat.consoleLines(),
-                    resultat.errorCount(), diagnostics)
-                    + ligneW(compilationMs);
-            canal.ecrire(CanalTravailleur.KOTLIN_RES, charge);
-        } catch (OutOfMemoryError memoire) {
-            direMemoireEtMourir();
+            long compileMs = (System.nanoTime() - start) / 1_000_000;
+            String payload = HeadlessCompilerFork.documentResult(
+                    result.success(), result.consoleLines(),
+                    result.errorCount(), diagnostics)
+                    + statsLineW(compileMs);
+            channel.write(WorkerChannel.KOTLIN_RES, payload);
+        } catch (OutOfMemoryError memory) {
+            reportMemoryAndDie();
         } catch (Throwable severe) {
             decliner(severe);
         }
@@ -240,42 +240,42 @@ public final class CompilerWorkerMain {
      * l'échec tel quel, sans rejouer localement un mur qui se dresserait
      * identique.
      */
-    private void traiterKsp(String document) throws IOException {
+    private void handleKsp(String document) throws IOException {
         try {
             KspRunner.KspArgs args = KspRunner.parseArgsKsp(document);
-            gardeMemoire();
+            memoryGuard();
             List<Diagnostic> diagnostics = new ArrayList<>();
-            long debut = System.nanoTime();
-            KspRunner.Result resultat;
+            long start = System.nanoTime();
+            KspRunner.Result result;
             try {
-                resultat = KspRunner.run(args.module(), args.texts(),
+                result = KspRunner.run(args.module(), args.texts(),
                         args.sourcesKotlin(), args.sourcesJava(),
                         args.sourcesRoots(), args.libraries(),
                         args.jarsProcessors(), args.outputDir(), args.stateDir(),
                         diagnostics::add, args.projectDir(), args.options(),
                         args.engineHome());
-            } catch (IllegalStateException mur) {
-                diagnostics.add(Diagnostic.error(KspRunner.TOOL, mur.getMessage()));
-                canal.ecrire(CanalTravailleur.KSP_RES,
+            } catch (IllegalStateException wall) {
+                diagnostics.add(Diagnostic.error(KspRunner.TOOL, wall.getMessage()));
+                channel.write(WorkerChannel.KSP_RES,
                         KspRunner.documentResultKsp(new KspRunner.Result(
                                 false, 1, 0, 0, 0, 0, List.of()), diagnostics)
-                                + ligneW(elapsed(debut)));
+                                + statsLineW(elapsed(start)));
                 return;
             }
-            long compilationMs = (System.nanoTime() - debut) / 1_000_000;
-            canal.ecrire(CanalTravailleur.KSP_RES,
-                    KspRunner.documentResultKsp(resultat, diagnostics)
-                            + ligneW(compilationMs));
-        } catch (OutOfMemoryError memoire) {
-            direMemoireEtMourir();
+            long compileMs = (System.nanoTime() - start) / 1_000_000;
+            channel.write(WorkerChannel.KSP_RES,
+                    KspRunner.documentResultKsp(result, diagnostics)
+                            + statsLineW(compileMs));
+        } catch (OutOfMemoryError memory) {
+            reportMemoryAndDie();
         } catch (Throwable severe) {
             decliner(severe);
         }
     }
 
     /** La ligne de statistiques W (compilation seule — pas de caches ECJ). */
-    private static String ligneW(long compilationMs) {
-        return "W\t" + compilationMs + "\t0\t0\n";
+    private static String statsLineW(long compileMs) {
+        return "W\t" + compileMs + "\t0\t0\n";
     }
 
     /** Les millisecondes écoulées depuis un départ en nanos. */
@@ -287,10 +287,10 @@ public final class CompilerWorkerMain {
      * Le tas du travailleur est épuisé : le DIRE au moteur (il redescendra
      * son échelle) puis mourir — un tas OOM ne se soigne pas sur place.
      */
-    private void direMemoireEtMourir() throws IOException {
+    private void reportMemoryAndDie() throws IOException {
         try {
-            canal.ecrire(CanalTravailleur.ERREUR,
-                    CanalTravailleur.RAISON_MEMOIRE);
+            channel.write(WorkerChannel.DECLINED,
+                    WorkerChannel.REASON_MEMORY);
         } catch (IOException ignored) {
             // Le canal aussi est mort : le moteur verra la mort.
         }
@@ -305,7 +305,7 @@ public final class CompilerWorkerMain {
     private void decliner(Throwable severe) throws IOException {
         severe.printStackTrace(System.err);
         try {
-            canal.ecrire(CanalTravailleur.ERREUR,
+            channel.write(WorkerChannel.DECLINED,
                     severe.getClass().getSimpleName());
         } catch (IOException ignored) {
             // Le canal est mort avec le reste.
@@ -317,31 +317,31 @@ public final class CompilerWorkerMain {
      * répertoires relus (ils changent), jars servis par le cache (empreinte
      * vérifiée), processeurs d'annotations compris.
      */
-    private EcjCompiler.CompileResult compilerChaud(
+    private EcjCompiler.CompileResult warmCompile(
             HeadlessCompilerFork.ForkArgs args, DiagnosticSink sink,
             List<String> console) throws IOException {
         Files.createDirectories(args.exited());
-        List<Path> repertoires = new ArrayList<>();
-        List<CacheBibliotheques.JarChaud> jars = new ArrayList<>();
-        for (Path bibliotheque : args.libraries()) {
-            if (Files.isDirectory(bibliotheque)) {
-                repertoires.add(bibliotheque);
-            } else if (Files.isRegularFile(bibliotheque)) {
-                jars.add(cache.acquerir(bibliotheque));
+        List<Path> directories = new ArrayList<>();
+        List<JarCache.CachedJar> jars = new ArrayList<>();
+        for (Path library : args.libraries()) {
+            if (Files.isDirectory(library)) {
+                directories.add(library);
+            } else if (Files.isRegularFile(library)) {
+                jars.add(cache.acquire(library));
             }
         }
-        EnvironnementChaud environnement = new EnvironnementChaud(
-                repertoires, jars);
+        WarmEnvironment environment = new WarmEnvironment(
+                directories, jars);
         // Chantier 2 : l'association source→classes vient du compilateur —
         // le travailleur la rapporte au moteur dans le document de résultat.
-        java.util.Map<String, java.util.List<String>> classesParSource =
+        java.util.Map<String, java.util.List<String>> classesBySource =
                 new java.util.LinkedHashMap<>();
-        int erreurs = HeadlessCompiler.compilerInterne(args.sources(),
-                environnement, args.release(), args.exited(), sink, console,
+        int errors = HeadlessCompiler.compileInternal(args.sources(),
+                environment, args.release(), args.exited(), sink, console,
                 args.texts(), args.processorPath(), args.generatedDir(),
-                classesParSource);
-        return new EcjCompiler.CompileResult(erreurs == 0, console, erreurs,
-                classesParSource);
+                classesBySource);
+        return new EcjCompiler.CompileResult(errors == 0, console, errors,
+                classesBySource);
     }
 
     /**
@@ -349,14 +349,14 @@ public final class CompilerWorkerMain {
      * APRÈS un {@code System.gc()}, les caches se vident — le travailleur
      * préfère recharger des jars que de mourir.
      */
-    private void gardeMemoire() {
+    private void memoryGuard() {
         Runtime runtime = Runtime.getRuntime();
-        if (occupation(runtime) <= SEUIL_OCCUPATION) {
+        if (occupation(runtime) <= OCCUPANCY_THRESHOLD) {
             return;
         }
         System.gc();
-        if (occupation(runtime) > SEUIL_OCCUPATION) {
-            cache.vider();
+        if (occupation(runtime) > OCCUPANCY_THRESHOLD) {
+            cache.clear();
             System.err.println("travailleur : caches vidés (occupation "
                     + Math.round(occupation(runtime) * 100) + " % après GC)");
         }
@@ -371,12 +371,12 @@ public final class CompilerWorkerMain {
     }
 
     /** Les statistiques de la sonde : tas et caches. */
-    private String statistiques() {
+    private String stats() {
         Runtime runtime = Runtime.getRuntime();
         return "tas " + ((runtime.totalMemory() - runtime.freeMemory())
                 / (1024 * 1024)) + "/" + (runtime.maxMemory() / (1024 * 1024))
-                + " Mo, jars " + cache.nombreJars()
-                + ", lecteurs " + cache.nombreLecteurs();
+                + " Mo, jars " + cache.jarCount()
+                + ", lecteurs " + cache.readerCount();
     }
 
     /**
@@ -384,15 +384,15 @@ public final class CompilerWorkerMain {
      * le délai convenu — le moteur le relancera paresseusement, et un
      * travailleur oublié ne squatte jamais la mémoire de l'appareil.
      */
-    private void surveillerInactivite() {
+    private void watchIdle() {
         while (true) {
             try {
                 Thread.sleep(5_000);
-            } catch (InterruptedException arretee) {
+            } catch (InterruptedException interrupted) {
                 return;
             }
-            if (System.currentTimeMillis() - derniereActivite
-                    > inactiviteS * 1000) {
+            if (System.currentTimeMillis() - lastActivity
+                    > idleTimeoutS * 1000) {
                 System.exit(0);
             }
         }

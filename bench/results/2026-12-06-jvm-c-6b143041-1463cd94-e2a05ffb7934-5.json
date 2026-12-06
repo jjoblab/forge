@@ -76,7 +76,7 @@
           "etat": "SUCCEEDED",
           "dureeMs": 71,
           "compteurs": {
-            "fichiersRecompiles": 5
+            "recompiledFiles": 5
           }
         },
         "app:dex": {
@@ -120,7 +120,7 @@
           "etat": "SUCCEEDED",
           "dureeMs": 128,
           "compteurs": {
-            "fichiersRecompiles": 1
+            "recompiledFiles": 1
           }
         },
         "core:jar": {
@@ -187,7 +187,7 @@
           "etat": "SUCCEEDED",
           "dureeMs": 109,
           "compteurs": {
-            "fichiersRecompiles": 1
+            "recompiledFiles": 1
           }
         },
         "app:jar": {
@@ -206,7 +206,7 @@
           "etat": "SUCCEEDED",
           "dureeMs": 153,
           "compteurs": {
-            "fichiersRecompiles": 2
+            "recompiledFiles": 2
           }
         },
         "core:jar": {
@@ -233,7 +233,7 @@
           "etat": "SUCCEEDED",
           "dureeMs": 118,
           "compteurs": {
-            "fichiersRecompiles": 1
+            "recompiledFiles": 1
           }
         },
         "app:jar": {
@@ -252,7 +252,7 @@
           "etat": "SUCCEEDED",
           "dureeMs": 167,
           "compteurs": {
-            "fichiersRecompiles": 2
+            "recompiledFiles": 2
           }
         },
         "core:jar": {

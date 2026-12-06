@@ -2017,7 +2017,7 @@ public enum Texts {
      * Raison d'état absent : le premier build du module, un processeur non
      * isolant, ou un état invalidé (chantier 2).
      */
-    public String incrementalRaisonEtatAbsent() {
+    public String incrementalReasonNoState() {
         return this == FRENCH
                 ? "état incrémental absent — premier build du module,"
                         + " processeur d'annotations non isolant, ou état"
@@ -2034,7 +2034,7 @@ public enum Texts {
      * @param recompilees le nombre de sources à recompiler.
      * @param total       le nombre de sources du module.
      */
-    public String incrementalRaisonMoitie(int recompilees, int total) {
+    public String incrementalReasonHalfModule(int recompilees, int total) {
         return this == FRENCH
                 ? recompilees + " sources sur " + total + " à recompiler"
                         + " (plus de la moitié) — la compilation complète est"
@@ -2048,7 +2048,7 @@ public enum Texts {
      * Raison de fermeture : la fermeture transitive a dépassé la moitié du
      * module en cours de route (chantier 2).
      */
-    public String incrementalRaisonFermeture() {
+    public String incrementalReasonClosureTooLarge() {
         return this == FRENCH
                 ? "la fermeture des dépendances a dépassé la moitié du module"
                 : "the dependency closure exceeded half of the module";
@@ -2060,10 +2060,10 @@ public enum Texts {
      *
      * @param raison pourquoi la compilation complète a été choisie.
      */
-    public String incrementalComplet(String raison) {
+    public String incrementalFullBuild(String reason) {
         return this == FRENCH
-                ? "compilation complète : " + raison
-                : "full compilation: " + raison;
+                ? "compilation complète : " + reason
+                : "full compilation: " + reason;
     }
 
     /**
@@ -2074,7 +2074,7 @@ public enum Texts {
      * @param total      le nombre de fichiers du module.
      * @param passes     le nombre de passes de compilation.
      */
-    public String incrementalPartiel(int recompiles, int total, int passes) {
+    public String incrementalPartialBuild(int recompiles, int total, int passes) {
         return this == FRENCH
                 ? "compilation incrémentale : " + recompiles + " fichier"
                         + (recompiles > 1 ? "s" : "") + " recompilé"
@@ -2091,7 +2091,7 @@ public enum Texts {
      * (une entrée a changé) mais AUCUNE source ne demande de recompilation —
      * les classes du module restent celles de l'état.
      */
-    public String incrementalSansChangement() {
+    public String incrementalNothingToRebuild() {
         return this == FRENCH
                 ? "aucune source à recompiler — les classes du module sont"
                         + " conservées"

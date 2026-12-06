@@ -459,7 +459,7 @@ public final class HeadlessCompilerFork {
                     parsed.processorPath, parsed.generatedDir);
             writeResult(Path.of(args[0]).resolveSibling(FILE_RESULT),
                     result.success(), result.consoleLines(), result.errorCount(),
-                    diagnostics, result.classesParSource());
+                    diagnostics, result.classesBySource());
             System.exit(0);
         } catch (Throwable severe) {
             severe.printStackTrace(System.err);
@@ -595,17 +595,17 @@ public final class HeadlessCompilerFork {
      */
     static void writeResult(Path file, boolean success, List<String> consoleLines,
                                     int errors, List<Diagnostic> diagnostics,
-                                    Map<String, List<String>> classesParSource)
+                                    Map<String, List<String>> classesBySource)
             throws IOException {
         try (BufferedWriter writer = Files.newBufferedWriter(file,
                 StandardCharsets.UTF_8)) {
             writer.write(documentResult(success, consoleLines, errors,
                     diagnostics));
-            for (Map.Entry<String, List<String>> entree
-                    : new TreeMap<>(classesParSource).entrySet()) {
-                for (String classe : entree.getValue()) {
-                    writer.write("E " + escape(entree.getKey()) + "\t"
-                            + escape(classe) + "\n");
+            for (Map.Entry<String, List<String>> in
+                    : new TreeMap<>(classesBySource).entrySet()) {
+                for (String className : in.getValue()) {
+                    writer.write("E " + escape(in.getKey()) + "\t"
+                            + escape(className) + "\n");
                 }
             }
         }
@@ -642,12 +642,12 @@ public final class HeadlessCompilerFork {
     static Map<String, List<String>> readClasses(Path file) throws IOException {
         try (BufferedReader reader = Files.newBufferedReader(file,
                 StandardCharsets.UTF_8)) {
-            StringBuilder texte = new StringBuilder();
-            String ligne;
-            while ((ligne = reader.readLine()) != null) {
-                texte.append(ligne).append('\n');
+            StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                text.append(line).append('\n');
             }
-            return parseClassesDocument(texte.toString());
+            return parseClassesDocument(text.toString());
         }
     }
 
@@ -671,14 +671,14 @@ public final class HeadlessCompilerFork {
      */
     static Map<String, List<String>> parseClassesDocument(String document) {
         Map<String, List<String>> classes = new LinkedHashMap<>();
-        for (String ligne : document.split("\n", -1)) {
-            if (!ligne.startsWith("E ")) {
+        for (String line : document.split("\n", -1)) {
+            if (!line.startsWith("E ")) {
                 continue;
             }
-            String[] parties = ligne.substring(2).split("\t", -1);
-            if (parties.length == 2) {
-                classes.computeIfAbsent(unescape(parties[0]),
-                        cle -> new ArrayList<>()).add(unescape(parties[1]));
+            String[] parts = line.substring(2).split("\t", -1);
+            if (parts.length == 2) {
+                classes.computeIfAbsent(unescape(parts[0]),
+                        key -> new ArrayList<>()).add(unescape(parts[1]));
             }
         }
         return classes;

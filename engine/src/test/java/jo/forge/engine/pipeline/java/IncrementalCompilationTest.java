@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * run, {@code -Dforge.equiv.sequences=1000} pour le passage complet de la
  * feuille de route (la CI y passe, le développeur pressé non).</p>
  */
-class CompilationIncrementaleTest {
+class IncrementalCompilationTest {
 
     /** Le module de test (java-library pur : pas de plate-forme Android). */
     private static final String FORGE_JSON = """
@@ -67,7 +67,7 @@ class CompilationIncrementaleTest {
     Path temporary;
 
     @BeforeEach
-    void avant() throws IOException {
+    void before() throws IOException {
         Projects.file(temporary, "forge.json", FORGE_JSON);
     }
 
@@ -81,7 +81,7 @@ class CompilationIncrementaleTest {
      */
     @Test
     void piegesDeLaFeuilleDeRoute() throws Exception {
-        ecrire(0, "Constante", """
+        write(0, "Constante", """
                 package demo;
 
                 public class Constante {
@@ -89,14 +89,14 @@ class CompilationIncrementaleTest {
                     public int dansMax(int x) { return x % MAX; }
                 }
                 """);
-        ecrire(1, "Utilisateur", """
+        write(1, "Utilisateur", """
                 package demo;
 
                 public class Utilisateur {
                     public int plafond() { return Constante.MAX * 2; }
                 }
                 """);
-        ecrire(2, "Interface", """
+        write(2, "Interface", """
                 package demo;
 
                 public interface Interface {
@@ -104,7 +104,7 @@ class CompilationIncrementaleTest {
                     int autre();
                 }
                 """);
-        ecrire(3, "Implementation", """
+        write(3, "Implementation", """
                 package demo;
 
                 public class Implementation implements Interface {
@@ -112,36 +112,36 @@ class CompilationIncrementaleTest {
                 }
                 """);
 
-        Recorder journal = new Recorder();
-        assertTrue(executer(journal).success(),
-                "le premier build réussit : " + journal.logError);
+        Recorder log = new Recorder();
+        assertTrue(run(log).success(),
+                "le premier build réussit : " + log.logError);
         // Le premier build est complet : l'état s'écrit.
-        assertTrue(Files.isRegularFile(fichierEtat()), "l'état incrémental existe");
+        assertTrue(Files.isRegularFile(stateFile()), "l'état incrémental existe");
 
         // 1. CORPS de méthode modifié : UN fichier recompilé (le compteur le
         //    dit), le build réussit, les classes des autres fichiers
         //    INTACTES (octets inchangés).
-        byte[] octetsUtilisateur = lireClasse("demo/Utilisateur");
-        ecrire(3, "Implementation", """
+        byte[] userBytes = readClass("demo/Utilisateur");
+        write(3, "Implementation", """
                 package demo;
 
                 public class Implementation implements Interface {
                     public int autre() { return defaut() + 5; }
                 }
                 """);
-        journal = new Recorder();
-        assertTrue(executer(journal).success(), "corps modifié : build réussi");
-        assertTrue(journal.recompiles <= 1,
+        log = new Recorder();
+        assertTrue(run(log).success(), "corps modifié : build réussi");
+        assertTrue(log.recompiles <= 1,
                 "au plus UN fichier recompilé pour un corps de méthode : "
-                        + journal.recompiles);
-        assertTrue(Arrays.equals(octetsUtilisateur,
-                        lireClasse("demo/Utilisateur")),
+                        + log.recompiles);
+        assertTrue(Arrays.equals(userBytes,
+                        readClass("demo/Utilisateur")),
                 "la classe du fichier intact n'a pas bougé d'un octet");
 
         // 2. CONSTANTE de compilation modifiée, utilisée par un AUTRE
         //    fichier : l'appelant RECOMPILE (ECJ inline la constante — le
         //    bytecode de l'appelant doit retenir la nouvelle valeur).
-        ecrire(0, "Constante", """
+        write(0, "Constante", """
                 package demo;
 
                 public class Constante {
@@ -149,18 +149,18 @@ class CompilationIncrementaleTest {
                     public int dansMax(int x) { return x % MAX; }
                 }
                 """);
-        journal = new Recorder();
-        assertTrue(executer(journal).success(), "constante modifiée : build réussi");
-        assertTrue(journal.recompiles >= 2,
+        log = new Recorder();
+        assertTrue(run(log).success(), "constante modifiée : build réussi");
+        assertTrue(log.recompiles >= 2,
                 "la constante inlinée force l'appelant à recompiler : "
-                        + journal.recompiles);
-        assertFalse(Arrays.equals(octetsUtilisateur,
-                        lireClasse("demo/Utilisateur")),
+                        + log.recompiles);
+        assertFalse(Arrays.equals(userBytes,
+                        readClass("demo/Utilisateur")),
                 "l'appelant a bien été recompilé (nouvelle constante inlinée)");
 
         // 3. Méthode DEFAULT d'interface modifiée : l'implémentation qui
         //    l'appelle RECOMPILE (le corps de defaut() est copié par liaison).
-        ecrire(2, "Interface", """
+        write(2, "Interface", """
                 package demo;
 
                 public interface Interface {
@@ -168,42 +168,42 @@ class CompilationIncrementaleTest {
                     int autre();
                 }
                 """);
-        journal = new Recorder();
-        assertTrue(executer(journal).success(),
+        log = new Recorder();
+        assertTrue(run(log).success(),
                 "méthode default modifiée : build réussi");
-        assertTrue(journal.recompiles >= 2,
+        assertTrue(log.recompiles >= 2,
                 "le changement d'interface propage à l'implémentation : "
-                        + journal.recompiles);
+                        + log.recompiles);
 
         // 4. AJOUT puis SUPPRESSION d'une classe : la classe supprimée
         //    n'existe plus au répertoire (plus de .class orphelin).
-        ecrire(4, "Passagere", """
+        write(4, "Passagere", """
                 package demo;
 
                 public class Passagere {
                     public int valeur() { return 1; }
                 }
                 """);
-        journal = new Recorder();
-        assertTrue(executer(journal).success(), "ajout : build réussi");
+        log = new Recorder();
+        assertTrue(run(log).success(), "ajout : build réussi");
         assertTrue(Files.isRegularFile(classes().resolve("demo/Passagere.class")),
                 "la classe ajoutée existe");
-        Files.delete(fichier(4, "Passagere"));
-        journal = new Recorder();
-        assertTrue(executer(journal).success(), "suppression : build réussi");
+        Files.delete(file(4, "Passagere"));
+        log = new Recorder();
+        assertTrue(run(log).success(), "suppression : build réussi");
         assertFalse(Files.isRegularFile(classes().resolve("demo/Passagere.class")),
                 "la classe supprimée disparaît du répertoire (pas d'orphelin)");
 
         // 5. SUPPRESSION d'une classe ENCORE RÉFÉRENCÉE : le build ÉCHOUE
         //    honnêtement — jamais un succès avec un .class périmé.
         //    (Interface est référencée par Implementation.)
-        Files.delete(fichier(2, "Interface"));
-        journal = new Recorder();
-        assertFalse(executer(journal).success(),
+        Files.delete(file(2, "Interface"));
+        log = new Recorder();
+        assertFalse(run(log).success(),
                 "la suppression d'une classe référencée échoue");
         // La référence est réparée : la suite reprend (auto-guérison par
         // compilation complète — l'état n'a pas été écrit sur l'échec).
-        ecrire(2, "Interface", """
+        write(2, "Interface", """
                 package demo;
 
                 public interface Interface {
@@ -211,9 +211,9 @@ class CompilationIncrementaleTest {
                     int autre();
                 }
                 """);
-        journal = new Recorder();
-        assertTrue(executer(journal).success(),
-                "la classe réparée : le build reprend : " + journal.logError);
+        log = new Recorder();
+        assertTrue(run(log).success(),
+                "la classe réparée : le build reprend : " + log.logError);
     }
 
     // ---- La propriété : séquences aléatoires ---------------------------------
@@ -227,7 +227,7 @@ class CompilationIncrementaleTest {
      * attendu (classe supprimée référencée) vaut pour les deux chemins.
      */
     @Test
-    void equivalenceEnPropriete() throws Exception {
+    void propertyEquivalence() throws Exception {
         int sequences = Integer.getInteger("forge.equiv.sequences", 240);
         Random hasard = new Random(20261206L);
         for (int sequence = 0; sequence < sequences; sequence++) {
@@ -236,82 +236,82 @@ class CompilationIncrementaleTest {
     }
 
     /** Une séquence : génère, modifie, compare — ou jette l'assertion. */
-    private void equivalenceDuneSequence(Random hasard, int numero)
+    private void equivalenceDuneSequence(Random hasard, int number)
             throws Exception {
         // Le projet de la séquence : son propre répertoire (les fichiers de
         // temporary seraient partagés entre séquences).
-        Path projet = Files.createDirectories(
-                temporary.resolve("seq-" + numero));
-        Projects.file(projet, "forge.json", FORGE_JSON);
-        EtatSources etat = new EtatSources(hasard);
-        etat.ecrireTous(projet);
+        Path project = Files.createDirectories(
+                temporary.resolve("seq-" + number));
+        Projects.file(project, "forge.json", FORGE_JSON);
+        SourcesState state = new SourcesState(hasard);
+        state.writeAll(project);
 
         // La construction INCRÉMENTALE : build complet initial (l'état
         // s'écrit), puis les étapes une à une.
-        assertTrue(executer(projet, new Recorder()).success(),
-                "séquence " + numero + " : le build initial réussit");
+        assertTrue(run(project, new Recorder()).success(),
+                "séquence " + number + " : le build initial réussit");
         int etapes = 3 + hasard.nextInt(8);
         for (int etape = 0; etape < etapes; etape++) {
-            etat.operation(hasard, projet);
-            Recorder journal = new Recorder();
-            executer(projet, journal);
+            state.operation(hasard, project);
+            Recorder log = new Recorder();
+            run(project, log);
             // Réussite ou échec HONNÊTE : les deux sont licites (une classe
             // supprimée encore référencée échoue) ; l'échec n'écrit pas
             // d'état — le build suivant repart complet (auto-guérison).
         }
         // L'état final doit compiler (les opérations savent réparer) : la
         // dernière opération d'une séquence est toujours une RÉPARATION.
-        etat.reparer(projet);
-        Recorder fin = new Recorder();
-        assertTrue(executer(projet, fin).success(),
-                "séquence " + numero + " : l'état final compile : " + fin.logError);
+        state.reparer(project);
+        Recorder end = new Recorder();
+        assertTrue(run(project, end).success(),
+                "séquence " + number + " : l'état final compile : " + end.logError);
 
         // La RÉFÉRENCE : compilation complète des sources finales, dans un
         // projet neuf (état incrémental absent → complet).
         Path reference = Files.createDirectories(
-                temporary.resolve("ref-" + numero));
+                temporary.resolve("ref-" + number));
         Projects.file(reference, "forge.json", FORGE_JSON);
-        etat.copierVers(reference);
-        Recorder journalReference = new Recorder();
-        assertTrue(executer(reference, journalReference).success(),
-                "séquence " + numero + " : la référence compile");
+        state.copierVers(reference);
+        Recorder referenceLog = new Recorder();
+        assertTrue(run(reference, referenceLog).success(),
+                "séquence " + number + " : la référence compile");
 
         // L'ÉQUIVALENCE : mêmes fichiers, mêmes octets.
-        Map<String, byte[]> incremental = lireClasses(
-                projet.resolve("lib/build/classes/java/main"));
-        Map<String, byte[]> complet = lireClasses(
+        Map<String, byte[]> incremental = readClasses(
+                project.resolve("lib/build/classes/java/main"));
+        Map<String, byte[]> complet = readClasses(
                 reference.resolve("lib/build/classes/java/main"));
         if (!complet.keySet().equals(incremental.keySet())) {
-            dumperEvidence(numero, etat, complet, incremental, projet,
+            dumperEvidence(number, state, complet, incremental, project,
                     reference);
         }
         assertEquals(complet.keySet(), incremental.keySet(),
-                "séquence " + numero + " : les MÊMES classes (une orpheline ou"
+                "séquence " + number + " : les MÊMES classes (une orpheline ou"
                         + " une manquante est un résultat FAUX)"
                         + " — complet=" + complet.keySet()
                         + " increment=" + incremental.keySet());
-        for (Map.Entry<String, byte[]> classe : complet.entrySet()) {
-            if (!Arrays.equals(classe.getValue(), incremental.get(classe.getKey()))) {
+        for (Map.Entry<String, byte[]> className : complet.entrySet()) {
+            if (!Arrays.equals(className.getValue(), incremental.get(className.getKey()))) {
                 try {
                     Path evidence = Path.of("/tmp/equiv-echec");
                     Files.createDirectories(evidence);
-                    Files.write(evidence.resolve("seq-" + numero + "-"
-                            + classe.getKey().replace('/', '_') + "-complet.class"),
-                            classe.getValue());
-                    Files.write(evidence.resolve("seq-" + numero + "-"
-                            + classe.getKey().replace('/', '_') + "-incremental.class"),
-                            incremental.get(classe.getKey()));
-                    for (Map.Entry<String, String> source : etat.sources.entrySet()) {
-                        Files.writeString(evidence.resolve("seq-" + numero
+                    Files.write(evidence.resolve("seq-" + number + "-"
+                            + className.getKey().replace('/', '_') + "-complet.class"),
+                            className.getValue());
+                    Files.write(evidence.resolve("seq-" + number + "-"
+                            + className.getKey().replace('/', '_') + "-incremental.class"),
+                            incremental.get(className.getKey()));
+                    for (Map.Entry<String, String> source : state.sources.entrySet()) {
+                        Files.writeString(evidence.resolve("seq-" + number
                                 + "-source-" + source.getKey() + ".java"),
                                 source.getValue());
                     }
                 } catch (IOException ignored) {
                 }
             }
-            assertTrue(Arrays.equals(classe.getValue(),
-                            incremental.get(classe.getKey())),
-                    "séquence " + numero + " : la classe " + classe.getKey()
+            assertTrue(Arrays.equals(className.getValue(),
+                            incremental.get(className.getKey())),
+                    "séquence " + number + " : la classe " + className.getKey()
                             + " diffère octet pour octet entre incrémental"
                             + " et complet");
         }
@@ -322,20 +322,20 @@ class CompilationIncrementaleTest {
      * répertoires de classes, dans /tmp/equiv-echec (le bug d'une séquence
      * aléatoire se rejoue avec ses données).
      */
-    private static void dumperEvidence(int numero, EtatSources etat,
+    private static void dumperEvidence(int number, SourcesState state,
                                        Map<String, byte[]> complet,
                                        Map<String, byte[]> incremental,
-                                       Path projet, Path reference)
+                                       Path project, Path reference)
             throws IOException {
         Path evidence = Path.of("/tmp/equiv-echec");
         Files.createDirectories(evidence);
-        for (Map.Entry<String, String> source : etat.sources.entrySet()) {
-            Files.writeString(evidence.resolve("seq-" + numero + "-source-"
+        for (Map.Entry<String, String> source : state.sources.entrySet()) {
+            Files.writeString(evidence.resolve("seq-" + number + "-source-"
                     + source.getKey() + ".java"), source.getValue());
         }
-        Files.writeString(evidence.resolve("seq-" + numero + "-classes.txt"),
+        Files.writeString(evidence.resolve("seq-" + number + "-classes.txt"),
                 "complet=" + complet.keySet() + "\nincrement="
-                        + incremental.keySet() + "\nprojet=" + projet
+                        + incremental.keySet() + "\nprojet=" + project
                         + "\nreference=" + reference);
     }
 
@@ -345,7 +345,7 @@ class CompilationIncrementaleTest {
      * L'état des sources d'une séquence : six fichiers interconnectés et des
      * opérations aléatoires HONNÊTES (la réparation suit toujours).
      */
-    private static final class EtatSources {
+    private static final class SourcesState {
 
         private static final String[] CORPS = {
             "return x + 1;", "return x * 2;", "return x - 3;", "return x | 7;",
@@ -355,7 +355,7 @@ class CompilationIncrementaleTest {
         private final Map<String, String> sources = new TreeMap<>();
         private final Random hasard;
 
-        private EtatSources(Random hasard) {
+        private SourcesState(Random hasard) {
             this.hasard = hasard;
             sources.put("Constante", """
                     package demo;
@@ -408,18 +408,18 @@ class CompilationIncrementaleTest {
         }
 
         /** Une opération aléatoire qui GARANTIT l'état compilable à la fin. */
-        private void operation(Random hasard, Path projet) throws IOException {
+        private void operation(Random hasard, Path project) throws IOException {
             switch (hasard.nextInt(8)) {
-                case 0 -> corps();
+                case 0 -> body();
                 case 1 -> constante();
                 case 2 -> signature();
                 case 3 -> annotation();
                 case 4 -> defautInterface();
                 case 5 -> interne();
-                case 6 -> renommage(projet);
-                default -> ajoutSuppression(projet);
+                case 6 -> renommage(project);
+                default -> ajoutSuppression(project);
             }
-            ecrireTous(projet);
+            writeAll(project);
         }
 
         /**
@@ -427,7 +427,7 @@ class CompilationIncrementaleTest {
          * paire Interface/Implementation redevient cohérente (le monde
          * final compile TOUJOURS — c'est ce que compare la propriété).
          */
-        private void reparer(Path projet) throws IOException {
+        private void reparer(Path project) throws IOException {
             if (!sources.containsKey("Constante")) {
                 sources.put("Constante", """
                         package demo;
@@ -465,10 +465,10 @@ class CompilationIncrementaleTest {
                         }
                         """);
             }
-            ecrireTous(projet);
+            writeAll(project);
         }
 
-        private void corps() {
+        private void body() {
             sources.put("Utilisateur", """
                     package demo;
 
@@ -565,27 +565,27 @@ class CompilationIncrementaleTest {
                     """.formatted(hasard.nextInt(100), hasard.nextInt(10)));
         }
 
-        private void renommage(Path projet) throws IOException {
+        private void renommage(Path project) throws IOException {
             // Utilisateur devient Client : l'ancien fichier part, le nouveau
             // arrive — un VRAI renommage aux yeux du compilateur.
-            Files.deleteIfExists(projet.resolve(
+            Files.deleteIfExists(project.resolve(
                     "lib/src/main/java/demo/Utilisateur.java"));
-            String corps = sources.remove("Utilisateur");
-            if (corps != null) {
-                sources.put("Client", corps.replace("Utilisateur", "Client"));
+            String body = sources.remove("Utilisateur");
+            if (body != null) {
+                sources.put("Client", body.replace("Utilisateur", "Client"));
             }
         }
 
-        private void ajoutSuppression(Path projet) throws IOException {
+        private void ajoutSuppression(Path project) throws IOException {
             if (hasard.nextBoolean()) {
-                int suffixe = hasard.nextInt(100);
-                sources.put("Passagere" + suffixe, """
+                int suffix = hasard.nextInt(100);
+                sources.put("Passagere" + suffix, """
                         package demo;
 
                         public class Passagere%d {
                             public int valeur() { return %d; }
                         }
-                        """.formatted(suffixe, hasard.nextInt(10)));
+                        """.formatted(suffix, hasard.nextInt(10)));
             } else if (!sources.containsKey("Annotee")) {
                 sources.put("Annotee", """
                         package demo;
@@ -598,27 +598,27 @@ class CompilationIncrementaleTest {
                 // Supprimer une classe NON référencée par les autres (Annotee
                 // ne référence que Constante, personne ne la référence).
                 sources.remove("Annotee");
-                Files.deleteIfExists(projet.resolve(
+                Files.deleteIfExists(project.resolve(
                         "lib/src/main/java/demo/Annotee.java"));
             }
         }
 
-        private void ecrireTous(Path projet) throws IOException {
+        private void writeAll(Path project) throws IOException {
             for (Map.Entry<String, String> source : sources.entrySet()) {
-                Path fichier = projet.resolve("lib/src/main/java/demo/")
+                Path file = project.resolve("lib/src/main/java/demo/")
                         .resolve(source.getKey() + ".java");
-                Files.createDirectories(fichier.getParent());
-                Files.writeString(fichier, source.getValue(),
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, source.getValue(),
                         StandardCharsets.UTF_8);
             }
         }
 
-        private void copierVers(Path cible) throws IOException {
+        private void copierVers(Path target) throws IOException {
             for (Map.Entry<String, String> source : sources.entrySet()) {
-                Path fichier = cible.resolve("lib/src/main/java/demo/")
+                Path file = target.resolve("lib/src/main/java/demo/")
                         .resolve(source.getKey() + ".java");
-                Files.createDirectories(fichier.getParent());
-                Files.writeString(fichier, source.getValue(),
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, source.getValue(),
                         StandardCharsets.UTF_8);
             }
         }
@@ -627,48 +627,48 @@ class CompilationIncrementaleTest {
     // ---- Les montages ---------------------------------------------------------
 
     /** Écrit une source numérotée du test des pièges. */
-    private void ecrire(int numero, String nomClasse, String contenu)
+    private void write(int number, String className, String content)
             throws IOException {
-        Path fichier = fichier(numero, nomClasse);
-        Files.createDirectories(fichier.getParent());
-        Files.writeString(fichier, contenu, StandardCharsets.UTF_8);
+        Path file = file(number, className);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, content, StandardCharsets.UTF_8);
     }
 
-    private Path fichier(int numero, String nomClasse) {
+    private Path file(int number, String className) {
         return temporary.resolve("lib/src/main/java/demo/")
-                .resolve(nomClasse + ".java");
+                .resolve(className + ".java");
     }
 
     private Path classes() {
         return temporary.resolve("lib/build/classes/java/main");
     }
 
-    private Path fichierEtat() {
+    private Path stateFile() {
         return temporary.resolve(".forge/state/lib/java-incr.bin");
     }
 
-    private byte[] lireClasse(String nomInterne) throws IOException {
-        return Files.readAllBytes(classes().resolve(nomInterne + ".class"));
+    private byte[] readClass(String internalName) throws IOException {
+        return Files.readAllBytes(classes().resolve(internalName + ".class"));
     }
 
     /** Toutes les classes d'un répertoire de sortie (nom → octets). */
-    private static Map<String, byte[]> lireClasses(Path repertoire)
+    private static Map<String, byte[]> readClasses(Path directory)
             throws IOException {
         Map<String, byte[]> classes = new TreeMap<>();
-        if (!Files.isDirectory(repertoire)) {
+        if (!Files.isDirectory(directory)) {
             return classes;
         }
-        try (Stream<Path> parcours = Files.walk(repertoire)) {
-            parcours.filter(Files::isRegularFile)
+        try (Stream<Path> walk = Files.walk(directory)) {
+            walk.filter(Files::isRegularFile)
                     .filter(f -> f.getFileName().toString().endsWith(".class"))
                     .forEach(f -> {
                         try {
-                            classes.put(repertoire.relativize(f).toString()
+                            classes.put(directory.relativize(f).toString()
                                             .replace('\\', '/')
                                             .replaceAll("\\.class$", ""),
                                     Files.readAllBytes(f));
-                        } catch (IOException illisible) {
-                            throw new IllegalStateException(illisible);
+                        } catch (IOException unreadable) {
+                            throw new IllegalStateException(unreadable);
                         }
                     });
         }
@@ -676,23 +676,23 @@ class CompilationIncrementaleTest {
     }
 
     /** Exécute le build du projet de test des pièges. */
-    private TaskExecutor.BuildResult executer(Recorder journal)
+    private TaskExecutor.BuildResult run(Recorder log)
             throws IOException {
-        return executer(temporary, journal);
+        return run(temporary, log);
     }
 
     /** Exécute le build d'un projet (le vrai moteur : oracle, graphe, tâches). */
-    private static TaskExecutor.BuildResult executer(Path projet,
-                                                      Recorder journal)
+    private static TaskExecutor.BuildResult run(Path project,
+                                                      Recorder log)
             throws IOException {
-        ForgeModel model = ModelCodec.read(projet);
-        List<Task> tasks = JavaPipeline.tasksFor(model, projet);
+        ForgeModel model = ModelCodec.read(project);
+        List<Task> tasks = JavaPipeline.tasksFor(model, project);
         TaskGraph graph = TaskGraph.of(tasks);
-        ProjectLayout layout = new ProjectLayout(projet);
+        ProjectLayout layout = new ProjectLayout(project);
         FingerprintStore store = new FingerprintStore(layout.stateDir(),
-                projet, warning -> { });
-        TaskExecutor executor = new TaskExecutor(graph, journal,
-                new jo.forge.engine.tasks.CancellationFlag(), store, 2, projet);
+                project, warning -> { });
+        TaskExecutor executor = new TaskExecutor(graph, log,
+                new jo.forge.engine.tasks.CancellationFlag(), store, 2, project);
         return executor.execute();
     }
 
@@ -704,7 +704,7 @@ class CompilationIncrementaleTest {
                 new java.util.concurrent.CopyOnWriteArrayList<>();
         final StringBuffer logError = new StringBuffer();
         volatile int recompiles;
-        private final java.util.concurrent.atomic.AtomicReference<String> premiereEchouee =
+        private final java.util.concurrent.atomic.AtomicReference<String> firstFailed =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
         @Override
@@ -713,10 +713,10 @@ class CompilationIncrementaleTest {
         }
 
         @Override
-        public void taskState(jo.forge.api.BuildEvent.TaskStateEvent evenement) {
-            if (evenement.state() == jo.forge.api.BuildEvent.TaskState.FAILED) {
+        public void taskState(jo.forge.api.BuildEvent.TaskStateEvent event) {
+            if (event.state() == jo.forge.api.BuildEvent.TaskState.FAILED) {
                 logError.append("tâche échouée : ")
-                        .append(evenement.taskName()).append('\n');
+                        .append(event.taskName()).append('\n');
             }
         }
 
@@ -735,20 +735,20 @@ class CompilationIncrementaleTest {
         }
 
         @Override
-        public void buildFinished(jo.forge.api.BuildEvent.BuildFinished fin) {
-            if (!fin.success()) {
+        public void buildFinished(jo.forge.api.BuildEvent.BuildFinished end) {
+            if (!end.success()) {
                 logError.append("build échoué");
             }
         }
 
         @Override
         public String lastFailure() {
-            return premiereEchouee.get();
+            return firstFailed.get();
         }
 
         @Override
         public void taskFailed(String taskName) {
-            premiereEchouee.compareAndSet(null, taskName);
+            firstFailed.compareAndSet(null, taskName);
         }
 
         @Override
@@ -758,9 +758,9 @@ class CompilationIncrementaleTest {
 
         @Override
         public void taskCounters(String taskName, Map<String, Long> counters) {
-            Long valeur = counters.get("fichiersRecompiles");
-            if (valeur != null && taskName.endsWith(":compileJava")) {
-                recompiles = valeur.intValue();
+            Long value = counters.get("recompiledFiles");
+            if (value != null && taskName.endsWith(":compileJava")) {
+                recompiles = value.intValue();
             }
         }
     }

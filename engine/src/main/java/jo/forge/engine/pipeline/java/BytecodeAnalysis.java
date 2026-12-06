@@ -51,7 +51,7 @@ import java.util.TreeSet;
  * le décalage fautif — un {@code .class} produit par ECJ est toujours
  * bien formé, un fichier qui ne l'est pas est un bug à voir, pas à avaler.</p>
  */
-final class AnalyseBytecode {
+final class BytecodeAnalysis {
 
     /** L'étiquette {@code CONSTANT_Utf8} (JVMS §4.4.7). */
     private static final int TAG_UTF8 = 1;
@@ -130,7 +130,7 @@ final class AnalyseBytecode {
     private static final String ATTRIBUT_CONSTANTE = "ConstantValue";
 
     /** L'attribut de signature générique (JVMS §4.7.9). */
-    private static final String ATTRIBUT_SIGNATURE = "Signature";
+    private static final String ATTRIBUTE_SIGNATURE = "Signature";
 
     /** L'attribut des exceptions déclarées (JVMS §4.7.5). */
     private static final String ATTRIBUT_EXCEPTIONS = "Exceptions";
@@ -151,20 +151,20 @@ final class AnalyseBytecode {
     private static final String ATTRIBUT_SOURCE = "SourceFile";
 
     /** Ce que la lecture d'un fichier de classe rend. */
-    record Analyse(String nomClasse, String superclasse, Set<String> typesReferences,
-                   boolean constantesDefinies, String empreinteAbi,
-                   String empreinteConstantes, String fichierSource) {
+    record Analyse(String className, String superclassName, Set<String> typesReferences,
+                   boolean definesConstants, String abiFingerprint,
+                   String constantsFingerprint, String fichierSource) {
 
         /** L'analyse historique sans empreinte de constantes (compat test). */
-        Analyse(String nomClasse, String superclasse, Set<String> typesReferences,
-                boolean constantesDefinies, String empreinteAbi,
+        Analyse(String className, String superclassName, Set<String> typesReferences,
+                boolean definesConstants, String abiFingerprint,
                 String fichierSource) {
-            this(nomClasse, superclasse, typesReferences, constantesDefinies,
-                    empreinteAbi, "", fichierSource);
+            this(className, superclassName, typesReferences, definesConstants,
+                    abiFingerprint, "", fichierSource);
         }
     }
 
-    private AnalyseBytecode() {
+    private BytecodeAnalysis() {
         // Une méthode de lecture, pas d'état.
     }
 
@@ -176,31 +176,31 @@ final class AnalyseBytecode {
      * @throws IOException si le fichier est illisible ou que sa structure est
      *                     invalide (le message cite l'octet fautif).
      */
-    static Analyse lire(Path fichier) throws IOException {
-        byte[] octets = Files.readAllBytes(fichier);
-        Lecteur lecteur = new Lecteur(octets);
-        return lire(lecteur, fichier.toString());
+    static Analyse read(Path file) throws IOException {
+        byte[] bytes = Files.readAllBytes(file);
+        Lecteur reader = new Lecteur(bytes);
+        return read(reader, file.toString());
     }
 
     /**
      * Lit une analyse depuis des octets en mémoire (les tests y comparent
      * des classes compilées).
      */
-    static Analyse lire(byte[] octets, String origine) throws IOException {
-        return lire(new Lecteur(octets), origine);
+    static Analyse read(byte[] bytes, String origine) throws IOException {
+        return read(new Lecteur(bytes), origine);
     }
 
     // ---- La lecture ---------------------------------------------------------
 
-    private static Analyse lire(Lecteur lecteur, String origine) throws IOException {
-        int magie = lecteur.u4();
+    private static Analyse read(Lecteur reader, String origine) throws IOException {
+        int magie = reader.u4();
         if (magie != 0xCAFEBABE) {
             throw new IOException(origine + " : magie invalide 0x"
                     + Integer.toHexString(magie));
         }
-        lecteur.u2(); // mineure
-        lecteur.u2(); // majeure
-        int nombrePool = lecteur.u2();
+        reader.u2(); // mineure
+        reader.u2(); // majeure
+        int nombrePool = reader.u2();
         String[] utf8 = new String[nombrePool];
         int[] classeDe = new int[nombrePool];
         int[] nomDe = new int[nombrePool];
@@ -209,45 +209,45 @@ final class AnalyseBytecode {
         // Les VALEURS du pool (chantier 2) : l'empreinte des constantes de
         // compilation doit comparer les VALEURS, pas les indices du pool
         // (l'indice diffère d'une compilation à l'autre pour le même contenu).
-        int[] valeursEntieres = new int[nombrePool];
-        long[] valeursLongues = new long[nombrePool];
-        float[] valeursFlottantes = new float[nombrePool];
-        double[] valeursDouble = new double[nombrePool];
+        int[] intValues = new int[nombrePool];
+        long[] longValues = new long[nombrePool];
+        float[] floatValues = new float[nombrePool];
+        double[] doubleValues = new double[nombrePool];
         for (int i = 1; i < nombrePool; i++) {
-            int tag = lecteur.u1();
+            int tag = reader.u1();
             switch (tag) {
-                case TAG_UTF8 -> utf8[i] = lecteur.chaine();
-                case TAG_INTEGER -> valeursEntieres[i] = lecteur.u4();
-                case TAG_FLOAT -> valeursFlottantes[i] = Float.intBitsToFloat(
-                        lecteur.u4());
+                case TAG_UTF8 -> utf8[i] = reader.chaine();
+                case TAG_INTEGER -> intValues[i] = reader.u4();
+                case TAG_FLOAT -> floatValues[i] = Float.intBitsToFloat(
+                        reader.u4());
                 case TAG_LONG -> {
-                    valeursLongues[i] = lecteur.u8();
+                    longValues[i] = reader.u8();
                     longOuDouble[i] = true;
                 }
                 case TAG_DOUBLE -> {
-                    valeursDouble[i] = Double.longBitsToDouble(lecteur.u8());
+                    doubleValues[i] = Double.longBitsToDouble(reader.u8());
                     longOuDouble[i] = true;
                 }
-                case TAG_CLASS -> classeDe[i] = lecteur.u2();
-                case TAG_STRING -> lecteur.u2();
+                case TAG_CLASS -> classeDe[i] = reader.u2();
+                case TAG_STRING -> reader.u2();
                 case TAG_FIELDREF, TAG_METHODREF, TAG_INTERFACEMETHODREF -> {
-                    lecteur.u2(); // classe
-                    nomDe[i] = lecteur.u2();
+                    reader.u2(); // classe
+                    nomDe[i] = reader.u2();
                 }
                 case TAG_NAMEANDTYPE -> {
-                    nomDe[i] = lecteur.u2();
-                    descripteurDe[i] = lecteur.u2();
+                    nomDe[i] = reader.u2();
+                    descripteurDe[i] = reader.u2();
                 }
                 case TAG_METHODHANDLE -> {
-                    lecteur.u1();
-                    lecteur.u2();
+                    reader.u1();
+                    reader.u2();
                 }
-                case TAG_METHODTYPE -> descripteurDe[i] = lecteur.u2();
+                case TAG_METHODTYPE -> descripteurDe[i] = reader.u2();
                 case TAG_DYNAMIC, TAG_INVOKEDYNAMIC -> {
-                    lecteur.u2(); // bootstrap
-                    nomDe[i] = lecteur.u2();
+                    reader.u2(); // bootstrap
+                    nomDe[i] = reader.u2();
                 }
-                case TAG_MODULE, TAG_PACKAGE -> lecteur.u2();
+                case TAG_MODULE, TAG_PACKAGE -> reader.u2();
                 default -> throw new IOException(origine
                         + " : étiquette de pool inconnue " + tag + " à l'entrée " + i);
             }
@@ -260,21 +260,21 @@ final class AnalyseBytecode {
         StringBuilder abi = new StringBuilder(256);
 
         // La classe elle-même.
-        int accesClasse = lecteur.u2();
-        int cetteClasse = lecteur.u2();
-        int superClasse = lecteur.u2();
-        String nom = nomDeClasse(utf8, classeDe, cetteClasse);
+        int accesClasse = reader.u2();
+        int cetteClasse = reader.u2();
+        int superClasse = reader.u2();
+        String name = nomDeClasse(utf8, classeDe, cetteClasse);
         String superNom = superClasse > 0
                 ? nomDeClasse(utf8, classeDe, superClasse) : "";
-        abi.append("class ").append(nom).append('\n');
+        abi.append("class ").append(name).append('\n');
         if (visible(accesClasse)) {
             abi.append("flags ").append(accesClasse & (ACC_PUBLIC | ACC_PROTECTED
                     | ACC_FINAL)).append('\n');
             abi.append("super ").append(superNom).append('\n');
         }
-        int nombreInterfaces = lecteur.u2();
+        int nombreInterfaces = reader.u2();
         for (int i = 0; i < nombreInterfaces; i++) {
-            int index = lecteur.u2();
+            int index = reader.u2();
             ajouterNomDeClasse(references, utf8, classeDe, index);
             if (visible(accesClasse)) {
                 abi.append("interface ")
@@ -284,68 +284,68 @@ final class AnalyseBytecode {
 
         // Les champs : les descripteurs et signatures référencent des types ;
         // un static final ConstantValue est une constante de compilation.
-        boolean constantes = false;
-        StringBuilder empreinteConstantes = new StringBuilder();
-        int nombreChamps = lecteur.u2();
-        for (int f = 0; f < nombreChamps; f++) {
-            int acces = lecteur.u2();
-            String nomChamp = utf8[lecteur.u2()];
-            String descripteur = utf8[lecteur.u2()];
+        boolean constants = false;
+        StringBuilder constantsFingerprint = new StringBuilder();
+        int fieldCount = reader.u2();
+        for (int f = 0; f < fieldCount; f++) {
+            int acces = reader.u2();
+            String fieldName = utf8[reader.u2()];
+            String descripteur = utf8[reader.u2()];
             ajouterTypesDeDescripteur(references, descripteur);
-            StringBuilder abiChamp = new StringBuilder();
+            StringBuilder fieldAbi = new StringBuilder();
             if (visible(acces)) {
-                abiChamp.append("field ").append(nomChamp).append(' ')
+                fieldAbi.append("field ").append(fieldName).append(' ')
                         .append(descripteur);
             }
-            int[] valeurConstante = {-1};
-            constantes |= lireAttributsMembre(lecteur, utf8, classeDe, references,
-                    abiChamp, (acces & ACC_STATIC) != 0 && (acces & ACC_FINAL) != 0,
-                    valeurConstante);
-            if (valeurConstante[0] > 0) {
-                empreinteConstantes.append(nomChamp).append('=')
-                        .append(valeurDuPool(valeurConstante[0], utf8,
-                                valeursEntieres, valeursLongues,
-                                valeursFlottantes, valeursDouble))
+            int[] constantValue = {-1};
+            constants |= readMemberAttributes(reader, utf8, classeDe, references,
+                    fieldAbi, (acces & ACC_STATIC) != 0 && (acces & ACC_FINAL) != 0,
+                    constantValue);
+            if (constantValue[0] > 0) {
+                constantsFingerprint.append(fieldName).append('=')
+                        .append(poolValue(constantValue[0], utf8,
+                                intValues, longValues,
+                                floatValues, doubleValues))
                         .append(';');
             }
-            if (abiChamp.length() > 0) {
-                abi.append(abiChamp).append('\n');
+            if (fieldAbi.length() > 0) {
+                abi.append(fieldAbi).append('\n');
             }
         }
 
         // Les méthodes : descripteurs, exceptions, annotations.
-        int nombreMethodes = lecteur.u2();
-        for (int m = 0; m < nombreMethodes; m++) {
-            int acces = lecteur.u2();
-            String nomMethode = utf8[lecteur.u2()];
-            String descripteur = utf8[lecteur.u2()];
+        int methodCount = reader.u2();
+        for (int m = 0; m < methodCount; m++) {
+            int acces = reader.u2();
+            String methodName = utf8[reader.u2()];
+            String descripteur = utf8[reader.u2()];
             ajouterTypesDeDescripteur(references, descripteur);
-            StringBuilder abiMethode = new StringBuilder();
+            StringBuilder methodAbi = new StringBuilder();
             if (visible(acces)) {
-                abiMethode.append("method ").append(nomMethode).append(' ')
+                methodAbi.append("method ").append(methodName).append(' ')
                         .append(descripteur);
             }
-            lireAttributsMembre(lecteur, utf8, classeDe, references,
-                    abiMethode, false, new int[]{-1});
-            if (abiMethode.length() > 0) {
-                abi.append(abiMethode).append('\n');
+            readMemberAttributes(reader, utf8, classeDe, references,
+                    methodAbi, false, new int[]{-1});
+            if (methodAbi.length() > 0) {
+                abi.append(methodAbi).append('\n');
             }
         }
 
         // Les attributs de la CLASSE : annotations, signature, et le nom du
         // fichier SOURCE — l'association du chemin du frontal par lots.
         String fichierSource = "";
-        int nombreAttributs = lecteur.u2();
+        int nombreAttributs = reader.u2();
         for (int a = 0; a < nombreAttributs; a++) {
-            String nomAttribut = utf8[lecteur.u2()];
-            int longueur = lecteur.u4();
-            int fin = lecteur.position + longueur;
+            String nomAttribut = utf8[reader.u2()];
+            int length = reader.u4();
+            int end = reader.position + length;
             if (ATTRIBUT_SOURCE.equals(nomAttribut)) {
-                fichierSource = utf8[lecteur.u2()];
-                lecteur.position = fin;
+                fichierSource = utf8[reader.u2()];
+                reader.position = end;
             } else {
-                lireAttribut(lecteur, utf8, classeDe, references, abi,
-                        nomAttribut, longueur, false, new int[]{-1});
+                readAttribute(reader, utf8, classeDe, references, abi,
+                        nomAttribut, length, false, new int[]{-1});
             }
         }
         // Les CONSTANT_Class restants du pool : exceptions déclarées, new,
@@ -360,16 +360,16 @@ final class AnalyseBytecode {
             }
         }
 
-        return new Analyse(nom, superNom, references, constantes,
-                hacher(abi.toString()),
-                hacher(empreinteConstantes.toString()), fichierSource);
+        return new Analyse(name, superNom, references, constants,
+                hash(abi.toString()),
+                hash(constantsFingerprint.toString()), fichierSource);
     }
 
     /**
      * La valeur CANONIQUE d'une entrée du pool (pour l'empreinte des
      * constantes de compilation) : la VALEUR, pas l'indice.
      */
-    private static String valeurDuPool(int index, String[] utf8,
+    private static String poolValue(int index, String[] utf8,
                                        int[] entieres, long[] longues,
                                        float[] flottantes, double[] doubles) {
         if (index <= 0 || index >= utf8.length) {
@@ -407,21 +407,21 @@ final class AnalyseBytecode {
      *
      * @return vrai si le membre porte une constante de compilation.
      */
-    private static boolean lireAttributsMembre(Lecteur lecteur, String[] utf8,
+    private static boolean readMemberAttributes(Lecteur reader, String[] utf8,
                                                int[] classeDe,
                                                Set<String> references,
                                                StringBuilder abi,
-                                               boolean champConstantPossible,
-                                               int[] valeurConstante)
+                                               boolean possibleConstantField,
+                                               int[] constantValue)
             throws IOException {
         boolean constante = false;
-        int nombreAttributs = lecteur.u2();
+        int nombreAttributs = reader.u2();
         for (int a = 0; a < nombreAttributs; a++) {
-            String nomAttribut = utf8[lecteur.u2()];
-            int longueur = lecteur.u4();
-            constante |= lireAttribut(lecteur, utf8, classeDe, references, abi,
-                    nomAttribut, longueur, champConstantPossible,
-                    valeurConstante);
+            String nomAttribut = utf8[reader.u2()];
+            int length = reader.u4();
+            constante |= readAttribute(reader, utf8, classeDe, references, abi,
+                    nomAttribut, length, possibleConstantField,
+                    constantValue);
         }
         return constante;
     }
@@ -433,21 +433,21 @@ final class AnalyseBytecode {
      *
      * @return vrai si l'attribut porte une constante de compilation.
      */
-    private static boolean lireAttribut(Lecteur lecteur, String[] utf8,
+    private static boolean readAttribute(Lecteur reader, String[] utf8,
                                         int[] classeDe, Set<String> references,
                                         StringBuilder abi, String nomAttribut,
-                                        int longueur, boolean champConstantPossible,
-                                        int[] valeurConstante)
+                                        int length, boolean possibleConstantField,
+                                        int[] constantValue)
             throws IOException {
         boolean constante = false;
-        int fin = lecteur.position + longueur;
+        int end = reader.position + length;
         switch (nomAttribut == null ? "" : nomAttribut) {
                 case ATTRIBUT_CONSTANTE -> {
-                    valeurConstante[0] = lecteur.u2();
-                    constante = champConstantPossible;
+                    constantValue[0] = reader.u2();
+                    constante = possibleConstantField;
                 }
-                case ATTRIBUT_SIGNATURE -> {
-                    String signature = utf8[lecteur.u2()];
+                case ATTRIBUTE_SIGNATURE -> {
+                    String signature = utf8[reader.u2()];
                     if (signature != null) {
                         ajouterTypesDeDescripteur(references, signature);
                         if (abi != null) {
@@ -456,9 +456,9 @@ final class AnalyseBytecode {
                     }
                 }
                 case ATTRIBUT_EXCEPTIONS -> {
-                    int nombre = lecteur.u2();
-                    for (int e = 0; e < nombre; e++) {
-                        int index = lecteur.u2();
+                    int count = reader.u2();
+                    for (int e = 0; e < count; e++) {
+                        int index = reader.u2();
                         ajouterNomDeClasse(references, utf8, classeDe, index);
                         if (abi != null) {
                             abi.append(" throws ")
@@ -467,9 +467,9 @@ final class AnalyseBytecode {
                     }
                 }
                 case ANNOTATIONS_VISIBLES, ANNOTATIONS_INVISIBLES -> {
-                    int nombre = lecteur.u2();
-                    for (int n = 0; n < nombre; n++) {
-                        String type = lireAnnotation(lecteur, utf8, references);
+                    int count = reader.u2();
+                    for (int n = 0; n < count; n++) {
+                        String type = readAnnotation(reader, utf8, references);
                         if (abi != null) {
                             abi.append(' ').append(type);
                         }
@@ -478,27 +478,27 @@ final class AnalyseBytecode {
                 case ANNOTATIONS_PARAM_VISIBLES, ANNOTATIONS_PARAM_INVISIBLES -> {
                     // u1 nombre de paramètres, PUIS une liste d'annotations
                     // PAR paramètre (JVMS §4.7.18-19).
-                    int parametres = lecteur.u1();
-                    for (int p = 0; p < parametres; p++) {
-                        int nombre = lecteur.u2();
-                        for (int n = 0; n < nombre; n++) {
-                            lireAnnotation(lecteur, utf8, references);
+                    int parameters = reader.u1();
+                    for (int p = 0; p < parameters; p++) {
+                        int count = reader.u2();
+                        for (int n = 0; n < count; n++) {
+                            readAnnotation(reader, utf8, references);
                         }
                     }
                 }
                 case ANNOTATIONS_TYPE_VISIBLES, ANNOTATIONS_TYPE_INVISIBLES -> {
-                    int nombre = lecteur.u2();
-                    for (int n = 0; n < nombre; n++) {
-                        passerCibleType(lecteur);
-                        lireAnnotation(lecteur, utf8, references);
+                    int count = reader.u2();
+                    for (int n = 0; n < count; n++) {
+                        skipTargetType(reader);
+                        readAnnotation(reader, utf8, references);
                     }
                 }
-                default -> lecteur.sauter(longueur);
+                default -> reader.sauter(length);
             }
-        if (lecteur.position != fin) {
+        if (reader.position != end) {
             // Un attribut mal lu fausserait TOUT ce qui suit : s'aligner
             // sur la frontière annoncée (la longueur fait foi).
-            lecteur.position = fin;
+            reader.position = end;
         }
         return constante;
     }
@@ -509,46 +509,46 @@ final class AnalyseBytecode {
      *
      * @return le descripteur du type de l'annotation.
      */
-    private static String lireAnnotation(Lecteur lecteur, String[] utf8,
+    private static String readAnnotation(Lecteur reader, String[] utf8,
                                          Set<String> references) throws IOException {
-        String type = utf8[lecteur.u2()];
+        String type = utf8[reader.u2()];
         if (type != null) {
             ajouterTypesDeDescripteur(references, type);
         }
-        int nombrePaires = lecteur.u2();
+        int nombrePaires = reader.u2();
         for (int p = 0; p < nombrePaires; p++) {
-            lecteur.u2(); // nom de l'élément
-            lireValeur(lecteur, utf8, references);
+            reader.u2(); // nom de l'élément
+            readValue(reader, utf8, references);
         }
         return type == null ? "" : type;
     }
 
     /** Une valeur d'élément d'annotation (JVMS §4.7.16.1). */
-    private static void lireValeur(Lecteur lecteur, String[] utf8,
+    private static void readValue(Lecteur reader, String[] utf8,
                                    Set<String> references) throws IOException {
-        int etiquette = lecteur.u1();
+        int etiquette = reader.u1();
         switch (etiquette) {
             case 'e' -> {
-                String typeEnum = utf8[lecteur.u2()];
+                String typeEnum = utf8[reader.u2()];
                 if (typeEnum != null) {
                     ajouterTypesDeDescripteur(references, typeEnum);
                 }
-                lecteur.u2(); // nom de la constante
+                reader.u2(); // nom de la constante
             }
             case 'c' -> {
-                String classe = utf8[lecteur.u2()];
-                if (classe != null) {
-                    ajouterTypesDeDescripteur(references, classe);
+                String className = utf8[reader.u2()];
+                if (className != null) {
+                    ajouterTypesDeDescripteur(references, className);
                 }
             }
-            case '@' -> lireAnnotation(lecteur, utf8, references);
+            case '@' -> readAnnotation(reader, utf8, references);
             case '[' -> {
-                int nombre = lecteur.u2();
-                for (int n = 0; n < nombre; n++) {
-                    lireValeur(lecteur, utf8, references);
+                int count = reader.u2();
+                for (int n = 0; n < count; n++) {
+                    readValue(reader, utf8, references);
                 }
             }
-            default -> lecteur.u2(); // constante du pool (tous les autres tags)
+            default -> reader.u2(); // constante du pool (tous les autres tags)
         }
     }
 
@@ -557,36 +557,36 @@ final class AnalyseBytecode {
      * du type de cible — la sauter exactement pour trouver l'annotation qui
      * suit.
      */
-    private static void passerCibleType(Lecteur lecteur) throws IOException {
-        int cible = lecteur.u1();
-        switch (cible) {
+    private static void skipTargetType(Lecteur reader) throws IOException {
+        int target = reader.u1();
+        switch (target) {
             case 0x00, 0x01 -> // type_parameter : u1
-                    lecteur.u1();
+                    reader.u1();
             case 0x10 -> // supertype : u2
-                    lecteur.u2();
+                    reader.u2();
             case 0x11, 0x12 -> // type_parameter_bound : u1 u1
             {
-                lecteur.u1();
-                lecteur.u1();
+                reader.u1();
+                reader.u1();
             }
             case 0x13 -> {
                 // empty_target : rien (JVMS §4.7.20.1).
             }
-            case 0x14 -> lecteur.u1(); // formal_parameter_target
-            case 0x15 -> lecteur.u2(); // throws_target
+            case 0x14 -> reader.u1(); // formal_parameter_target
+            case 0x15 -> reader.u2(); // throws_target
             case 0x16 -> { // localvar_target : u2 + table (start, length, index)
-                int nombre = lecteur.u2();
-                for (int n = 0; n < nombre; n++) {
-                    lecteur.u2();
-                    lecteur.u2();
-                    lecteur.u2();
+                int count = reader.u2();
+                for (int n = 0; n < count; n++) {
+                    reader.u2();
+                    reader.u2();
+                    reader.u2();
                 }
             }
-            case 0x17 -> lecteur.u2(); // catch_target
-            case 0x18, 0x19 -> lecteur.u2(); // offset_target
+            case 0x17 -> reader.u2(); // catch_target
+            case 0x18, 0x19 -> reader.u2(); // offset_target
             case 0x20 -> { // type_argument_target : u2 offset + u1 index
-                lecteur.u2();
-                lecteur.u1();
+                reader.u2();
+                reader.u1();
             }
             default -> {
                 // Cible inconnue d'une future révision : la longueur ne peut
@@ -612,16 +612,16 @@ final class AnalyseBytecode {
         if (indexNom <= 0 || indexNom >= utf8.length || utf8[indexNom] == null) {
             return "";
         }
-        String nom = utf8[indexNom];
-        return nom.startsWith("[") ? composant(nom) : nom;
+        String name = utf8[indexNom];
+        return name.startsWith("[") ? composant(name) : name;
     }
 
     /** Ajoute le nom de classe d'une entrée CONSTANT_Class aux références. */
     private static void ajouterNomDeClasse(Set<String> references, String[] utf8,
                                            int[] classeDe, int indexPool) {
-        String nom = nomDeClasse(utf8, classeDe, indexPool);
-        if (!nom.isEmpty()) {
-            references.add(nom);
+        String name = nomDeClasse(utf8, classeDe, indexPool);
+        if (!name.isEmpty()) {
+            references.add(name);
         }
     }
 
@@ -633,43 +633,43 @@ final class AnalyseBytecode {
      */
     private static void ajouterTypesDeDescripteur(Set<String> references,
                                                   String descripteur) {
-        int longueur = descripteur.length();
-        for (int i = 0; i < longueur; i++) {
+        int length = descripteur.length();
+        for (int i = 0; i < length; i++) {
             if (descripteur.charAt(i) != 'L') {
                 continue;
             }
-            int fin = descripteur.indexOf(';', i);
-            if (fin < 0) {
+            int end = descripteur.indexOf(';', i);
+            if (end < 0) {
                 return;
             }
-            references.add(descripteur.substring(i + 1, fin));
-            i = fin;
+            references.add(descripteur.substring(i + 1, end));
+            i = end;
         }
     }
 
     /** Le composant d'un nom de tableau (« [Ljava/lang/String; » → String). */
-    private static String composant(String tableau) {
+    private static String composant(String dashboard) {
         int profondeur = 0;
-        while (tableau.charAt(profondeur) == '[') {
+        while (dashboard.charAt(profondeur) == '[') {
             profondeur++;
         }
-        String reste = tableau.substring(profondeur);
+        String reste = dashboard.substring(profondeur);
         return reste.startsWith("L") && reste.endsWith(";")
                 ? reste.substring(1, reste.length() - 1) : "";
     }
 
     /** L'empreinte SHA-256 d'un texte canonique. */
-    private static String hacher(String canonique) {
+    private static String hash(String canonique) {
         try {
             MessageDigest condensat = MessageDigest.getInstance("SHA-256");
-            byte[] somme = condensat.digest(
+            byte[] sum = condensat.digest(
                     canonique.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hexa = new StringBuilder(64);
-            for (byte octet : somme) {
-                hexa.append(Character.forDigit((octet >> 4) & 0xf, 16))
-                        .append(Character.forDigit(octet & 0xf, 16));
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : sum) {
+                hex.append(Character.forDigit((b >> 4) & 0xf, 16))
+                        .append(Character.forDigit(b & 0xf, 16));
             }
-            return hexa.toString();
+            return hex.toString();
         } catch (NoSuchAlgorithmException impossible) {
             // SHA-256 est exigé de toute JVM (JCA) — ne pas survivre à ça.
             throw new IllegalStateException("SHA-256 indisponible", impossible);
@@ -681,40 +681,40 @@ final class AnalyseBytecode {
     /** Lecture gros-boutiste avec position, la machine du format de classe. */
     private static final class Lecteur {
 
-        private final byte[] octets;
+        private final byte[] bytes;
         private int position;
 
-        private Lecteur(byte[] octets) {
-            this.octets = octets;
+        private Lecteur(byte[] bytes) {
+            this.bytes = bytes;
         }
 
         private int u1() throws IOException {
-            if (position + 1 > octets.length) {
+            if (position + 1 > bytes.length) {
                 throw new IOException("classe tronquée à " + position);
             }
-            return octets[position++] & 0xff;
+            return bytes[position++] & 0xff;
         }
 
         private int u2() throws IOException {
-            if (position + 2 > octets.length) {
+            if (position + 2 > bytes.length) {
                 throw new IOException("classe tronquée à " + position);
             }
-            int valeur = ((octets[position] & 0xff) << 8)
-                    | (octets[position + 1] & 0xff);
+            int value = ((bytes[position] & 0xff) << 8)
+                    | (bytes[position + 1] & 0xff);
             position += 2;
-            return valeur;
+            return value;
         }
 
         private int u4() throws IOException {
-            if (position + 4 > octets.length) {
+            if (position + 4 > bytes.length) {
                 throw new IOException("classe tronquée à " + position);
             }
-            long valeur = ((octets[position] & 0xffL) << 24)
-                    | ((octets[position + 1] & 0xffL) << 16)
-                    | ((octets[position + 2] & 0xffL) << 8)
-                    | (octets[position + 3] & 0xffL);
+            long value = ((bytes[position] & 0xffL) << 24)
+                    | ((bytes[position + 1] & 0xffL) << 16)
+                    | ((bytes[position + 2] & 0xffL) << 8)
+                    | (bytes[position + 3] & 0xffL);
             position += 4;
-            return (int) valeur;
+            return (int) value;
         }
 
         private long u8() throws IOException {
@@ -724,21 +724,21 @@ final class AnalyseBytecode {
         }
 
         private String chaine() throws IOException {
-            int longueur = u2();
-            if (position + longueur > octets.length) {
+            int length = u2();
+            if (position + length > bytes.length) {
                 throw new IOException("classe tronquée à " + position);
             }
-            String valeur = new String(octets, position, longueur,
+            String value = new String(bytes, position, length,
                     StandardCharsets.UTF_8);
-            position += longueur;
-            return valeur;
+            position += length;
+            return value;
         }
 
-        private void sauter(int longueur) throws IOException {
-            if (position + longueur > octets.length) {
+        private void sauter(int length) throws IOException {
+            if (position + length > bytes.length) {
                 throw new IOException("classe tronquée à " + position);
             }
-            position += longueur;
+            position += length;
         }
     }
 }

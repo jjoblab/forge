@@ -45,13 +45,13 @@ import java.util.TreeMap;
  * <p><b>L'honnêteté d'abord</b> : un état douteux ne se répare pas, il se
  * jette — le plan complet est la réponse par défaut de toute surprise.</p>
  */
-final class CompilationIncrementale {
+final class IncrementalCompilation {
 
     /** La part des sources au-delà de laquelle le complet gagne (50 %). */
     static final double PART_COMPLETE = 0.5;
 
     /** Le plan d'une compilation : complet ou incrémental. */
-    record Plan(boolean complet, String raison, List<Path> aCompiler,
+    record Plan(boolean complet, String reason, List<Path> aCompiler,
                 List<String> classesASupprimer) {
 
         /** Rien à compiler du tout (les sources n'ont pas changé). */
@@ -60,9 +60,9 @@ final class CompilationIncrementale {
         }
     }
 
-    private final EtatIncremental etat;
+    private final IncrementalState state;
     private final List<Path> sources;
-    private final Path projet;
+    private final Path project;
 
     /**
      * @param etat    l'état du build précédent (peut être null : complet).
@@ -70,11 +70,11 @@ final class CompilationIncrementale {
      *                en chemins ABSOLUS.
      * @param projet  la racine du projet (clés de sources relatives).
      */
-    CompilationIncrementale(EtatIncremental etat, List<Path> sources,
-                            Path projet) {
-        this.etat = etat;
+    IncrementalCompilation(IncrementalState state, List<Path> sources,
+                            Path project) {
+        this.state = state;
         this.sources = List.copyOf(sources);
-        this.projet = projet;
+        this.project = project;
     }
 
     /**
@@ -82,38 +82,38 @@ final class CompilationIncrementale {
      * ou la compilation complète avec sa raison.
      */
     Plan planifier(Texts texts) throws IOException {
-        if (etat == null) {
-            return new Plan(true, texts.incrementalRaisonEtatAbsent(),
+        if (state == null) {
+            return new Plan(true, texts.incrementalReasonNoState(),
                     List.copyOf(sources), List.of());
         }
         List<Path> aCompiler = new ArrayList<>();
         Set<String> classesASupprimer = new LinkedHashSet<>();
         for (Path source : sources) {
-            String cle = cle(source);
-            EtatIncremental.SourceEtat connue = etat.sources().get(cle);
-            if (connue == null) {
+            String key = key(source);
+            IncrementalState.SourceState known = state.sources().get(key);
+            if (known == null) {
                 aCompiler.add(source); // AJOUTÉE.
-            } else if (!connue.empreinte()
-                    .equals(EtatIncremental.hacher(Files.readAllBytes(source)))) {
+            } else if (!known.fingerprint()
+                    .equals(IncrementalState.hash(Files.readAllBytes(source)))) {
                 aCompiler.add(source); // MODIFIÉE.
-                classesASupprimer.addAll(connue.classes());
+                classesASupprimer.addAll(known.classes());
             }
         }
-        Set<String> clesActuelles = new HashSet<>();
+        Set<String> currentKeys = new HashSet<>();
         for (Path source : sources) {
-            clesActuelles.add(cle(source));
+            currentKeys.add(key(source));
         }
-        for (Map.Entry<String, EtatIncremental.SourceEtat> connue
-                : etat.sources().entrySet()) {
-            if (!clesActuelles.contains(connue.getKey())) {
-                classesASupprimer.addAll(connue.getValue().classes());
+        for (Map.Entry<String, IncrementalState.SourceState> known
+                : state.sources().entrySet()) {
+            if (!currentKeys.contains(known.getKey())) {
+                classesASupprimer.addAll(known.getValue().classes());
             }
         }
         if (aCompiler.isEmpty() && classesASupprimer.isEmpty()) {
             return new Plan(false, null, List.of(), List.of());
         }
         if (aCompiler.size() > sources.size() * PART_COMPLETE) {
-            return new Plan(true, texts.incrementalRaisonMoitie(
+            return new Plan(true, texts.incrementalReasonHalfModule(
                     aCompiler.size(), sources.size()),
                     List.copyOf(sources), List.of());
         }
@@ -132,24 +132,24 @@ final class CompilationIncrementale {
      * @param nouvelles   les analyses fraîches des classes recompilées.
      * @return les sources à ajouter à la passe suivante (vide : point fixe).
      */
-    List<Path> fermer(Set<Path> recompilees,
-                      Map<String, AnalyseBytecode.Analyse> nouvelles,
+    List<Path> close(Set<Path> recompilees,
+                      Map<String, BytecodeAnalysis.Analyse> nouvelles,
                       Set<String> supprimees) {
         // 1. Les classes changeantes : les RECOMPILÉES dont l'ABI ou les
         //    CONSTANTES diffèrent de l'état, et les DISPARUES (celles des
         //    fichiers recompilés ou supprimés qui n'existent plus — PAS les
         //    classes intactes, qui n'ont simplement pas été relues).
         Set<String> changeantes = new HashSet<>(supprimees);
-        for (Map.Entry<String, AnalyseBytecode.Analyse> fraiche
+        for (Map.Entry<String, BytecodeAnalysis.Analyse> fraiche
                 : nouvelles.entrySet()) {
-            String classe = fraiche.getKey();
-            AnalyseBytecode.Analyse ancienne = etat.analyses().get(classe);
+            String className = fraiche.getKey();
+            BytecodeAnalysis.Analyse ancienne = state.analyses().get(className);
             if (ancienne == null) {
                 continue; // Classe NOUVELLE : un symbole de plus ne casse rien.
             }
-            if (!fraiche.getValue().empreinteAbi().equals(
-                    ancienne.empreinteAbi())) {
-                changeantes.add(classe); // ABI changée.
+            if (!fraiche.getValue().abiFingerprint().equals(
+                    ancienne.abiFingerprint())) {
+                changeantes.add(className); // ABI changée.
             }
         }
         if (changeantes.isEmpty()) {
@@ -163,19 +163,19 @@ final class CompilationIncrementale {
         //    classe (« Constante. ») recompilent.
         // En noms SIMPLES : la qualification du texte (« Constante. »)
         // parle en noms simples, pas en noms internes.
-        Set<String> constantesChangeantes = new HashSet<>();
-        for (Map.Entry<String, AnalyseBytecode.Analyse> fraiche
+        Set<String> changedConstants = new HashSet<>();
+        for (Map.Entry<String, BytecodeAnalysis.Analyse> fraiche
                 : nouvelles.entrySet()) {
-            String classe = fraiche.getKey();
-            AnalyseBytecode.Analyse ancienne = etat.analyses().get(classe);
-            if (ancienne != null && !fraiche.getValue().empreinteConstantes()
-                    .equals(ancienne.empreinteConstantes())) {
-                constantesChangeantes.add(nomSimple(classe));
+            String className = fraiche.getKey();
+            BytecodeAnalysis.Analyse ancienne = state.analyses().get(className);
+            if (ancienne != null && !fraiche.getValue().constantsFingerprint()
+                    .equals(ancienne.constantsFingerprint())) {
+                changedConstants.add(nomSimple(className));
             }
         }
         for (String supprimee : supprimees) {
-            if (etat.analyses().containsKey(supprimee)) {
-                constantesChangeantes.add(nomSimple(supprimee));
+            if (state.analyses().containsKey(supprimee)) {
+                changedConstants.add(nomSimple(supprimee));
             }
         }
         // 3. Les fichiers NON recompilés dont une classe référence une classe
@@ -186,12 +186,12 @@ final class CompilationIncrementale {
             if (recompilees.contains(source) || aSuivre.contains(source)) {
                 continue;
             }
-            EtatIncremental.SourceEtat connue = etat.sources().get(cle(source));
-            if (connue == null) {
+            IncrementalState.SourceState known = state.sources().get(key(source));
+            if (known == null) {
                 continue; // Ajoutée : déjà dans une passe.
             }
-            for (String qualifiee : connue.qualifiees()) {
-                if (constantesChangeantes.contains(qualifiee)) {
+            for (String qualifiee : known.qualified()) {
+                if (changedConstants.contains(qualifiee)) {
                     aSuivre.add(source);
                     break;
                 }
@@ -200,12 +200,12 @@ final class CompilationIncrementale {
                     && aSuivre.get(aSuivre.size() - 1).equals(source)) {
                 continue;
             }
-            for (String classe : connue.classes()) {
-                AnalyseBytecode.Analyse analyse = etat.analyses().get(classe);
-                if (analyse == null) {
+            for (String className : known.classes()) {
+                BytecodeAnalysis.Analyse analysis = state.analyses().get(className);
+                if (analysis == null) {
                     continue;
                 }
-                for (String reference : analyse.typesReferences()) {
+                for (String reference : analysis.typesReferences()) {
                     if (changeantes.contains(reference)) {
                         aSuivre.add(source);
                         break;
@@ -221,11 +221,11 @@ final class CompilationIncrementale {
     }
 
     /** Le nom simple du premier niveau (« demo/Sujet$1 » → « Sujet »). */
-    private static String nomSimple(String nomInterne) {
-        int barre = nomInterne.lastIndexOf('/');
-        int dollar = nomInterne.indexOf('$', barre + 1);
-        return dollar > 0 ? nomInterne.substring(barre + 1, dollar)
-                : nomInterne.substring(barre + 1);
+    private static String nomSimple(String internalName) {
+        int barre = internalName.lastIndexOf('/');
+        int dollar = internalName.indexOf('$', barre + 1);
+        return dollar > 0 ? internalName.substring(barre + 1, dollar)
+                : internalName.substring(barre + 1);
     }
 
     /**
@@ -238,20 +238,20 @@ final class CompilationIncrementale {
     static List<String> classesQualifiees(Path source,
                                           Set<String> classesDuModule)
             throws IOException {
-        String texte = Files.readString(source, StandardCharsets.UTF_8);
+        String text = Files.readString(source, StandardCharsets.UTF_8);
         Set<String> nomsSimples = new HashSet<>();
-        for (String classe : classesDuModule) {
-            nomsSimples.add(nomSimple(classe));
+        for (String className : classesDuModule) {
+            nomsSimples.add(nomSimple(className));
         }
-        java.util.regex.Matcher chercheur = QUALIFIEE.matcher(texte);
-        Set<String> trouvees = new java.util.LinkedHashSet<>();
+        java.util.regex.Matcher chercheur = QUALIFIEE.matcher(text);
+        Set<String> found = new java.util.LinkedHashSet<>();
         while (chercheur.find()) {
-            String nom = chercheur.group(1);
-            if (nomsSimples.contains(nom)) {
-                trouvees.add(nom);
+            String name = chercheur.group(1);
+            if (nomsSimples.contains(name)) {
+                found.add(name);
             }
         }
-        return new ArrayList<>(trouvees);
+        return new ArrayList<>(found);
     }
 
     /** La forme d'une qualification : {@code NomMajuscule.} (espace toléré). */
@@ -270,52 +270,52 @@ final class CompilationIncrementale {
      * @param analyses    les analyses fraîches des classes recompilées.
      * @return l'état à écrire.
      */
-    EtatIncremental nouvelEtat(String contexte, Set<Path> recompilees,
+    IncrementalState newState(String contexte, Set<Path> recompilees,
                                Map<String, List<String>> classes,
-                               Map<String, AnalyseBytecode.Analyse> analyses,
-                               Path sortie)
+                               Map<String, BytecodeAnalysis.Analyse> analyses,
+                               Path output)
             throws IOException {
-        Map<String, EtatIncremental.SourceEtat> sourcesEtat =
+        Map<String, IncrementalState.SourceState> sourceStates =
                 new LinkedHashMap<>();
-        Map<String, AnalyseBytecode.Analyse> analysesEtat =
+        Map<String, BytecodeAnalysis.Analyse> stateAnalyses =
                 new LinkedHashMap<>();
         Set<String> classesDuModule = new HashSet<>();
         classes.values().forEach(classesDuModule::addAll);
-        if (etat != null) {
-            classesDuModule.addAll(etat.analyses().keySet());
+        if (state != null) {
+            classesDuModule.addAll(state.analyses().keySet());
         }
         for (Path source : sources) {
-            String cle = cle(source);
+            String key = key(source);
             if (recompilees.contains(source)) {
                 List<String> produites = classes.getOrDefault(
                         source.toAbsolutePath().normalize().toString(),
                         List.of());
-                sourcesEtat.put(cle, new EtatIncremental.SourceEtat(
-                        EtatIncremental.hacher(Files.readAllBytes(source)),
+                sourceStates.put(key, new IncrementalState.SourceState(
+                        IncrementalState.hash(Files.readAllBytes(source)),
                         produites,
                         classesQualifiees(source, classesDuModule)));
-                for (String classe : produites) {
-                    AnalyseBytecode.Analyse analyse = analyses.get(classe);
-                    if (analyse != null) {
-                        analysesEtat.put(classe, analyse);
+                for (String className : produites) {
+                    BytecodeAnalysis.Analyse analysis = analyses.get(className);
+                    if (analysis != null) {
+                        stateAnalyses.put(className, analysis);
                     }
                 }
-            } else if (etat != null) {
-                EtatIncremental.SourceEtat connue = etat.sources().get(cle);
-                if (connue != null) {
-                    sourcesEtat.put(cle, connue);
-                    for (String classe : connue.classes()) {
-                        AnalyseBytecode.Analyse analyse = etat.analyses()
-                                .get(classe);
-                        if (analyse != null) {
-                            analysesEtat.put(classe, analyse);
+            } else if (state != null) {
+                IncrementalState.SourceState known = state.sources().get(key);
+                if (known != null) {
+                    sourceStates.put(key, known);
+                    for (String className : known.classes()) {
+                        BytecodeAnalysis.Analyse analysis = state.analyses()
+                                .get(className);
+                        if (analysis != null) {
+                            stateAnalyses.put(className, analysis);
                         }
                     }
                 }
             }
         }
-        purgerOrphelines(sourcesEtat, sortie);
-        return EtatIncremental.deTables(sourcesEtat, analysesEtat, contexte);
+        purgerOrphelines(sourceStates, output);
+        return IncrementalState.fromTables(sourceStates, stateAnalyses, contexte);
     }
 
     /**
@@ -327,23 +327,23 @@ final class CompilationIncrementale {
      * d'équivalence compare les MÊMES classes).
      */
     private static void purgerOrphelines(
-            Map<String, EtatIncremental.SourceEtat> sourcesEtat, Path sortie)
+            Map<String, IncrementalState.SourceState> sourceStates, Path output)
             throws IOException {
         java.util.Set<String> revendiquees = new HashSet<>();
-        for (EtatIncremental.SourceEtat etatSource : sourcesEtat.values()) {
-            revendiquees.addAll(etatSource.classes());
+        for (IncrementalState.SourceState sourceState : sourceStates.values()) {
+            revendiquees.addAll(sourceState.classes());
         }
-        if (!Files.isDirectory(sortie)) {
+        if (!Files.isDirectory(output)) {
             return;
         }
-        try (var parcours = Files.walk(sortie)) {
-            parcours.filter(Files::isRegularFile)
+        try (var walk = Files.walk(output)) {
+            walk.filter(Files::isRegularFile)
                     .filter(f -> f.getFileName().toString().endsWith(".class"))
                     .forEach(f -> {
-                        String nomInterne = sortie.relativize(f).toString()
+                        String internalName = output.relativize(f).toString()
                                 .replace('\\', '/')
                                 .replaceAll("\\.class$", "");
-                        if (!revendiquees.contains(nomInterne)) {
+                        if (!revendiquees.contains(internalName)) {
                             try {
                                 Files.deleteIfExists(f);
                             } catch (IOException ignored) {
@@ -358,54 +358,54 @@ final class CompilationIncrementale {
      * L'état d'une compilation COMPLÈTE : toutes les sources recompilées,
      * toutes les associations lues du résultat du compilateur.
      */
-    EtatIncremental etatComplet(String contexte,
+    IncrementalState fullState(String contexte,
                                 Map<String, List<String>> classes,
-                                Map<String, AnalyseBytecode.Analyse> analyses,
-                                Path sortie) throws IOException {
-        Map<String, EtatIncremental.SourceEtat> sourcesEtat =
+                                Map<String, BytecodeAnalysis.Analyse> analyses,
+                                Path output) throws IOException {
+        Map<String, IncrementalState.SourceState> sourceStates =
                 new LinkedHashMap<>();
-        Map<String, AnalyseBytecode.Analyse> analysesEtat =
+        Map<String, BytecodeAnalysis.Analyse> stateAnalyses =
                 new LinkedHashMap<>();
         Set<String> classesDuModule = new HashSet<>();
         classes.values().forEach(classesDuModule::addAll);
         for (Path source : sources) {
-            String cle = cle(source);
+            String key = key(source);
             List<String> produites = classes.getOrDefault(
                     source.toAbsolutePath().normalize().toString(), List.of());
-            sourcesEtat.put(cle, new EtatIncremental.SourceEtat(
-                    EtatIncremental.hacher(Files.readAllBytes(source)),
+            sourceStates.put(key, new IncrementalState.SourceState(
+                    IncrementalState.hash(Files.readAllBytes(source)),
                     produites,
                     classesQualifiees(source, classesDuModule)));
-            for (String classe : produites) {
-                AnalyseBytecode.Analyse analyse = analyses.get(classe);
-                if (analyse == null) {
+            for (String className : produites) {
+                BytecodeAnalysis.Analyse analysis = analyses.get(className);
+                if (analysis == null) {
                     // Une classe produite sans analyse lue : la relire du
                     // répertoire de sortie (le compilateur l'a écrite).
-                    Path fichier = sortie.resolve(classe + ".class");
-                    if (Files.isRegularFile(fichier)) {
-                        analyse = AnalyseBytecode.lire(fichier);
+                    Path file = output.resolve(className + ".class");
+                    if (Files.isRegularFile(file)) {
+                        analysis = BytecodeAnalysis.read(file);
                     }
                 }
-                if (analyse != null) {
-                    analysesEtat.put(classe, analyse);
+                if (analysis != null) {
+                    stateAnalyses.put(className, analysis);
                 }
             }
         }
-        return EtatIncremental.deTables(sourcesEtat, analysesEtat, contexte);
+        return IncrementalState.fromTables(sourceStates, stateAnalyses, contexte);
     }
 
     /** Les analyses de bytecode des classes listées, lues du répertoire. */
-    static Map<String, AnalyseBytecode.Analyse> lireAnalyses(
-            List<String> classes, Path sortie) {
-        Map<String, AnalyseBytecode.Analyse> analyses = new LinkedHashMap<>();
-        for (String classe : classes) {
-            Path fichier = sortie.resolve(classe + ".class");
-            if (!Files.isRegularFile(fichier)) {
+    static Map<String, BytecodeAnalysis.Analyse> readAnalyses(
+            List<String> classes, Path output) {
+        Map<String, BytecodeAnalysis.Analyse> analyses = new LinkedHashMap<>();
+        for (String className : classes) {
+            Path file = output.resolve(className + ".class");
+            if (!Files.isRegularFile(file)) {
                 continue;
             }
             try {
-                analyses.put(classe, AnalyseBytecode.lire(fichier));
-            } catch (IOException illisible) {
+                analyses.put(className, BytecodeAnalysis.read(file));
+            } catch (IOException unreadable) {
                 // Une classe illisible après compilation : l'état ne la
                 // connaîtra pas — la fermeture la traitera comme changeante
                 // (conservateur), le build reste juste.
@@ -415,8 +415,8 @@ final class CompilationIncrementale {
     }
 
     /** La clé relative unifiée d'une source. */
-    private String cle(Path source) {
-        return EtatIncremental.cleSource(projet,
+    private String key(Path source) {
+        return IncrementalState.sourceKey(project,
                 source.toAbsolutePath().normalize());
     }
 }
