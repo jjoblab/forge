@@ -270,6 +270,8 @@ final class CompilerWorker {
     /**
      * Exécute un passage KSP par le travailleur chaud si possible.
      *
+     * @param increment le plan incrémental du passage (chantier 2.C) — le
+     *                  diff calculé par le moteur voyage dans le document.
      * @return le résultat du travailleur, ou {@code null} pour dire à
      *         l'appelant (la tâche) de suivre le chemin historique
      *         ({@link KspRunner#run} dans le processus du moteur).
@@ -280,13 +282,13 @@ final class CompilerWorker {
                                 List<Path> jarsProcessors, Path outputDir,
                                 Path stateDir, DiagnosticSink sink,
                                 Path projectDir, Map<String, String> options,
-                                Path engineHome) {
+                                Path engineHome, KspRunner.Increment increment) {
         if (coupe()) {
             return null;
         }
         String document = KspRunner.documentArgsKsp(module, texts, sourcesKotlin,
                 sourcesJava, sourcesRoots, libraries, jarsProcessors, outputDir,
-                stateDir, projectDir, options, engineHome);
+                stateDir, projectDir, options, engineHome, increment);
         String payload = worker().exchange(WorkerChannel.KSP_REQ,
                 WorkerChannel.KSP_RES, document, sink, texts);
         if (payload == null) {
@@ -303,7 +305,8 @@ final class CompilerWorker {
         return new KspRunner.Result(pass.base().success(),
                 pass.base().errors(), pass.warnings(), pass.generatedKotlin(),
                 pass.generatedJava(), pass.generatedResources(),
-                pass.base().consoleLines());
+                pass.base().consoleLines(), pass.incrementalUsed(),
+                pass.fallbackDetail());
     }
 
     // ---- Une requête, une voie ----------------------------------------------

@@ -1121,6 +1121,53 @@ public enum Texts {
                         + " to full compilation (" + detail + ")";
     }
 
+    /**
+     * L'avertissement de repli de la génération KSP incrémentale (chantier
+     * 2.C) : le chemin incrémental ne tient pas — caches vidés, génération
+     * complète servie, jamais un résultat faux.
+     *
+     * @param detail la cause lisible.
+     */
+    public String kspIcFallback(String detail) {
+        return this == FRENCH
+                ? "génération KSP incrémentale indisponible — repli sur la"
+                        + " génération complète (" + detail + ")"
+                : "incremental KSP generation unavailable — falling back to"
+                        + " full generation (" + detail + ")";
+    }
+
+    /**
+     * L'INFO de la génération KSP COMPLÈTE décidée par l'incrémental
+     * (chantier 2.C) : la raison se dit, jamais un retour silencieux au
+     * complet.
+     *
+     * @param reason pourquoi la génération complète a été choisie.
+     */
+    public String kspFullBuild(String reason) {
+        return this == FRENCH
+                ? "génération KSP complète : " + reason
+                : "full KSP generation: " + reason;
+    }
+
+    /**
+     * L'INFO du PLAN incrémental de la génération KSP (chantier 2.C) : le
+     * périmètre du diff que le moteur a calculé.
+     *
+     * @param modified le nombre de sources modifiées ou nouvelles.
+     * @param removed  le nombre de sources supprimées.
+     * @param total    le nombre de sources du module.
+     */
+    public String kspIncrementalPlan(int modified, int removed, int total) {
+        return this == FRENCH
+                ? "génération KSP incrémentale : " + modified + " source"
+                        + (modified > 1 ? "s" : "") + " modifiée"
+                        + (modified > 1 ? "s" : "") + ", " + removed
+                        + " supprimée" + (removed > 1 ? "s" : "") + ", sur "
+                        + total
+                : "incremental KSP generation: " + modified + " modified, "
+                        + removed + " removed, of " + total + " sources";
+    }
+
     /** La taille lisible d'un artefact (Ko/Mo — le journal parle humain). */
     public String readableSize(long bytes) {
         if (bytes >= 1024 * 1024) {

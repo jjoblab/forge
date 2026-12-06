@@ -88,7 +88,7 @@ final class KspRunner {
     static final String TOOL = "ksp";
 
     /** La version du language analysée par le frontal (celle du compilateur embarqué). */
-    private static final String LANGUAGE_VERSION = "2.0";
+    static final String LANGUAGE_VERSION = "2.0";
 
     /** La classe d'entrée du frontal autonome (jamais référencée en dur). */
     private static final String CLAZZ_RUNNER =
@@ -105,15 +105,48 @@ final class KspRunner {
     /** Le plafond de lignes de pile rendues à un écrasement du frontal. */
     private static final int MAX_LINES_CRASH = 40;
 
-    /** Le résultat d'un passage KSP. */
+    /**
+     * Le résultat d'un passage KSP. {@code incrementalUsed} : le passage a
+     * tourné par le chemin incrémental du frontal ({@code setIncremental}) —
+     * un passage COMPLET l'emprunte AUSSI (toutes les sources y passent pour
+     * modifiées : le motif du plugin Gradle, les caches d'ORIGINES se
+     * bâtissent dès le complet, sans quoi une suppression qui suit un
+     * complet ne saurait jamais délier un généré de sa source disparue).
+     * {@code fallbackDetail} : le plan incrémental a replié (frontal sans
+     * {@code setIncremental}) — la raison, dite en avertissement par la
+     * tâche.
+     */
     record Result(boolean success, int errors, int warnings,
                   int generatedKotlin, int generatedJava, int generatedResources,
-                  List<String> consoleLines) {
+                  List<String> consoleLines, boolean incrementalUsed,
+                  String fallbackDetail) {
 
         /** Le nombre total de fichiers générés (Kotlin, Java, ressources). */
         int generatedTotal() {
             return generatedKotlin + generatedJava + generatedResources;
         }
+
+        /** Le résultat historique (passage complet, sans repli dit). */
+        Result(boolean success, int errors, int warnings,
+               int generatedKotlin, int generatedJava, int generatedResources,
+               List<String> consoleLines) {
+            this(success, errors, warnings, generatedKotlin, generatedJava,
+                    generatedResources, consoleLines, false, null);
+        }
+    }
+
+    /**
+     * Le plan incrémental d'un passage (chantier 2.C) : les sources
+     * modifiées ou nouvelles et les disparues, calculées par le MOTEUR (l'état
+     * {@code ksp-incr.bin}) — le frontal les reçoit par
+     * {@code setModifiedSources}/{@code setRemovedSources} et sa mécanique
+     * interne (caches d'origines, processeurs non isolants) fait le reste.
+     */
+    record Increment(boolean enabled, List<Path> modified, List<Path> removed) {
+
+        /** Le plan COMPLET : sorties et caches purgés, toutes les sources
+         * passent pour modifiées — le moteur reste maître du repli. */
+        static final Increment FULL = new Increment(false, List.of(), List.of());
     }
 
     /**
@@ -157,6 +190,30 @@ final class KspRunner {
                        DiagnosticSink sink, Path projectDir,
                        Map<String, String> options, Path engineHome)
             throws IOException {
+        return run(module, texts, sourcesKotlin, sourcesJava, sourcesRoots,
+                libraries, jarsProcessors, outputDir, stateDir, sink,
+                projectDir, options, engineHome, Increment.FULL);
+    }
+
+    /**
+     * Exécute KSP2 sur les sources d'un module, selon le PLAN incrémental
+     * (chantier 2.C).
+     *
+     * @param increment le plan : {@link Increment#FULL} pour le passage
+     *                  complet historique (sorties et caches purgés, toutes
+     *                  les sources passent pour modifiées), ou le diff du
+     *                  moteur ({@code enabled} à vrai) — les caches du
+     *                  frontal sont ALORS conservés : c'est le gain.
+     * @see #run(String, Texts, List, List, List, List, List, Path, Path, DiagnosticSink, Path, Map, Path)
+     */
+    static Result run(String module, Texts texts,
+                       List<Path> sourcesKotlin, List<Path> sourcesJava,
+                       List<Path> sourcesRoots, List<Path> libraries,
+                       List<Path> jarsProcessors, Path outputDir, Path stateDir,
+                       DiagnosticSink sink, Path projectDir,
+                       Map<String, String> options, Path engineHome,
+                       Increment increment)
+            throws IOException {
         List<Path> jarsRunner = jarsRunner(engineHome);
         if (jarsRunner.isEmpty()) {
             // Le mur honnête : sans frontal sur le classpath du moteur NI en
@@ -168,16 +225,6 @@ final class KspRunner {
         if (sourcesKotlin.isEmpty() && sourcesJava.isEmpty()) {
             return new Result(true, 0, 0, 0, 0, 0, List.of());
         }
-
-        Path kotlinOut = outputDir.resolve("kotlin");
-        Path javaOut = outputDir.resolve("java");
-        Path resourcesOut = outputDir.resolve("resources");
-        effacer(outputDir);
-        effacer(stateDir);
-        Files.createDirectories(kotlinOut);
-        Files.createDirectories(javaOut);
-        Files.createDirectories(resourcesOut);
-        Files.createDirectories(stateDir);
 
         List<URL> urls = new ArrayList<>();
         for (Path jar : jarsRunner) {
@@ -200,6 +247,46 @@ final class KspRunner {
         try (URLClassLoader chargeur = new URLClassLoader(urls.toArray(new URL[0]),
                 KspRunner.class.getClassLoader())) {
 
+            // Le plan et la SONDE : le frontal suit l'incrémental chaque fois
+            // qu'il l'expose (setIncremental) — un frontal plus ancien replie
+            // FRANCHEMENT (caches vidés, toutes les sources pour modifiées, la
+            // raison DITE par la tâche).
+            //
+            // Les SORITES sont purgées À CHAQUE passage — le geste exact du
+            // plugin Gradle (KspAATask : « outputBaseDir.deleteRecursively() »
+            // avant chaque exécution, TODO assumé du frontal) : le frontal y
+            // répond lui-même — il RÉTABLIT depuis ses SAUVEGARDES
+            // (caches/backups, copiées avec horodatage) les générés des
+            // sources INTACTES et n'y remet que les sales. Purger les sorties
+            // sans garder les caches casserait le cycle ; garder les sorties
+            // sans purger y laisse les orphelins (le supprimé n'y serait jamais
+            // délié) : le moteur fait COMME Gradle, ni plus ni moins.
+            //
+            // Les CACHES (état d'incrémental du frontal : origines des générés,
+            // sauvegardes, marqueur de fraîcheur) ne survivent qu'aux passages
+            // INCRÉMENTAUX — un plan complet (premier build, contexte changé,
+            // moitié du module) les vide : le frontal repart en traitement
+            // complet interne, DIT par la tâche.
+            boolean planIncremental = increment != null && increment.enabled();
+            boolean supports = supportsIncremental(chargeur);
+            String fallbackDetail = null;
+            if (planIncremental && !supports) {
+                fallbackDetail = "frontal sans setIncremental";
+            }
+            Path kotlinOut = outputDir.resolve("kotlin");
+            Path javaOut = outputDir.resolve("java");
+            Path resourcesOut = outputDir.resolve("resources");
+            effacer(outputDir);
+            if (!planIncremental || !supports) {
+                // Le monde neuf des caches : un état que le contexte ne
+                // couvre plus est un état qui ment.
+                effacer(stateDir);
+            }
+            Files.createDirectories(kotlinOut);
+            Files.createDirectories(javaOut);
+            Files.createDirectories(resourcesOut);
+            Files.createDirectories(stateDir);
+
             List<String> console = new ArrayList<>();
             List<Object> providers = fournisseurs(module, jarsProcessors,
                     chargeur, console, texts);
@@ -208,8 +295,24 @@ final class KspRunner {
                         (int) jarsProcessors.stream().filter(Files::isRegularFile).count()));
             }
 
+            List<Path> sourcesModified;
+            List<Path> sourcesRemoved;
+            if (planIncremental && supports) {
+                sourcesModified = increment.modified();
+                sourcesRemoved = increment.removed();
+            } else {
+                // Un passage complet prépare les caches du frontal (le motif
+                // du plugin Gradle : caches vides, TOUT est sale au premier
+                // build) — le marqueur de fraîcheur et les origines s'y
+                // bâtissent, le passage INCRÉMENTAL suivant en vit.
+                List<Path> everything = new ArrayList<>(sourcesKotlin);
+                everything.addAll(sourcesJava);
+                sourcesModified = everything;
+                sourcesRemoved = List.of();
+            }
             Object config = configuration(module, sourcesRoots, libraries,
-                    outputDir, stateDir, projectDir, chargeur, options);
+                    outputDir, stateDir, projectDir, chargeur, options,
+                    supports, sourcesModified, sourcesRemoved);
             Counter counter = new Counter(console, sink);
             Object logger = Proxy.newProxyInstance(chargeur,
                     new Class<?>[]{chargeur.loadClass(
@@ -243,7 +346,7 @@ final class KspRunner {
             }
             return new Result(success, counter.errors, counter.warnings,
                     generatedKotlin, generatedJava, generatedResources,
-                    List.copyOf(console));
+                    List.copyOf(console), supports, fallbackDetail);
         } catch (java.lang.reflect.InvocationTargetException failure) {
             // L'écrasement DU frontal traverse : la cause réelle (dépouillée de
             // son habillage réflexif, dont le message est nul), la pile
@@ -329,7 +432,8 @@ final class KspRunner {
                    List<Path> sourcesJava, List<Path> sourcesRoots,
                    List<Path> libraries, List<Path> jarsProcessors,
                    Path outputDir, Path stateDir, Path projectDir,
-                   Map<String, String> options, Path engineHome) {
+                   Map<String, String> options, Path engineHome,
+                   Increment increment) {
     }
 
     /**
@@ -337,13 +441,18 @@ final class KspRunner {
      * exécute le passage KSP dans son processus — tas dédié, JIT chaud, hors du
      * moteur. Le motif du document du fourche ECJ : une valeur par ligne,
      * chemins absolus échappés, clés inconnues ignorées par le bout qui lit.
+     * Chantier 2.C : le plan incrémental y voyage ({@code ic},
+     * {@code modified}, {@code removed}) — absent, le passage est complet
+     * (un vieux travailleur reste honnête).
      */
     static String documentArgsKsp(String module, Texts texts,
                                   List<Path> sourcesKotlin, List<Path> sourcesJava,
                                   List<Path> sourcesRoots, List<Path> libraries,
                                   List<Path> jarsProcessors, Path outputDir,
                                   Path stateDir, Path projectDir,
-                                  Map<String, String> options, Path engineHome) {
+                                  Map<String, String> options, Path engineHome,
+                                  Increment increment) {
+        Increment plan = increment == null ? Increment.FULL : increment;
         StringBuilder writer = new StringBuilder();
         writer.append(MARKER_KSP_ARGS).append('\n');
         writer.append("module ").append(HeadlessCompilerFork.escape(module)).append('\n');
@@ -353,6 +462,7 @@ final class KspRunner {
         writer.append("project ").append(absolu(projectDir)).append('\n');
         writer.append("enginehome ")
                 .append(engineHome == null ? "-" : absolu(engineHome)).append('\n');
+        writer.append("ic ").append(plan.enabled() ? 1 : 0).append('\n');
         for (Path root : sourcesRoots) {
             writer.append("root ").append(absolu(root)).append('\n');
         }
@@ -371,6 +481,14 @@ final class KspRunner {
         for (Map.Entry<String, String> option : new TreeMap<>(options).entrySet()) {
             writer.append("option ").append(HeadlessCompilerFork.escape(
                     option.getKey() + "=" + option.getValue())).append('\n');
+        }
+        if (plan.enabled()) {
+            for (Path source : plan.modified()) {
+                writer.append("modified ").append(absolu(source)).append('\n');
+            }
+            for (Path source : plan.removed()) {
+                writer.append("removed ").append(absolu(source)).append('\n');
+            }
         }
         return writer.toString();
     }
@@ -392,6 +510,9 @@ final class KspRunner {
         Path stateDir = null;
         Path projectDir = null;
         Path engineHome = null;
+        boolean ic = false;
+        List<Path> modified = new ArrayList<>();
+        List<Path> removed = new ArrayList<>();
         String[] lines = document.split("\n", -1);
         if (lines.length == 0 || !MARKER_KSP_ARGS.equals(lines[0])) {
             throw new IOException("marqueur KSP inattendu : "
@@ -417,6 +538,9 @@ final class KspRunner {
                 case "project" -> projectDir = Path.of(value);
                 case "enginehome" -> engineHome =
                         "-".equals(value) ? null : Path.of(value);
+                case "ic" -> ic = "1".equals(value.trim());
+                case "modified" -> modified.add(Path.of(value));
+                case "removed" -> removed.add(Path.of(value));
                 case "root" -> sourcesRoots.add(Path.of(value));
                 case "srcK" -> sourcesKotlin.add(Path.of(value));
                 case "srcJ" -> sourcesJava.add(Path.of(value));
@@ -440,14 +564,17 @@ final class KspRunner {
         }
         return new KspArgs(module, texts, sourcesKotlin, sourcesJava,
                 sourcesRoots, libraries, jarsProcessors, outputDir, stateDir,
-                projectDir, options, engineHome);
+                projectDir, options, engineHome,
+                new Increment(ic, List.copyOf(modified), List.copyOf(removed)));
     }
 
     /**
      * Le document de résultat KSP : le document de résultat du fourche
      * (diagnostics, console, succès) PLUS la ligne {@code K} des compteurs
      * propres au passage (erreurs, avertissements, générés Kotlin/Java/
-     * ressources) — les lignes inconnues sont ignorées par le parse du fourche.
+     * ressources) et la ligne {@code I} du chemin incrémental (0/1, la raison
+     * du repli ou {@code -}) — les lignes inconnues sont ignorées par le
+     * parse du fourche.
      */
     static String documentResultKsp(Result result,
                                     List<Diagnostic> diagnostics) {
@@ -455,20 +582,26 @@ final class KspRunner {
                 result.consoleLines(), result.errors(), diagnostics)
                 + "K\t" + result.errors() + "\t" + result.warnings() + "\t"
                 + result.generatedKotlin() + "\t" + result.generatedJava()
-                + "\t" + result.generatedResources() + "\n";
+                + "\t" + result.generatedResources() + "\n"
+                + "I\t" + (result.incrementalUsed() ? 1 : 0) + "\t"
+                + HeadlessCompilerFork.escape(result.fallbackDetail() == null
+                        ? "-" : result.fallbackDetail()) + "\n";
     }
 
-    /** Le résultat KSP d'un document : la base du fourche + les compteurs K. */
+    /** Le résultat KSP d'un document : la base du fourche + les compteurs K
+     * + le chemin incrémental I. */
     record KspPass(HeadlessCompilerFork.ForkResult base, int warnings,
                     int generatedKotlin, int generatedJava,
-                    int generatedResources) {
+                    int generatedResources, boolean incrementalUsed,
+                    String fallbackDetail) {
     }
 
     /**
      * Le document de résultat KSP DEPUIS un texte : le parse du fourche pour
      * la base (succès, console, diagnostics), la ligne {@code K} pour les
-     * compteurs — {@code null} si la base est illisible (une panne de
-     * protocole, pas un résultat).
+     * compteurs, la ligne {@code I} pour le chemin incrémental —
+     * {@code null} si la base est illisible (une panne de protocole, pas un
+     * résultat).
      */
     static KspPass parseResultKsp(String document) {
         HeadlessCompilerFork.ForkResult base =
@@ -480,24 +613,33 @@ final class KspRunner {
         int generatedKotlin = 0;
         int generatedJava = 0;
         int generatedResources = 0;
+        boolean incrementalUsed = false;
+        String fallbackDetail = null;
         for (String line : document.split("\n", -1)) {
-            if (!line.startsWith("K\t")) {
-                continue;
+            if (line.startsWith("K\t")) {
+                String[] parts = line.split("\t");
+                if (parts.length == 6) {
+                    try {
+                        warnings = Integer.parseInt(parts[2].trim());
+                        generatedKotlin = Integer.parseInt(parts[3].trim());
+                        generatedJava = Integer.parseInt(parts[4].trim());
+                        generatedResources = Integer.parseInt(parts[5].trim());
+                    } catch (NumberFormatException ignored) {
+                        // Compteurs illisibles : zéros, la base reste la vérité.
+                    }
+                }
             }
-            String[] parts = line.split("\t");
-            if (parts.length == 6) {
-                try {
-                    warnings = Integer.parseInt(parts[2].trim());
-                    generatedKotlin = Integer.parseInt(parts[3].trim());
-                    generatedJava = Integer.parseInt(parts[4].trim());
-                    generatedResources = Integer.parseInt(parts[5].trim());
-                } catch (NumberFormatException ignored) {
-                    // Compteurs illisibles : zéros, la base reste la vérité.
+            if (line.startsWith("I\t")) {
+                String[] parts = line.split("\t", 3);
+                if (parts.length == 3) {
+                    incrementalUsed = "1".equals(parts[1].trim());
+                    String detail = HeadlessCompilerFork.unescape(parts[2]);
+                    fallbackDetail = "-".equals(detail) ? null : detail;
                 }
             }
         }
         return new KspPass(base, warnings, generatedKotlin, generatedJava,
-                generatedResources);
+                generatedResources, incrementalUsed, fallbackDetail);
     }
 
     /** Le chemin absolu échappé d'une ligne de document. */
@@ -565,17 +707,52 @@ final class KspRunner {
     }
 
     /**
+     * La sonde incrémentale du frontal (chantier 2.C) : le constructeur de
+     * configuration expose-t-il {@code setIncremental} ? Un frontal plus
+     * ancien ne l'expose pas — le passage replie FRANCHEMENT, la tâche le
+     * DIT. La sonde est faite sur le constructeur JVM (la classe que
+     * {@link #configuration} instancie), les méthodes héritées de
+     * {@code KSPConfig.Builder} comprises.
+     */
+    private static boolean supportsIncremental(URLClassLoader chargeur) {
+        try {
+            Class<?> builderClass = chargeur.loadClass(
+                    "com.google.devtools.ksp.processing.KSPJvmConfig$Builder");
+            for (Method method : builderClass.getMethods()) {
+                if ("setIncremental".equals(method.getName())
+                        && method.getParameterCount() == 1) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (ClassNotFoundException absent) {
+            // Le constructeur manquerait de toute façon : le mur honnête de
+            // configuration() suivra — la sonde ne fait pas obstacle.
+            return true;
+        }
+    }
+
+    /**
      * Construit le {@code KSPJvmConfig} par réflexion — les répertoires
      * racines du module, le classpath d'analyse (le {@code android.jar} d'un
      * module Android compris : la plateforme perçue par les processeurs en
      * DÉPEND), les sorties Kotlin/Java/ressources sous la racine des sources
      * générées, les classes et caches HORS de cette racine.
+     *
+     * <p>Chantier 2.C : quand le frontal expose l'incrémental, la
+     * configuration le lui DIT ({@code setIncremental}) avec le diff du
+     * moteur ({@code setModifiedSources}/{@code setRemovedSources}) — la
+     * mécanique interne du frontal (caches d'origines, processeurs non
+     * isolants) fait le reste.</p>
      */
     private static Object configuration(String module, List<Path> sourcesRoots,
                                           List<Path> libraries, Path outputDir,
                                           Path stateDir, Path projectDir,
                                           URLClassLoader chargeur,
-                                          Map<String, String> options)
+                                          Map<String, String> options,
+                                          boolean incremental,
+                                          List<Path> sourcesModified,
+                                          List<Path> sourcesRemoved)
             throws ReflectiveOperationException {
         Class<?> builderClass = chargeur.loadClass(
                 "com.google.devtools.ksp.processing.KSPJvmConfig$Builder");
@@ -611,6 +788,21 @@ final class KspRunner {
         // passage, la validation du processeur verrait une superclasse que
         // rien ne permute jamais.
         poser(builder, "setProcessorOptions", new java.util.LinkedHashMap<>(options));
+        if (incremental) {
+            // Chantier 2.C : le plan incrémental — le diff calculé par le
+            // moteur, exécuté par le frontal.
+            List<java.io.File> filesModified = new ArrayList<>();
+            for (Path source : sourcesModified) {
+                filesModified.add(source.toFile());
+            }
+            List<java.io.File> filesRemoved = new ArrayList<>();
+            for (Path source : sourcesRemoved) {
+                filesRemoved.add(source.toFile());
+            }
+            poser(builder, "setIncremental", Boolean.TRUE);
+            poser(builder, "setModifiedSources", filesModified);
+            poser(builder, "setRemovedSources", filesRemoved);
+        }
         return builderClass.getMethod("build").invoke(builder);
     }
 

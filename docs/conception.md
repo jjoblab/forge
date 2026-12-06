@@ -1417,3 +1417,62 @@ consignée. La cible 2× de la feuille de route se joue donc surtout avec le
 chantier 2 (incrémental : S3 recompile encore 49 fichiers pour un corps de
 méthode). Le protocole passe à 13 (purement additif, refus `PROTOCOL_ERROR`
 d'un canal désordonné, motif TASKS_REQUEST).
+
+### D-33 — La compilation incrémentale : trois machines officielles, un diff calculé par le moteur (chantier 2, feuille de route)
+
+Le constat du chantier 2 : un corps de méthode touché recompilait le module
+ENTIER (49 fichiers à S3, tous les `.kt` à S4, KSP rejoué de zéro) — l'oracle
+d'up-to-date épargne le build INTACT, pas le build TOUCHÉ. La réponse tient
+en un partage des rôles, identique pour les trois langages :
+
+- **le MOTEUR calcule le diff** : l'état `.forge/state/<module>/{java,kotlin,ksp}-incr.bin`
+  retient l'empreinte SHA-256 du contenu de chaque source ; modifiées et
+  disparues en sortent. Le moteur possède aussi le CONTEXTE (classpath par
+  résolution et par CONTENU des frères, plate-forme, processeurs, options,
+  versions des composants) : un contexte changé vide les caches et repasse
+  en COMPLET, DIT en information — le moindre doute vaut une recompilation,
+  jamais un résultat faux.
+- **la MACHINE OFFICIELLE exécute la fermeture** — jamais le moteur ne
+  réinvente l'analyse de dépendances d'un compilateur : Java par le lecteur
+  de bytecode maison (`BytecodeAnalysis` : ABI publique/protégée, types
+  référencés, constantes de compilation — le PIÈGE mesuré : « `Constante.MAX * 2` »
+  ne laisse NI Fieldref NI CONSTANT_Class dans l'appelant, la fermeture
+  conservatrice passe par la QUALIFICATION du TEXTE) ; Kotlin par
+  `IncrementalFirJvmCompilerRunner` lui-même (le pont réflexif de 2.B, la
+  classe que le plugin Gradle instancie, caches de symboles compris) ; KSP
+  par le frontal autonome (`setIncremental` + `setModifiedSources` +
+  `setRemovedSources`, ses caches d'origines déliant les générés de leurs
+  sources disparues).
+- **l'ÉQUIVALENCE est prouvée, pas promise** : des séquences seedées
+  d'ajouts, suppressions et modifications ; à CHAQUE pas, le passage
+  incrémental et le passage complet témoin produisent des résultats
+  IDENTIQUES OCTET PAR OCTET (les `.class` Java jusqu'au bipush — ECJ est
+  déterministe en résolution binaire comme source — et les générés KSP,
+  rétablis compris).
+
+Le geste KSP mérite d'être dit : le plugin Gradle PURGE la racine des
+générés avant CHAQUE exécution (« Clean stale files for now. TODO: support
+incremental processing ») et le frontal rétablit ensuite depuis ses
+SAUVEGARDES (`caches/backups`) les générés des sources intactes —
+l'incrémental de KSP2 2.2.10 vit dans l'ANALYSE (sales calculés, recherches
+de symboles) et dans ce rétablissement, pas dans la préservation des
+sorties. Le moteur fait COMME Gradle, ni plus ni moins : purger les sorties
+sans garder les caches casserait le cycle, garder les sorties sans purger y
+laisse l'orphelin du supprimé (mesuré : le test d'équivalence l'a pris la
+main dans le sac au pas 2 de sa séquence).
+
+*Options écartées :* réinventer la fermeture transitive Kotlin (les caches
+de symboles du runner la calculent mieux que ne le ferait le moteur) ;
+préserver les sorties KSP d'un passage à l'autre (dévier du geste Gradle —
+mesuré, le généré d'une source supprimée y survit) ; vider l'état d'un
+module vidé de ses sources en silence (les générés d'avant le chantier y
+restaient des sources du module à jamais — bogue latent historique, corrigé :
+la racine repart VIDE, l'état meurt).
+
+*Conséquences :* à S3 (corps de méthode touché) le module MODIFIÉ recompile
+1 fichier (core : 2→1) ; les CONSOMMATEURS du module restent complets — un
+frère reconstruit change leur contexte par le CONTENU de son répertoire de
+classes, la règle honnête du chantier 2 — c'est le chantier 3 (l'ABI des
+frères) qui les épargnera ; S3 mesuré à 325 ms (référence Gradle 342 ms).
+La montée en ligne Kotlin 2.2.10 / KSP 2.2.10-2.0.2 (déjà au cache des
+corpus de fidélité) accompagne le chantier.

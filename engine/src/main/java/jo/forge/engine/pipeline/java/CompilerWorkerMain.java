@@ -314,7 +314,7 @@ public final class CompilerWorkerMain {
                         args.sourcesRoots(), args.libraries(),
                         args.jarsProcessors(), args.outputDir(), args.stateDir(),
                         diagnostics::add, args.projectDir(), args.options(),
-                        args.engineHome());
+                        args.engineHome(), args.increment());
             } catch (IllegalStateException wall) {
                 diagnostics.add(Diagnostic.error(KspRunner.TOOL, wall.getMessage()));
                 channel.write(WorkerChannel.KSP_RES,
