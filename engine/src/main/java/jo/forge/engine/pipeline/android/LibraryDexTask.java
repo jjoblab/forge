@@ -284,7 +284,7 @@ final class LibraryDexTask {
     }
 
     /** Les {@code classes*.dex} d'un seau final, triés par indice numérique. */
-    private static List<Path> dexFiniauxOfBucket(Path bucket) throws IOException {
+    static List<Path> dexFiniauxOfBucket(Path bucket) throws IOException {
         List<Path> files = new ArrayList<>();
         try (DirectoryStream<Path> walk = Files.newDirectoryStream(bucket,
                 "classes*.dex")) {
@@ -653,7 +653,7 @@ final class LibraryDexTask {
     /**
      * Traduit les diagnostics d8 vers le puits de la tâche (erreurs localisées).
      */
-    private record DiagnosticsToSink(TaskContext context) implements DiagnosticsHandler {
+    record DiagnosticsToSink(TaskContext context) implements DiagnosticsHandler {
 
         @Override
         public void warning(Diagnostic diagnostic) {

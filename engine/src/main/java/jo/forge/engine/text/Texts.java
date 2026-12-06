@@ -1411,6 +1411,62 @@ public enum Texts {
                         + (libraries > 1 ? "ies" : "y") + ", " + dexes + " dex";
     }
 
+    /** L'assemblage multidex n'a rien produit. */
+    public String multiDexEmpty() {
+        return this == FRENCH
+                ? "l'assemblage n'a produit aucun dex — programmes et seaux vides ?"
+                : "the assembly produced no dex — empty programs and buckets?";
+    }
+
+    /** La progression du dexage par classe (chantier 4.A). */
+    public String dexClassesProgress(int count, String program) {
+        return this == FRENCH
+                ? "dexage par classe : " + count + " classe" + s(count) + " — " + program
+                : "per-class dexing: " + count + " class(es) — " + program;
+    }
+
+    /** La progression de la fusion d'un programme de classes. */
+    public String dexMergeProgress(int count, String program) {
+        return this == FRENCH
+                ? "fusion des classes : " + count + " classe" + s(count) + " — " + program
+                : "merging classes: " + count + " class(es) — " + program;
+    }
+
+    /** Le bilan du dexage incrémental des programmes-répertoires. */
+    public String dexIncrementalSummary(int programs, int dexed, int cached) {
+        return this == FRENCH
+                ? "dexage incrémental : " + programs + " programme" + s(programs)
+                        + " de classes — " + dexed + " classe" + s(dexed)
+                        + " redexée" + s(dexed) + ", " + cached + " reprise" + s(cached)
+                        + " du cache"
+                : "incremental dexing: " + programs + " class program(s) — "
+                        + dexed + " class(es) re-dexed, " + cached + " resumed from cache";
+    }
+
+    /** Le repli honnête du dexage par classe (synthétiques globaux). */
+    public String dexIncrementalFallback(String program) {
+        return this == FRENCH
+                ? "synthétiques globaux au dexage de " + program
+                        + " — voie complète par jar reprise"
+                : "global synthetics while dexing " + program
+                        + " — falling back to whole-jar dexing";
+    }
+
+    /** L'échec du dexage par classe d'un programme. */
+    public String moduleDexFailed(String program) {
+        return this == FRENCH
+                ? "échec du dexage par classe de " + program + " — voir les diagnostics"
+                : "per-class dexing of " + program + " failed — see the diagnostics";
+    }
+
+    /** L'échec de la fusion des classes d'un programme. */
+    public String moduleMergeFailed(String program) {
+        return this == FRENCH
+                ? "échec de la fusion des classes de " + program
+                        + " — voir les diagnostics"
+                : "merging the classes of " + program + " failed — see the diagnostics";
+    }
+
     /** aapt2 introuvable pour l'ABI. */
     public String aapt2Missing(String abi) {
         return this == FRENCH
@@ -1444,6 +1500,30 @@ public enum Texts {
         return this == FRENCH
                 ? "APK non signé assemblé : " + name + " (" + size + ")"
                 : "unsigned APK assembled: " + name + " (" + size + ")";
+    }
+
+    /** L'index d'APK absent — reconstruction complète (DEBUG, chantier 4.B). */
+    public String apkIndexAbsent() {
+        return this == FRENCH
+                ? "aucun index d'APK précédent — reconstruction complète"
+                : "no previous APK index — full rebuild";
+    }
+
+    /** L'index d'APK ne correspond pas à l'APK présent — reconstruction complète. */
+    public String apkIndexStale() {
+        return this == FRENCH
+                ? "index d'APK périmé — reconstruction complète des entrées de base"
+                : "stale APK index — rebuilding the base entries from scratch";
+    }
+
+    /** La mise à jour sur place de l'APK (chantier 4.B). */
+    public String apkIncremental(int copied, int written) {
+        return this == FRENCH
+                ? "APK mis à jour sur place : " + copied + " entrée" + s(copied)
+                        + " recopiée" + s(copied) + ", " + written + " réécrite"
+                        + s(written)
+                : "APK updated in place: " + copied + " entries copied, "
+                        + written + " rewritten";
     }
 
     /**

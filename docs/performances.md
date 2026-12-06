@@ -150,6 +150,30 @@ détail par tâche dit le pacte — `app:compileJava` n'apparaît même pas
 le dex et l'empaquetage s'exécutent ; à S5 le consommateur se réveille
 (115 ms) et l'ensemble tient en 276 ms.
 
+
+**Ce que le chantier 4 ajoute** : le dex et l'APK suivent — le dexage PAR
+CLASSE des programmes-répertoires (module et frères) ne redexe que les
+classes modifiées (une case de cache par `.class`, à hash de contenu) et
+la fusion par programme est reprise quand ses entrées ne changent pas ;
+l'APK se met à jour SUR PLACE (les entrées inchangées recopiées BRUTES,
+l'APK de base d'aapt2 non relu quand son empreinte ne change pas) avec
+ses entrées stockées ALIGNÉES (4 octets — zipalign inutile). La signature
+reste entière et MESURÉE (`signDurationMs`).
+
+**Mesuré (dev-jvm, caches froids, S3 = un corps de méthode Java)** :
+`application-android` S3 — `app:dex` 37 ms, **1 classe redexée, 11
+reprises du cache**, `packageApk` 8 ms (8 entrées recopiées, 1 réécrite),
+signature 6 ms ; `application-moderne` S3 — `app:dex` 187 ms, **1 classe
+redexée sur 514**, `packageApk` 115 ms (**621 entrées recopiées, 1
+réécrite** — le dex changé), signature 178 ms. S4 (corps Kotlin) :
+`app:dex` 119 ms, 1 classe redexée, `packageApk` 149 ms (1 entrée
+réécrite). S6 (ressource) : les classes `R` régénérées redexent 497
+classes — la voie par classe encaisse le pic sans re-dexer le monde
+(17 reprises). Et un correctif latent refermé : depuis la v0.4.3 (constat
+C4), le répertoire de dex avait QUITTÉ les entrées de l'oracle de
+l'empaquetage — un dex changé seul laissait `packageApk` À JOUR et
+livrait un APK PÉRIMÉ (le banc S3 l'a pris sur le fait).
+
 ## Historique
 
 | Date | Appareil | Changement | Rapport |
@@ -159,6 +183,7 @@ le dex et l'empaquetage s'exécutent ; à S5 le consommateur se réveille
 | 2026-12-06 | dev-jvm | Chantier 2 (incrémental Java/Kotlin/KSP) : S3 core 2→1 fichier recompilé, 325 ms (réf 342) ; les consommateurs restent complets (chantier 3) | `bench/results/` |
 | 2026-12-06 | dev-jvm | Chantier 3 (pacte d'ABI) : S3 — le consommateur du frère touché reste À JOUR (corps de méthode Java), seule l'ABI le réveille (signature, constante, inline Kotlin) | `bench/results/` |
 | 2026-12-06 | dev-jvm | Chantier 3 (mesures) : S3 multi-modules-java 325 → 185 ms (réf Gradle 342 — 1,85×), S5 276 ms ; app:compileJava À JOUR à S3 | `bench/results/2026-12-06-jvm-c-*` |
+| 2026-12-06 | dev-jvm | Chantier 4 (dex et APK incrémentaux) : S3/S4 — 1 classe redexée (37-187 ms de dex), packageApk 8-149 ms (1 entrée réécrite sur 622, le reste recopié brut), APK aligné sans zipalign, signature mesurée (6-178 ms) ; correctif APK périmé depuis la v0.4.3 | `bench/results/2026-12-06-jvm-c-*-11` |
 
 Chaque chantier de performance (1, 2, 3, 4, 6, 9) ajoute ici sa ligne
 avant/après.

@@ -7,20 +7,18 @@ import jo.forge.engine.tasks.TaskContext;
 import jo.forge.engine.tasks.TaskIO;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import java.util.zip.ZipOutputStream;
 
 /**
  * Tâche {@code <module>:packageApk} : assemble l'APK non signé — les entrées de l'APK
@@ -28,18 +26,29 @@ import java.util.zip.ZipOutputStream;
  * {@code classes*.dex} produits par le dex (un seul, ou plusieurs en multidex
  * natif dès minSdk 21 — fusion par lots D-16 ou assemblage par copie D-19).
  *
- * <p>Déterminisme et sûreté : entrées recopiées triées par nom, horodatage fixe
- * (époque DOS), dex compressé (DEFLATED), écriture temporaire + renommage atomique.
- * Les noms d'entrées traversants ({@code ../}, chemins absolus) d'un APK source sont
- * refusés — la même garde que l'extracteur de l'installateur.</p>
+ * <p>Chantier 4.B (décision D-34) : MISE À JOUR SUR PLACE — le principe de
+ * {@code zipflinger} d'AGP. L'index du build précédent
+ * ({@link ApkEntryIndex}, fichier voisin {@code unsigned.apk.index}) mémorise
+ * l'empreinte du contenu de chaque entrée : une entrée de même contenu est
+ * RECOPIÉE BRUTE (ses octets compressés d'origine, sans décompression ni
+ * recompression), seule ce qui a changé est réécrit. Quand l'APK de base
+ * d'aapt2 n'a pas changé (empreinte du fichier), ses entrées ne sont même pas
+ * relues. L'écriture passe par {@link AlignedZipWriter} : entrées non compressées
+ * alignées sur 4 octets (16 KiB pour un {@code lib/<abi>/*.so} non compressé) —
+ * {@code zipalign} devient inutile.</p>
+ *
+ * <p>Déterminisme et sûreté : entrées triées par nom, horodatage fixe (époque
+ * DOS), dex compressé (DEFLATED), écriture temporaire + renommage atomique.
+ * Un index absent, illisible ou qui ne correspond pas à l'APK présent vaut
+ * reconstruction complète — jamais un résultat déduit d'un cache qui
+ * mentirait. Les noms d'entrées traversants ({@code ../}, chemins absolus)
+ * d'un APK source sont refusés — la même garde que l'extracteur de
+ * l'installateur.</p>
  */
 public final class PackageApkTask implements Task {
 
-    /** Version du code de cette tâche (v3 : ressources Java embarquées, C4). */
-    static final String TASK_VERSION = "3";
-
-    /** Horodatage fixe de toutes les entrées (1980-01-01, époque DOS). */
-    private static final long TIMESTAMP_FIXED = 315532800000L;
+    /** Version du code de cette tâche (v4 : mise à jour sur place, C4/4.B). */
+    static final String TASK_VERSION = "4";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -100,7 +109,12 @@ public final class PackageApkTask implements Task {
         // contenu par contenu) : déclaré comme fichier, l'oracle refusait le
         // répertoire (« Entrée non régulière », rapport appareil v0.2.22) et la tâche
         // ne pouvait jamais passer À JOUR.
+        // Correctif du chantier 4 : le constat C4 avait PERDU cette entrée en
+        // ajoutant les ressources Java — depuis la v0.4.3, un dex changé seul
+        // laissait l'empaquetage À JOUR et livrait un APK PÉRIMÉ (mesuré au
+        // banc : S3 n'exécutait plus packageApk). Le répertoire revient.
         List<Path> entered = new ArrayList<>(javaResourceDirs);
+        entered.add(dex.directoryDex());
         if (Files.isRegularFile(dex.classpathFile())) {
             // C4 : les jars d'exécution portent les ressources Java — leur
             // présence dans les entrées invalide l'empaquetage à chaque
@@ -119,6 +133,26 @@ public final class PackageApkTask implements Task {
         Path exited = apkNoSigned();
         Files.createDirectories(exited.getParent());
         Path temporary = exited.resolveSibling(exited.getFileName() + ".part");
+        Path indexFile = exited.resolveSibling(exited.getFileName() + ".index");
+
+        // L'index du build précédent : absent, illisible ou orphelin de son APK —
+        // reconstruction complète (repli honnête, jamais un cache qui ment).
+        ApkEntryIndex previous = ApkEntryIndex.read(indexFile);
+        if (previous != null && !Files.isRegularFile(exited)) {
+            previous = null;
+        }
+        if (previous == null) {
+            context.logger().debug(context.texts().apkIndexAbsent());
+        }
+
+        // L'APK de base : empreinte du FICHIER inchangée → ses entrées ne sont
+        // même pas relues (le raccuci du groupe « base » de l'index).
+        String apkBaseSha = ModuleClassDexer.sha256Of(
+                Files.readAllBytes(resources.apkBase()));
+        boolean baseCached = previous != null
+                && previous.apkBaseSha256().equals(apkBaseSha);
+        TreeMap<String, byte[]> base = null;
+
         // Tous les classes*.dex du répertoire de dex (multidex natif dès minSdk 21 :
         // fusion par lots D-16 ou assemblage par copie D-19), triés par INDICE
         // numérique — classes.dex avant classes2.dex… et classes10 après classes9.
@@ -132,50 +166,187 @@ public final class PackageApkTask implements Task {
             throw new IOException(context.texts()
                     .dexMissingAtPackaging(dex.directoryDex().toString()));
         }
-        // Toutes les entrées de l'APK de base, triées (déterminisme), noms sûrs —
-        // lues UNE fois : aapt2 en reste le maître, les ressources Java ne
-        // prennent que les noms qu'il n'utilise pas.
-        TreeMap<String, byte[]> base = entriesBase(context);
-        try (ZipOutputStream zip = new ZipOutputStream(
-                Files.newOutputStream(temporary))) {
-            for (Map.Entry<String, byte[]> entered : base.entrySet()) {
-                write(zip, entered.getKey(), entered.getValue(), deflate(entered.getKey()));
-            }
-            // Les dex, compressés (alignement géré par la signature v2).
-            for (Path fileDex : filesDex) {
-                try (InputStream enteredDex = Files.newInputStream(fileDex)) {
-                    write(zip, fileDex.getFileName().toString(),
-                            enteredDex.readAllBytes(), true);
+
+        // Constat C4 : les ressources Java du module et des bibliothèques —
+        // d8 ne transporte PAS ce qui vit dans les jars : ServiceLoader
+        // (META-INF/services), .properties, publicsuffixes.gz… Règles
+        // d'AGP : signatures exclues, services FUSIONNÉS, pickFirst ailleurs,
+        // l'APK de base (aapt2) reste maître de ses noms.
+        List<Path> jarsRuntime = Files.isRegularFile(dex.classpathFile())
+                ? jo.forge.engine.pipeline.java.ClasspathFile.readJarsExecution(
+                        dex.classpathFile()) : List.of();
+        TreeMap<String, byte[]> javaResources = JavaResources.withoutBase(
+                JavaResources.merge(javaResourceDirs, jarsRuntime),
+                baseNamesView(base, previous, baseCached));
+
+        // LE PLAN : chaque entrée, copiée brute (contenu inchangé) ou réécrite.
+        // Ordre trié par nom — le déterminisme du fichier entier.
+        List<AlignedZipWriter.Entry> plan = new ArrayList<>();
+        Map<String, String> groups = new TreeMap<>();
+        Map<String, String> shas = new TreeMap<>();
+        int copied = 0;
+        if (baseCached) {
+            // Base inchangée : reprise brute de TOUTES ses entrées, sans lire
+            // l'APK de base. Un index qui ne correspondrait pas à l'APK présent
+            // (décalage illisible) échoue ici même — la base est relue entière.
+            try {
+                for (ApkEntryIndex.Entry old : previous.entries().values()) {
+                    if (!old.group().equals("b")) {
+                        continue;
+                    }
+                    plan.add(AlignedZipWriter.Entry.copied(old.name(),
+                            old.method(), old.crc(), old.size(),
+                            old.compressedSize(), exited,
+                            AlignedZipWriter.dataOffsetOf(exited, old.offset(),
+                                    old.name())));
+                    groups.put(old.name(), "b");
+                    shas.put(old.name(), old.sha256());
+                    copied++;
                 }
-            }
-            // Constat C4 : les ressources Java du module et des bibliothèques —
-            // d8 ne transporte PAS ce qui vit dans les jars : ServiceLoader
-            // (META-INF/services), .properties, publicsuffixes.gz… Règles
-            // d'AGP : signatures exclues, services FUSIONNÉS, pickFirst ailleurs,
-            // l'APK de base (aapt2) reste maître de ses noms.
-            List<Path> jarsRuntime = Files.isRegularFile(dex.classpathFile())
-                    ? jo.forge.engine.pipeline.java.ClasspathFile.readJarsExecution(
-                            dex.classpathFile()) : List.of();
-            TreeMap<String, byte[]> javaResources = JavaResources.withoutBase(
-                    JavaResources.merge(javaResourceDirs, jarsRuntime), base);
-            for (Map.Entry<String, byte[]> resource : javaResources.entrySet()) {
-                write(zip, resource.getKey(), resource.getValue(),
-                        deflate(resource.getKey()));
-            }
-            if (!javaResources.isEmpty()) {
-                context.logger().info(context.texts()
-                        .javaResourcesPackaged(javaResources.size()));
+            } catch (IOException stale) {
+                // L'index ne correspond pas à l'APK présent : reconstruction
+                // complète de la base — jamais des octets décalés.
+                context.logger().info(context.texts().apkIndexStale());
+                plan.removeIf(entry -> "b".equals(groups.get(entry.name)));
+                groups.keySet().removeIf(name -> "b".equals(groups.get(name)));
+                shas.keySet().removeIf(name -> "b".equals(groups.get(name)));
+                copied = 0;
+                baseCached = false;
+                base = entriesBase(context);
+                javaResources = JavaResources.withoutBase(
+                        JavaResources.merge(javaResourceDirs, jarsRuntime), base);
             }
         }
+        if (!baseCached) {
+            if (base == null) {
+                base = entriesBase(context);
+            }
+            for (Map.Entry<String, byte[]> entered : base.entrySet()) {
+                copied += planFresh(plan, groups, shas, entered.getKey(),
+                        entered.getValue(), "b", previous, exited, context);
+            }
+        }
+        // Les dex, compressés (l'alignement ne regarde pas les entrées compressées).
+        for (Path fileDex : filesDex) {
+            String name = fileDex.getFileName().toString();
+            byte[] content = Files.readAllBytes(fileDex);
+            copied += planFresh(plan, groups, shas, name, content, "d",
+                    previous, exited, context);
+        }
+        // Les ressources Java du module et des frères.
+        for (Map.Entry<String, byte[]> resource : javaResources.entrySet()) {
+            copied += planFresh(plan, groups, shas, resource.getKey(),
+                    resource.getValue(), "j", previous, exited, context);
+        }
+        if (!javaResources.isEmpty()) {
+            context.logger().info(context.texts()
+                    .javaResourcesPackaged(javaResources.size()));
+        }
+
+        // Écriture alignée (tri par nom — le plan est construit groupe par
+        // groupe, l'ordre du fichier est l'ordre des noms).
+        plan.sort(Comparator.comparing(entry -> entry.name));
+        List<AlignedZipWriter.Written> wrote = AlignedZipWriter.write(temporary,
+                plan);
         try {
             Files.move(temporary, exited, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException stepAtomic) {
             Files.move(temporary, exited, StandardCopyOption.REPLACE_EXISTING);
         }
+
+        // L'index du build suivant : entrée par entrée, avec les positions
+        // D'APRÈS l'écriture qui vient d'avoir lieu.
+        TreeMap<String, ApkEntryIndex.Entry> indexed = new TreeMap<>();
+        Map<String, AlignedZipWriter.Entry> byName = new LinkedHashMap<>();
+        for (AlignedZipWriter.Entry entry : plan) {
+            byName.put(entry.name, entry);
+        }
+        for (AlignedZipWriter.Written one : wrote) {
+            AlignedZipWriter.Entry entry = byName.get(one.name());
+            indexed.put(one.name(), new ApkEntryIndex.Entry(one.name(),
+                    groups.get(one.name()),
+                    shas.get(one.name()), entry.method, entry.crc, entry.size,
+                    entry.compressedSize, one.offset()));
+        }
+        new ApkEntryIndex(apkBaseSha, indexed).write(indexFile);
+
+        // Compteurs du banc (chantier 0) : le travail réel de l'empaquetage.
+        int written = plan.size() - copied;
+        context.counter("apkEntriesCopied", copied);
+        context.counter("apkEntriesWritten", written);
+        if (copied > 0) {
+            context.logger().info(context.texts().apkIncremental(copied,
+                    written));
+        }
         context.logger().info(context.texts().apkAssembled(
                 exited.getFileName().toString(),
                 context.texts().readableSize(Files.size(exited))));
+    }
+
+    /**
+     * Planifie une entrée au CONTENU CONNU : inchangée (même empreinte, même
+     * méthode, même groupe que l'index précédent) → copie brute de ses octets
+     * portés ; sinon écriture fraîche (déflatée ou stockée, la règle historique).
+     *
+     * @return 1 si l'entrée est copiée, 0 sinon.
+     */
+    private static int planFresh(List<AlignedZipWriter.Entry> plan,
+                                 Map<String, String> groups,
+                                 Map<String, String> shas, String name,
+                                 byte[] content, String group,
+                                 ApkEntryIndex previous, Path previousApk,
+                                 TaskContext context) throws IOException {
+        String sha = ModuleClassDexer.sha256Of(content);
+        boolean compressed = deflate(name);
+        int method = compressed ? AlignedZipWriter.METHOD_DEFLATED
+                : AlignedZipWriter.METHOD_STORED;
+        ApkEntryIndex.Entry old = previous != null
+                ? previous.entries().get(name) : null;
+        if (old != null && old.method() == method && old.group().equals(group)
+                && old.sha256().equals(sha)) {
+            try {
+                plan.add(AlignedZipWriter.Entry.copied(name, old.method(),
+                        old.crc(), old.size(), old.compressedSize(), previousApk,
+                        AlignedZipWriter.dataOffsetOf(previousApk, old.offset(),
+                                name)));
+                groups.put(name, group);
+                shas.put(name, sha);
+                return 1;
+            } catch (IOException unreadable) {
+                // Décalage illisible pour CETTE entrée : écriture fraîche — le
+                // contenu est là, c'est le chemin honnête et sûr.
+            }
+        }
+        plan.add(compressed
+                ? AlignedZipWriter.Entry.deflated(name, content)
+                : AlignedZipWriter.Entry.stored(name, content));
+        groups.put(name, group);
+        shas.put(name, sha);
+        return 0;
+    }
+
+    /**
+     * La vue des NOMS des entrées de base (l'exclusion des ressources Java ne
+     * regarde que les noms) : la carte lue quand la base a changé, les noms du
+     * groupe « base » de l'index quand elle est inchangée (valeurs nulles —
+     * seules les clés servent).
+     */
+    private static Map<String, byte[]> baseNamesView(TreeMap<String, byte[]> base,
+                                                     ApkEntryIndex previous,
+                                                     boolean baseCached) {
+        if (base != null) {
+            return base;
+        }
+        TreeMap<String, byte[]> names = new TreeMap<>();
+        if (baseCached && previous != null) {
+            for (ApkEntryIndex.Entry old : previous.entries().values()) {
+                if (old.group().equals("b")) {
+                    names.put(old.name(), null);
+                }
+            }
+        }
+        return names;
     }
 
     /** APK non signé. */
@@ -241,23 +412,5 @@ public final class PackageApkTask implements Task {
      */
     private static boolean deflate(String name) {
         return !name.endsWith(".arsc") && !name.endsWith(".dex");
-    }
-
-    private static void write(ZipOutputStream zip, String name, byte[] content,
-                               boolean compressed) throws IOException {
-        ZipEntry entered = new ZipEntry(name);
-        entered.setTime(TIMESTAMP_FIXED);
-        if (!compressed) {
-            entered.setMethod(ZipEntry.STORED);
-            entered.setSize(content.length);
-            entered.setCrc(new java.util.zip.CRC32() {
-                {
-                    update(content);
-                }
-            }.getValue());
-        }
-        zip.putNextEntry(entered);
-        zip.write(content);
-        zip.closeEntry();
     }
 }

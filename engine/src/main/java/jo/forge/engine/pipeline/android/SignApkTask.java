@@ -92,12 +92,19 @@ public final class SignApkTask implements Task {
                 .setV3SigningEnabled(false)
                 .setMinSdkVersion(1)
                 .build();
+        long startedAt = System.nanoTime();
         try {
             signer.sign();
         } catch (Exception failure) {
             throw new IOException(context.texts().apkSigningFailed(module.name(),
                     failure.getMessage()), failure);
         }
+        // Chantier 4.B : la signature porte sur TOUT le fichier (v2) et signe
+        // donc l'APK entier à chaque changement — la mesure du banc dit ce
+        // qu'elle coûte (le geste incrémental d'apksig n'existe pas en API
+        // publique : signer de nouveau reste le chemin droit).
+        context.counter("signDurationMs",
+                (System.nanoTime() - startedAt) / 1_000_000L);
         try {
             Files.move(temporary, signed, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);

@@ -162,7 +162,10 @@ public final class Results {
                 .append(" — borne haute, deux enfants successifs s'additionnent.")
                 .append(" Valeurs `-1` : `/proc` illisible.\n");
         text.append("- **Compteurs** : `recompiledFiles` (compileJava/compileKotlin),")
-                .append(" `classesRedexees`, `seauxReconstruits`/`seauxRepris` (dex).\n\n");
+                .append(" `classesRedexees`, `moduleClassesCached`,")
+                .append(" `seauxReconstruits`/`seauxRepris` (dex),")
+                .append(" `apkEntriesCopied`/`apkEntriesWritten` (empaquetage D-35),")
+                .append(" `signDurationMs` (signature).\n\n");
         String currentProject = null;
         for (MesureScenario measurement : report.measurements()) {
             if (!measurement.project().equals(currentProject)) {

@@ -28,6 +28,12 @@ import java.util.Map;
  * 104 s de fusion au retry réussi) est refermé. Sous 26, la fusion par lots
  * intermédiaires de D-16 reste (le désucrage exige l'univers des jars).</p>
  *
+ * <p>Chantier 4.A (décision D-34) : sur la voie finale, les programmes-RÉPERTOIRES
+ * (le module, les frères) passent au dexage PAR CLASSE incrémental
+ * ({@link ModuleClassDexer}) — seules les classes modifiées repassent par d8, la
+ * fusion par programme est reprise quand ses entrées ne changent pas. Les jars
+ * (bibliothèques Maven) gardent leurs seaux D-16/D-19.</p>
+ *
  * <p>Entrées de l'oracle : le répertoire de classes du module, les répertoires de
  * classes des dépendances de projet, le fichier de classpath Maven résolu (les jars y
  * sont résumés par coordonnées), le niveau d'API minimal et la voie du dexeur.
@@ -42,7 +48,7 @@ import java.util.Map;
 public final class DexTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "4";
+    static final String TASK_VERSION = "5";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -156,7 +162,7 @@ public final class DexTask implements Task {
         int minSdk = module.android().orElseThrow().minSdk();
         return new TaskIO(List.of(classpathFile), entries,
                 Map.of("minApi", Integer.toString(minSdk),
-                        "dexeur", minSdk >= 26 ? "d8-final-multidex" : "d8-lots"),
+                        "dexeur", minSdk >= 26 ? "d8-classes" : "d8-lots"),
                 List.of(directoryDex()), TASK_VERSION);
     }
 
@@ -166,6 +172,14 @@ public final class DexTask implements Task {
         hiltGuard(context);
         int minSdk = module.android().orElseThrow().minSdk();
         boolean wayFinal = minSdk >= 26; // D-19 : assemblage par copie, sans fusion.
+        Path rootCache = cacheShared != null
+                ? cacheShared : layout.root().resolve(".forge").resolve("dex");
+        if (wayFinal) {
+            // Chantier 4.A (D-34) : la voie finale des programmes-répertoires par
+            // CLASSE — les seules classes modifiées repassent par d8.
+            executeFinal(context, minSdk, rootCache);
+            return;
+        }
         // Les programmes : les classes du module (emballées en jar déterministe),
         // celles des dépendances de projet, puis les bibliothèques Maven du
         // classpath d'exécution (un AAR y contribue par son classes.jar et ses
@@ -199,8 +213,6 @@ public final class DexTask implements Task {
         // Dexage PAR BIBLIOTHÈQUE (D-16) : clé de contenu seul dès minApi 26 (pas de
         // désucrage) ; sous 26, le désucrage dépend de l'ensemble — l'empreinte
         // d'univers entre dans la clé des seaux.
-        Path rootCache = cacheShared != null
-                ? cacheShared : layout.root().resolve(".forge").resolve("dex");
         LibraryDexTask dexer = new LibraryDexTask(rootCache, minSdk,
                 minSdk < 26 ? LibraryDexTask.fingerprintUniverse(order) : "");
 
@@ -232,10 +244,199 @@ public final class DexTask implements Task {
         context.counter("seauxReconstruits", buckets.size() - resumes);
         context.counter("seauxRepris", resumes);
         context.counter("classesRedexees", classesRedexees);
-        context.logger().info(context.texts().dexBuckets(buckets.size(), wayFinal,
+        context.logger().info(context.texts().dexBuckets(buckets.size(), false,
                 resumes));
         dexer.merge(buckets, directoryDex(), androidJar, context);
         context.logger().info(context.texts().dexProduced(directoryDex().toString()));
+    }
+
+    /**
+     * La voie FINALE (minSdk ≥ 26, D-19 + D-34) : les programmes-répertoires — le
+     * module D'ABORD (ses classes ombragent celles des bibliothèques), puis les
+     * frères — passent par le dexage PAR CLASSE ({@link ModuleClassDexer}, repli
+     * honnête au jar complet sur synthétiques globaux) ; les jars (frères-jars
+     * éventuels, bibliothèques Maven) gardent leurs seaux D-16. L'assemblage
+     * multidex reste une COPIE renumérotée : dex fusionnés des programmes dans
+     * l'ordre, puis dex des seaux.
+     */
+    private void executeFinal(TaskContext context, int minSdk, Path rootCache)
+            throws IOException {
+        // Les programmes-répertoires dans l'ordre APK : le module, puis les frères.
+        List<ProgramDirectories> programs = new ArrayList<>();
+        java.util.Set<String> labels = new java.util.HashSet<>();
+        String moduleLabel = unique(ProjectLayout.flatModuleName(module.name()),
+                labels);
+        programs.add(new ProgramDirectories(moduleLabel, classesModule));
+        for (Path source : programsAdditional) {
+            if (Files.isDirectory(source)) {
+                programs.add(new ProgramDirectories(
+                        unique(labelOf(source), labels), List.of(source)));
+            }
+        }
+        // Les programmes-fichiers : frères-jars éventuels, puis bibliothèques Maven.
+        List<Path> jarsMaven = new ArrayList<>();
+        for (Path source : programsAdditional) {
+            if (Files.isRegularFile(source)) {
+                jarsMaven.add(source);
+            }
+        }
+        jarsMaven.addAll(Files.isRegularFile(classpathFile)
+                ? ClasspathFile.readJarsExecution(classpathFile) : List.of());
+
+        ModuleClassDexer classDexer = new ModuleClassDexer(rootCache, minSdk);
+        // Le répertoire de travail des fusions vit HORS du répertoire de dex :
+        // l'oracle de l'empaquetage hash ce dernier récursivement — le
+        // travail intermédiaire n'a pas à le faire varier.
+        Path stagingRoot = directoryDex().getParent()
+                .resolve(ProjectLayout.VARIANT_DEBUG + "-programs");
+        List<List<Path>> assemblies = new ArrayList<>();
+        int dexedClasses = 0;
+        int cachedClasses = 0;
+        int programsDexed = 0;
+        List<String> fallbacks = new ArrayList<>();
+        for (ProgramDirectories program : programs) {
+            context.checkCancelled();
+            ModuleClassDexer.Outcome outcome = classDexer.dexProgram(program.label(),
+                    program.directories(), androidJar,
+                    stagingRoot.resolve(program.label()), context);
+            if (outcome.fallback()) {
+                // Repli honnête (D-34) : le jar complet du programme reprend la
+                // voie D-19 — jamais un résultat faux, le repli est DIT.
+                fallbacks.add(program.label());
+                Path jar = inJar(program.directories(), program.label(), context);
+                LibraryDexTask dexer = new LibraryDexTask(rootCache, minSdk);
+                LibraryDexTask.SeauDexe bucket = dexer.bucketOfDetaille(jar,
+                        androidJar, context);
+                assemblies.add(LibraryDexTask.dexFiniauxOfBucket(bucket.seau()));
+                dexedClasses += countClasses(jar);
+                continue;
+            }
+            if (!outcome.mergedDexes().isEmpty()) {
+                programsDexed++;
+            }
+            assemblies.add(outcome.mergedDexes());
+            dexedClasses += outcome.dexedClasses();
+            cachedClasses += outcome.cachedClasses();
+        }
+        for (String program : fallbacks) {
+            context.logger().info(context.texts().dexIncrementalFallback(program));
+        }
+
+        // Les jars : seaux D-16/D-19 comme avant, avec reprise du cache.
+        LibraryDexTask dexer = new LibraryDexTask(rootCache, minSdk);
+        List<Path> buckets = new ArrayList<>();
+        int resumes = 0;
+        long classesLibraries = 0;
+        for (int i = 0; i < jarsMaven.size(); i++) {
+            context.checkCancelled();
+            Path program = jarsMaven.get(i);
+            context.progress(context.texts().dexProgress(i + 1, jarsMaven.size(),
+                    program.getFileName().toString()));
+            LibraryDexTask.SeauDexe seau = dexer.bucketOfDetaille(program, androidJar,
+                    context);
+            if (buckets.contains(seau.seau())) {
+                continue; // Deux chemins vers le même artefact : un seul seau.
+            }
+            buckets.add(seau.seau());
+            if (seau.reconstruit()) {
+                classesLibraries += countClasses(program);
+            } else {
+                resumes++;
+            }
+        }
+
+        // Compteurs du banc (chantier 0) : le travail réel — classes redexées des
+        // programmes (par classe) et des bibliothèques (par seau), reprises du cache.
+        context.counter("classesRedexees", dexedClasses + classesLibraries);
+        context.counter("moduleClassesCached", cachedClasses);
+        context.counter("seauxReconstruits", buckets.size() - resumes);
+        context.counter("seauxRepris", resumes);
+        context.logger().info(context.texts().dexIncrementalSummary(
+                programsDexed + fallbacks.size(), dexedClasses, cachedClasses));
+        context.logger().info(context.texts().dexBuckets(buckets.size(), true,
+                resumes));
+
+        // Assemblage par COPIE (D-19) : les dex des programmes dans l'ordre, puis
+        // ceux des seaux — renumérotés en classes.dex, classes2.dex…
+        Files.createDirectories(directoryDex());
+        try (java.nio.file.DirectoryStream<Path> old = Files.newDirectoryStream(
+                directoryDex(), "classes*.dex")) {
+            for (Path entry : old) {
+                Files.deleteIfExists(entry);
+            }
+        }
+        int indexDex = 0; // classes.dex, classes2.dex, classes3.dex…
+        int libraries = 0;
+        for (List<Path> programDexes : assemblies) {
+            for (Path dex : programDexes) {
+                Files.copy(dex, directoryDex().resolve(nameDex(indexDex++)),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        for (Path bucket : buckets) {
+            context.checkCancelled();
+            List<Path> dexed = LibraryDexTask.dexFiniauxOfBucket(bucket);
+            if (dexed.isEmpty()) {
+                continue; // Bibliothèque sans classe dexable (jar vide) : rien.
+            }
+            libraries++;
+            for (Path dex : dexed) {
+                Files.copy(dex, directoryDex().resolve(nameDex(indexDex++)),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        if (indexDex == 0) {
+            throw new IOException(context.texts().multiDexEmpty());
+        }
+        context.progress(context.texts().multiDexAssembly(
+                programsDexed + fallbacks.size() + libraries, indexDex));
+        context.logger().info(context.texts().dexProduced(directoryDex().toString()));
+    }
+
+    /** Un libellé hors doublon (deux répertoires distincts, deux répertoires de travail). */
+    private static String unique(String label, java.util.Set<String> seen) {
+        String candidate = label;
+        int suffix = 2;
+        while (!seen.add(candidate)) {
+            candidate = label + "-" + suffix++;
+        }
+        return candidate;
+    }
+
+    /**
+     * Le libellé d'un programme-répertoire frère : le chemin relatif au projet,
+     * aplati — UN par répertoire. L'ancien schéma (« java-main », parent+nom)
+     * COLLAIT entre deux frères (le jar historique n'y survivait que parce que le
+     * seau, lui, hash le contenu) ; le répertoire de travail de la fusion, lui,
+     * exige l'unicité.
+     */
+    private String labelOf(Path directory) {
+        try {
+            Path relative = layout.root().toAbsolutePath()
+                    .relativize(directory.toAbsolutePath());
+            String flat = relative.toString().replace('\\', '/')
+                    .replaceAll("[^A-Za-z0-9._-]", "-");
+            if (!flat.isBlank()) {
+                return flat;
+            }
+        } catch (IllegalArgumentException outsideProject) {
+            // Hors racine : l'ancien schéma, désambiguïsé par le chemin.
+        }
+        String legacy = directory.getParent() == null
+                ? directory.getFileName().toString()
+                : directory.getParent().getFileName() + "-"
+                        + directory.getFileName();
+        return legacy + "-" + Integer.toHexString(
+                directory.toAbsolutePath().toString().hashCode());
+    }
+
+    /** Un programme-répertoire de la voie finale : libellé + répertoires de classes. */
+    private record ProgramDirectories(String label, List<Path> directories) {
+    }
+
+    /** Nom APK du i-ème dex : {@code classes.dex}, {@code classes2.dex}… */
+    private static String nameDex(int index) {
+        return index == 0 ? "classes.dex" : "classes" + (index + 1) + ".dex";
     }
 
     /**
