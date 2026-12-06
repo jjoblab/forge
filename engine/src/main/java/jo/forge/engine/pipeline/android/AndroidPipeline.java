@@ -13,6 +13,7 @@ import jo.forge.engine.pipeline.java.JarTask;
 import jo.forge.engine.pipeline.java.KotlinCompiler;
 import jo.forge.engine.pipeline.java.KotlinCompilerTask;
 import jo.forge.engine.pipeline.java.KspTask;
+import jo.forge.engine.pipeline.java.ModuleAbi;
 import jo.forge.engine.pipeline.java.ResolveDependenciesTask;
 import jo.forge.engine.tasks.Task;
 
@@ -146,7 +147,14 @@ public final class AndroidPipeline {
         // reference » à la compilation Kotlin, classes absentes du DEX (un
         // NoClassDefFoundError à l'exécution). Même fermeture que le pipeline
         // JVM (déjà la sémantique des modules java-library).
-        classesDependencies.addAll(closing(module, perName, projectRoot));
+        // Chantier 3 : les NOMS de la fermeture — leurs fichiers d'ABI
+        // remplacent leurs répertoires dans l'oracle des consommateurs.
+        LinkedHashSet<Path> fermeture = new LinkedHashSet<>();
+        LinkedHashSet<String> brothers = closing(module, perName, projectRoot,
+                fermeture);
+        classesDependencies.addAll(fermeture);
+        List<Path> abiBrothers = ModuleAbi.filesOf(layout,
+                new ArrayList<>(brothers));
         Path jarKotlinCompiler = KotlinCompiler.jarComponent(engineHome);
         Path jarPluginComposed = KotlinCompiler.jarComposedPlugin(engineHome);
 
@@ -159,7 +167,6 @@ public final class AndroidPipeline {
             Path androidJar = AndroidToolsLocator.androidJar(
                     module.android().orElseThrow().targetSdk(), engineHome);
             List<String> depsJava = new ArrayList<>(dependenciesCompilation);
-            List<Path> classpathJava = new ArrayList<>(classesDependencies);
             List<Path> generated = List.of();
             if (module.android().orElseThrow().buildFeatures().buildConfig()) {
                 GenerateBuildConfigTask buildConfig =
@@ -185,7 +192,8 @@ public final class AndroidPipeline {
             boolean ksp = !module.kspProcessors().isEmpty();
             KspTask taskKsp = ksp
                     ? new KspTask(module, layout, dependenciesCompilation,
-                            classesDependencies, List.of(androidJar),
+                            classesDependencies, abiBrothers,
+                            List.of(androidJar),
                             resolve.pathClasspath(), resolve.pathClasspathKsp(),
                             optionsKsp(module),
                             engineHome)
@@ -202,21 +210,21 @@ public final class AndroidPipeline {
                     depsKotlin.add(taskKsp.name());
                 }
                 tasks.add(new KotlinCompilerTask(module, layout,
-                        depsKotlin, classesDependencies,
+                        depsKotlin, classesDependencies, abiBrothers,
                         List.of(androidJar), resolve.pathClasspath(),
                         generated, jarKotlinCompiler, jarPluginComposed, rootsKsp));
                 depsJava.add(module.kotlinCompileTaskName());
-                // Le Java du module compile CONTRE les classes Kotlin fraîches
-                // (répertoires distincts depuis D9 — le jar n'y voit qu'un
-                // module). Cette entrée reste HORS classesDépendances : le
-                // dexeur embarque déjà les répertoires propres du module, les
-                // doubler ferait échouer d8 sur « defined multiple times ».
-                classpathJava.addAll(layout.classesMainDirs(module.name()));
             }
             List<Path> sourcesJava = new ArrayList<>(generated);
             sourcesJava.addAll(rootsKsp);
+            // Chantier 3 : les FRÈRES par leur FICHIER D'ABI, les classes
+            // PROPRES du module (Kotlin) par leur CONTENU.
             tasks.add(new CompileJavaTask(module, layout, depsJava,
-                    classpathJava, sourcesJava, List.of(androidJar),
+                    classesDependencies,
+                    module.isKotlin()
+                            ? layout.classesMainDirs(module.name())
+                            : List.of(),
+                    abiBrothers, sourcesJava, List.of(androidJar),
                     resolve.pathClasspath(), resolve.pathClasspathProcessors()));
             // v0.4.5 (D-29) : la réécriture Hilt du module — une COPIE de la
             // sortie de compilation, JAMAIS en place ; le jar embarque la
@@ -262,7 +270,6 @@ public final class AndroidPipeline {
             depsCompilation.add(viewBinding.name());
             sourcesGenerated.add(viewBinding.exited());
         }
-        List<Path> classpathJava = new ArrayList<>(classesDependencies);
         // v0.4.4 : les processeurs KSP du module d'application — la
         // génération AVANT les compilations (après processResources : le R.java
         // participe à l'analyse), les sources générées dans la compilation
@@ -273,7 +280,7 @@ public final class AndroidPipeline {
         boolean ksp = !module.kspProcessors().isEmpty();
         KspTask taskKsp = ksp
                 ? new KspTask(module, layout, depsCompilation,
-                        classesDependencies, List.of(androidJar),
+                        classesDependencies, abiBrothers, List.of(androidJar),
                         resolve.pathClasspath(), resolve.pathClasspathKsp(),
                         RewriteHiltTask.onPath(module)
                                 ? java.util.Map.of(
@@ -293,21 +300,22 @@ public final class AndroidPipeline {
             // compileJava ; le Kotlin et le Java partagent le répertoire de
             // classes, le dexeur n'y voit qu'un module.
             tasks.add(new KotlinCompilerTask(module, layout, depsCompilation,
-                    classesDependencies, List.of(androidJar), resolve.pathClasspath(),
+                    classesDependencies, abiBrothers, List.of(androidJar),
+                    resolve.pathClasspath(),
                     sourcesGenerated, jarKotlinCompiler,
                     jarPluginComposed, rootsKsp));
             depsCompilation.add(module.kotlinCompileTaskName());
-            // Le Java du module compile CONTRE les classes Kotlin fraîches
-            // (répertoires distincts depuis D9). Cette entrée reste HORS
-            // classesDépendances : le dexeur embarque déjà les répertoires
-            // propres du module, les doubler ferait échouer d8 sur « defined
-            // multiple times ».
-            classpathJava.addAll(layout.classesMainDirs(module.name()));
         }
         List<Path> sourcesCompiled = new ArrayList<>(sourcesGenerated);
         sourcesCompiled.addAll(rootsKsp);
+        // Chantier 3 : les FRÈRES par leur FICHIER D'ABI, les classes
+        // PROPRES du module (Kotlin) par leur CONTENU.
         tasks.add(new CompileJavaTask(module, layout, depsCompilation,
-                classpathJava, sourcesCompiled,
+                classesDependencies,
+                module.isKotlin()
+                        ? layout.classesMainDirs(module.name())
+                        : List.of(),
+                abiBrothers, sourcesCompiled,
                 List.of(androidJar), resolve.pathClasspath(),
                 resolve.pathClasspathProcessors()));
 
@@ -432,11 +440,12 @@ public final class AndroidPipeline {
         }
     }
 
-    static LinkedHashSet<Path> closing(ForgeModule module,
-            Map<String, ForgeModule> perName, Path projectRoot) {
-        LinkedHashSet<Path> classpath = new LinkedHashSet<>();
+    static LinkedHashSet<String> closing(ForgeModule module,
+            Map<String, ForgeModule> perName, Path projectRoot,
+            LinkedHashSet<Path> classpath) {
+        LinkedHashSet<String> brothers = new LinkedHashSet<>();
         JavaPipeline.closingCompilationPublic(module, perName, classpath,
-                new HashSet<>(), projectRoot);
-        return classpath;
+                brothers, new HashSet<>(), projectRoot);
+        return brothers;
     }
 }

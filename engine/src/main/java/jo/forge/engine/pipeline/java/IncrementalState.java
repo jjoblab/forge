@@ -232,28 +232,36 @@ final class IncrementalState {
 
     /**
      * L'empreinte du CONTEXTE d'une compilation : niveau Java, plate-forme,
-     * classpath (jars par leur fichier de résolution, répertoires des frères
-     * par leur CONTENU — un frère reconstruit change le contexte, la
-     * recompilation est complète : c'est le chantier 3, par l'ABI des frères,
-     * qui affinera).
+     * classpath — les jars par leur fichier de résolution, les répertoires
+     * PROPRES du module par leur CONTENU (le Kotlin fraîchement compilé y
+     * rejoint le Java), et les FRÈRES par leur FICHIER D'ABI (chantier 3 :
+     * un frère reconstruit sans changer d'ABI n'invalide plus le contexte —
+     * c'est lui qui épargne les consommateurs ; un fichier d'ABI absent vaut
+     * son empreinte de fichier, la règle « absent » reste honnête).
      *
      * @param release      le niveau Java cible.
      * @param classpathJars les jars du classpath (le fichier de résolution
      *                     fait foi : coordonnées et sommes).
-     * @param classpathDirs les répertoires du classpath (classes des frères).
+     * @param classesOwn   les répertoires de classes PROPRES au module.
+     * @param abisBrothers les fichiers d'ABI des frères (chantier 3).
      * @param plateforme   la bibliothèque de plate-forme.
      * @return l'empreinte SHA-256 hexadécimale.
      */
     static String contextFingerprint(int release, Path classpathJars,
-                                    List<Path> classpathDirs,
+                                    List<Path> classesOwn,
+                                    List<Path> abisBrothers,
                                     List<Path> plateforme) {
         StringBuilder canonical = new StringBuilder(512);
         canonical.append("release ").append(release).append('\n');
         canonical.append("jars ").append(fileFingerprint(classpathJars))
                 .append('\n');
-        for (Path directory : classpathDirs) {
+        for (Path directory : classesOwn) {
             canonical.append("dir ").append(directory).append(' ')
                     .append(directoryFingerprint(directory)).append('\n');
+        }
+        for (Path abi : abisBrothers) {
+            canonical.append("abi ").append(abi).append(' ')
+                    .append(fileFingerprint(abi)).append('\n');
         }
         for (Path jar : plateforme) {
             canonical.append("platform ").append(jar).append(' ')

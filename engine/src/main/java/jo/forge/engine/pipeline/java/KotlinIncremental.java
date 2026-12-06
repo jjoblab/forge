@@ -213,12 +213,15 @@ final class KotlinIncremental {
     /**
      * L'empreinte du CONTEXTE d'une compilation Kotlin : tout ce qui, sans
      * changer une source, change le résultat — niveau Java, cible JVM,
-     * classpath (jars par leur fichier de résolution, répertoires des frères
-     * par leur CONTENU), plate-forme, version du compilateur, plugins.
+     * classpath (jars par leur fichier de résolution, répertoires PROPRES par
+     * leur CONTENU, FRÈRES par leur FICHIER D'ABI — chantier 3 : un frère
+     * reconstruit sans changer d'ABI n'invalide plus le contexte),
+     * plate-forme, version du compilateur, plugins.
      */
     static String contextFingerprint(int release, int jvmTarget,
                                      Path classpathJars,
-                                     List<Path> classpathDirs,
+                                     List<Path> classesOwn,
+                                     List<Path> abisBrothers,
                                      List<Path> platform,
                                      List<Path> plugins,
                                      String compilerVersion) {
@@ -228,10 +231,14 @@ final class KotlinIncremental {
         canonical.append("compiler ").append(compilerVersion).append('\n');
         canonical.append("jars ").append(IncrementalState.fileFingerprint(
                 classpathJars)).append('\n');
-        for (Path directory : classpathDirs) {
+        for (Path directory : classesOwn) {
             canonical.append("dir ").append(directory).append(' ')
                     .append(IncrementalState.directoryFingerprint(directory))
                     .append('\n');
+        }
+        for (Path abi : abisBrothers) {
+            canonical.append("abi ").append(abi).append(' ')
+                    .append(IncrementalState.fileFingerprint(abi)).append('\n');
         }
         for (Path jar : platform) {
             canonical.append("platform ").append(jar).append(' ')

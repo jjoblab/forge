@@ -338,7 +338,8 @@ class KspRunnerTest {
             // du suivant.
             sources = kotlinSources(rootIncr);
             String context = KspIncremental.contextFingerprint("demo",
-                    null, null, List.of(), List.of(), java.util.Map.of(),
+                    null, null, List.of(), List.of(), List.of(),
+                    java.util.Map.of(),
                     KspRunner.jarsRunner(null), KspRunner.LANGUAGE_VERSION);
             KspIncremental.State state = KspIncremental.load(stateFile);
             KspRunner.Increment plan = KspRunner.Increment.FULL;

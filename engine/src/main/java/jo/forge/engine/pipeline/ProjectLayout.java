@@ -114,6 +114,21 @@ public final class ProjectLayout {
     }
 
     /**
+     * Le fichier d'empreinte d'ABI d'un module (chantier 3) : ce que les
+     * CONSOMMATEURS hashent de ses classes à la place des répertoires —
+     * un corps de méthode touché chez le frère n'y change RIEN, ses
+     * consommateurs restent à jour. Écrit par les tâches qui produisent les
+     * classes effectives du module (compilations, réécriture Hilt), SI
+     * l'empreinte change seulement.
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/abi/fingerprint.txt}.
+     */
+    public Path moduleAbiFile(String moduleName) {
+        return buildDir(moduleName).resolve("abi").resolve("fingerprint.txt");
+    }
+
+    /**
      * Répertoire des INTERMÉDIAIRES d'un module (constat D5) : tout ce qui est
      * interne au pipeline — par type, puis par variante (D6) — jamais au même
      * niveau que les livrables.

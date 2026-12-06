@@ -133,11 +133,16 @@ bibliothèques immuables traverse les builds.
 module — le corps de méthode touché recompile SON fichier (S3 core : 2→1,
 mesuré 325 ms contre 342 à la référence Gradle), kotlinc rejoint par le
 runner incrémental officiel et KSP par son frontal (les sources intactes y
-retrouvent leurs générés par les sauvegardes du frontal). Ce qui RESTE
-complet : les CONSOMMATEURS d'un frère reconstruit (un répertoire de
-classes réécrit change leur contexte — la règle honnête du chantier 2) —
-c'est le chantier 3 (l'ABI des frères) qui porte la suite de la cible
-S3 < 3 s / S4 < 5 s.
+retrouvent leurs générés par les sauvegardes du frontal).
+
+**Ce que le chantier 3 ajoute** : les CONSOMMATEURS d'un frère reconstruit
+sont épargnés quand son ABI ne change pas — un corps de méthode Java
+touché dans `core` laisse `app` À JOUR (le pacte d'ABI :
+`build/abi/fingerprint.txt`, hashé par les oracles et les contextes
+incrémentaux à la place des répertoires de classes) ; une signature
+publique, une constante, le corps d'une `inline` Kotlin le réveillent.
+Le dex et l'empaquetage restent liés aux classes réelles — la cible S3
+« cœur + dex + empaquetage seulement » est atteinte côté compilation.
 
 ## Historique
 
@@ -146,6 +151,7 @@ S3 < 3 s / S4 < 5 s.
 | 2026-12-05 | dev-jvm | Valeurs de départ (moteur 0.4.8, chantier 0 livré) | `bench/results/` |
 | 2026-12-06 | dev-jvm | Chantier 1 (travailleur chaud) : durées égales sur JVM (compilation déjà in-process), moteur allégé de 873 Mo à S4 (kotlinc+KSP déportés au travailleur) | `bench/results/2026-12-06-jvm-c-*` |
 | 2026-12-06 | dev-jvm | Chantier 2 (incrémental Java/Kotlin/KSP) : S3 core 2→1 fichier recompilé, 325 ms (réf 342) ; les consommateurs restent complets (chantier 3) | `bench/results/` |
+| 2026-12-06 | dev-jvm | Chantier 3 (pacte d'ABI) : S3 — le consommateur du frère touché reste À JOUR (corps de méthode Java), seule l'ABI le réveille (signature, constante, inline Kotlin) | `bench/results/` |
 
 Chaque chantier de performance (1, 2, 3, 4, 6, 9) ajoute ici sa ligne
 avant/après.

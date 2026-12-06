@@ -2,6 +2,7 @@ package jo.forge.engine.pipeline.android;
 
 import jo.forge.engine.model.ForgeModule;
 import jo.forge.engine.pipeline.ProjectLayout;
+import jo.forge.engine.pipeline.java.ModuleAbi;
 import jo.forge.engine.pipeline.java.SuperclassSwap;
 import jo.forge.engine.tasks.Task;
 import jo.forge.engine.tasks.TaskContext;
@@ -194,6 +195,10 @@ public final class RewriteHiltTask implements Task {
             entries.add(new Entry(file, target, base));
         }
         if (entries.isEmpty()) {
+            // Chantier 3 : même sans réécriture, la COPIE est le monde
+            // EFFECTIF des consommateurs — son ABI est celle qu'ils voient.
+            ModuleAbi.writeIfChanged(layout.moduleAbiFile(module.name()),
+                    List.of(copy));
             return;
         }
         context.logger().info(context.texts()
@@ -204,6 +209,13 @@ public final class RewriteHiltTask implements Task {
             context.checkCancelled();
             SuperclassSwap.rewrite(entry.source(), entry.target(), entry.base());
         }
+        // Chantier 3 : l'ABI du monde EFFECTIF (la copie réécrite) — c'est
+        // ELLE que les consommateurs hashent (le pacte du chantier 3) ; elle
+        // remplace celle que les compilations ont écrite sur les classes
+        // brutes, SI elle change seulement (la date du fichier est l'entrée
+        // de leurs oracles).
+        ModuleAbi.writeIfChanged(layout.moduleAbiFile(module.name()),
+                List.of(copy));
     }
 
     /**

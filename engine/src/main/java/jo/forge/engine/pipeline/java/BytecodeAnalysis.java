@@ -150,6 +150,26 @@ final class BytecodeAnalysis {
     /** L'attribut du nom du fichier SOURCE (JVMS §4.7.10) — « Sujet.java ». */
     private static final String ATTRIBUT_SOURCE = "SourceFile";
 
+    /** L'attribut du CORPS d'une méthode (JVMS §4.7.3). */
+    private static final String ATTRIBUT_CODE = "Code";
+
+    /** Le descripteur de l'annotation des métadonnées Kotlin — une classe
+     * qui la porte est compilée DEPUIS Kotlin : ses fonctions inline y
+     * copient leur corps chez l'appelant (chantier 3). */
+    private static final String METADATA = "Lkotlin/Metadata;";
+
+    /**
+     * Les constantes du POOL, pour rendre les VALEURS des annotations (pas
+     * leurs indices — l'indice diffère d'une compilation à l'autre pour le
+     * même contenu, la valeur non) — et les RÉFÉRENCES du code des méthodes
+     * publiques Kotlin (chantier 3 : le corps d'une inline se recopie chez
+     * l'appelant, constantes chargées et symboles appelés compris).
+     */
+    private record Pool(String[] utf8, int[] integers, long[] longs,
+                        float[] floats, double[] doubles, int[] classOf,
+                        int[] ownerOf, int[] nameOf, int[] descriptorOf) {
+    }
+
     /** Ce que la lecture d'un fichier de classe rend. */
     record Analysis(String className, String superclassName, Set<String> typesReferences,
                    boolean definesConstants, String abiFingerprint,
@@ -203,6 +223,7 @@ final class BytecodeAnalysis {
         int nombrePool = reader.u2();
         String[] utf8 = new String[nombrePool];
         int[] classOf = new int[nombrePool];
+        int[] ownerOf = new int[nombrePool];
         int[] nomDe = new int[nombrePool];
         int[] descriptorOf = new int[nombrePool];
         boolean[] longOuDouble = new boolean[nombrePool];
@@ -213,10 +234,19 @@ final class BytecodeAnalysis {
         long[] longValues = new long[nombrePool];
         float[] floatValues = new float[nombrePool];
         double[] doubleValues = new double[nombrePool];
+        // Chantier 3 : la présence du descripteur de @kotlin/Metadata dans le
+        // pool annonce une classe KOTLIN — ses méthodes publiques portent des
+        // corps qui se COPIENT chez l'appelant (inline) : à hacher aussi.
+        boolean kotlinPossible = false;
         for (int i = 1; i < nombrePool; i++) {
             int tag = reader.u1();
             switch (tag) {
-                case TAG_UTF8 -> utf8[i] = reader.string();
+                case TAG_UTF8 -> {
+                    utf8[i] = reader.string();
+                    if (METADATA.equals(utf8[i])) {
+                        kotlinPossible = true;
+                    }
+                }
                 case TAG_INTEGER -> intValues[i] = reader.u4();
                 case TAG_FLOAT -> floatValues[i] = Float.intBitsToFloat(
                         reader.u4());
@@ -229,9 +259,9 @@ final class BytecodeAnalysis {
                     longOuDouble[i] = true;
                 }
                 case TAG_CLASS -> classOf[i] = reader.u2();
-                case TAG_STRING -> reader.u2();
+                case TAG_STRING -> nomDe[i] = reader.u2(); // l'UTF8 visé (chantier 3 : le ldc charge une VALEUR de chaîne)
                 case TAG_FIELDREF, TAG_METHODREF, TAG_INTERFACEMETHODREF -> {
-                    reader.u2(); // classe
+                    ownerOf[i] = reader.u2(); // la classe VISÉE (chantier 3)
                     nomDe[i] = reader.u2();
                 }
                 case TAG_NAMEANDTYPE -> {
@@ -258,6 +288,14 @@ final class BytecodeAnalysis {
 
         Set<String> references = new TreeSet<>();
         StringBuilder abi = new StringBuilder(256);
+        Pool pool = new Pool(utf8, intValues, longValues, floatValues,
+                doubleValues, classOf, ownerOf, nomDe, descriptorOf);
+        // Chantier 3 : le CORPS des méthodes publiques d'une classe Kotlin —
+        // l'empreinte des inline (recopiées chez l'appelant) ; n'entre dans
+        // l'ABI que si la classe porte VRAIMENT @kotlin/Metadata (la présence
+        // du descripteur dans le pool n'est qu'une présomption).
+        StringBuilder corpsKotlin = new StringBuilder(64);
+        boolean[] classeKotlin = {false};
 
         // La classe elle-même.
         int classAccess = reader.u2();
@@ -298,9 +336,9 @@ final class BytecodeAnalysis {
                         .append(descriptor);
             }
             int[] constantValue = {-1};
-            constants |= readMemberAttributes(reader, utf8, classOf, references,
+            constants |= readMemberAttributes(reader, pool, classOf, references,
                     fieldAbi, (access & ACC_STATIC) != 0 && (access & ACC_FINAL) != 0,
-                    constantValue);
+                    constantValue, null);
             if (constantValue[0] > 0) {
                 constantsFingerprint.append(fieldName).append('=')
                         .append(poolValue(constantValue[0], utf8,
@@ -313,7 +351,9 @@ final class BytecodeAnalysis {
             }
         }
 
-        // Les méthodes : descripteurs, exceptions, annotations.
+        // Les méthodes : descripteurs, exceptions, annotations — et le CORPS
+        // des publiques d'une classe Kotlin (chantier 3 : les fonctions
+        // inline y copient leurs instructions chez l'appelant).
         int methodCount = reader.u2();
         for (int m = 0; m < methodCount; m++) {
             int access = reader.u2();
@@ -325,8 +365,14 @@ final class BytecodeAnalysis {
                 methodAbi.append("method ").append(methodName).append(' ')
                         .append(descriptor);
             }
-            readMemberAttributes(reader, utf8, classOf, references,
-                    methodAbi, false, new int[]{-1});
+            StringBuilder corps = null;
+            if (kotlinPossible && visible(access)) {
+                corps = corpsKotlin;
+                corps.append("method ").append(methodName).append(' ')
+                        .append(descriptor).append('\n');
+            }
+            readMemberAttributes(reader, pool, classOf, references,
+                    methodAbi, false, new int[]{-1}, corps);
             if (methodAbi.length() > 0) {
                 abi.append(methodAbi).append('\n');
             }
@@ -344,8 +390,9 @@ final class BytecodeAnalysis {
                 fichierSource = utf8[reader.u2()];
                 reader.position = end;
             } else {
-                readAttribute(reader, utf8, classOf, references, abi,
-                        nomAttribut, length, false, new int[]{-1});
+                readAttribute(reader, pool, classOf, references, abi,
+                        nomAttribut, length, false, new int[]{-1}, null,
+                        classeKotlin);
             }
         }
         // Les CONSTANT_Class restants du pool : exceptions déclarées, new,
@@ -358,6 +405,14 @@ final class BytecodeAnalysis {
             if (descriptorOf[i] > 0 && utf8[descriptorOf[i]] != null) {
                 addDescriptorTypes(references, utf8[descriptorOf[i]]);
             }
+        }
+        if (classeKotlin[0]) {
+            // Chantier 3 : une classe Kotlin — les métadonnées (rendues par
+            // les valeurs de @kotlin/Metadata ci-dessus) et le CORPS de ses
+            // méthodes publiques (les fonctions inline s'y copient chez
+            // l'appelant, corps compris — la règle du chantier 3).
+            abi.append("kotlin-corps ")
+                    .append(hash(corpsKotlin.toString())).append('\n');
         }
 
         return new Analysis(name, superNom, references, constants,
@@ -407,21 +462,22 @@ final class BytecodeAnalysis {
      *
      * @return vrai si le membre porte une constante de compilation.
      */
-    private static boolean readMemberAttributes(Reader reader, String[] utf8,
+    private static boolean readMemberAttributes(Reader reader, Pool pool,
                                                int[] classOf,
                                                Set<String> references,
                                                StringBuilder abi,
                                                boolean possibleConstantField,
-                                               int[] constantValue)
+                                               int[] constantValue,
+                                               StringBuilder corpsKotlin)
             throws IOException {
         boolean constant = false;
         int nombreAttributs = reader.u2();
         for (int a = 0; a < nombreAttributs; a++) {
-            String nomAttribut = utf8[reader.u2()];
+            String nomAttribut = pool.utf8()[reader.u2()];
             int length = reader.u4();
-            constant |= readAttribute(reader, utf8, classOf, references, abi,
+            constant |= readAttribute(reader, pool, classOf, references, abi,
                     nomAttribut, length, possibleConstantField,
-                    constantValue);
+                    constantValue, corpsKotlin, null);
         }
         return constant;
     }
@@ -431,13 +487,19 @@ final class BytecodeAnalysis {
      * — la brique unitaire partagée par les attributs de membre et ceux de
      * la classe.
      *
+     * @param corpsKotlin le receveur du CORPS des méthodes publiques d'une
+     *                    classe Kotlin (chantier 3), ou null pour le sauter.
+     * @param classeKotlin le marqueur de @kotlin/Metadata (attributs de
+     *                     CLASSE seulement), ou null.
      * @return vrai si l'attribut porte une constante de compilation.
      */
-    private static boolean readAttribute(Reader reader, String[] utf8,
+    private static boolean readAttribute(Reader reader, Pool pool,
                                         int[] classOf, Set<String> references,
                                         StringBuilder abi, String nomAttribut,
                                         int length, boolean possibleConstantField,
-                                        int[] constantValue)
+                                        int[] constantValue,
+                                        StringBuilder corpsKotlin,
+                                        boolean[] classeKotlin)
             throws IOException {
         boolean constant = false;
         int end = reader.position + length;
@@ -447,7 +509,7 @@ final class BytecodeAnalysis {
                     constant = possibleConstantField;
                 }
                 case ATTRIBUTE_SIGNATURE -> {
-                    String signature = utf8[reader.u2()];
+                    String signature = pool.utf8()[reader.u2()];
                     if (signature != null) {
                         addDescriptorTypes(references, signature);
                         if (abi != null) {
@@ -459,19 +521,20 @@ final class BytecodeAnalysis {
                     int count = reader.u2();
                     for (int e = 0; e < count; e++) {
                         int index = reader.u2();
-                        addClassName(references, utf8, classOf, index);
+                        addClassName(references, pool.utf8(), classOf, index);
                         if (abi != null) {
                             abi.append(" throws ")
-                                    .append(nomDeClasse(utf8, classOf, index));
+                                    .append(nomDeClasse(pool.utf8(), classOf, index));
                         }
                     }
                 }
                 case ANNOTATIONS_VISIBLES, ANNOTATIONS_INVISIBLES -> {
                     int count = reader.u2();
                     for (int n = 0; n < count; n++) {
-                        String type = readAnnotation(reader, utf8, references);
-                        if (abi != null) {
-                            abi.append(' ').append(type);
+                        String rendue = readAnnotation(reader, pool,
+                                references, abi);
+                        if (classeKotlin != null && rendue.startsWith(METADATA)) {
+                            classeKotlin[0] = true;
                         }
                     }
                 }
@@ -482,7 +545,7 @@ final class BytecodeAnalysis {
                     for (int p = 0; p < parameters; p++) {
                         int count = reader.u2();
                         for (int n = 0; n < count; n++) {
-                            readAnnotation(reader, utf8, references);
+                            readAnnotation(reader, pool, references, null);
                         }
                     }
                 }
@@ -490,7 +553,34 @@ final class BytecodeAnalysis {
                     int count = reader.u2();
                     for (int n = 0; n < count; n++) {
                         skipTargetType(reader);
-                        readAnnotation(reader, utf8, references);
+                        readAnnotation(reader, pool, references, null);
+                    }
+                }
+                case ATTRIBUT_CODE -> {
+                    if (corpsKotlin != null) {
+                        // Chantier 3 : le corps d'une méthode PUBLIQUE d'une
+                        // classe Kotlin — pile, locaux, instructions, table
+                        // d'exceptions ; les attributs IMBRIQUÉS (numéros de
+                        // ligne, variables locales) ne comptent PAS : ils ne
+                        // se recopient pas chez l'appelant. Les RÉFÉRENCES du
+                        // code sont RÉSOLUES (valeurs chargées, symboles
+                        // appelés) : les octets bruts seuls y manqueraient le
+                        // changement d'une constante (le ldc ne porte qu'un
+                        // INDICE du pool — mesuré par le test du chantier 3).
+                        corpsKotlin.append(reader.u2()).append('/')
+                                .append(reader.u2()).append('/');
+                        byte[] code = reader.raw(reader.u4());
+                        corpsKotlin.append(hash(code)).append('/');
+                        walkCode(code, pool, corpsKotlin);
+                        int exceptions = reader.u2();
+                        for (int e = 0; e < exceptions; e++) {
+                            corpsKotlin.append(reader.u2()).append(',')
+                                    .append(reader.u2()).append(',')
+                                    .append(reader.u2()).append(',')
+                                    .append(reader.u2()).append(';');
+                        }
+                    } else {
+                        reader.sauter(length);
                     }
                 }
                 default -> reader.sauter(length);
@@ -504,52 +594,249 @@ final class BytecodeAnalysis {
     }
 
     /**
-     * Une annotation (JVMS §4.7.16.1) : son type (descripteur), les types de
-     * ses valeurs (énumérations, classes, annotations imbriquées, tableaux).
-     *
-     * @return le descripteur du type de l'annotation.
+     * Lit UNE annotation et la rend en TEXTE CANONIQUE — le type, puis les
+     * NOMS et VALEURS de ses éléments (chantier 3 : une annotation visible à
+     * la compilation est son type ET ses arguments — {@code @JvmName("a")}
+     * n'est pas {@code @JvmName("b")} ; les métadonnées Kotlin y passent
+     * entières, {@code d1}/{@code d2} compris). Le rendu rejoint l'ABI quand
+     * le receveur est fourni, la valeur de retour reste le rendu complet.
      */
-    private static String readAnnotation(Reader reader, String[] utf8,
-                                         Set<String> references) throws IOException {
-        String type = utf8[reader.u2()];
+    private static String readAnnotation(Reader reader, Pool pool,
+                                         Set<String> references,
+                                         StringBuilder abi) throws IOException {
+        String type = pool.utf8()[reader.u2()];
         if (type != null) {
             addDescriptorTypes(references, type);
         }
         int nombrePaires = reader.u2();
-        for (int p = 0; p < nombrePaires; p++) {
-            reader.u2(); // nom de l'élément
-            readValue(reader, utf8, references);
+        StringBuilder rendue = new StringBuilder(
+                type == null ? "?" : type);
+        if (nombrePaires > 0) {
+            rendue.append('(');
         }
-        return type == null ? "" : type;
+        for (int p = 0; p < nombrePaires; p++) {
+            String nom = pool.utf8()[reader.u2()];
+            if (p > 0) {
+                rendue.append(' ');
+            }
+            rendue.append(nom == null ? "?" : nom).append('=');
+            readValue(reader, pool, references, rendue);
+        }
+        if (nombrePaires > 0) {
+            rendue.append(')');
+        }
+        if (abi != null) {
+            abi.append(' ').append(rendue);
+        }
+        return rendue.toString();
     }
 
-    /** Une valeur d'élément d'annotation (JVMS §4.7.16.1). */
-    private static void readValue(Reader reader, String[] utf8,
-                                   Set<String> references) throws IOException {
+    /** Une valeur d'élément d'annotation (JVMS §4.7.16.1), rendue en texte
+     * canonique — la VALEUR du pool, jamais son indice. */
+    private static void readValue(Reader reader, Pool pool,
+                                   Set<String> references, StringBuilder rendue)
+            throws IOException {
         int tag = reader.u1();
         switch (tag) {
             case 'e' -> {
-                String typeEnum = utf8[reader.u2()];
+                String typeEnum = pool.utf8()[reader.u2()];
                 if (typeEnum != null) {
                     addDescriptorTypes(references, typeEnum);
                 }
-                reader.u2(); // nom de la constante
+                String nom = pool.utf8()[reader.u2()];
+                rendue.append(typeEnum == null ? "?" : typeEnum).append('.')
+                        .append(nom == null ? "?" : nom);
             }
             case 'c' -> {
-                String className = utf8[reader.u2()];
+                String className = pool.utf8()[reader.u2()];
                 if (className != null) {
                     addDescriptorTypes(references, className);
                 }
+                rendue.append(className == null ? "?" : className);
             }
-            case '@' -> readAnnotation(reader, utf8, references);
+            case '@' -> rendue.append(readAnnotation(reader, pool,
+                    references, null));
             case '[' -> {
                 int count = reader.u2();
+                rendue.append('[');
                 for (int n = 0; n < count; n++) {
-                    readValue(reader, utf8, references);
+                    if (n > 0) {
+                        rendue.append(',');
+                    }
+                    readValue(reader, pool, references, rendue);
+                }
+                rendue.append(']');
+            }
+            default -> {
+                // Une constante du pool (tous les autres tags) : la VALEUR.
+                rendue.append(poolValue(reader.u2(), pool.utf8(),
+                        pool.integers(), pool.longs(), pool.floats(),
+                        pool.doubles()));
+            }
+        }
+    }
+
+    /**
+     * Marche le CODE d'une méthode (chantier 3) et rend ses RÉFÉRENCES
+     * RÉSOLUES : les VALEURS chargées ({@code ldc} — l'instruction ne porte
+     * qu'un indice du pool, la VALEUR est la sémantique), les CHAMPS lus et
+     * écrits, les MÉTHODES appelées (classe, nom, descripteur), les classes
+     * instanciées et testées — tout ce qu'une fonction {@code inline} Kotlin
+     * recopie chez l'appelant. Un opcode inconnu ou un dépassement est une
+     * structure invalide : l'échec est franc (une empreinte fausse
+     * épargnerait à tort les consommateurs).
+     */
+    private static void walkCode(byte[] code, Pool pool, StringBuilder corps)
+            throws IOException {
+        int at = 0;
+        while (at < code.length) {
+            int opcode = code[at++] & 0xff;
+            switch (opcode) {
+                case 0x12 -> {
+                    corps.append("ldc=").append(ldcValue(pool,
+                            u1(code, at))).append(';');
+                    at += 1;
+                }
+                case 0x13, 0x14 -> {
+                    corps.append("ldc=").append(ldcValue(pool,
+                            u2(code, at))).append(';');
+                    at += 2;
+                }
+                case 0xb2, 0xb3, 0xb4, 0xb5 -> {
+                    corps.append("f:").append(memberOf(pool, u2(code, at)))
+                            .append(';');
+                    at += 2;
+                }
+                case 0xb6, 0xb7, 0xb8 -> {
+                    corps.append("m:").append(memberOf(pool, u2(code, at)))
+                            .append(';');
+                    at += 2;
+                }
+                case 0xb9 -> {
+                    corps.append("m:").append(memberOf(pool, u2(code, at)))
+                            .append(';');
+                    at += 4; // u2 indice, compteur, zéro (JVMS §6.5)
+                }
+                case 0xba -> {
+                    corps.append("dyn:").append(memberOf(pool, u2(code, at)))
+                            .append(';');
+                    at += 4; // u2 indice, le zéro résolu à l'exécution
+                }
+                case 0xbb, 0xbd, 0xc0, 0xc1 -> {
+                    corps.append("c:").append(nomDeClasse(pool.utf8(),
+                            pool.classOf(), u2(code, at))).append(';');
+                    at += 2;
+                }
+                case 0xc5 -> {
+                    corps.append("c:").append(nomDeClasse(pool.utf8(),
+                            pool.classOf(), u2(code, at))).append(';');
+                    at += 3; // u2 indice, les dimensions
+                }
+                case 0xaa -> {
+                    // tableswitch : le remplissage aligne defaultbyte au
+                    // multiple de 4 depuis le DÉBUT du code (JVMS §6.5).
+                    int padded = at + ((4 - (at % 4)) % 4);
+                    int low = u4(code, padded + 4);
+                    int high = u4(code, padded + 8);
+                    at = padded + 12 + 4 * (high - low + 1);
+                }
+                case 0xab -> {
+                    int padded = at + ((4 - (at % 4)) % 4);
+                    int pairs = u4(code, padded + 4);
+                    at = padded + 8 + 8 * pairs;
+                }
+                case 0xc4 -> {
+                    // wide : l'opcode étendu (u1), puis u2 (et s2 pour iinc).
+                    int extended = u1(code, at);
+                    at += 1 + (extended == 0x84 ? 4 : 2);
+                }
+                case 0x10, 0x15, 0x16, 0x17, 0x18, 0x19, 0x36, 0x37, 0x38,
+                     0x39, 0x3a, 0xa9, 0xbc -> at += 1;
+                case 0x11, 0x84, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f,
+                     0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8,
+                     0xc6, 0xc7 -> at += 2;
+                case 0xc8, 0xc9 -> at += 4;
+                default -> {
+                    // Les 173 opcodes sans opérande (constantes, charges,
+                    // arithmétique, comparaisons, retours…) : rien à rendre.
+                    if (opcode > 0xc9) {
+                        throw new IOException("opcode inconnu 0x"
+                                + Integer.toHexString(opcode)
+                                + " à l'offset " + (at - 1));
+                    }
                 }
             }
-            default -> reader.u2(); // constante du pool (tous les autres tags)
         }
+        if (at != code.length) {
+            throw new IOException("code de méthode mal aligné : " + at
+                    + " sur " + code.length);
+        }
+    }
+
+    /** Un u1 du code, avec garde de dépassement. */
+    private static int u1(byte[] code, int at) throws IOException {
+        if (at < 0 || at >= code.length) {
+            throw new IOException("code de méthode tronqué à " + at);
+        }
+        return code[at] & 0xff;
+    }
+
+    /** Un u2 gros-boutiste du code, avec garde de dépassement. */
+    private static int u2(byte[] code, int at) throws IOException {
+        if (at < 0 || at + 1 >= code.length) {
+            throw new IOException("code de méthode tronqué à " + at);
+        }
+        return ((code[at] & 0xff) << 8) | (code[at + 1] & 0xff);
+    }
+
+    /** Un u4 gros-boutiste du code, avec garde de dépassement. */
+    private static int u4(byte[] code, int at) throws IOException {
+        if (at < 0 || at + 3 >= code.length) {
+            throw new IOException("code de méthode tronqué à " + at);
+        }
+        return ((code[at] & 0xff) << 24) | ((code[at + 1] & 0xff) << 16)
+                | ((code[at + 2] & 0xff) << 8) | (code[at + 3] & 0xff);
+    }
+
+    /** La VALEUR chargée par un {@code ldc} (chantier 3) : une chaîne
+     * ({@code CONSTANT_String} — l'indirection vers l'UTF8 est portée par
+     * {@code nomDe}), un numérique ({@code poolValue}), jamais l'INDICE du
+     * pool (mesuré : « corps » et « corps autre » partagent les MÊMES octets
+     * d'instruction, seul le pool diffère). */
+    private static String ldcValue(Pool pool, int index) {
+        if (index > 0 && index < pool.utf8().length
+                && pool.nameOf()[index] > 0
+                && pool.utf8()[pool.nameOf()[index]] != null
+                && pool.integers()[index] == 0
+                && pool.longs()[index] == 0L
+                && pool.floats()[index] == 0f
+                && pool.doubles()[index] == 0d) {
+            return "s:" + pool.utf8()[pool.nameOf()[index]];
+        }
+        return poolValue(index, pool.utf8(), pool.integers(), pool.longs(),
+                pool.floats(), pool.doubles());
+    }
+
+    /** Le MEMBRE visé par un Fieldref/Methodref/InvokeDynamic : sa classe,
+     * son nom, son descripteur — la sémantique de la référence, pas son
+     * indice (l'indice diffère d'une compilation à l'autre). */
+    private static String memberOf(Pool pool, int index) {
+        if (index <= 0 || index >= pool.nameOf().length) {
+            return "?" + index;
+        }
+        int nameType = pool.nameOf()[index];
+        String name = nameType > 0
+                && pool.nameOf()[nameType] > 0
+                && pool.utf8()[pool.nameOf()[nameType]] != null
+                ? pool.utf8()[pool.nameOf()[nameType]] : "?";
+        String descriptor = nameType > 0
+                && pool.descriptorOf()[nameType] > 0
+                && pool.utf8()[pool.descriptorOf()[nameType]] != null
+                ? pool.utf8()[pool.descriptorOf()[nameType]] : "?";
+        String owner = pool.ownerOf()[index] > 0
+                ? nomDeClasse(pool.utf8(), pool.classOf(),
+                        pool.ownerOf()[index]) : "";
+        return owner + '.' + name + descriptor;
     }
 
     /**
@@ -676,6 +963,22 @@ final class BytecodeAnalysis {
         }
     }
 
+    /** L'empreinte SHA-256 d'octets bruts (le corps d'une méthode). */
+    private static String hash(byte[] content) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] sum = digest.digest(content);
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : sum) {
+                hex.append(Character.forDigit((b >> 4) & 0xf, 16))
+                        .append(Character.forDigit(b & 0xf, 16));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 indisponible", impossible);
+        }
+    }
+
     // ---- Le lecteur d'octets -------------------------------------------------
 
     /** Lecture gros-boutiste avec position, la machine du format de classe. */
@@ -732,6 +1035,18 @@ final class BytecodeAnalysis {
                     StandardCharsets.UTF_8);
             position += length;
             return value;
+        }
+
+        /** Les {@code length} octets bruts qui suivent (le corps d'une
+         * méthode — chantier 3), avançant de autant. */
+        private byte[] raw(int length) throws IOException {
+            if (length < 0 || position + length > bytes.length) {
+                throw new IOException("classe tronquée à " + position);
+            }
+            byte[] slice = new byte[length];
+            System.arraycopy(bytes, position, slice, 0, length);
+            position += length;
+            return slice;
         }
 
         private void sauter(int length) throws IOException {

@@ -54,12 +54,13 @@ import java.util.stream.Stream;
 public final class KotlinCompilerTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "2";
+    static final String TASK_VERSION = "3";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
     private final List<String> compileDependencies;
     private final List<Path> classpathDirs;
+    private final List<Path> abiBrothers;
     private final List<Path> platform;
     private final Path classpathFile;
     private final List<Path> rootsJavaAdditional;
@@ -116,10 +117,31 @@ public final class KotlinCompilerTask implements Task {
                               List<Path> rootsJavaAdditional,
                               Path jarCompiler, Path jarComposedPlugin,
                               List<Path> racinesKsp) {
+        this(module, layout, compileDependencies, classpathDirs, List.of(),
+                platform, classpathFile, rootsJavaAdditional, jarCompiler,
+                jarComposedPlugin, racinesKsp);
+    }
+
+    /**
+     * Constructeur complet (chantier 3) : les frères participent à l'oracle
+     * par leur FICHIER D'ABI, pas par le contenu de leurs répertoires de
+     * classes — un corps de méthode touché chez le frère ne réveille pas ce
+     * module.
+     *
+     * @param abiBrothers fichiers d'ABI des frères (le pacte du chantier 3).
+     */
+    public KotlinCompilerTask(ForgeModule module, ProjectLayout layout,
+                              List<String> compileDependencies,
+                              List<Path> classpathDirs, List<Path> abiBrothers,
+                              List<Path> platform, Path classpathFile,
+                              List<Path> rootsJavaAdditional,
+                              Path jarCompiler, Path jarComposedPlugin,
+                              List<Path> racinesKsp) {
         this.module = module;
         this.layout = layout;
         this.compileDependencies = List.copyOf(compileDependencies);
         this.classpathDirs = List.copyOf(classpathDirs);
+        this.abiBrothers = List.copyOf(abiBrothers);
         this.platform = List.copyOf(platform);
         this.classpathFile = classpathFile;
         this.rootsJavaAdditional = List.copyOf(rootsJavaAdditional);
@@ -143,13 +165,20 @@ public final class KotlinCompilerTask implements Task {
     @Override
     public TaskIO io() {
         List<Path> entries = new ArrayList<>(layout.existingSourceDirs(module));
-        entries.addAll(classpathDirs);
+        // Chantier 3 : les FRÈRES participent par leur FICHIER D'ABI (un
+        // corps de méthode touché chez le frère ne réveille pas ce module) ;
+        // sans fichiers d'ABI (les vieux montages), les répertoires de
+        // classes restent l'entrée honnête.
+        if (abiBrothers.isEmpty()) {
+            entries.addAll(classpathDirs);
+        }
         entries.addAll(rootsJavaAdditional);
         // v0.4.4 : les sources générées KSP participent à l'empreinte PAR LEUR
         // CONTENU — un processeur qui régénère différemment recompile le module.
         entries.addAll(rootsKsp);
         List<Path> files = new ArrayList<>(List.of(classpathFile));
         files.addAll(platform);
+        files.addAll(abiBrothers);
         Map<String, String> properties = new java.util.TreeMap<>(
                 Map.of("jvmTarget", Integer.toString(module.javaRelease()),
                         "compilateur", "kotlinc:" + KotlinCompiler.compilerVersion()));
@@ -269,7 +298,8 @@ public final class KotlinCompilerTask implements Task {
         Path outputDir = layout.classesKotlinDir(module.name());
         String contextFingerprint = KotlinIncremental.contextFingerprint(
                 module.javaRelease(), module.javaRelease(), classpathFile,
-                classpathDirs, platform, plugins,
+                abiBrothers.isEmpty() ? classpathDirs : List.of(),
+                abiBrothers, platform, plugins,
                 KotlinCompiler.compilerVersion());
         KotlinIncremental.State state = KotlinIncremental.load(stateFile);
         List<Path> modified;
@@ -379,6 +409,12 @@ public final class KotlinCompilerTask implements Task {
         // build échoué repart complet (honnête, jamais un état qui ment).
         KotlinIncremental.write(stateFile, contextFingerprint, sources,
                 sourcesJava, layout.root());
+        // Chantier 3 : l'empreinte d'ABI du module — le pacte des
+        // consommateurs (les répertoires java ET kotlin du module), écrite
+        // SI ELLE CHANGE seulement (la date du fichier est l'entrée de leurs
+        // oracles) ; compileJava la réécrira sur l'état complet du module.
+        ModuleAbi.writeIfChanged(layout.moduleAbiFile(module.name()),
+                layout.classesMainDirs(module.name()));
     }
 
     /**

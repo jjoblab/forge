@@ -34,12 +34,13 @@ import java.util.stream.Stream;
 public final class CompileTestJavaTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "1";
+    static final String TASK_VERSION = "2";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
     private final List<String> dependencies;
     private final List<Path> classpathDirs;
+    private final List<Path> abiBrothers;
     private final List<Path> platform;
     private final Path classpathFileTest;
 
@@ -56,10 +57,25 @@ public final class CompileTestJavaTask implements Task {
     public CompileTestJavaTask(ForgeModule module, ProjectLayout layout,
                                List<String> dependencies, List<Path> classpathDirs,
                                List<Path> platform, Path classpathFileTest) {
+        this(module, layout, dependencies, classpathDirs, List.of(), platform,
+                classpathFileTest);
+    }
+
+    /**
+     * Crée la tâche avec le pacte d'ABI du chantier 3.
+     *
+     * @param abiBrothers fichiers d'ABI des frères — hashés À LA PLACE des
+     *                    répertoires des frères dans l'oracle.
+     */
+    public CompileTestJavaTask(ForgeModule module, ProjectLayout layout,
+                               List<String> dependencies, List<Path> classpathDirs,
+                               List<Path> abiBrothers, List<Path> platform,
+                               Path classpathFileTest) {
         this.module = module;
         this.layout = layout;
         this.dependencies = List.copyOf(dependencies);
         this.classpathDirs = List.copyOf(classpathDirs);
+        this.abiBrothers = List.copyOf(abiBrothers);
         this.platform = List.copyOf(platform);
         this.classpathFileTest = classpathFileTest;
     }
@@ -96,8 +112,13 @@ public final class CompileTestJavaTask implements Task {
             // — ses classes changent celles d'ICI.
             entries.add(layout.testClassesKotlinDir(module.name()));
         }
-        entries.addAll(classpathDirs);
+        // Chantier 3 : les FRÈRES par leur FICHIER D'ABI (les vieux montages
+        // sans fichiers d'ABI gardent les répertoires honnêtes).
+        if (abiBrothers.isEmpty()) {
+            entries.addAll(classpathDirs);
+        }
         List<Path> files = new ArrayList<>(List.of(classpathFileTest));
+        files.addAll(abiBrothers);
         files.addAll(platform);
         return new TaskIO(files, entries,
                 Map.of("release", Integer.toString(module.javaRelease()),
