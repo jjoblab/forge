@@ -131,7 +131,7 @@ class Aapt2ToolTest {
      * appcompat-1.7.0/values.xml:2615 (réduit aux styleables en cause).
      */
     @Test
-    void surcouchesBibliothequesResolventLeConflitDeStyleable() throws Exception {
+    void libraryOverlaysResolveTheStyleableConflict() throws Exception {
         java.nio.file.Path binary = jo.forge.engine.testutil.AndroidTestTools
                 .extractAapt2();
         org.junit.jupiter.api.Assumptions.assumeTrue(binary != null,
@@ -141,12 +141,12 @@ class Aapt2ToolTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(androidJar != null,
                 "android.jar de test introuvable (SDK absent)");
 
-        java.nio.file.Path racine = java.nio.file.Files.createTempDirectory(
+        java.nio.file.Path root = java.nio.file.Files.createTempDirectory(
                 "forge-aapt2-styleable");
-        Aapt2Tool outil = new Aapt2Tool(binary);
+        Aapt2Tool tool = new Aapt2Tool(binary);
         // La bibliothèque BASSE priorité (appcompat) : SearchView référence
         // android:inputType et un attr à elle.
-        java.nio.file.Path resAppcompat = racine.resolve("appcompat/res/values");
+        java.nio.file.Path resAppcompat = root.resolve("appcompat/res/values");
         java.nio.file.Files.createDirectories(resAppcompat);
         java.nio.file.Files.writeString(resAppcompat.resolve("values.xml"), """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -160,7 +160,7 @@ class Aapt2ToolTest {
         // La bibliothèque HAUTE priorité (material) : le MÊME styleable avec
         // d'autres attrs android: (la vraie ligne 8295 de material-1.12.0) et
         // une RÉFÉRENCE INTER-BIBLIOTHÈQUES (attr déclaré par appcompat).
-        java.nio.file.Path resMaterial = racine.resolve("material/res/values");
+        java.nio.file.Path resMaterial = root.resolve("material/res/values");
         java.nio.file.Files.createDirectories(resMaterial);
         java.nio.file.Files.writeString(resMaterial.resolve("values.xml"), """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -172,7 +172,7 @@ class Aapt2ToolTest {
                     </declare-styleable>
                 </resources>
                 """);
-        java.nio.file.Path resModule = racine.resolve("module/res/values");
+        java.nio.file.Path resModule = root.resolve("module/res/values");
         java.nio.file.Files.createDirectories(resModule);
         java.nio.file.Files.writeString(resModule.resolve("values.xml"), """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -180,21 +180,21 @@ class Aapt2ToolTest {
                     <string name="app_name">Essai</string>
                 </resources>
                 """);
-        java.nio.file.Files.writeString(racine.resolve("AndroidManifest.xml"), """
+        java.nio.file.Files.writeString(root.resolve("AndroidManifest.xml"), """
                 <?xml version="1.0" encoding="utf-8"?>
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
                     package="com.example.essai">
                     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
                 </manifest>
                 """);
-        java.nio.file.Path archiveAppcompat = racine.resolve("appcompat.zip");
-        java.nio.file.Path archiveMaterial = racine.resolve("material.zip");
-        java.nio.file.Path archiveModule = racine.resolve("module.zip");
-        outil.compiler(resAppcompat.getParent(), archiveAppcompat,
+        java.nio.file.Path archiveAppcompat = root.resolve("appcompat.zip");
+        java.nio.file.Path archiveMaterial = root.resolve("material.zip");
+        java.nio.file.Path archiveModule = root.resolve("module.zip");
+        tool.compiler(resAppcompat.getParent(), archiveAppcompat,
                 DiagnosticSink.NOOP);
-        outil.compiler(resMaterial.getParent(), archiveMaterial,
+        tool.compiler(resMaterial.getParent(), archiveMaterial,
                 DiagnosticSink.NOOP);
-        outil.compiler(resModule.getParent(), archiveModule, DiagnosticSink.NOOP);
+        tool.compiler(resModule.getParent(), archiveModule, DiagnosticSink.NOOP);
 
         // La voie des surcouches (v0.4.6) : la BIBLIOTHÈQUE haute priorité en
         // DERNIER (elle recouvre et voit les attrs de la première), le module
@@ -202,11 +202,11 @@ class Aapt2ToolTest {
         List<java.nio.file.Path> surcouches = List.of(archiveAppcompat,
                 archiveMaterial);
         List<java.nio.file.Path> bases = List.of(archiveModule);
-        outil.link(surcouches, bases, racine.resolve("AndroidManifest.xml"),
+        tool.link(surcouches, bases, root.resolve("AndroidManifest.xml"),
                 androidJar, "com.example.essai", List.of(), 26, 34, 1, "1.0",
-                racine.resolve("essai.apk"), racine.resolve("gen"),
+                root.resolve("essai.apk"), root.resolve("gen"),
                 List.of(), DiagnosticSink.NOOP);
-        assertTrue(java.nio.file.Files.isRegularFile(racine.resolve("essai.apk")),
+        assertTrue(java.nio.file.Files.isRegularFile(root.resolve("essai.apk")),
                 "l'APK de base est produit malgré le styleable commun");
     }
 }

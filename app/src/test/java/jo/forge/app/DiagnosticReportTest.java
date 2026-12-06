@@ -66,13 +66,13 @@ class DiagnosticReportTest {
 
     @Test
     void traceLongTruncatedAtLimit() {
-        String contenu = "x".repeat(DiagnosticReport.LIMIT_TRACE + 5000);
+        String content = "x".repeat(DiagnosticReport.LIMIT_TRACE + 5000);
         String report = DiagnosticReport.composer(context(0), List.of(), List.of(),
                 List.of(),
-                new DiagnosticReport.TraceLast("grosse.json", contenu));
+                new DiagnosticReport.TraceLast("grosse.json", content));
         assertTrue(report.contains("… (tronquée à " + DiagnosticReport.LIMIT_TRACE
                 + " caractères)"));
-        assertTrue(report.length() < contenu.length(),
+        assertTrue(report.length() < content.length(),
                 "la trace tronquée ne doit pas passer entière");
     }
 

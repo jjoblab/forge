@@ -92,7 +92,7 @@ public final class SelfSignedCertificate {
      *                               (algorithme absent de la plate-forme).
      */
     public static X509Certificate certificate(KeyPair pair, List<Attribute> name,
-                                             BigInteger series, Date stepBefore,
+                                             BigInteger serial, Date stepBefore,
                                              Date stepAfter) {
         try {
             if (!(pair.getPublic() instanceof RSAPublicKey rsa)) {
@@ -102,7 +102,7 @@ public final class SelfSignedCertificate {
             }
             byte[] algorithm = algorithmSignature();
             byte[] tbs = sequence(
-                    integerPositive(series),
+                    integerPositive(serial),
                     algorithm,
                     name(name),
                     validity(stepBefore, stepAfter),
@@ -116,10 +116,10 @@ public final class SelfSignedCertificate {
 
             byte[] derived = sequence(tbs, algorithm, stringBits(signature));
             CertificateFactory factory = CertificateFactory.getInstance("X.509");
-            X509Certificate relu = (X509Certificate) factory.generateCertificate(
+            X509Certificate reread = (X509Certificate) factory.generateCertificate(
                     new ByteArrayInputStream(derived));
-            relu.verify(pair.getPublic());
-            return relu;
+            reread.verify(pair.getPublic());
+            return reread;
         } catch (Exception failure) {
             throw new IllegalStateException("génération du certificat impossible : "
                     + failure.getMessage(), failure);
@@ -132,7 +132,7 @@ public final class SelfSignedCertificate {
      * @param aléatoire source d'aléa.
      * @return un entier strictement positif.
      */
-    public static BigInteger series(SecureRandom random) {
+    public static BigInteger serial(SecureRandom random) {
         BigInteger value;
         do {
             value = new BigInteger(128, random);
@@ -270,10 +270,10 @@ public final class SelfSignedCertificate {
     /**
      * BIT STRING (zéro bit inutilisé).
      */
-    private static byte[] stringBits(byte[] contenu) {
-        byte[] bytes = new byte[contenu.length + 1];
+    private static byte[] stringBits(byte[] content) {
+        byte[] bytes = new byte[content.length + 1];
         bytes[0] = 0; // Bits inutilisés : aucun.
-        System.arraycopy(contenu, 0, bytes, 1, contenu.length);
+        System.arraycopy(content, 0, bytes, 1, content.length);
         return inHead(STRING_BITS, bytes.length, bytes);
     }
 
@@ -293,8 +293,8 @@ public final class SelfSignedCertificate {
                 bytes++;
             }
             for (int rank = bytes - 1; rank >= 0; rank--) {
-                int octet = (int) ((arc >> (7 * rank)) & 0x7F);
-                body.write(rank > 0 ? octet | 0x80 : octet);
+                int b = (int) ((arc >> (7 * rank)) & 0x7F);
+                body.write(rank > 0 ? b | 0x80 : b);
             }
         }
         return inHead(OID, body.size(), body.toByteArray());

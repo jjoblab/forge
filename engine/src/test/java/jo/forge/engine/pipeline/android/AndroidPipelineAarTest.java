@@ -221,8 +221,8 @@ class AndroidPipelineAarTest {
                         "la table de ressources est liée");
                 byte[] dex = zip.getInputStream(zip.getEntry("classes.dex"))
                         .readAllBytes();
-                String contenu = new String(dex, java.nio.charset.StandardCharsets.ISO_8859_1);
-                assertTrue(contenu.contains("demo/lib/Salutations"),
+                String content = new String(dex, java.nio.charset.StandardCharsets.ISO_8859_1);
+                assertTrue(content.contains("demo/lib/Salutations"),
                         "la classe de la bibliothèque est dexée dans l'APK");
             }
         }

@@ -45,7 +45,7 @@ import java.util.stream.Stream;
  * <p><b>Mode strict</b> ({@code forge.strict=true} dans le
  * {@code gradle.properties} du projet, lot L4, rapport §6.4) : chaque
  * avertissement d'import (dépendance, plugin ou valeur non résolus)
- * devient une ERREUR de build — recommandé en CI. Sans lui, les
+ * devient une DECLINED de build — recommandé en CI. Sans lui, les
  * avertissements partent en WARN sur le canal, après rédaction des
  * secrets.</p>
  */

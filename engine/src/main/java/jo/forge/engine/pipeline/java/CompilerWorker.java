@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit;
  *
  * <p><b>Ce que le travailleur garde entre les builds</b> : ses compilateurs
  * chargés (JIT chaud) et le cache des lecteurs de classes des jars
- * IMMUABLES ({@link CacheBibliotheques}, empreinte par chemin, taille et
+ * IMMUABLES ({@link JarCache}, empreinte par chemin, taille et
  * date). Les répertoires de classes des modules frères — qui changent à
  * chaque build — ne sont JAMAIS cachés.</p>
  *
@@ -48,35 +48,35 @@ import java.util.concurrent.TimeUnit;
  * pas la parallélisation des compilateurs.</p>
  *
  * <p><b>Échappatoire de diagnostic</b> : la propriété système
- * {@code forge.travailleur=off} coupe le travailleur — le chemin historique
+ * {@code forge.worker=off} coupe le travailleur — le chemin historique
  * sert tout (règle de l'annexe B : l'optimisation reste désactivable).</p>
  */
 final class CompilerWorker {
 
     /** La propriété qui COUPE le travailleur (diagnostic) : {@code off}. */
-    static final String PROPRIETE_OFF = "forge.travailleur";
+    static final String PROPERTY_OFF = "forge.worker";
 
     /** La propriété du délai d'inactivité du travailleur (secondes). */
-    static final String PROPRIETE_INACTIVITE_S = "forge.travailleur.inactivite-s";
+    static final String PROPERTY_IDLE_TIMEOUT_S = "forge.worker.idle-timeout-s";
 
     /**
      * Le refroidissement après une double panne : le travailleur est laissé
      * tranquille cinq minutes — le chemin historique sert tout, sans spam
      * d'avertissement à chaque requête.
      */
-    static final long REFROIDISSEMENT_MS = 5 * 60_000L;
+    static final long COOLDOWN_MS = 5 * 60_000L;
 
     /** L'inactivité par défaut (secondes) — la feuille de route : 10 min. */
-    static final long INACTIVITE_DEFAUT_S = 600;
+    static final long DEFAULT_IDLE_TIMEOUT_S = 600;
 
     /** Le chemin du rapport : servi par le travailleur chaud. */
-    static final String CHEMIN_CHAUD = "chaud";
+    static final String WARM_PATH = "warm";
 
     /** Le chemin du rapport : le chemin historique a servi (repli). */
-    static final String CHEMIN_FROID = "froid";
+    static final String COLD_PATH = "cold";
 
     /** Le plafond des lignes de stderr du travailleur gardées pour preuve. */
-    private static final int MAX_LIGNES_STDERR = 50;
+    private static final int MAX_STDERR_LINES = 50;
 
     /**
      * Le rapport du DERNIER passage sur CE fil (opération TOOL de la trace,
@@ -86,45 +86,45 @@ final class CompilerWorker {
      * de compilateur sont synchrones : ce que le passage écrit ici, la tâche
      * le lit juste après sur le même fil — jamais de bavure entre tâches.
      */
-    record Rapport(String chemin, long attenteMs, long compilationMs,
-                   int jars, int lecteurs) {
+    record Report(String path, long waitMs, long compileMs,
+                   int jars, int readers) {
     }
 
-    private static final ThreadLocal<Rapport> DERNIER_RAPPORT =
+    private static final ThreadLocal<Report> LAST_REPORT =
             new ThreadLocal<>();
 
     /**
      * Le rapport du dernier passage du travailleur sur le fil APPELANT — la
      * tâche le lit après sa compilation pour l'opération TOOL de la trace
-     * ({@code worker=chaud|froid}, attente, compilation, caches).
+     * ({@code worker=warm|froid}, attente, compilation, caches).
      *
      * @return le rapport, ou {@code null} si aucun passage n'a eu lieu sur ce
      *         fil (compilations sans travailleur du tout).
      */
-    static Rapport dernierRapport() {
-        return DERNIER_RAPPORT.get();
+    static Report lastReport() {
+        return LAST_REPORT.get();
     }
 
     /** Oublie le rapport du fil appelant (les tests repartent propres). */
-    static void oublierRapport() {
-        DERNIER_RAPPORT.remove();
+    static void forgetReport() {
+        LAST_REPORT.remove();
     }
 
-    private static final Object VERROU = new Object();
+    private static final Object LOCK = new Object();
     private static volatile CompilerWorker instance;
-    private static volatile long refroidiJusque;
-    private static volatile boolean chaudDejaDit;
+    private static volatile long cooledUntil;
+    private static volatile boolean warmAnnounced;
 
-    private final int rungDepart;
-    private volatile Process processus;
-    private CanalTravailleur canal;
+    private final int baseRung;
+    private volatile Process process;
+    private WorkerChannel channel;
     private final List<String> stderr = new ArrayList<>();
     private volatile int rung;
 
     private CompilerWorker() {
-        this.rungDepart = HeadlessCompilerFork.heapMbChild(
+        this.baseRung = HeadlessCompilerFork.heapMbChild(
                 Runtime.getRuntime().maxMemory());
-        this.rung = rungDepart;
+        this.rung = baseRung;
     }
 
     // ---- L'entrée du chemin de compilation Java -----------------------------
@@ -148,7 +148,7 @@ final class CompilerWorker {
             // double panne : repli silencieux sur le chemin historique.
             return null;
         }
-        return worker().compilerJavaPasse(sources, libraries, exited, release,
+        return worker().compileJavaPass(sources, libraries, exited, release,
                 sink, texts, processorPath, generatedDir);
     }
 
@@ -156,7 +156,7 @@ final class CompilerWorker {
     private static CompilerWorker worker() {
         CompilerWorker actuel = instance;
         if (actuel == null) {
-            synchronized (VERROU) {
+            synchronized (LOCK) {
                 if (instance == null) {
                     instance = new CompilerWorker();
                 }
@@ -173,20 +173,20 @@ final class CompilerWorker {
      * franc. La voie est unique (méthode synchronisée) — l'attente des
      * requêtes qui font la queue se mesure et se dit.
      */
-    private synchronized EcjCompiler.CompileResult compilerJavaPasse(
+    private synchronized EcjCompiler.CompileResult compileJavaPass(
             List<Path> sources, List<Path> libraries, Path exited, int release,
             DiagnosticSink sink, Texts texts, List<Path> processorPath,
             Path generatedDir) {
         String document = HeadlessCompilerFork.documentArgs(sources, libraries,
                 exited, release, texts, processorPath, generatedDir);
-        String charge = passer(CanalTravailleur.JAVA_REQ,
-                CanalTravailleur.JAVA_RES, document, sink, texts);
-        if (charge == null) {
+        String payload = exchange(WorkerChannel.JAVA_REQ,
+                WorkerChannel.JAVA_RES, document, sink, texts);
+        if (payload == null) {
             return null;
         }
-        Rapport rapport = DERNIER_RAPPORT.get();
-        return consommer(charge, sink, texts,
-                rapport == null ? 0 : rapport.attenteMs());
+        Report report = LAST_REPORT.get();
+        return consume(payload, sink, texts,
+                report == null ? 0 : report.waitMs());
     }
 
     // ---- Kotlin et KSP dans le travailleur ----------------------------------
@@ -215,23 +215,23 @@ final class CompilerWorker {
         String document = KotlinCompiler.documentArgsKotlin(sources, sourcesJava,
                 classpath, platform, jarCompiler, plugins, outputDir, jvmTarget,
                 texts);
-        String charge = worker().passer(CanalTravailleur.KOTLIN_REQ,
-                CanalTravailleur.KOTLIN_RES, document, sink, texts);
-        if (charge == null) {
+        String payload = worker().exchange(WorkerChannel.KOTLIN_REQ,
+                WorkerChannel.KOTLIN_RES, document, sink, texts);
+        if (payload == null) {
             return null;
         }
-        HeadlessCompilerFork.ForkResult resultat =
-                HeadlessCompilerFork.parseResultDocument(charge);
-        if (resultat == null) {
+        HeadlessCompilerFork.ForkResult result =
+                HeadlessCompilerFork.parseResultDocument(payload);
+        if (result == null) {
             // Document illisible : une panne de protocole, pas un résultat —
             // le repli local suit (l'avertissement a déjà été dit par passer).
             return null;
         }
-        for (Diagnostic diagnostic : resultat.diagnostics()) {
+        for (Diagnostic diagnostic : result.diagnostics()) {
             sink.report(diagnostic);
         }
-        return new KotlinCompiler.CompileResult(resultat.success(),
-                resultat.consoleLines(), resultat.errors());
+        return new KotlinCompiler.CompileResult(result.success(),
+                result.consoleLines(), result.errors());
     }
 
     /**
@@ -254,42 +254,42 @@ final class CompilerWorker {
         String document = KspRunner.documentArgsKsp(module, texts, sourcesKotlin,
                 sourcesJava, sourcesRoots, libraries, jarsProcessors, outputDir,
                 stateDir, projectDir, options, engineHome);
-        String charge = worker().passer(CanalTravailleur.KSP_REQ,
-                CanalTravailleur.KSP_RES, document, sink, texts);
-        if (charge == null) {
+        String payload = worker().exchange(WorkerChannel.KSP_REQ,
+                WorkerChannel.KSP_RES, document, sink, texts);
+        if (payload == null) {
             return null;
         }
-        KspRunner.KspPasse passe = KspRunner.parseResultKsp(charge);
-        if (passe == null) {
+        KspRunner.KspPass pass = KspRunner.parseResultKsp(payload);
+        if (pass == null) {
             // Document illisible : repli local, l'avertissement est déjà dit.
             return null;
         }
-        for (Diagnostic diagnostic : passe.base().diagnostics()) {
+        for (Diagnostic diagnostic : pass.base().diagnostics()) {
             sink.report(diagnostic);
         }
-        return new KspRunner.Result(passe.base().success(),
-                passe.base().errors(), passe.warnings(), passe.generatedKotlin(),
-                passe.generatedJava(), passe.generatedResources(),
-                passe.base().consoleLines());
+        return new KspRunner.Result(pass.base().success(),
+                pass.base().errors(), pass.warnings(), pass.generatedKotlin(),
+                pass.generatedJava(), pass.generatedResources(),
+                pass.base().consoleLines());
     }
 
     // ---- Une requête, une voie ----------------------------------------------
 
     /**
      * Les gardes communes : l'échappatoire explicite
-     * ({@code forge.travailleur=off}), l'interdiction d'emboîter les
+     * ({@code forge.worker=off}), l'interdiction d'emboîter les
      * travailleurs (ce processus est un enfant), le refroidissement après
      * une double panne. Une coupe dit le rapport froid — le chemin
      * historique servira la requête.
      */
     private static boolean coupe() {
         boolean coupee = "off".equalsIgnoreCase(
-                System.getProperty(PROPRIETE_OFF, "").trim())
-                || System.getProperty(CompilerWorkerMain.MARK_ENFANT) != null
+                System.getProperty(PROPERTY_OFF, "").trim())
+                || System.getProperty(CompilerWorkerMain.CHILD_MARK) != null
                 || System.getProperty(HeadlessCompilerFork.MARK_CHILD) != null
-                || System.currentTimeMillis() < refroidiJusque;
+                || System.currentTimeMillis() < cooledUntil;
         if (coupee) {
-            DERNIER_RAPPORT.set(new Rapport(CHEMIN_FROID, 0, 0, 0, 0));
+            LAST_REPORT.set(new Report(COLD_PATH, 0, 0, 0, 0));
         }
         return coupee;
     }
@@ -302,69 +302,69 @@ final class CompilerWorker {
      * @return la charge de la réponse du travailleur, ou {@code null} pour
      *         dire à l'appelant de suivre son chemin historique.
      */
-    private synchronized String passer(byte genreRequete, byte genreReponse,
+    private synchronized String exchange(byte genreRequete, byte responseKind,
                                         String document, DiagnosticSink sink,
                                         Texts texts) {
-        for (int tentative = 0; tentative < 2; tentative++) {
-            CanalTravailleur ouvert = canal(sink, texts);
-            if (ouvert == null) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            WorkerChannel open = channel(sink, texts);
+            if (open == null) {
                 // Lancement impossible (échelle épuisée, classpath inconnu) :
                 // repli franc — le canal() a déjà dit l'avertissement.
-                refroidir();
-                DERNIER_RAPPORT.set(new Rapport(CHEMIN_FROID, 0, 0, 0, 0));
+                startCooldown();
+                LAST_REPORT.set(new Report(COLD_PATH, 0, 0, 0, 0));
                 return null;
             }
-            long avant = System.nanoTime();
+            long before = System.nanoTime();
             try {
-                ouvert.ecrire(genreRequete, document);
-                CanalTravailleur.Trame reponse = ouvert.lire();
-                if (reponse == null) {
+                open.write(genreRequete, document);
+                WorkerChannel.Frame response = open.read();
+                if (response == null) {
                     throw new IOException("canal fermé en pleine requête");
                 }
-                long dureeMs = (System.nanoTime() - avant) / 1_000_000;
-                if (reponse.genre() == genreReponse) {
-                    long[] statistiques = ligneW(reponse.charge());
-                    DERNIER_RAPPORT.set(new Rapport(CHEMIN_CHAUD,
-                            Math.max(0, dureeMs - statistiques[0]),
-                            statistiques[0], (int) statistiques[1],
-                            (int) statistiques[2]));
-                    return reponse.charge();
+                long durationMs = (System.nanoTime() - before) / 1_000_000;
+                if (response.kind() == responseKind) {
+                    long[] stats = statsLineW(response.payload());
+                    LAST_REPORT.set(new Report(WARM_PATH,
+                            Math.max(0, durationMs - stats[0]),
+                            stats[0], (int) stats[1],
+                            (int) stats[2]));
+                    return response.payload();
                 }
-                if (reponse.genre() == CanalTravailleur.ERREUR) {
+                if (response.kind() == WorkerChannel.DECLINED) {
                     throw new IOException("le travailleur décline : "
-                            + reponse.charge().trim());
+                            + response.payload().trim());
                 }
-                throw new IOException("trame inattendue : " + reponse.genre());
-            } catch (IOException panne) {
-                detruire();
-                boolean memoire = ditMemoire()
-                        || (panne.getMessage() != null
-                        && panne.getMessage()
-                                .contains(CanalTravailleur.RAISON_MEMOIRE));
-                if (tentative == 0) {
-                    if (memoire) {
-                        int inferieur = rungInferieur();
-                        if (inferieur <= 0) {
+                throw new IOException("trame inattendue : " + response.kind());
+            } catch (IOException failure) {
+                destroy();
+                boolean memory = mentionsMemory()
+                        || (failure.getMessage() != null
+                        && failure.getMessage()
+                                .contains(WorkerChannel.REASON_MEMORY));
+                if (attempt == 0) {
+                    if (memory) {
+                        int lower = lowerRung();
+                        if (lower <= 0) {
                             break;
                         }
-                        rung = inferieur;
+                        rung = lower;
                         sink.report(new Diagnostic(
                                 BuildEvent.Severity.WARNING, "", 0, 0, null,
-                                texts.workerTasReduit(inferieur),
+                                texts.warmWorkerHeapReduced(lower),
                                 EcjCompiler.TOOL));
                     } else {
                         sink.report(new Diagnostic(
                                 BuildEvent.Severity.WARNING, "", 0, 0, null,
-                                texts.workerReprise(tailleStderr()),
+                                texts.warmWorkerRestarted(stderrTail()),
                                 EcjCompiler.TOOL));
                     }
                 }
             }
         }
-        refroidir();
+        startCooldown();
         sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
-                null, texts.workerRepli(tailleStderr()), EcjCompiler.TOOL));
-        DERNIER_RAPPORT.set(new Rapport(CHEMIN_FROID, 0, 0, 0, 0));
+                null, texts.warmWorkerFallback(stderrTail()), EcjCompiler.TOOL));
+        LAST_REPORT.set(new Report(COLD_PATH, 0, 0, 0, 0));
         return null;
     }
 
@@ -373,41 +373,41 @@ final class CompilerWorker {
      * rapportés au puits), la ligne de statistiques W (attente, compilation,
      * caches) — l'INFO du travailleur chaud se dit UNE fois par moteur.
      */
-    private EcjCompiler.CompileResult consommer(String charge,
+    private EcjCompiler.CompileResult consume(String payload,
                                                 DiagnosticSink sink,
-                                                Texts texts, long attenteMs) {
-        HeadlessCompilerFork.ForkResult resultat =
-                HeadlessCompilerFork.parseResultDocument(charge);
-        if (resultat == null) {
+                                                Texts texts, long waitMs) {
+        HeadlessCompilerFork.ForkResult result =
+                HeadlessCompilerFork.parseResultDocument(payload);
+        if (result == null) {
             // Document illisible : c'est une panne de protocole, pas un
             // résultat — le prochain passage traitera cela (ici, repli).
             return null;
         }
-        for (Diagnostic diagnostic : resultat.diagnostics()) {
+        for (Diagnostic diagnostic : result.diagnostics()) {
             sink.report(diagnostic);
         }
-        long[] statistiques = ligneW(charge);
-        if (!chaudDejaDit) {
-            chaudDejaDit = true;
+        long[] stats = statsLineW(payload);
+        if (!warmAnnounced) {
+            warmAnnounced = true;
             sink.report(new Diagnostic(BuildEvent.Severity.INFO, "", 0, 0,
-                    null, texts.workerChaud(
-                            (int) statistiques[2], statistiques[0],
-                            statistiques[1]), EcjCompiler.TOOL));
+                    null, texts.warmWorkerStats(
+                            (int) stats[2], stats[0],
+                            stats[1]), EcjCompiler.TOOL));
         }
-        return new EcjCompiler.CompileResult(resultat.success(),
-                resultat.consoleLines(), resultat.errors());
+        return new EcjCompiler.CompileResult(result.success(),
+                result.consoleLines(), result.errors());
     }
 
     /** La ligne {@code W\tcompilationMs\tjars\tlecteurs} de la réponse. */
-    private static long[] ligneW(String charge) {
-        for (String ligne : charge.split("\n", -1)) {
-            if (ligne.startsWith("W\t")) {
-                String[] parties = ligne.split("\t");
-                if (parties.length == 4) {
+    private static long[] statsLineW(String payload) {
+        for (String line : payload.split("\n", -1)) {
+            if (line.startsWith("W\t")) {
+                String[] parts = line.split("\t");
+                if (parts.length == 4) {
                     try {
-                        return new long[] {Long.parseLong(parties[1].trim()),
-                                Long.parseLong(parties[2].trim()),
-                                Long.parseLong(parties[3].trim())};
+                        return new long[] {Long.parseLong(parts[1].trim()),
+                                Long.parseLong(parts[2].trim()),
+                                Long.parseLong(parts[3].trim())};
                     } catch (NumberFormatException ignored) {
                         // Statistiques illisibles : zéros, la compilation
                         // reste la vérité.
@@ -428,36 +428,36 @@ final class CompilerWorker {
      *
      * @return le canal prêt, ou {@code null} si le lancement est impossible.
      */
-    private CanalTravailleur canal(DiagnosticSink sink, Texts texts) {
-        if (canal != null) {
-            return canal;
+    private WorkerChannel channel(DiagnosticSink sink, Texts texts) {
+        if (channel != null) {
+            return channel;
         }
-        int cible = marcheAbordable();
-        if (cible <= 0) {
+        int target = affordableRung();
+        if (target <= 0) {
             sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
-                    null, texts.workerRepli("aucun tas abordable ("
+                    null, texts.warmWorkerFallback("aucun tas abordable ("
                             + HeadlessCompilerFork.memAvailableMb() + " Mo libres)"),
                     EcjCompiler.TOOL));
             return null;
         }
         try {
-            lancer(cible);
-            canal.ecrire(CanalTravailleur.PING, "");
-            CanalTravailleur.Trame pong = canal.lire();
-            if (pong == null || pong.genre() != CanalTravailleur.PONG) {
+            launch(target);
+            channel.write(WorkerChannel.PING, "");
+            WorkerChannel.Frame pong = channel.read();
+            if (pong == null || pong.kind() != WorkerChannel.PONG) {
                 throw new IOException("pas de poignée PING/PONG");
             }
-            rung = cible;
+            rung = target;
         } catch (IOException | RuntimeException lancementImpossible) {
-            detruire();
+            destroy();
             sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
-                    null, texts.workerRepli(lancementImpossible.getMessage()
+                    null, texts.warmWorkerFallback(lancementImpossible.getMessage()
                             == null ? "lancement impossible"
                             : lancementImpossible.getMessage()),
                     EcjCompiler.TOOL));
             return null;
         }
-        return canal;
+        return channel;
     }
 
     /**
@@ -467,18 +467,18 @@ final class CompilerWorker {
      * {@code -Xmx} — reprend la sémantique du fourche, v0.4.8). Le plancher
      * reste toujours tenté : mieux vaut un travailleur à l'étroit qu'aucun.
      */
-    private int marcheAbordable() {
-        List<Integer> echelle = HeadlessCompilerFork.ladder(Math.max(rung,
+    private int affordableRung() {
+        List<Integer> ladder = HeadlessCompilerFork.ladder(Math.max(rung,
                 HeadlessCompilerFork.HEAP_MIN_MB));
-        long disponible = HeadlessCompilerFork.memAvailableMb();
-        if (disponible <= 0) {
+        long available = HeadlessCompilerFork.memAvailableMb();
+        if (available <= 0) {
             // Information absente : l'appareil reste l'autorité — tenter la
             // marche voulue.
-            return echelle.get(0);
+            return ladder.get(0);
         }
-        for (int marche : echelle) {
-            if (HeadlessCompilerFork.affordable(marche, disponible)) {
-                return marche;
+        for (int rung : ladder) {
+            if (HeadlessCompilerFork.affordable(rung, available)) {
+                return rung;
             }
         }
         return HeadlessCompilerFork.HEAP_MIN_MB;
@@ -491,47 +491,47 @@ final class CompilerWorker {
      * {@code java.home} sur la JVM de développement, de test et de CI — même
      * classpath que le moteur, les deux bouts vivent et sont livrés ensemble.
      */
-    private void lancer(int marche) throws IOException {
+    private void launch(int rung) throws IOException {
         String classpath = System.getProperty("java.class.path");
         if (classpath == null || classpath.isBlank()) {
             throw new IOException("classpath du moteur inconnu");
         }
-        long inactiviteS = INACTIVITE_DEFAUT_S;
+        long idleTimeoutS = DEFAULT_IDLE_TIMEOUT_S;
         try {
-            inactiviteS = Long.parseLong(System.getProperty(
-                    PROPRIETE_INACTIVITE_S,
-                    Long.toString(INACTIVITE_DEFAUT_S)).trim());
+            idleTimeoutS = Long.parseLong(System.getProperty(
+                    PROPERTY_IDLE_TIMEOUT_S,
+                    Long.toString(DEFAULT_IDLE_TIMEOUT_S)).trim());
         } catch (NumberFormatException ignored) {
             // Le défaut reste.
         }
-        String inactivite = Long.toString(Math.max(30, inactiviteS));
-        List<String> commande = new ArrayList<>();
+        String inactivite = Long.toString(Math.max(30, idleTimeoutS));
+        List<String> command = new ArrayList<>();
         ProcessBuilder builder;
         if (EcjCompiler.onArt()) {
-            commande.add("/system/bin/app_process");
-            commande.add("-Xmx" + marche + "m");
-            commande.add("/");
-            commande.add(CompilerWorkerMain.class.getName());
-            commande.add(inactivite);
-            builder = new ProcessBuilder(commande);
+            command.add("/system/bin/app_process");
+            command.add("-Xmx" + rung + "m");
+            command.add("/");
+            command.add(CompilerWorkerMain.class.getName());
+            command.add(inactivite);
+            builder = new ProcessBuilder(command);
             builder.environment().put("CLASSPATH", classpath);
         } else {
             String javaBin = javaBin();
-            commande.add(javaBin);
-            commande.add("-Xmx" + marche + "m");
-            commande.add("-cp");
-            commande.add(classpath);
-            commande.add(CompilerWorkerMain.class.getName());
-            commande.add(inactivite);
-            builder = new ProcessBuilder(commande);
+            command.add(javaBin);
+            command.add("-Xmx" + rung + "m");
+            command.add("-cp");
+            command.add(classpath);
+            command.add(CompilerWorkerMain.class.getName());
+            command.add(inactivite);
+            builder = new ProcessBuilder(command);
         }
         builder.redirectErrorStream(false);
-        processus = builder.start();
+        process = builder.start();
         stderr.clear();
-        Thread lecteur = lire(processus.getErrorStream(), stderr);
-        lecteur.start();
-        canal = new CanalTravailleur(processus.getInputStream(),
-                processus.getOutputStream());
+        Thread reader = read(process.getErrorStream(), stderr);
+        reader.start();
+        channel = new WorkerChannel(process.getInputStream(),
+                process.getOutputStream());
     }
 
     /**
@@ -539,13 +539,13 @@ final class CompilerWorker {
      * JDK), repli {@code java} du PATH.
      */
     private static String javaBin() {
-        String maison = System.getProperty("java.home");
-        if (maison != null) {
-            Path binaire = Path.of(maison, "bin",
+        String home = System.getProperty("java.home");
+        if (home != null) {
+            Path binary = Path.of(home, "bin",
                     System.getProperty("os.name", "").toLowerCase()
                             .contains("win") ? "java.exe" : "java");
-            if (java.nio.file.Files.isRegularFile(binaire)) {
-                return binaire.toString();
+            if (java.nio.file.Files.isRegularFile(binary)) {
+                return binary.toString();
             }
         }
         return "java";
@@ -555,19 +555,19 @@ final class CompilerWorker {
      * Tue le processus et oublie le canal. Les dernières lignes de stderr
      * restent gardées : elles disent la cause d'une mort de mémoire.
      */
-    private void detruire() {
-        if (canal != null) {
-            canal.fermer();
-            canal = null;
+    private void destroy() {
+        if (channel != null) {
+            channel.close();
+            channel = null;
         }
-        if (processus != null) {
-            processus.destroyForcibly();
+        if (process != null) {
+            process.destroyForcibly();
             try {
-                processus.waitFor(5, TimeUnit.SECONDS);
-            } catch (InterruptedException arretee) {
+                process.waitFor(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
-            processus = null;
+            process = null;
         }
     }
 
@@ -576,27 +576,27 @@ final class CompilerWorker {
      * après une mort de mémoire en demande moins au système. Zéro si
      * l'échelle est épuisée.
      */
-    private int rungInferieur() {
-        List<Integer> echelle = HeadlessCompilerFork.ladder(rungDepart);
-        for (int i = 0; i < echelle.size(); i++) {
-            if (echelle.get(i) == rung && i + 1 < echelle.size()) {
-                return echelle.get(i + 1);
+    private int lowerRung() {
+        List<Integer> ladder = HeadlessCompilerFork.ladder(baseRung);
+        for (int i = 0; i < ladder.size(); i++) {
+            if (ladder.get(i) == rung && i + 1 < ladder.size()) {
+                return ladder.get(i + 1);
             }
         }
         return 0;
     }
 
     /**
-     * Le stderr collecté dit-il une mort de mémoire ? (La réponse ERREUR
+     * Le stderr collecté dit-il une mort de mémoire ? (La réponse DECLINED
      * « memoire » du travailleur est déjà passée par une IOException portant
      * la raison — le stderr complète les morts SANS réponse.)
      */
-    private boolean ditMemoire() {
+    private boolean mentionsMemory() {
         synchronized (stderr) {
-            for (String ligne : stderr) {
-                if (ligne.contains("OutOfMemoryError")
-                        || ligne.contains("out of memory")
-                        || ligne.contains("Failed to allocate")) {
+            for (String line : stderr) {
+                if (line.contains("OutOfMemoryError")
+                        || line.contains("out of memory")
+                        || line.contains("Failed to allocate")) {
                     return true;
                 }
             }
@@ -605,26 +605,26 @@ final class CompilerWorker {
     }
 
     /** Les dernières lignes de stderr du travailleur (preuve d'une panne). */
-    private String tailleStderr() {
+    private String stderrTail() {
         synchronized (stderr) {
             if (stderr.isEmpty()) {
                 return "le travailleur est mort sans mot dire";
             }
-            StringBuilder texte = new StringBuilder();
-            int debut = Math.max(0, stderr.size() - 4);
-            for (int i = debut; i < stderr.size(); i++) {
-                if (texte.length() > 0) {
-                    texte.append(" | ");
+            StringBuilder text = new StringBuilder();
+            int start = Math.max(0, stderr.size() - 4);
+            for (int i = start; i < stderr.size(); i++) {
+                if (text.length() > 0) {
+                    text.append(" | ");
                 }
-                texte.append(stderr.get(i).trim());
+                text.append(stderr.get(i).trim());
             }
-            return texte.toString();
+            return text.toString();
         }
     }
 
     /** Entre en refroidissement : le chemin historique servira cinq minutes. */
-    private static void refroidir() {
-        refroidiJusque = System.currentTimeMillis() + REFROIDISSEMENT_MS;
+    private static void startCooldown() {
+        cooledUntil = System.currentTimeMillis() + COOLDOWN_MS;
     }
 
     // ---- La pression mémoire (relais de la coquille) ------------------------
@@ -639,28 +639,28 @@ final class CompilerWorker {
      * queue (la voie est unique) — la garde interne des 75 % du travailleur
      * couvre ce cas entre deux signaux.</p>
      */
-    static void pressionMemoire(boolean critique) {
+    static void memoryPressure(boolean critical) {
         CompilerWorker actuel = instance;
         if (actuel == null) {
             return;
         }
-        actuel.pressionMemoireInterne(critique);
+        actuel.internalMemoryPressure(critical);
     }
 
-    private synchronized void pressionMemoireInterne(boolean critique) {
-        if (canal == null) {
+    private synchronized void internalMemoryPressure(boolean critical) {
+        if (channel == null) {
             return;
         }
         try {
-            if (critique) {
-                canal.ecrire(CanalTravailleur.ARRET, "");
-                detruire();
+            if (critical) {
+                channel.write(WorkerChannel.STOP, "");
+                destroy();
             } else {
-                canal.ecrire(CanalTravailleur.VIDAGE, "");
-                canal.lire();
+                channel.write(WorkerChannel.FLUSH_CACHES, "");
+                channel.read();
             }
-        } catch (IOException morte) {
-            detruire();
+        } catch (IOException dead) {
+            destroy();
         }
     }
 
@@ -668,10 +668,10 @@ final class CompilerWorker {
      * Arrête le travailleur (arrêt propre demandé) : appelé à la fin des
      * tests pour ne pas laisser d'orphelin.
      */
-    static void arreter() {
+    static void stop() {
         CompilerWorker actuel = instance;
         if (actuel != null) {
-            actuel.pressionMemoireInterne(true);
+            actuel.internalMemoryPressure(true);
         }
     }
 
@@ -680,14 +680,14 @@ final class CompilerWorker {
      * refroidissement et la ligne d'INFO déjà dite — chaque test doit voir
      * un travailleur neuf.
      */
-    static void reinitialiser() {
+    static void reset() {
         CompilerWorker actuel = instance;
         if (actuel != null) {
-            actuel.detruire();
+            actuel.destroy();
         }
         instance = null;
-        refroidiJusque = 0;
-        chaudDejaDit = false;
+        cooledUntil = 0;
+        warmAnnounced = false;
     }
 
     // ---- Petites aides ------------------------------------------------------
@@ -697,21 +697,21 @@ final class CompilerWorker {
      * Lecture SANS verrou : la voie peut être occupée par une compilation —
      * c'est justement le moment que les tests veulent observer.
      */
-    static Process processusVivant() {
+    static Process liveProcess() {
         CompilerWorker actuel = instance;
-        return actuel == null ? null : actuel.processus;
+        return actuel == null ? null : actuel.process;
     }
 
-    private static Thread lire(InputStream flux, List<String> cible) {
-        Thread fil = new Thread(() -> {
-            try (BufferedReader lecteur = new BufferedReader(
-                    new InputStreamReader(flux, StandardCharsets.UTF_8))) {
-                String ligne;
-                while ((ligne = lecteur.readLine()) != null) {
-                    synchronized (cible) {
-                        cible.add(ligne);
-                        if (cible.size() > MAX_LIGNES_STDERR) {
-                            cible.remove(0);
+    private static Thread read(InputStream stream, List<String> target) {
+        Thread thread = new Thread(() -> {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    synchronized (target) {
+                        target.add(line);
+                        if (target.size() > MAX_STDERR_LINES) {
+                            target.remove(0);
                         }
                     }
                 }
@@ -719,7 +719,7 @@ final class CompilerWorker {
                 // Le processus est mort : la lecture s'arrête.
             }
         });
-        fil.setDaemon(true);
-        return fil;
+        thread.setDaemon(true);
+        return thread;
     }
 }

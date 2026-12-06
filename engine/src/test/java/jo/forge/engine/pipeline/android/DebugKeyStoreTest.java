@@ -50,7 +50,7 @@ class DebugKeyStoreTest {
 
         X509Certificate certificate = SelfSignedCertificate.certificate(pair,
                 SelfSignedCertificate.nameDebug(),
-                SelfSignedCertificate.series(new SecureRandom()), before, after);
+                SelfSignedCertificate.serial(new SecureRandom()), before, after);
 
         // générée() relit déjà par CertificateFactory et vérifie la signature :
         // arriver ici prouve la conformité. Compléments :

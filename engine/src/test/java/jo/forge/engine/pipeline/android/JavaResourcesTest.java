@@ -55,11 +55,11 @@ class JavaResourcesTest {
         Path coroutines = jar(Map.of(
                 "META-INF/services/kotlinx.coroutines.CoroutineDispatcher",
                 text("kotlinx.coroutines.android.AndroidDispatcherFactory")));
-        Path autre = jar(Map.of(
+        Path other = jar(Map.of(
                 "META-INF/services/kotlinx.coroutines.CoroutineDispatcher",
                 text("une.autre.Usine")));
         TreeMap<String, byte[]> merged = JavaResources.merge(List.of(),
-                List.of(coroutines, autre));
+                List.of(coroutines, other));
 
         byte[] service = merged.get("META-INF/services/kotlinx.coroutines.CoroutineDispatcher");
         assertEquals("kotlinx.coroutines.android.AndroidDispatcherFactory\n"
@@ -73,19 +73,19 @@ class JavaResourcesTest {
     /** Les exclusions d'AGP : classes dexées, signatures et manifestes de jar. */
     @Test
     void signaturesAndClassesAreExcluded() throws IOException {
-        java.util.Map<String, byte[]> entrees = new java.util.LinkedHashMap<>();
-        entrees.put("demo/Lib.class", new byte[] {1, 2, 3});
-        entrees.put("module-info.class", new byte[] {4});
-        entrees.put("META-INF/MANIFEST.MF", text("Manifest-Version: 1.0"));
-        entrees.put("META-INF/BIBLIOTHE.SF", text("signature"));
-        entrees.put("META-INF/BIBLIOTHE.RSA", new byte[] {9});
-        entrees.put("META-INF/INDEX.LIST", text("index"));
-        entrees.put("META-INF/services/demo.Service", text("demo.Impl"));
-        entrees.put("un/fichier.properties", text("cle=valeur"));
-        Path bibliotheque = jar(entrees);
+        java.util.Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+        entries.put("demo/Lib.class", new byte[] {1, 2, 3});
+        entries.put("module-info.class", new byte[] {4});
+        entries.put("META-INF/MANIFEST.MF", text("Manifest-Version: 1.0"));
+        entries.put("META-INF/BIBLIOTHE.SF", text("signature"));
+        entries.put("META-INF/BIBLIOTHE.RSA", new byte[] {9});
+        entries.put("META-INF/INDEX.LIST", text("index"));
+        entries.put("META-INF/services/demo.Service", text("demo.Impl"));
+        entries.put("un/fichier.properties", text("cle=valeur"));
+        Path library = jar(entries);
 
         TreeMap<String, byte[]> merged = JavaResources.merge(List.of(),
-                List.of(bibliotheque));
+                List.of(library));
         assertFalse(merged.containsKey("demo/Lib.class"),
                 "les classes sont dexées, jamais embarquées deux fois");
         assertFalse(merged.containsKey("module-info.class"),
@@ -107,10 +107,10 @@ class JavaResourcesTest {
     /** Doublon hors services : pickFirst — le premier jar gagne (règle AGP). */
     @Test
     void duplicateOutsideServicesPicksFirst() throws IOException {
-        Path premier = jar(Map.of("un/partage.properties", text("premier")));
+        Path first = jar(Map.of("un/partage.properties", text("premier")));
         Path second = jar(Map.of("un/partage.properties", text("second")));
         TreeMap<String, byte[]> merged = JavaResources.merge(List.of(),
-                List.of(premier, second));
+                List.of(first, second));
         assertEquals("premier",
                 new String(merged.get("un/partage.properties"),
                         StandardCharsets.UTF_8),
@@ -123,10 +123,10 @@ class JavaResourcesTest {
         Path resources = temporary.resolve("src/main/resources");
         Files.createDirectories(resources.resolve("config"));
         Files.writeString(resources.resolve("config/app.properties"), "module");
-        Path bibliotheque = jar(Map.of("config/app.properties", text("jar")));
+        Path library = jar(Map.of("config/app.properties", text("jar")));
 
         TreeMap<String, byte[]> merged = JavaResources.merge(List.of(resources),
-                List.of(bibliotheque));
+                List.of(library));
         assertEquals("module",
                 new String(merged.get("config/app.properties"),
                         StandardCharsets.UTF_8),

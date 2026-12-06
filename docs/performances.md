@@ -2,7 +2,7 @@
 
 Valeurs mesurées par le **banc de performances** (chantier 0 de la feuille de
 route) — module `:bench`, scénarios S1..S7, rapports archivés dans
-`bench/resultats/`. Chaque chantier de performance de la feuille de route
+`bench/results/`. Chaque chantier de performance de la feuille de route
 (règle 0.3) joint son tableau avant/après produit par ce banc ; cette page
 porte les valeurs de départ et l'historique.
 
@@ -13,7 +13,7 @@ porte les valeurs de départ et l'historique.
   frais sur des caches vidés (état du projet, seaux dex, cache Maven partagé),
   S2..S7 rejouent sur le même moteur chaud, les éditions restant en place.
 - **Durées** : totale et par tâche. **Compteurs** (trace JSON v2) :
-  `fichiersRecompiles`, `classesRedexees`, `seauxReconstruits`/`seauxRepris`.
+  `recompiledFiles`, `classesRedexees`, `seauxReconstruits`/`seauxRepris`.
   **Octets** : somme des téléchargements. **Mémoire** : lecture `/proc` toutes
   les 200 ms — pic RSS du moteur pendant le scénario, somme des pics propres
   des enfants (aapt2…).
@@ -23,13 +23,13 @@ porte les valeurs de départ et l'historique.
   se mesurent sur l'appareil de référence (le banc y est lancé dexé sous
   `app_process`, même procédure).
 - La CI exécute S2-S5 sur `multi-modules-java` et `kotlin-hilt` à chaque
-  poussée (job `bench`), contre `bench/resultats/reference-ci.json` —
+  poussée (job `bench`), contre `bench/results/reference-ci.json` —
   régression au-delà de 20 % = échec du job. La référence se régénère sur le
   matériel de la CI par le job manuel `bench-baseline`.
 
 ## Valeurs de départ (5 décembre 2026, moteur 0.4.8, dev-jvm)
 
-Deux exécutions : `bench/resultats/2026-12-05-dev-jvm.{md,json}` (S1 inclus)
+Deux exécutions : `bench/results/2026-12-05-dev-jvm.{md,json}` (S1 inclus)
 puis `2026-12-05-dev-jvm-2.{md,json}` (kotlin-hilt et application-moderne,
 réchauffés — leur S1 à froid relève du matériel CI/appareil, le réseau du
 conteneur de développement fausserait la part téléchargement). « Fichiers
@@ -90,10 +90,10 @@ build RÉEL à travers le CANAL.
 
 Mesures avant/après sur la machine de développement, deux exécutions jumelles
 (`2026-12-06-jvm-c-…-e2a05ffb7934{,-2}.md` travailleur actif,
-`…-3{,-4}.md` avec `forge.travailleur=off`), application-moderne S2-S5 et
+`…-3{,-4}.md` avec `forge.worker=off`), application-moderne S2-S5 et
 kotlin-hilt S2/S4.
 
-| Scénario | Travailleur chaud | `forge.travailleur=off` | Verdict durée |
+| Scénario | Travailleur chaud | `forge.worker=off` | Verdict durée |
 |---|---|---|---|
 | application-moderne S3 | 4 383 ms | 3 532 ms | égalité (bruit du conteneur) |
 | application-moderne S4 | 3 325 ms | 3 599 ms | égalité |
@@ -115,7 +115,7 @@ moteur : le gain structurel s'y mesurera (procédure appareil dans
 | | Pic moteur | Pics enfants |
 |---|---|---|
 | Travailleur chaud | **185 Mo** | 940 Mo (le travailleur) |
-| `forge.travailleur=off` | **1 058 Mo** | 0 Mo |
+| `forge.worker=off` | **1 058 Mo** | 0 Mo |
 
 Sans le travailleur, le MOTEUR porte tout (kotlinc + KSP + d8 : 1 058 Mo).
 Avec, il reste à 185 Mo et les compilateurs vivent dans le travailleur, à
@@ -138,8 +138,8 @@ kotlin-hilt S4 reste dominé par KSP (5,8 s, inchangé par le travailleur).
 
 | Date | Appareil | Changement | Rapport |
 |---|---|---|---|
-| 2026-12-05 | dev-jvm | Valeurs de départ (moteur 0.4.8, chantier 0 livré) | `bench/resultats/` |
-| 2026-12-06 | dev-jvm | Chantier 1 (travailleur chaud) : durées égales sur JVM (compilation déjà in-process), moteur allégé de 873 Mo à S4 (kotlinc+KSP déportés au travailleur) | `bench/resultats/2026-12-06-jvm-c-*` |
+| 2026-12-05 | dev-jvm | Valeurs de départ (moteur 0.4.8, chantier 0 livré) | `bench/results/` |
+| 2026-12-06 | dev-jvm | Chantier 1 (travailleur chaud) : durées égales sur JVM (compilation déjà in-process), moteur allégé de 873 Mo à S4 (kotlinc+KSP déportés au travailleur) | `bench/results/2026-12-06-jvm-c-*` |
 
 Chaque chantier de performance (1, 2, 3, 4, 6, 9) ajoute ici sa ligne
 avant/après.

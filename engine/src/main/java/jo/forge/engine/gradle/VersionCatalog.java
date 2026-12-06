@@ -73,10 +73,10 @@ public final class VersionCatalog {
         return Optional.of(catalog);
     }
 
-    private void parse(String contenu) {
+    private void parse(String content) {
         String section = "";
         int line = 0;
-        for (String lineRaw : contenu.split("\n", -1)) {
+        for (String lineRaw : content.split("\n", -1)) {
             line++;
             String text = withoutComment(lineRaw.trim());
             if (text.isEmpty()) {
@@ -113,10 +113,10 @@ public final class VersionCatalog {
         if (value.startsWith("\"") || value.startsWith("'")) {
             String coordinate = valueString(value);
             if (coordinate != null) {
-                String[] parties = coordinate.split(":");
-                if (parties.length >= 2) {
-                    libraries.put(key, new Library(parties[0], parties[1],
-                            parties.length >= 3 ? parties[2] : null, line, 1));
+                String[] parts = coordinate.split(":");
+                if (parts.length >= 2) {
+                    libraries.put(key, new Library(parts[0], parts[1],
+                            parts.length >= 3 ? parts[2] : null, line, 1));
                 }
             }
             return;
@@ -130,8 +130,8 @@ public final class VersionCatalog {
         String group = table.get("group");
         String name = table.get("name");
         if (module != null && module.contains(":")) {
-            String[] parties = module.split(":", 2);
-            libraries.put(key, new Library(parties[0], parties[1],
+            String[] parts = module.split(":", 2);
+            libraries.put(key, new Library(parts[0], parts[1],
                     versionTable(table), line, 1));
         } else if (group != null && name != null) {
             libraries.put(key, new Library(group, name,

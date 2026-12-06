@@ -175,11 +175,11 @@ public final class CrashLog {
         if (Files.size(file) <= LIMIT_BYTES) {
             return;
         }
-        String contenu = new String(Files.readAllBytes(file),
+        String content = new String(Files.readAllBytes(file),
                 StandardCharsets.UTF_8);
-        int cuts = Math.max(0, contenu.length() - LIMIT_BYTES / 2);
-        int start = contenu.indexOf('\n', cuts);
-        String guard = start >= 0 ? contenu.substring(start + 1) : contenu;
+        int cuts = Math.max(0, content.length() - LIMIT_BYTES / 2);
+        int start = content.indexOf('\n', cuts);
+        String guard = start >= 0 ? content.substring(start + 1) : content;
         Files.write(file,
                 ("… (journal borné à " + LIMIT_BYTES + " octets : "
                         + "le début a été supprimé)\n" + guard)

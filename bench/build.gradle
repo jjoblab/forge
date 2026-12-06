@@ -2,7 +2,7 @@
 // Pur Java, aucune API Android — il pilote le VRAI moteur lancé dans une VM
 // séparée (JavaVmLauncher en développement et CI, app_process sur appareil),
 // rejoue des scénarios fixes sur les projets d'exemples et produit des rapports
-// comparables d'une exécution à l'autre (bench/resultats/).
+// comparables d'une exécution à l'autre (bench/results/).
 //
 // Les ensembles réflexés du moteur (compilateur Kotlin, plugin Compose, frontal
 // KSP) sont consommés DEPUIS les configurations du moteur : le banc hérite de
@@ -59,7 +59,7 @@ tasks.named('test') {
 
 tasks.named('run') {
     // Le banc travaille sur des copies des exemples ; le répertoire de travail
-    // par défaut est build/banc — jamais les sources du dépôt. Il doit exister
+    // par défaut est build/bench — jamais les sources du dépôt. Il doit exister
     // AVANT le lancement de la JVM (sinon le process ne démarre pas).
     doFirst {
         mkdir workingDir

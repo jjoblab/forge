@@ -74,7 +74,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            fidelity/build/fidelite/clones
+            fidelity/build/fidelity/clones
             ~/.gradle/caches
           key: fidelite-lot1-v1-${{ hashFiles('fidelity/corpus.yml') }}
           restore-keys: fidelite-lot1-v1-
@@ -99,10 +99,10 @@ jobs:
           # la variable shell directement.
           DATE_ISO=$(date -u +%F)
           echo "DATE_ISO=$DATE_ISO" >> "$GITHUB_ENV"
-          # --resultat RENOMME le fichier de résultats (option dédiée :
-          # --sortie est le RÉPERTOIRE) — un nom PAR LOT, sinon les artefacts
+          # --result RENOMME le fichier de résultats (option dédiée :
+          # --output est le RÉPERTOIRE) — un nom PAR LOT, sinon les artefacts
           # fusionnés s'écrasent les uns les autres.
-          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS --delai-max-s 2400 --resultat ${DATE_ISO}-lot1.json" --stacktrace
+          ./gradlew --no-daemon :fidelity:run --args="--projects $PROJETS --max-duration-s 2400 --result ${DATE_ISO}-lot1.json" --stacktrace
 
       - name: Publier les résultats du lot en artefact
         if: always()
@@ -113,8 +113,8 @@ jobs:
           # Forge) : l'évidence voyage avec le résultat — les journaux d'un
           # exécutant éphémère ne se retrouvent autrement jamais.
           path: |
-            fidelity/resultats/*-lot1.json
-            fidelity/build/fidelite/journaux/
+            fidelity/results/*-lot1.json
+            fidelity/build/fidelity/logs/
           retention-days: 30
           if-no-files-found: ignore
 
@@ -159,7 +159,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            fidelity/build/fidelite/clones
+            fidelity/build/fidelity/clones
             ~/.gradle/caches
           key: fidelite-lot${{ matrix.lot }}-v1-${{ hashFiles('fidelity/corpus.yml') }}
           restore-keys: fidelite-lot${{ matrix.lot }}-v1-
@@ -170,7 +170,7 @@ jobs:
           # Un fichier de sortie PAR LOT (voir le lot 1).
           DATE_ISO=$(date -u +%F)
           echo "DATE_ISO=$DATE_ISO" >> "$GITHUB_ENV"
-          ./gradlew --no-daemon :fidelity:run --args="--projets $PROJETS_LOT --delai-max-s 2400 --resultat ${DATE_ISO}-lot${{ matrix.lot }}.json" --stacktrace
+          ./gradlew --no-daemon :fidelity:run --args="--projects $PROJETS_LOT --max-duration-s 2400 --result ${DATE_ISO}-lot${{ matrix.lot }}.json" --stacktrace
 
       - name: Publier les résultats du lot en artefact
         if: always()
@@ -178,8 +178,8 @@ jobs:
         with:
           name: fidelite-lot-${{ matrix.lot }}
           path: |
-            fidelity/resultats/*-lot${{ matrix.lot }}.json
-            fidelity/build/fidelite/journaux/
+            fidelity/results/*-lot${{ matrix.lot }}.json
+            fidelity/build/fidelity/logs/
           retention-days: 30
           if-no-files-found: ignore
 
@@ -212,20 +212,20 @@ jobs:
           # chercher les JSON en profondeur, pas à plat.
           find lots -name "*.json" -print -quit | grep -q . || { echo "aucun résultat de lot — tableau inchangé"; exit 0; }
           ./gradlew --no-daemon :fidelity:installDist -q
-          fidelity/build/install/fidelity/bin/fidelity --fusionner lots/
+          fidelity/build/install/fidelity/bin/fidelity --merge lots/
 
       - name: Consigner le tableau de bord dans le dépôt
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "ci-forge"
-          git config user.email "ci@joide.local"
+          git config user.name "jjoblab"
+          git config user.email "olson12jb@gmail.com"
           # Le tableau de bord et le résultat FUSIONNÉ seulement : les
           # fichiers PAR LOT restent des artefacts (30 jours) — commis, ils
           # repartiraient en artefact au run suivant (le motif d'upload les
           # attraperait) et dateraient le tableau de bord d'exécutions
           # anciennes.
-          git add docs/fidelite.md fidelity/resultats/*-corpus-fusionne.json 2>/dev/null || true
+          git add docs/fidelite.md fidelity/results/*-corpus-fusionne.json 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "tableau de bord inchangé — rien à consigner"
             exit 0

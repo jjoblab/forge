@@ -192,11 +192,11 @@ class ComponentsPackagerTest {
 
         try (ZipFile jar = new ZipFile(
                 jarInternal(archive, "lib/kotlin-compiler.jar").toFile())) {
-            byte[] carte = jar.getInputStream(
+            byte[] map = jar.getInputStream(
                     jar.getEntry("META-INF/compiler.common.jvm.kotlin_module"))
                     .readAllBytes();
             assertEquals("CARTE DU COMPILATEUR",
-                    new String(carte, StandardCharsets.UTF_8),
+                    new String(map, StandardCharsets.UTF_8),
                     "la copie du PREMIER jar gagne (ordre passé = classpath de bureau)");
             assertNotNull(jar.getEntry("messages/compilateur.properties"));
             assertNotNull(jar.getEntry("messages/reflect.properties"),
@@ -432,7 +432,7 @@ class ComponentsPackagerTest {
     }
 
     @Test
-    void fingerprintOfContenuIndependentOfContainer() throws IOException {
+    void fingerprintOfContentIndependentOfContainer() throws IOException {
         // Deux archives différentes (nom, horodatage d'écriture) portant les MÊMES
         // entrées : même empreinte — c'est elle qui rend le composant réutilisable
         // d'une publication à l'autre malgré un re-zippage.
@@ -523,13 +523,13 @@ class ComponentsPackagerTest {
                     jar.getEntry("javax/lang/model/SourceVersion.class")).readAllBytes();
             assertEquals(52, majeur(sourceVersion),
                     "compilé par ECJ en -1.8");
-            String contenu = new String(sourceVersion, StandardCharsets.ISO_8859_1);
-            assertFalse(contenu.contains("Runtime$Version"),
+            String content = new String(sourceVersion, StandardCharsets.ISO_8859_1);
+            assertFalse(content.contains("Runtime$Version"),
                     "l'original du JDK lit Runtime.version() dans son initialiseur —"
                             + " absent d'ART, et java.* est interdit dans un dex");
-            assertTrue(contenu.contains("RELEASE_21"),
+            assertTrue(content.contains("RELEASE_21"),
                     "la gamme de constantes doit couvrir ce qu'ECJ sait énumérer");
-            assertTrue(contenu.contains("latestSupported"));
+            assertTrue(content.contains("latestSupported"));
             // L'API complète est servie à côté, notice OpenJDK comprise ; le
             // garde-fou a déjà validé toutes les références d'ECJ avant l'écriture.
             assertNotNull(jar.getEntry("javax/tools/JavaCompiler.class"));
@@ -664,17 +664,17 @@ class ComponentsPackagerTest {
      */
     private static byte[] enteredUnique(Path archive, String nameExpected)
             throws IOException {
-        byte[] contenu = null;
+        byte[] content = null;
         try (ZipInputStream zip = new ZipInputStream(
                 Files.newInputStream(archive))) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 assertEquals(nameExpected, entry.getName(),
                         "entrée inattendue dans l'archive");
-                contenu = zip.readAllBytes();
+                content = zip.readAllBytes();
             }
         }
-        assertNotNull(contenu, "entrée " + nameExpected + " absente de l'archive");
-        return contenu;
+        assertNotNull(content, "entrée " + nameExpected + " absente de l'archive");
+        return content;
     }
 }

@@ -36,7 +36,7 @@ class HeadlessCompilerTest {
      * cause racine : le runtime ART n'expose aucune classe lisible par ECJ.
      */
     @Test
-    void withoutLibraryReproduitErrorAppareil() throws IOException {
+    void withoutLibraryReproducesDeviceError() throws IOException {
         Path source = Files.writeString(temporary.resolve("Salutations.java"), """
                 package demo.core;
 

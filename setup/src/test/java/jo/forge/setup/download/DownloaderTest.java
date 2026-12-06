@@ -69,7 +69,7 @@ class DownloaderTest {
     /**
      * Enregistre un contexte qui coupe la connexion à mi-parcours (simule une coupure).
      */
-    private AtomicInteger saveContenu(byte[] contenu, int cutAfterBytes,
+    private AtomicInteger saveContenu(byte[] content, int cutAfterBytes,
                                              int countOfCoupages) {
         AtomicInteger cuts = new AtomicInteger();
         server.createContext("/archive", exchange -> {
@@ -81,21 +81,21 @@ class DownloaderTest {
             }
             if (start == 0 && cuts.getAndIncrement() < countOfCoupages) {
                 // Première tentative : envoi partiel puis coupure brutale.
-                writeResponse(exchange, contenu, 0, cutAfterBytes, 206,
-                        contenu.length);
+                writeResponse(exchange, content, 0, cutAfterBytes, 206,
+                        content.length);
                 return;
             }
             if (range != null) {
-                writeResponse(exchange, contenu, start, contenu.length, 206,
-                        contenu.length);
+                writeResponse(exchange, content, start, content.length, 206,
+                        content.length);
             } else {
-                writeResponse(exchange, contenu, 0, contenu.length, 200, contenu.length);
+                writeResponse(exchange, content, 0, content.length, 200, content.length);
             }
         });
         return cuts;
     }
 
-    private void writeResponse(HttpExchange exchange, byte[] contenu, long start,
+    private void writeResponse(HttpExchange exchange, byte[] content, long start,
                                long end, int code, long total) throws IOException {
         exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
         if (code == 206) {
@@ -105,7 +105,7 @@ class DownloaderTest {
         long length = end - start;
         exchange.sendResponseHeaders(code, length);
         try (OutputStream exited = exchange.getResponseBody()) {
-            exited.write(contenu, (int) start, (int) length);
+            exited.write(content, (int) start, (int) length);
         }
     }
 
@@ -172,12 +172,12 @@ class DownloaderTest {
      * Annonce la taille complète puis coupe la connexion à mi-corps : le client voit
      * une erreur de lecture (vrai arrêt réseau), pas une fin propre.
      */
-    private void writeThenCut(HttpExchange exchange, byte[] contenu, int bytes)
+    private void writeThenCut(HttpExchange exchange, byte[] content, int bytes)
             throws IOException {
         exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
-        exchange.sendResponseHeaders(200, contenu.length);
+        exchange.sendResponseHeaders(200, content.length);
         try (OutputStream exited = exchange.getResponseBody()) {
-            exited.write(contenu, 0, bytes);
+            exited.write(content, 0, bytes);
             exited.flush();
         }
         // Fermer brutalement : le client attend encore la fin du corps annoncé.
@@ -246,9 +246,9 @@ class DownloaderTest {
     /**
      * Écrit un contenu temporaire pour en calculer la somme.
      */
-    private Path writeTemporary(byte[] contenu) throws IOException {
+    private Path writeTemporary(byte[] content) throws IOException {
         Path temporary = tempDir.resolve("reference.bin");
-        Files.write(temporary, contenu);
+        Files.write(temporary, content);
         return temporary;
     }
 }

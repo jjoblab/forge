@@ -166,7 +166,7 @@ public final class Aapt2Tool {
      * recouvrent : la même priorité que Gradle). Les ressources du module,
      * elles, recouvrent TOUT : la base prime sur les surcouches.
      *
-     * @param archivesBibliotheques archives plates compilées des AAR — surcouches
+     * @param libraryArchives archives plates compilées des AAR — surcouches
      *                               {@code -R} dans l'ordre croissant de priorité
      *                               (la dernière recouvre les précédentes).
      * @param archivesModule        archives plates compilées du module — base
@@ -189,7 +189,7 @@ public final class Aapt2Tool {
      * @param diagnostics  puits des diagnostics.
      * @throws IOException en cas d'échec (détail dans diagnostics/journal).
      */
-    public void link(List<Path> archivesBibliotheques, List<Path> archivesModule,
+    public void link(List<Path> libraryArchives, List<Path> archivesModule,
                      Path manifest, Path androidJar,
                      String namespace, List<String> packagesAdditional,
                      int minSdk, int targetSdk, int versionCode, String versionName,
@@ -220,7 +220,7 @@ public final class Aapt2Tool {
         }
         // Les AAR en surcouches (la dernière recouvre, toutes voient les
         // précédentes) ; le module en base (il recouvre tout).
-        for (Path archive : archivesBibliotheques) {
+        for (Path archive : libraryArchives) {
             arguments.add("-R");
             arguments.add(archive.toString());
         }

@@ -324,7 +324,7 @@ public final class ManifestMerger {
      *   <li>un élément ENTIÈREMENT dans un espace de noms étranger
      *       ({@code <dist:module>}) est écarté ;</li>
      *   <li>les valeurs d'attributs voient leurs {@code ${marqueurs}}
-     *       substitués — un marqueur inconnu est une ERREUR (même verdict
+     *       substitués — un marqueur inconnu est une DECLINED (même verdict
      *       qu'AGP : des autorités littérales « ${…} » cassent l'APK en
      *       silence).</li>
      * </ul>

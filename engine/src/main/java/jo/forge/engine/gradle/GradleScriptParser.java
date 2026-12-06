@@ -352,9 +352,9 @@ public final class GradleScriptParser {
                     // paire (clé to valeur) devient une entrée de carte, comme
                     // le littéral Groovy [clé: valeur].
                     if (name.equals("mapOf")) {
-                        Arg carte = carteKts(inner, token);
-                        if (carte != null) {
-                            return chainValue(carte);
+                        Arg map = carteKts(inner, token);
+                        if (map != null) {
+                            return chainValue(map);
                         }
                     }
                     return chainValue(new CallArg(name, inner,

@@ -111,7 +111,7 @@ class ConsoleGoldenTest {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, LIFECYCLE);
             assertTrue(finished(events).success());
-            assertGolden("reussite-lifecycle", events, tempDir);
+            assertGolden("build-successful-lifecycle", events, tempDir);
         }
     }
 
@@ -125,7 +125,7 @@ class ConsoleGoldenTest {
             assertTrue(finished(engine.build(tempDir, LIFECYCLE)).success());
             List<BuildEvent> second = engine.build(tempDir, LIFECYCLE);
             assertTrue(finished(second).success());
-            assertGolden("a-jour-lifecycle", second, tempDir);
+            assertGolden("up-to-date-lifecycle", second, tempDir);
         }
     }
 
@@ -140,7 +140,7 @@ class ConsoleGoldenTest {
             BuildEvent.BuildFinished end = finished(events);
             assertFalse(end.success());
             assertEquals("core:compileJava", end.failedTask());
-            assertGolden("echec-compilation-lifecycle", events, tempDir);
+            assertGolden("compile-failed-lifecycle", events, tempDir);
         }
     }
 
@@ -153,7 +153,7 @@ class ConsoleGoldenTest {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, ERROR);
             assertFalse(finished(events).success());
-            assertGolden("echec-compilation-error", events, tempDir);
+            assertGolden("compile-failed-error", events, tempDir);
         }
     }
 
@@ -170,7 +170,7 @@ class ConsoleGoldenTest {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, DEBUG);
             assertFalse(finished(events).success());
-            assertGolden("echec-compilation-debug", events, tempDir);
+            assertGolden("compile-failed-debug", events, tempDir);
         }
     }
 
@@ -183,7 +183,7 @@ class ConsoleGoldenTest {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, INFO);
             assertTrue(finished(events).success());
-            assertGolden("reussite-info", events, tempDir);
+            assertGolden("build-successful-info", events, tempDir);
         }
     }
 
@@ -196,7 +196,7 @@ class ConsoleGoldenTest {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, DEBUG);
             assertTrue(finished(events).success());
-            assertGolden("reussite-debug", events, tempDir);
+            assertGolden("build-successful-debug", events, tempDir);
         }
     }
 
@@ -212,7 +212,7 @@ class ConsoleGoldenTest {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, WARN);
             assertTrue(finished(events).success());
-            assertGolden("avertissement-warn", events, tempDir);
+            assertGolden("warning-warn", events, tempDir);
         }
     }
 
@@ -298,7 +298,7 @@ class ConsoleGoldenTest {
             assertTrue(MessageIO.readCancelled(new DataInputStream(
                     new ByteArrayInputStream(cancelled.payload()))).wasRunning(),
                     "le build annulé était en cours (son test attendait)");
-            assertGolden("annulation-lifecycle", events, tempDir);
+            assertGolden("cancelled-lifecycle", events, tempDir);
         }
     }
 
@@ -322,7 +322,7 @@ class ConsoleGoldenTest {
             engine.handshake();
             List<BuildEvent> events = engine.build(tempDir, LIFECYCLE, "en");
             assertTrue(finished(events).success());
-            assertGolden("success-en-lifecycle", events, tempDir);
+            assertGolden("build-successful-lifecycle-en", events, tempDir);
         }
     }
 
@@ -374,7 +374,7 @@ class ConsoleGoldenTest {
             BuildEvent.BuildFinished end = finished(events);
             assertFalse(end.success());
             assertEquals("core:compileJava", end.failedTask());
-            assertGolden("failure-en-compilation-lifecycle", events, tempDir);
+            assertGolden("compile-failed-lifecycle-en", events, tempDir);
         }
     }
 

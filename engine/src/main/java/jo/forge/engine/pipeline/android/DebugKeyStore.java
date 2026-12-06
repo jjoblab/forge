@@ -102,7 +102,7 @@ public final class DebugKeyStore {
             Date now = new Date();
             X509Certificate certificate = SelfSignedCertificate.certificate(pair,
                     SelfSignedCertificate.nameDebug(),
-                    SelfSignedCertificate.series(new SecureRandom()), now,
+                    SelfSignedCertificate.serial(new SecureRandom()), now,
                     new Date(now.getTime()
                             + TimeUnit.DAYS.toMillis(365) * YEARS_VALIDITY));
 

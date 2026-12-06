@@ -206,11 +206,11 @@ class ImportGradleL2Test {
                 "versionName résolu depuis gradle.properties");
     }
 
-    private void write(String path, String contenu) throws IOException {
+    private void write(String path, String content) throws IOException {
         Path file = temporary.resolve(path);
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
         }
-        Files.writeString(file, contenu);
+        Files.writeString(file, content);
     }
 }

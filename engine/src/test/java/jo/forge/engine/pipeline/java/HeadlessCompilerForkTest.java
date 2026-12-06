@@ -170,7 +170,7 @@ class HeadlessCompilerForkTest {
      * dire repli, pas un résultat inventé.
      */
     @Test
-    void resultOfUnknownMarkerEstRefuse() throws IOException {
+    void resultOfUnknownMarkerIsRejected() throws IOException {
         Path file = temporary.resolve("result.txt");
         Files.writeString(file, "forge-ecj-result 999\nsuccess true\n");
         assertNull(HeadlessCompilerFork.readResult(file),

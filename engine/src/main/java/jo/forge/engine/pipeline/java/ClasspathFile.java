@@ -148,14 +148,14 @@ public final class ClasspathFile {
         Object list = root.get(field);
         if (list instanceof List<?> elements) {
             for (Object element : elements) {
-                if (element instanceof Map<?, ?> carte
-                        && carte.get("jar") instanceof String jar) {
-                    String coordinate = carte.get("coordinate") instanceof String c
+                if (element instanceof Map<?, ?> map
+                        && map.get("jar") instanceof String jar) {
+                    String coordinate = map.get("coordinate") instanceof String c
                             ? c : "";
-                    String sha256 = carte.get("sha256") instanceof String s ? s : null;
-                    String packaging = carte.get("packaging") instanceof String p
+                    String sha256 = map.get("sha256") instanceof String s ? s : null;
+                    String packaging = map.get("packaging") instanceof String p
                             ? p : "jar";
-                    Path exploded = carte.get("exploded") instanceof String e
+                    Path exploded = map.get("exploded") instanceof String e
                             ? Path.of(e) : null;
                     entries.add(new Entered(coordinate, Path.of(jar), sha256,
                             packaging, exploded));
@@ -176,19 +176,19 @@ public final class ClasspathFile {
     private static List<Object> entriesToJson(List<Entered> entries) {
         List<Object> list = new ArrayList<>();
         for (Entered entered : entries) {
-            Map<String, Object> carte = new LinkedHashMap<>();
-            carte.put("coordinate", entered.coordinate());
-            carte.put("jar", entered.jar().toString());
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("coordinate", entered.coordinate());
+            map.put("jar", entered.jar().toString());
             if (entered.sha256() != null) {
-                carte.put("sha256", entered.sha256());
+                map.put("sha256", entered.sha256());
             }
             if (!"jar".equals(entered.packaging())) {
-                carte.put("packaging", entered.packaging());
+                map.put("packaging", entered.packaging());
             }
             if (entered.exploded() != null) {
-                carte.put("exploded", entered.exploded().toString());
+                map.put("exploded", entered.exploded().toString());
             }
-            list.add(carte);
+            list.add(map);
         }
         return list;
     }

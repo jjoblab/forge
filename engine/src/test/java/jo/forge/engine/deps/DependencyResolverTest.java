@@ -381,7 +381,7 @@ class DependencyResolverTest {
     }
 
     @Test
-    void introuvableMessageClearAndCacheNegative() throws Exception {
+    void notFoundMessageClearAndCacheNegative() throws Exception {
         try (LocalRepository repository = LocalRepository.start()) {
             Coordinate a = new Coordinate("demo", "fantome", "1.0"); // nom ASCII (URL)
             publish(repository, new Coordinate("demo", "app", "1.0"), pom("demo", "app", "1.0"));
@@ -410,7 +410,7 @@ class DependencyResolverTest {
     }
 
     @Test
-    void pomDownloadedButInvalidNIsStepAnnouncedIntrouvable() throws Exception {
+    void pomDownloadedButInvalidStepAnnouncedNotFound() throws Exception {
         // Honnêteté du diagnostic (constat v0.2.9 sur ART) : un POM
         // TÉLÉCHARGÉ mais rejeté (DOCTYPE ici) doit être dit INVALIDE —
         // « introuvable » envoyait sur une piste réseau erronée — et ne
@@ -445,10 +445,10 @@ class DependencyResolverTest {
                             a, DependencyScope.API)), ConflictPolicy.NEWEST);
 
             // Hors ligne avec cache : fonctionne.
-            DependencyResolver.Result relu = resolver(repository, true, new ArrayList<>())
+            DependencyResolver.Result reread = resolver(repository, true, new ArrayList<>())
                     .resolve(List.of(new DependencyResolver.RootDependency(
                             a, DependencyScope.API)), ConflictPolicy.NEWEST);
-            assertEquals(1, relu.compileClasspath().size());
+            assertEquals(1, reread.compileClasspath().size());
         }
         try (LocalRepository repository = LocalRepository.start()) {
             Coordinate b = new Coordinate("demo", "jamais-vu", "1.0");
@@ -810,7 +810,7 @@ class DependencyResolverTest {
             ProgressSaved second = new ProgressSaved();
             DependencyResolver resolver = resolverComplete(repository, true,
                     new ArrayList<>(), null, second);
-            DependencyResolver.Result relu = resolver.resolve("app",
+            DependencyResolver.Result reread = resolver.resolve("app",
                     List.of(new DependencyResolver.RootDependency(
                             a, DependencyScope.API)), ConflictPolicy.NEWEST);
             assertTrue(resolver.lastSinceCache(),
@@ -818,7 +818,7 @@ class DependencyResolverTest {
             assertEquals(
                     first.compileClasspath().stream()
                             .map(jar -> jar.coordinate().toString()).toList(),
-                    relu.compileClasspath().stream()
+                    reread.compileClasspath().stream()
                             .map(jar -> jar.coordinate().toString()).toList(),
                     "même classpath que la marche complète");
             assertEquals(0, second.finished,

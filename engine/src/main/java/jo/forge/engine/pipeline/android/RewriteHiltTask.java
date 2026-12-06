@@ -168,7 +168,7 @@ public final class RewriteHiltTask implements Task {
             }
         }
         classesAll.sort(Comparator.comparing(Path::toString));
-        List<Entree> entries = new ArrayList<>();
+        List<Entry> entries = new ArrayList<>();
         for (Path file : classesAll) {
             Path source = holderOf(file);
             SuperclassSwap.ClassInfo info = SuperclassSwap.read(file);
@@ -185,13 +185,13 @@ public final class RewriteHiltTask implements Task {
             // échec HONNÊTE (le processeur n'est pas passé, ou l'annotation
             // n'est pas un point d'entrée supporté) — jamais un
             // NoClassDefFoundError nu à l'exécution.
-            String suffixe = base + ".class";
-            if (classesAll.stream().noneMatch(c -> c.toString().endsWith(suffixe))) {
+            String suffix = base + ".class";
+            if (classesAll.stream().noneMatch(c -> c.toString().endsWith(suffix))) {
                 throw new IllegalStateException(context.texts()
                         .hiltBaseMissing(module.name(),
                                 info.thisClass().replace('/', '.'), base));
             }
-            entries.add(new Entree(file, target, base));
+            entries.add(new Entry(file, target, base));
         }
         if (entries.isEmpty()) {
             return;
@@ -200,7 +200,7 @@ public final class RewriteHiltTask implements Task {
                 .hiltRewriteDetail(module.name(), entries.size()));
         context.progress(context.texts()
                 .hiltRewriteDetail(module.name(), entries.size()));
-        for (Entree entry : entries) {
+        for (Entry entry : entries) {
             context.checkCancelled();
             SuperclassSwap.rewrite(entry.source(), entry.target(), entry.base());
         }
@@ -220,7 +220,7 @@ public final class RewriteHiltTask implements Task {
     }
 
     /** Une classe annotée à réécrire : son original, sa copie, sa base Hilt_. */
-    private record Entree(Path source, Path target, String base) {
+    private record Entry(Path source, Path target, String base) {
     }
 
     /**

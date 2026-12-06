@@ -287,7 +287,7 @@ public final class KotlinCompiler {
         if (sources.isEmpty()) {
             return new CompileResult(true, List.of(texts.noKotlinSources()), 0);
         }
-        environmentPersistant();
+        keepEnvironmentAlive();
         Class<?> compiler = clazzCompiler();
         if (compiler == null) {
             String message = texts.kotlinCompilerMissing();
@@ -509,7 +509,7 @@ public final class KotlinCompiler {
      * moteur de référence, KotlinEnvironmentKeepAlive). Idempotente, ne remplace
      * jamais un choix explicite de l'hôte.
      */
-    private static void environmentPersistant() {
+    private static void keepEnvironmentAlive() {
         if (System.getProperty(PROPERTY_KEEPALIVE) == null) {
             System.setProperty(PROPERTY_KEEPALIVE, "true");
         }
@@ -548,7 +548,7 @@ public final class KotlinCompiler {
             Path jar = Path.of(java.net.URLDecoder.decode(
                     raw, java.nio.charset.StandardCharsets.UTF_8));
             return java.nio.file.Files.isRegularFile(jar) ? jar : null;
-        } catch (Exception introuvable) {
+        } catch (Exception notFound) {
             return null;
         }
     }
@@ -646,34 +646,34 @@ public final class KotlinCompiler {
         Texts texts = Texts.FRENCH;
         Path outputDir = null;
         Path jarCompiler = null;
-        String[] lignes = document.split("\n", -1);
-        if (lignes.length == 0 || !MARKER_KOTLIN_ARGS.equals(lignes[0])) {
+        String[] lines = document.split("\n", -1);
+        if (lines.length == 0 || !MARKER_KOTLIN_ARGS.equals(lines[0])) {
             throw new IOException("marqueur Kotlin inattendu : "
-                    + (lignes.length == 0 ? "(vide)" : lignes[0]));
+                    + (lines.length == 0 ? "(vide)" : lines[0]));
         }
-        for (int i = 1; i < lignes.length; i++) {
-            String ligne = lignes[i];
-            if (ligne.isEmpty()) {
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.isEmpty()) {
                 continue;
             }
-            int espace = ligne.indexOf(' ');
+            int espace = line.indexOf(' ');
             if (espace < 0) {
                 continue;
             }
-            String cle = ligne.substring(0, espace);
-            String valeur = HeadlessCompilerFork.unescape(
-                    ligne.substring(espace + 1));
-            switch (cle) {
-                case "jvm" -> jvmTarget = Integer.parseInt(valeur);
-                case "texts" -> texts = Texts.valueOf(valeur);
-                case "out" -> outputDir = Path.of(valeur);
+            String key = line.substring(0, espace);
+            String value = HeadlessCompilerFork.unescape(
+                    line.substring(espace + 1));
+            switch (key) {
+                case "jvm" -> jvmTarget = Integer.parseInt(value);
+                case "texts" -> texts = Texts.valueOf(value);
+                case "out" -> outputDir = Path.of(value);
                 case "kotlinhome" -> jarCompiler =
-                        "-".equals(valeur) ? null : Path.of(valeur);
-                case "srcK" -> sources.add(Path.of(valeur));
-                case "srcJ" -> sourcesJava.add(Path.of(valeur));
-                case "lib" -> classpath.add(Path.of(valeur));
-                case "platform" -> platform.add(Path.of(valeur));
-                case "plugin" -> plugins.add(Path.of(valeur));
+                        "-".equals(value) ? null : Path.of(value);
+                case "srcK" -> sources.add(Path.of(value));
+                case "srcJ" -> sourcesJava.add(Path.of(value));
+                case "lib" -> classpath.add(Path.of(value));
+                case "platform" -> platform.add(Path.of(value));
+                case "plugin" -> plugins.add(Path.of(value));
                 default -> {
                     // Clé inconnue : ignorée.
                 }

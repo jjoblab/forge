@@ -14,15 +14,15 @@ mesuré, jamais déclaré.
 ./gradlew :fidelity:run
 
 # Un projet précis :
-./gradlew :fidelity:run --args="--projets markor"
+./gradlew :fidelity:run --args="--projects markor"
 
 # Comparer deux APK directement (l'outil fidelity/compare) :
-./gradlew :fidelity:run --args="--comparer reference.apk forge.apk"
+./gradlew :fidelity:run --args="--compare reference.apk forge.apk"
 ```
 
 Prérequis : `JAVA_HOME` (17), `ANDROID_HOME` (aapt2 + android.jar), `git`,
 le réseau. Les journaux de chaque commande vont dans
-`fidelity/build/fidelite/journaux/`.
+`fidelity/build/fidelity/journaux/`.
 
 ## Le corpus (`corpus.yml`)
 
@@ -54,7 +54,7 @@ construction, pas un défaut.
 ## Le classement
 
 `IDENTIQUE` · `ÉQUIVALENT` (écarts acceptés, chaque règle de
-`ecarts-acceptes.yml` porte sa RAISON) · `ÉCART` (non expliqué — l'objectif
+`accepted-deviations.yml` porte sa RAISON) · `ÉCART` (non expliqué — l'objectif
 zéro en fait un bug bloquant : un APK différent sans signal) ·
 `NON_PRIS_EN_CHARGE_SIGNALÉ` (refus franc) · `ÉCHEC` (build Forge rompu) ·
 `RÉFÉRENCE_EN_ÉCHEC` (Gradle lui-même n'a pas construit — hors décompte).

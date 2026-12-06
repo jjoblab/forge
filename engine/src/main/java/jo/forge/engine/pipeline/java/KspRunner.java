@@ -210,11 +210,11 @@ final class KspRunner {
 
             Object config = configuration(module, sourcesRoots, libraries,
                     outputDir, stateDir, projectDir, chargeur, options);
-            Compteur compteur = new Compteur(console, sink);
+            Counter counter = new Counter(console, sink);
             Object logger = Proxy.newProxyInstance(chargeur,
                     new Class<?>[]{chargeur.loadClass(
                             "com.google.devtools.ksp.processing.KSPLogger")},
-                    compteur);
+                    counter);
 
             // L'invocation du frontal — sous l'épinglage de locale FORMAT : les
             // générateurs formulent des littéraux avec la locale par défaut, une
@@ -223,10 +223,10 @@ final class KspRunner {
             Locale.setDefault(Locale.Category.FORMAT, Locale.ROOT);
             Object exit;
             try {
-                Class<?> classeRunner = chargeur.loadClass(CLAZZ_RUNNER);
-                Object runner = classeRunner.getConstructors()[0]
+                Class<?> runnerClass = chargeur.loadClass(CLAZZ_RUNNER);
+                Object runner = runnerClass.getConstructors()[0]
                         .newInstance(config, providers, logger);
-                exit = classeRunner.getMethod("execute").invoke(runner);
+                exit = runnerClass.getMethod("execute").invoke(runner);
             } finally {
                 Locale.setDefault(Locale.Category.FORMAT, saved);
             }
@@ -236,12 +236,12 @@ final class KspRunner {
             int generatedKotlin = count(kotlinOut);
             int generatedJava = count(javaOut);
             int generatedResources = count(resourcesOut);
-            boolean success = exitOk && compteur.errors == 0;
+            boolean success = exitOk && counter.errors == 0;
             if (!exitOk) {
                 console.add("ksp: exit=" + (exit == null ? "null"
                         : ((Enum<?>) exit).name()));
             }
-            return new Result(success, compteur.errors, compteur.warnings,
+            return new Result(success, counter.errors, counter.warnings,
                     generatedKotlin, generatedJava, generatedResources,
                     List.copyOf(console));
         } catch (java.lang.reflect.InvocationTargetException failure) {
@@ -250,7 +250,7 @@ final class KspRunner {
             // complète rendue UNE LIGNE PAR ENTRÉE — la console du moteur n'aﬃche
             // que la première ligne d'une entrée multi-lignes.
             Throwable cause = causeOf(failure);
-            List<String> lines = lignesOf(failure);
+            List<String> lines = linesOf(failure);
             for (String line : lines) {
                 sink.report(Diagnostic.error(TOOL, line));
             }
@@ -286,8 +286,8 @@ final class KspRunner {
      */
     public static List<Path> jarsRunner(Path engineHome) {
         List<Path> jars = new ArrayList<>();
-        for (String classe : List.of(CLAZZ_RUNNER, CLAZZ_PROVIDER, CLAZZ_CONFIG)) {
-            Path jar = KotlinCompiler.jarOfClazz(classe);
+        for (String className : List.of(CLAZZ_RUNNER, CLAZZ_PROVIDER, CLAZZ_CONFIG)) {
+            Path jar = KotlinCompiler.jarOfClazz(className);
             if (jar != null && !jars.contains(jar)) {
                 jars.add(jar);
             }
@@ -392,41 +392,41 @@ final class KspRunner {
         Path stateDir = null;
         Path projectDir = null;
         Path engineHome = null;
-        String[] lignes = document.split("\n", -1);
-        if (lignes.length == 0 || !MARKER_KSP_ARGS.equals(lignes[0])) {
+        String[] lines = document.split("\n", -1);
+        if (lines.length == 0 || !MARKER_KSP_ARGS.equals(lines[0])) {
             throw new IOException("marqueur KSP inattendu : "
-                    + (lignes.length == 0 ? "(vide)" : lignes[0]));
+                    + (lines.length == 0 ? "(vide)" : lines[0]));
         }
-        for (int i = 1; i < lignes.length; i++) {
-            String ligne = lignes[i];
-            if (ligne.isEmpty()) {
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.isEmpty()) {
                 continue;
             }
-            int espace = ligne.indexOf(' ');
+            int espace = line.indexOf(' ');
             if (espace < 0) {
                 continue;
             }
-            String cle = ligne.substring(0, espace);
-            String valeur = HeadlessCompilerFork.unescape(
-                    ligne.substring(espace + 1));
-            switch (cle) {
-                case "module" -> module = valeur;
-                case "texts" -> texts = Texts.valueOf(valeur);
-                case "out" -> outputDir = Path.of(valeur);
-                case "state" -> stateDir = Path.of(valeur);
-                case "project" -> projectDir = Path.of(valeur);
+            String key = line.substring(0, espace);
+            String value = HeadlessCompilerFork.unescape(
+                    line.substring(espace + 1));
+            switch (key) {
+                case "module" -> module = value;
+                case "texts" -> texts = Texts.valueOf(value);
+                case "out" -> outputDir = Path.of(value);
+                case "state" -> stateDir = Path.of(value);
+                case "project" -> projectDir = Path.of(value);
                 case "enginehome" -> engineHome =
-                        "-".equals(valeur) ? null : Path.of(valeur);
-                case "root" -> sourcesRoots.add(Path.of(valeur));
-                case "srcK" -> sourcesKotlin.add(Path.of(valeur));
-                case "srcJ" -> sourcesJava.add(Path.of(valeur));
-                case "lib" -> libraries.add(Path.of(valeur));
-                case "processor" -> jarsProcessors.add(Path.of(valeur));
+                        "-".equals(value) ? null : Path.of(value);
+                case "root" -> sourcesRoots.add(Path.of(value));
+                case "srcK" -> sourcesKotlin.add(Path.of(value));
+                case "srcJ" -> sourcesJava.add(Path.of(value));
+                case "lib" -> libraries.add(Path.of(value));
+                case "processor" -> jarsProcessors.add(Path.of(value));
                 case "option" -> {
-                    int egal = valeur.indexOf('=');
+                    int egal = value.indexOf('=');
                     if (egal > 0) {
-                        options.put(valeur.substring(0, egal),
-                                valeur.substring(egal + 1));
+                        options.put(value.substring(0, egal),
+                                value.substring(egal + 1));
                     }
                 }
                 default -> {
@@ -449,17 +449,17 @@ final class KspRunner {
      * propres au passage (erreurs, avertissements, générés Kotlin/Java/
      * ressources) — les lignes inconnues sont ignorées par le parse du fourche.
      */
-    static String documentResultKsp(Result resultat,
+    static String documentResultKsp(Result result,
                                     List<Diagnostic> diagnostics) {
-        return HeadlessCompilerFork.documentResult(resultat.success(),
-                resultat.consoleLines(), resultat.errors(), diagnostics)
-                + "K\t" + resultat.errors() + "\t" + resultat.warnings() + "\t"
-                + resultat.generatedKotlin() + "\t" + resultat.generatedJava()
-                + "\t" + resultat.generatedResources() + "\n";
+        return HeadlessCompilerFork.documentResult(result.success(),
+                result.consoleLines(), result.errors(), diagnostics)
+                + "K\t" + result.errors() + "\t" + result.warnings() + "\t"
+                + result.generatedKotlin() + "\t" + result.generatedJava()
+                + "\t" + result.generatedResources() + "\n";
     }
 
     /** Le résultat KSP d'un document : la base du fourche + les compteurs K. */
-    record KspPasse(HeadlessCompilerFork.ForkResult base, int warnings,
+    record KspPass(HeadlessCompilerFork.ForkResult base, int warnings,
                     int generatedKotlin, int generatedJava,
                     int generatedResources) {
     }
@@ -470,7 +470,7 @@ final class KspRunner {
      * compteurs — {@code null} si la base est illisible (une panne de
      * protocole, pas un résultat).
      */
-    static KspPasse parseResultKsp(String document) {
+    static KspPass parseResultKsp(String document) {
         HeadlessCompilerFork.ForkResult base =
                 HeadlessCompilerFork.parseResultDocument(document);
         if (base == null) {
@@ -480,23 +480,23 @@ final class KspRunner {
         int generatedKotlin = 0;
         int generatedJava = 0;
         int generatedResources = 0;
-        for (String ligne : document.split("\n", -1)) {
-            if (!ligne.startsWith("K\t")) {
+        for (String line : document.split("\n", -1)) {
+            if (!line.startsWith("K\t")) {
                 continue;
             }
-            String[] parties = ligne.split("\t");
-            if (parties.length == 6) {
+            String[] parts = line.split("\t");
+            if (parts.length == 6) {
                 try {
-                    warnings = Integer.parseInt(parties[2].trim());
-                    generatedKotlin = Integer.parseInt(parties[3].trim());
-                    generatedJava = Integer.parseInt(parties[4].trim());
-                    generatedResources = Integer.parseInt(parties[5].trim());
+                    warnings = Integer.parseInt(parts[2].trim());
+                    generatedKotlin = Integer.parseInt(parts[3].trim());
+                    generatedJava = Integer.parseInt(parts[4].trim());
+                    generatedResources = Integer.parseInt(parts[5].trim());
                 } catch (NumberFormatException ignored) {
                     // Compteurs illisibles : zéros, la base reste la vérité.
                 }
             }
         }
-        return new KspPasse(base, warnings, generatedKotlin, generatedJava,
+        return new KspPass(base, warnings, generatedKotlin, generatedJava,
                 generatedResources);
     }
 
@@ -634,14 +634,14 @@ final class KspRunner {
      * journalisée échoue la tâche même quand le code de sortie dit OK —
      * KSP2 peut rendre OK d'un passage qu'un processeur a avorté (mesuré).
      */
-    private static final class Compteur implements InvocationHandler {
+    private static final class Counter implements InvocationHandler {
 
         private final List<String> console;
         private final DiagnosticSink sink;
         int errors;
         int warnings;
 
-        Compteur(List<String> console, DiagnosticSink sink) {
+        Counter(List<String> console, DiagnosticSink sink) {
             this.console = console;
             this.sink = sink;
         }
@@ -700,7 +700,7 @@ final class KspRunner {
      * console du moteur n'affiche que la première ligne d'une entrée
      * multi-lignes — chaque cadre de pile DOIT être sa propre ligne.
      */
-    private static List<String> lignesOf(Throwable failure) {
+    private static List<String> linesOf(Throwable failure) {
         List<String> lines = new ArrayList<>();
         Set<Throwable> seen = Collections.newSetFromMap(
                 new java.util.IdentityHashMap<>());

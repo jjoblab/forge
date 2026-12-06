@@ -392,7 +392,7 @@ public final class SuperclassSwap {
     private static AnnotationEntryPoint annotationEntryPoint(byte[] bytes,
                                                              Pool pool)
             throws IOException {
-        int position = positionAnnotationsClasse(bytes, pool);
+        int position = classAnnotationsPosition(bytes, pool);
         if (position < 0) {
             return null;
         }
@@ -412,13 +412,13 @@ public final class SuperclassSwap {
                 for (int p = 0; p < pairs; p++) {
                     int nameIndex = unsignedShort(bytes, end);
                     String name = pool.utf8(nameIndex);
-                    int debutValeur = end + 2;
+                    int valueStart = end + 2;
                     if ("value".equals(name)
-                            && bytes[debutValeur] == 'c') {
-                        positionValue = debutValeur + 1;
+                            && bytes[valueStart] == 'c') {
+                        positionValue = valueStart + 1;
                         indexValueDescriptor = unsignedShort(bytes, positionValue);
                     }
-                    end = skipElementValue(bytes, debutValeur);
+                    end = skipElementValue(bytes, valueStart);
                 }
                 return new AnnotationEntryPoint(positionAttribute,
                         lengthAttribute, positionPairs, pairs, end,
@@ -444,7 +444,7 @@ public final class SuperclassSwap {
      * {@code RuntimeVisibleAnnotations} de niveau CLASSE (la longueur de
      * l'attribut se lit à position - 4), ou -1.
      */
-    private static int positionAnnotationsClasse(byte[] bytes, Pool pool)
+    private static int classAnnotationsPosition(byte[] bytes, Pool pool)
             throws IOException {
         int position = debutMembres(bytes, pool);
         int interfacesCount = unsignedShort(bytes, position);
@@ -561,11 +561,11 @@ public final class SuperclassSwap {
      * longueur ; un {@code invokespecial} (0xb7) dont l'opérande est un
      * MethodRef remplacé rend sa position d'opérande.
      */
-    private static List<int[]> invokesSpecial(byte[] bytes, int debut, int fin,
+    private static List<int[]> invokesSpecial(byte[] bytes, int start, int end,
                                               Map<Integer, Integer> refs) {
         List<int[]> patches = new ArrayList<>();
-        int position = debut;
-        while (position < fin) {
+        int position = start;
+        while (position < end) {
             int opcode = bytes[position] & 0xff;
             switch (opcode) {
                 case OP_INVOKESPECIAL -> {
@@ -577,7 +577,7 @@ public final class SuperclassSwap {
                     position += 3;
                 }
                 case OP_TABLESWITCH -> {
-                    int padding = (4 - ((position - debut + 1) % 4)) % 4;
+                    int padding = (4 - ((position - start + 1) % 4)) % 4;
                     int base = position + 1 + padding;
                     long low = unsignedInt(bytes, base + 4);
                     long high = unsignedInt(bytes, base + 8);
@@ -585,7 +585,7 @@ public final class SuperclassSwap {
                             + (int) (4 * (high - low + 1));
                 }
                 case OP_LOOKUPSWITCH -> {
-                    int padding = (4 - ((position - debut + 1) % 4)) % 4;
+                    int padding = (4 - ((position - start + 1) % 4)) % 4;
                     int base = position + 1 + padding;
                     long pairs = unsignedInt(bytes, base + 4);
                     position = base + 8 + (int) (8 * pairs);
@@ -857,7 +857,7 @@ public final class SuperclassSwap {
 
         /**
          * L'entrée {@code NameAndType} d'un MethodRef
-         * {@code nomInterne.<init>} ({@code null} si l'index n'est pas un tel
+         * {@code internalName.<init>} ({@code null} si l'index n'est pas un tel
          * MethodRef) — la paire à RECONSTRUIRE vers la base Hilt_.
          */
         Integer methodRefInitOf(int index, String internalName) {

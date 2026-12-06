@@ -190,10 +190,10 @@ class SurfaceArtTest {
         try {
             return Path.of(unit.marker().getProtectionDomain().getCodeSource()
                     .getLocation().toURI());
-        } catch (Exception introuvable) {
+        } catch (Exception notFound) {
             throw new IOException("emplacement des classes de " + unit.name()
                     + " introuvable (marqueur " + unit.marker().getName() + ")",
-                    introuvable);
+                    notFound);
         }
     }
 

@@ -213,7 +213,7 @@ class EngineClientRealVmTest {
 
     @Test
     @Timeout(60)
-    void mainIntrouvableFailureClean() {
+    void mainNotFoundFailureClean() {
         VmSpec specInvalid = new VmSpec(List.of(classpath()),
                 "jo.forge.engine.bootstrap.ClasseInexistante", 256, List.of());
         EngineConnection.EngineConnectionException error = assertThrows(

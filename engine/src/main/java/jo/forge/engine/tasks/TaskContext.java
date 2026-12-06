@@ -172,7 +172,7 @@ public interface TaskContext {
      * à prévoir pour les coquilles existantes.</p>
      *
      * @param name  le nom du compteur (jamais null ; convention du dépôt :
-     *              français, ex. {@code fichiersRecompiles}).
+     *              français, ex. {@code recompiledFiles}).
      * @param value l'incrément à additionner.
      */
     default void counter(String name, long value) {

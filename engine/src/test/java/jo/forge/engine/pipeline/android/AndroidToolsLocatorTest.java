@@ -67,7 +67,7 @@ class AndroidToolsLocatorTest {
         // Rapport appareil du 2026-11-20 : « installez le composant aapt2 » sans
         // le suffixe d'ABI ne désignait AUCUN composant réel de l'assistant —
         // le message doit citer aapt2-arm64-v8a tel qu'il figure au manifeste.
-        String message = AndroidToolsLocator.messageAapt2Introuvable("arm64-v8a");
+        String message = AndroidToolsLocator.aapt2NotFoundMessage("arm64-v8a");
         assertTrue(message.contains("aapt2-arm64-v8a"),
                 "le composant exact est nommé : " + message);
         assertTrue(message.contains("assistant du moteur"),
@@ -145,7 +145,7 @@ class AndroidToolsLocatorTest {
      * actionnable) — la tolérance n'invente pas de composant. Sauté quand la
      * machine de test porte un SDK local (ANDROID_HOME : la résolution de
      * secours y réussit, le chemin d'exception n'y est jamais pris — même
-     * discipline que messageAapt2Introuvable, voir la javadod du localisateur).
+     * discipline que aapt2NotFoundMessage, voir la javadod du localisateur).
      */
     @Test
     void noPlatformAtAllStillFailsFrankly() throws IOException {

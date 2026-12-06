@@ -849,9 +849,9 @@ public final class ComponentsPackager {
                         + " absent du jar — kotlinc ne pourrait pas découvrir le "
                         + "plugin par -Xplugin");
             }
-            String contenu = new String(zip.getInputStream(entered).readAllBytes(),
+            String content = new String(zip.getInputStream(entered).readAllBytes(),
                     java.nio.charset.StandardCharsets.UTF_8);
-            if (!contenu.contains("androidx.compose.compiler.plugins.kotlin"
+            if (!content.contains("androidx.compose.compiler.plugins.kotlin"
                     + ".ComposePluginRegistrar")) {
                 throw new IOException("plugin Compose : le descripteur " + descriptor
                         + " ne cite pas le registrar attendu — version inattendue");
@@ -1238,9 +1238,9 @@ public final class ComponentsPackager {
                     if (!toKeep(path)) {
                         continue;
                     }
-                    byte[] contenu = zip.getInputStream(entered).readAllBytes();
-                    byte[] previous = kept.putIfAbsent(path, contenu);
-                    if (previous != null && !java.util.Arrays.equals(previous, contenu)) {
+                    byte[] content = zip.getInputStream(entered).readAllBytes();
+                    byte[] previous = kept.putIfAbsent(path, content);
+                    if (previous != null && !java.util.Arrays.equals(previous, content)) {
                         if (path.startsWith("META-INF/")
                                 && path.endsWith(".kotlin_module")) {
                             System.out.println("[avertissement] " + path
@@ -1262,9 +1262,9 @@ public final class ComponentsPackager {
                             }
                             String relocated = "META-INF/licenses/" + nameJar
                                     + path.substring("META-INF".length());
-                            byte[] alreadyView = kept.putIfAbsent(relocated, contenu);
+                            byte[] alreadyView = kept.putIfAbsent(relocated, content);
                             if (alreadyView != null
-                                    && !java.util.Arrays.equals(alreadyView, contenu)) {
+                                    && !java.util.Arrays.equals(alreadyView, content)) {
                                 throw new IOException("notice de licence relocalisée "
                                         + "en conflit : " + relocated);
                             }
