@@ -1106,6 +1106,21 @@ public enum Texts {
                         : " + " + javaJoint + " Java (joint resolution)");
     }
 
+    /**
+     * L'avertissement de repli de la compilation Kotlin incrémentale (chantier
+     * 2.B) : le chemin incrémental ne tient pas — caches vidés, compilation
+     * complète servie, jamais un résultat faux.
+     *
+     * @param detail la cause lisible.
+     */
+    public String kotlinIcFallback(String detail) {
+        return this == FRENCH
+                ? "compilation Kotlin incrémentale indisponible — repli sur la"
+                        + " compilation complète (" + detail + ")"
+                : "incremental Kotlin compilation unavailable — falling back"
+                        + " to full compilation (" + detail + ")";
+    }
+
     /** La taille lisible d'un artefact (Ko/Mo — le journal parle humain). */
     public String readableSize(long bytes) {
         if (bytes >= 1024 * 1024) {

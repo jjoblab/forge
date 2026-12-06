@@ -302,7 +302,7 @@ public final class MainActivity extends Activity {
                 package demo.app
 
                 object Outils {
-                    fun légende(salutation: String, name: String): String =
+                    fun légende(salutation: String, nom: String): String =
                             "${salutation} $nom"
                 }
                 """);

@@ -291,10 +291,13 @@ class CompilerWorkerTest {
         Files.writeString(source, "fun principale_" + name + "() {"
                 + " println(com.exemple.Salut." + method + "()) }",
                 StandardCharsets.UTF_8);
-        return CompilerWorker.compilerKotlin(List.of(source), List.of(),
+        KotlinIncremental.Result result = CompilerWorker.compilerKotlin(
+                List.of(source), List.of(),
                 List.of(jar), List.of(), null, List.of(),
-                temp.resolve("classes-kt-" + name), 17, diagnostics::add,
+                temp.resolve("classes-kt-" + name), 17, null, List.of(),
+                List.of(), null, null, null, diagnostics::add,
                 Texts.FRENCH);
+        return result == null ? null : result.result();
     }
 
     /**

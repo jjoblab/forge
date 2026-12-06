@@ -283,22 +283,117 @@ public final class KotlinCompiler {
                                          Path outputDir,
                                          int jvmTarget, DiagnosticSink sink, Texts texts)
             throws IOException {
+        return compiler(sources, sourcesJava, classpath, platform, jarCompiler,
+                plugins, outputDir, jvmTarget, null, sink, texts);
+    }
+
+    /**
+     * La compilation complète, avec le NOM DE MODULE (le motif du plugin
+     * Gradle : toute compilation porte le nom de sa tâche — le bytecode
+     * l'encode dans {@code @Metadata}, le chemin incrémental l'exige ; le
+     * passer ici garde les DEUX chemins équivalents octet par octet).
+     */
+    public static CompileResult compiler(List<Path> sources, List<Path> sourcesJava,
+                                         List<Path> classpath, List<Path> platform,
+                                         Path jarCompiler, List<Path> plugins,
+                                         Path outputDir, int jvmTarget,
+                                         String moduleName, DiagnosticSink sink,
+                                         Texts texts)
+            throws IOException {
         Files.createDirectories(outputDir);
         if (sources.isEmpty()) {
             return new CompileResult(true, List.of(texts.noKotlinSources()), 0);
         }
         keepEnvironmentAlive();
+        Prepared prepared = prepare(sources, sourcesJava, classpath, platform,
+                jarCompiler, plugins, outputDir, jvmTarget, sink, texts, true,
+                moduleName);
+        if (prepared.failure() != null) {
+            return prepared.failure();
+        }
+        Collector collector = new Collector(sink);
+        try {
+            Class<?> collectorClazz = Class.forName(CLAZZ_COLLECTOR);
+            Class<?> services = Class.forName(CLAZZ_SERVICES);
+            Object instance = compilerInstance();
+            Object servicesEmpty = services.getField("EMPTY").get(null);
+            Object collectorProxy = Proxy.newProxyInstance(
+                    instance.getClass().getClassLoader(),
+                    new Class<?>[] {collectorClazz},
+                    collector);
+
+            // Chaîne publique de CLITool (stable depuis 1.x) : createArguments(),
+            // parseArguments(String[], arguments), exec(collecteur, services,
+            // arguments) — tout est public, aucune API interne. Les paramètres
+            // génériques sont EFFACÉS (CommonToolArguments) : les méthodes se
+            // cherchent par forme, jamais par type exact de la sous-classe.
+            Object argumentsCompiler = instance.getClass()
+                    .getMethod("createArguments").invoke(instance);
+            Method analysis = methodPerShape(instance.getClass(), "parseArguments", 2,
+                    parameters -> parameters[0] == String[].class);
+            analysis.invoke(instance, prepared.argsCli().toArray(new String[0]),
+                    argumentsCompiler);
+            Method exec = methodPerShape(instance.getClass(), "exec", 3, parameters ->
+                    parameters[0] == collectorClazz && parameters[1] == services);
+            Object code = exec.invoke(instance, collectorProxy, servicesEmpty,
+                    argumentsCompiler);
+            boolean success = code != null && "OK".equals(((Enum<?>) code).name());
+            List<String> console = new ArrayList<>();
+            if (prepared.homeKotlin() != null) {
+                console.add(texts.kotlinHome(prepared.homeKotlin().toString(),
+                        jarCompiler.getFileName().toString()));
+            }
+            for (Path plugin : prepared.pluginsPresent()) {
+                console.add(texts.kotlinCompilerPlugin(
+                        plugin.getFileName().toString()));
+            }
+            console.add(texts.kotlincArguments(prepared.argsCli().size(),
+                    ((Enum<?>) code).name()));
+            return new CompileResult(success, console, collector.errors);
+        } catch (Exception failure) {
+            Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
+            String message = "le compilateur Kotlin a échoué : " + cause.getMessage();
+            sink.report(Diagnostic.error(TOOL, message));
+            return new CompileResult(false, List.of("erreur : " + message), 1);
+        }
+    }
+
+    /** Ce que le prologue partagé produit : arguments CLI et ses annexes. */
+    private record Prepared(List<String> argsCli, Path homeKotlin,
+                            List<Path> pluginsPresent, CompileResult failure) {
+    }
+
+    /**
+     * Le PROLOGUE partagé des deux chemins (complet et incrémental) : gardes
+     * (compilateur présent, maison Kotlin sur ART, ombre Unsafe active),
+     * avertissements (stdlib absente) et arguments CLI. Un échec dit au puits
+     * rend {@code failure != null} — l'appelant le rend tel quel.
+     */
+    private static Prepared prepare(List<Path> sources, List<Path> sourcesJava,
+                                    List<Path> classpath, List<Path> platform,
+                                    Path jarCompiler, List<Path> plugins,
+                                    Path outputDir, int jvmTarget,
+                                    DiagnosticSink sink, Texts texts,
+                                    boolean positionalSources,
+                                    String moduleName) {
         Class<?> compiler = clazzCompiler();
         if (compiler == null) {
             String message = texts.kotlinCompilerMissing();
             sink.report(Diagnostic.error(TOOL, message));
-            return new CompileResult(false, List.of(texts.ecjError() + message), 1);
+            return new Prepared(null, null, List.of(),
+                    new CompileResult(false, List.of(texts.ecjError() + message), 1));
         }
-
-        List<String> argumentsCli = new ArrayList<>(List.of(
+        List<String> argsCli = new ArrayList<>(List.of(
                 "-nowarn", "-no-reflect", "-no-stdlib",
                 "-jvm-target", Integer.toString(jvmTarget),
                 "-d", outputDir.toString()));
+        if (moduleName != null) {
+            // Le nom de module : toute compilation Gradle le porte (le
+            // bytecode l'encode dans @Metadata) — le chemin incrémental
+            // l'EXIGE ; le prologue partagé le pose pour les deux chemins.
+            argsCli.add("-module-name");
+            argsCli.add(moduleName);
+        }
         List<Path> pathComplete = new ArrayList<>(classpath);
         pathComplete.addAll(platform);
         // Bibliothèque standard : elle vient TOUJOURS du classpath, jamais d'un
@@ -325,49 +420,41 @@ public final class KotlinCompiler {
         // cherchera pas de JDK hôte qui n'existe pas (motif du moteur de
         // référence : -no-jdk sur ART, la plate-forme est déjà au classpath).
         if (EcjCompiler.onArt() || !platform.isEmpty()) {
-            argumentsCli.add("-no-jdk");
+            argsCli.add("-no-jdk");
         }
         // Maison Kotlin et racine de configuration IntelliJ (correctifs v0.2.11
-        // puis v0.2.12 — le premier cherchait le jar du composant sous
-        // components/, chemin jamais produit par l'installateur : sur
-        // l'appareil, -kotlin-home n'était JAMAIS posé et computeKotlinPaths
-        // retombait dans l'auto-localisation qui tue ART). Avec le jar réel
-        // (lib/kotlin-compiler.jar), la maison est le répertoire moteur
-        // lui-même — un répertoire existant, ce que le bytecode exige.
-        // L'option AVANCÉE prend la forme « = » (rapport appareil v0.2.12 :
-        // « Advanced option value is passed in an obsolete form »).
+        // puis v0.2.12) : avec le jar réel (lib/kotlin-compiler.jar), la maison
+        // est le répertoire moteur lui-même. L'option AVANCÉE prend la forme
+        // « = » (rapport appareil v0.2.12 : « Advanced option value is passed
+        // in an obsolete form »).
         Path homeKotlin = null;
         if (jarCompiler != null && jarCompiler.getParent() != null
                 && jarCompiler.getParent().getParent() != null
                 && Files.isDirectory(jarCompiler.getParent().getParent())) {
             homeKotlin = jarCompiler.getParent().getParent();
-            argumentsCli.add("-kotlin-home");
-            argumentsCli.add(homeKotlin.toString());
-            argumentsCli.add("-Xintellij-plugin-root=" + jarCompiler);
+            argsCli.add("-kotlin-home");
+            argsCli.add(homeKotlin.toString());
+            argsCli.add("-Xintellij-plugin-root=" + jarCompiler);
         }
         if (EcjCompiler.onArt() && homeKotlin == null) {
             // Franchise du diagnostic (politique du projet) : sans maison
-            // explicite sur ART, le compilateur mourra par l'auto-localisation
-            // (jar dexé sans entrées .class) — autant le dire AVANT, avec la
-            // réparation, plutôt qu'une IllegalStateException obscure.
+            // explicite sur ART, le compilateur mourra par l'auto-localisation.
             String message = texts.kotlinCompilerComponentMissing();
             sink.report(Diagnostic.error(TOOL, message));
-            return new CompileResult(false, List.of(texts.ecjError() + message), 1);
+            return new Prepared(null, null, List.of(),
+                    new CompileResult(false, List.of(texts.ecjError() + message), 1));
         }
         if (EcjCompiler.onArt() && !shadowUnsafeActive()) {
-            // Garde franche v0.2.13 : le jar du compilateur porte un conteneur
-            // Unsafe dont l'initialiseur avide meurt sur ART (API cachée
-            // copyMemory, rapport v0.2.12) — l'ombre tolérante vit dans
-            // engine.jar, PREMIER du classpath moteur ; si le chargeur retient
-            // l'originale (ordre cassé, installation corrompue), le compilateur
-            // mourra d'un java.lang.Error opaque : autant le nommer avant.
+            // Garde franche v0.2.13 : l'ombre tolérante d'Unsafe vit dans
+            // engine.jar, PREMIER du classpath moteur.
             String message = texts.kotlinUnsafeShadowInactive();
             sink.report(Diagnostic.error(TOOL, message));
-            return new CompileResult(false, List.of(texts.ecjError() + message), 1);
+            return new Prepared(null, null, List.of(),
+                    new CompileResult(false, List.of(texts.ecjError() + message), 1));
         }
         if (!pathComplete.isEmpty()) {
-            argumentsCli.add("-classpath");
-            argumentsCli.add(String.join(java.io.File.pathSeparator,
+            argsCli.add("-classpath");
+            argsCli.add(String.join(java.io.File.pathSeparator,
                     pathComplete.stream().map(Path::toString).toList()));
         }
         // Plugins compilateur (-Xplugin=jar) : le jar doit exister sur disque,
@@ -380,56 +467,88 @@ public final class KotlinCompiler {
             }
         }
         for (Path plugin : pluginsPresent) {
-            argumentsCli.add("-Xplugin=" + plugin);
+            argsCli.add("-Xplugin=" + plugin);
         }
-        sources.forEach(source -> argumentsCli.add(source.toString()));
-        sourcesJava.forEach(source -> argumentsCli.add(source.toString()));
+        // Les sources positionnelles n'ont pas leur place sur le chemin
+        // incrémental : le runner reçoit les sources par SA liste (le motif de
+        // makeJvmIncrementally) et le Java par javaSourceRoots — des
+        // positionnels doublonneraient la sélection.
+        if (positionalSources) {
+            sources.forEach(source -> argsCli.add(source.toString()));
+            sourcesJava.forEach(source -> argsCli.add(source.toString()));
+        }
+        return new Prepared(argsCli, homeKotlin, pluginsPresent, null);
+    }
 
-        Collector collector = new Collector(sink);
+    /**
+     * Les arguments CLI PARSÉS par le compilateur lui-même : instance
+     * K2JVMCompiler, createArguments(), parseArguments(). Partagé par le chemin
+     * complet et par le pont incrémental ({@link KotlinIncremental}) — les
+     * arguments y passent par le MÊME parseur, jamais une reconstitution.
+     *
+     * @throws IllegalStateException si le compilateur est absent (l'appelant
+     *                               a déjà gardé ce cas — un double filet).
+     */
+    static Object parseCompilerArguments(List<String> argsCli) {
         try {
-            Class<?> collectorClazz = Class.forName(CLAZZ_COLLECTOR);
-            Class<?> services = Class.forName(CLAZZ_SERVICES);
-            Object instance = compiler.getDeclaredConstructor().newInstance();
-            Object servicesEmpty = services.getField("EMPTY").get(null);
-            Object collectorProxy = Proxy.newProxyInstance(
-                    compiler.getClassLoader(),
-                    new Class<?>[] {collectorClazz},
-                    collector);
-
-            // Chaîne publique de CLITool (stable depuis 1.x) : createArguments(),
-            // parseArguments(String[], arguments), exec(collecteur, services,
-            // arguments) — tout est public, aucune API interne. Les paramètres
-            // génériques sont EFFACÉS (CommonToolArguments) : les méthodes se
-            // cherchent par forme, jamais par type exact de la sous-classe.
-            Object argumentsCompiler = compiler.getMethod("createArguments")
-                    .invoke(instance);
-            Method analysis = methodPerShape(compiler, "parseArguments", 2,
+            Object instance = compilerInstance();
+            Object argumentsCompiler = compilerInstance().getClass()
+                    .getMethod("createArguments").invoke(instance);
+            Method analysis = methodPerShape(instance.getClass(), "parseArguments", 2,
                     parameters -> parameters[0] == String[].class);
-            analysis.invoke(instance, argumentsCli.toArray(new String[0]),
+            analysis.invoke(instance, argsCli.toArray(new String[0]),
                     argumentsCompiler);
-            Method exec = methodPerShape(compiler, "exec", 3, parameters ->
-                    parameters[0] == collectorClazz && parameters[1] == services);
-            Object code = exec.invoke(instance, collectorProxy, servicesEmpty,
-                    argumentsCompiler);
-            boolean success = code != null && "OK".equals(((Enum<?>) code).name());
-            List<String> console = new ArrayList<>();
-            if (homeKotlin != null) {
-                console.add(texts.kotlinHome(homeKotlin.toString(),
-                        jarCompiler.getFileName().toString()));
-            }
-            for (Path plugin : pluginsPresent) {
-                console.add(texts.kotlinCompilerPlugin(
-                        plugin.getFileName().toString()));
-            }
-            console.add(texts.kotlincArguments(argumentsCli.size(),
-                    ((Enum<?>) code).name()));
-            return new CompileResult(success, console, collector.errors);
+            return argumentsCompiler;
         } catch (Exception failure) {
-            Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
-            String message = "le compilateur Kotlin a échoué : " + cause.getMessage();
-            sink.report(Diagnostic.error(TOOL, message));
-            return new CompileResult(false, List.of("erreur : " + message), 1);
+            throw new IllegalStateException("arguments Kotlin illisibles : "
+                    + failure.getMessage(), failure);
         }
+    }
+
+    /** L'instance du compilateur (réflexion — jamais de liaison dure). */
+    private static Object compilerInstance() throws Exception {
+        return clazzCompiler().getDeclaredConstructor().newInstance();
+    }
+
+    /**
+     * Compile par le runner INCRÉMENTAL officiel (chantier 2.B) : mêmes gardes
+     * et mêmes arguments que la compilation complète (le prologue partagé),
+     * exécution par {@link KotlinIncremental} — le pont vers
+     * {@code IncrementalFirJvmCompilerRunner} du compilateur embarqué.
+     *
+     * @param cachesDir   le répertoire des caches du runner (créé s'il manque).
+     * @param modified    les sources modifiées ou nouvelles (le diff du moteur).
+     * @param removed     les sources disparues.
+     * @param rootProject la racine du projet (chemins relocalisables).
+     * @param buildDir    le répertoire de build du module.
+     * @return le résultat et le nombre de fichiers recompilés.
+     * @throws ReflectiveOperationException si le chemin incrémental est
+     *                                      indisponible — l'appelant décide du
+     *                                      repli (vidage des caches, complet).
+     */
+    public static KotlinIncremental.Result compileIncremental(
+            List<Path> sources, List<Path> sourcesJava, List<Path> classpath,
+            List<Path> platform, Path jarCompiler, List<Path> plugins,
+            Path outputDir, int jvmTarget, Path cachesDir,
+            List<Path> modified, List<Path> removed,
+            Path rootProject, Path buildDir, String moduleName,
+            DiagnosticSink sink, Texts texts)
+            throws IOException, ReflectiveOperationException {
+        Files.createDirectories(outputDir);
+        if (sources.isEmpty()) {
+            return new KotlinIncremental.Result(
+                    new CompileResult(true, List.of(texts.noKotlinSources()), 0), 0);
+        }
+        keepEnvironmentAlive();
+        Prepared prepared = prepare(sources, sourcesJava, classpath, platform,
+                jarCompiler, plugins, outputDir, jvmTarget, sink, texts, false,
+                moduleName);
+        if (prepared.failure() != null) {
+            return new KotlinIncremental.Result(prepared.failure(), 0);
+        }
+        return KotlinIncremental.compile(cachesDir, prepared.argsCli(),
+                sources, sourcesJava, modified, removed, rootProject, buildDir,
+                outputDir, moduleName, sink, texts);
     }
 
     /**
@@ -590,7 +709,9 @@ public final class KotlinCompiler {
     record KotlinArgs(List<Path> sources, List<Path> sourcesJava,
                       List<Path> classpath, List<Path> platform,
                       Path jarCompiler, List<Path> plugins, Path outputDir,
-                      int jvmTarget, Texts texts) {
+                      int jvmTarget, Texts texts, Path cachesDir,
+                      List<Path> modified, List<Path> removed,
+                      Path rootProject, Path buildDir, String moduleName) {
     }
 
     /**
@@ -604,6 +725,25 @@ public final class KotlinCompiler {
                                      List<Path> classpath, List<Path> platform,
                                      Path jarCompiler, List<Path> plugins,
                                      Path outputDir, int jvmTarget, Texts texts) {
+        return documentArgsKotlin(sources, sourcesJava, classpath, platform,
+                jarCompiler, plugins, outputDir, jvmTarget, texts, null,
+                List.of(), List.of(), null, null, null);
+    }
+
+    /**
+     * Le document d'arguments Kotlin, forme INCRÉMENTALE (chantier 2.B) : les
+     * champs du runner (répertoire des caches, diff des sources, racines des
+     * chemins relocalisables) suivent les champs historiques — un travailleur
+     * ancien les ignore et sert la compilation complète, jamais un résultat
+     * faux.
+     */
+    static String documentArgsKotlin(List<Path> sources, List<Path> sourcesJava,
+                                     List<Path> classpath, List<Path> platform,
+                                     Path jarCompiler, List<Path> plugins,
+                                     Path outputDir, int jvmTarget, Texts texts,
+                                     Path cachesDir, List<Path> modified,
+                                     List<Path> removed, Path rootProject,
+                                     Path buildDir, String moduleName) {
         StringBuilder writer = new StringBuilder();
         writer.append(MARKER_KOTLIN_ARGS).append('\n');
         writer.append("jvm ").append(jvmTarget).append('\n');
@@ -611,6 +751,23 @@ public final class KotlinCompiler {
         writer.append("out ").append(absolu(outputDir)).append('\n');
         writer.append("kotlinhome ")
                 .append(jarCompiler == null ? "-" : absolu(jarCompiler)).append('\n');
+        writer.append("module ").append(moduleName == null ? "-" : moduleName)
+                .append('\n');
+        if (cachesDir != null) {
+            writer.append("ic ").append(absolu(cachesDir)).append('\n');
+            writer.append("rootprj ")
+                    .append(rootProject == null ? "-" : absolu(rootProject))
+                    .append('\n');
+            writer.append("builddir ")
+                    .append(buildDir == null ? "-" : absolu(buildDir))
+                    .append('\n');
+            for (Path path : modified) {
+                writer.append("mod ").append(absolu(path)).append('\n');
+            }
+            for (Path path : removed) {
+                writer.append("rem ").append(absolu(path)).append('\n');
+            }
+        }
         for (Path source : sources) {
             writer.append("srcK ").append(absolu(source)).append('\n');
         }
@@ -642,10 +799,16 @@ public final class KotlinCompiler {
         List<Path> classpath = new ArrayList<>();
         List<Path> platform = new ArrayList<>();
         List<Path> plugins = new ArrayList<>();
+        List<Path> modified = new ArrayList<>();
+        List<Path> removed = new ArrayList<>();
         int jvmTarget = 17;
         Texts texts = Texts.FRENCH;
         Path outputDir = null;
         Path jarCompiler = null;
+        Path cachesDir = null;
+        Path rootProject = null;
+        Path buildDir = null;
+        String moduleName = null;
         String[] lines = document.split("\n", -1);
         if (lines.length == 0 || !MARKER_KOTLIN_ARGS.equals(lines[0])) {
             throw new IOException("marqueur Kotlin inattendu : "
@@ -669,6 +832,14 @@ public final class KotlinCompiler {
                 case "out" -> outputDir = Path.of(value);
                 case "kotlinhome" -> jarCompiler =
                         "-".equals(value) ? null : Path.of(value);
+                case "ic" -> cachesDir = Path.of(value);
+                case "module" -> moduleName = "-".equals(value) ? null : value;
+                case "rootprj" -> rootProject =
+                        "-".equals(value) ? null : Path.of(value);
+                case "builddir" -> buildDir =
+                        "-".equals(value) ? null : Path.of(value);
+                case "mod" -> modified.add(Path.of(value));
+                case "rem" -> removed.add(Path.of(value));
                 case "srcK" -> sources.add(Path.of(value));
                 case "srcJ" -> sourcesJava.add(Path.of(value));
                 case "lib" -> classpath.add(Path.of(value));
@@ -684,7 +855,8 @@ public final class KotlinCompiler {
                     + outputDir + ", sources=" + sources.size());
         }
         return new KotlinArgs(sources, sourcesJava, classpath, platform,
-                jarCompiler, plugins, outputDir, jvmTarget, texts);
+                jarCompiler, plugins, outputDir, jvmTarget, texts, cachesDir,
+                modified, removed, rootProject, buildDir, moduleName);
     }
 
     /** Le chemin absolu échappé d'une ligne de document. */
@@ -698,7 +870,7 @@ public final class KotlinCompiler {
      * (sévérité, fichier, ligne, colonne — lus par réflexion sur l'emplacement
      * réel du compilateur), la console texte reste en secours.
      */
-    private static final class Collector implements InvocationHandler {
+    static final class Collector implements InvocationHandler {
 
         private final DiagnosticSink sink;
         private int errors;

@@ -192,29 +192,42 @@ final class CompilerWorker {
     // ---- Kotlin et KSP dans le travailleur ----------------------------------
 
     /**
-     * Compile du Kotlin par le travailleur chaud si possible.
+     * Compile du Kotlin par le travailleur chaud si possible — forme
+     * INCRÉMENTALE (chantier 2.B) quand un répertoire de caches est fourni :
+     * le diff calcule le MOTEUR, le runner officiel vit dans le travailleur
+     * (tas dédié, JIT chaud).
      *
-     * @return le résultat du travailleur, ou {@code null} pour dire à
-     *         l'appelant (la tâche) de suivre le chemin historique (l'appel
-     * local à {@link KotlinCompiler#compiler} — le même compilateur, dans le
-     * processus du moteur).
+     * @param cachesDir le répertoire des caches du runner, ou null pour la
+     *                  compilation complète.
+     * @param modified  les sources modifiées ou nouvelles (le diff).
+     * @param removed   les sources disparues.
+     * @return le résultat et le nombre de fichiers recompilés ({@code -1} :
+     *         repli à l'intérieur du travailleur, compilation complète
+     *         servie), ou {@code null} pour dire à l'appelant de suivre son
+     *         chemin historique.
      */
-    static KotlinCompiler.CompileResult compilerKotlin(List<Path> sources,
-                                                        List<Path> sourcesJava,
-                                                        List<Path> classpath,
-                                                        List<Path> platform,
-                                                        Path jarCompiler,
-                                                        List<Path> plugins,
-                                                        Path outputDir,
-                                                        int jvmTarget,
-                                                        DiagnosticSink sink,
-                                                        Texts texts) {
+    static KotlinIncremental.Result compilerKotlin(List<Path> sources,
+                                                    List<Path> sourcesJava,
+                                                    List<Path> classpath,
+                                                    List<Path> platform,
+                                                    Path jarCompiler,
+                                                    List<Path> plugins,
+                                                    Path outputDir,
+                                                    int jvmTarget, Path cachesDir,
+                                                    List<Path> modified,
+                                                    List<Path> removed,
+                                                    Path rootProject,
+                                                    Path buildDir,
+                                                    String moduleName,
+                                                    DiagnosticSink sink,
+                                                    Texts texts) {
         if (coupe()) {
             return null;
         }
         String document = KotlinCompiler.documentArgsKotlin(sources, sourcesJava,
                 classpath, platform, jarCompiler, plugins, outputDir, jvmTarget,
-                texts);
+                texts, cachesDir, modified, removed, rootProject, buildDir,
+                moduleName);
         String payload = worker().exchange(WorkerChannel.KOTLIN_REQ,
                 WorkerChannel.KOTLIN_RES, document, sink, texts);
         if (payload == null) {
@@ -224,14 +237,34 @@ final class CompilerWorker {
                 HeadlessCompilerFork.parseResultDocument(payload);
         if (result == null) {
             // Document illisible : une panne de protocole, pas un résultat —
-            // le repli local suit (l'avertissement a déjà été dit par passer).
+            // le repli local suit (l'avertissement a déjà été dit par exchange).
             return null;
         }
         for (Diagnostic diagnostic : result.diagnostics()) {
             sink.report(diagnostic);
         }
-        return new KotlinCompiler.CompileResult(result.success(),
-                result.consoleLines(), result.errors());
+        return new KotlinIncremental.Result(
+                new KotlinCompiler.CompileResult(result.success(),
+                        result.consoleLines(), result.errors()),
+                countK(payload));
+    }
+
+    /**
+     * La ligne {@code K\t<n>} de la réponse du travailleur : le nombre de
+     * fichiers recompilés par le runner incrémental ({@code -1} : repli
+     * interne du travailleur, compilation complète servie).
+     */
+    private static int countK(String payload) {
+        for (String line : payload.split("\n", -1)) {
+            if (line.startsWith("K\t")) {
+                try {
+                    return Integer.parseInt(line.substring(2).trim());
+                } catch (NumberFormatException ignored) {
+                    return -1;
+                }
+            }
+        }
+        return -1;
     }
 
     /**

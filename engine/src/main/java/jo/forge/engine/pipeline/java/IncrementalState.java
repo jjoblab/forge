@@ -263,7 +263,10 @@ final class IncrementalState {
     }
 
     /** L'empreinte rapide d'un fichier (chemin, taille, date — pas son contenu). */
-    private static String fileFingerprint(Path file) {
+    static String fileFingerprint(Path file) {
+        if (file == null) {
+            return "sans";
+        }
         try {
             if (!Files.isRegularFile(file)) {
                 return "absent";
@@ -280,8 +283,8 @@ final class IncrementalState {
      * {@code .class} avec taille et date — un frère reconstruit y change
      * TOUT (ses fichiers sont réécrits), un frère intact n'y bouge rien.
      */
-    private static String directoryFingerprint(Path directory) {
-        if (!Files.isDirectory(directory)) {
+    static String directoryFingerprint(Path directory) {
+        if (directory == null || !Files.isDirectory(directory)) {
             return "absent";
         }
         StringBuilder content = new StringBuilder(256);

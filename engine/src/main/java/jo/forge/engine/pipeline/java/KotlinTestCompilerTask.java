@@ -162,18 +162,21 @@ public final class KotlinTestCompilerTask implements Task {
                     jarComposedPlugin.getFileName().toString()));
         }
         // Chantier 1 : kotlinc (tests) dans le travailleur chaud d'abord, le
-        // repli local suit — l'opération TOOL couvre les deux chemins.
+        // repli local suit — l'opération TOOL couvre les deux chemins. La
+        // compilation des TESTS reste COMPLÈTE (chantier 2.B vise les sources
+        // principales ; les tests se rejouent peu d'un build à l'autre).
         long toolId = ToolTrace.open(context, name(), "kotlinc");
         KotlinCompiler.CompileResult result;
         try {
-            KotlinCompiler.CompileResult warm = CompilerWorker.compilerKotlin(
+            KotlinIncremental.Result warm = CompilerWorker.compilerKotlin(
+                    sources, sourcesJava, classpath, platform, jarCompiler,
+                    plugins, directoryExited(), module.javaRelease(), null,
+                    List.of(), List.of(), null, null, null,
+                    context.diagnostics(), context.texts());
+            result = warm != null ? warm.result() : KotlinCompiler.compiler(
                     sources, sourcesJava, classpath, platform, jarCompiler,
                     plugins, directoryExited(), module.javaRelease(),
-                    context.diagnostics(), context.texts());
-            result = warm != null ? warm : KotlinCompiler.compiler(sources,
-                    sourcesJava, classpath, platform, jarCompiler, plugins,
-                    directoryExited(), module.javaRelease(), context.diagnostics(),
-                    context.texts());
+                    module.name(), context.diagnostics(), context.texts());
         } catch (IOException failure) {
             ToolTrace.close(context, toolId, "kotlinc", false, failure);
             throw failure;

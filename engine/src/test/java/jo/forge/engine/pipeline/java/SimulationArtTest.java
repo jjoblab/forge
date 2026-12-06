@@ -171,7 +171,7 @@ class SimulationArtTest {
                 object Calculs {
                     fun doubler(x: Int): Int = x * 2
 
-                    fun saluer(name: String): String = "Salut, $nom !"
+                    fun saluer(nom: String): String = "Salut, $nom !"
                 }
                 """);
         Projects.file(temporary, "kalc/src/main/java/demo/Principal.java", """
