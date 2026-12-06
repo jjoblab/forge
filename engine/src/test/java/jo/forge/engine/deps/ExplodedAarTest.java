@@ -79,8 +79,10 @@ class ExplodedAarTest {
                 "le paquet du manifeste devient un --extra-packages");
         assertEquals(OptionalInt.of(31), exploded.minCompileSdk(),
                 "la borne minCompileSdk est lue des métadonnées AAR");
-        assertTrue(!Files.exists(target.resolve("proguard.txt")),
-                "les parties non consommées ne sont pas extraites (v1)");
+        // Chantier 7 : le proguard.txt CONSOMMATEUR est extrait (format v3
+        // de l'explosion) — les règles R8 des AAR rejoignent la minification.
+        assertTrue(Files.exists(target.resolve("proguard.txt")),
+                "les règles consommateurs sont extraites (chantier 7)");
 
         // Ré-explosion : le marqueur court-circuite (le répertoire est réutilisé).
         ExplodedAar relue = ExplodedAar.explode(aar, target);
@@ -106,7 +108,7 @@ class ExplodedAarTest {
 
         // Le marqueur porte format et empreinte (C3).
         String marker = Files.readString(target.resolve(".forge-exploded"));
-        assertTrue(marker.startsWith("format=2\nsha256="),
+        assertTrue(marker.startsWith("format=3\nsha256="),
                 "le marqueur porte le format et l'empreinte : " + marker);
 
         // L'AAR est REMPLACÉ (même chemin, autre contenu) : la ré-explosion
@@ -126,7 +128,7 @@ class ExplodedAarTest {
                 "un marqueur d'avant C3 force la re-explosion — et le nouveau "
                         + "marqueur reprend sa place");
         assertTrue(Files.readString(target.resolve(".forge-exploded"))
-                        .startsWith("format=2"),
+                        .startsWith("format=3"),
                 "le marqueur re-écrit porte le format");
     }
 

@@ -169,7 +169,7 @@ public final class MainActivity extends Activity {
 
         // Les sources R ont bien été générées et compilées.
         assertTrue(Files.isRegularFile(root.resolve(
-                "app/build/generated/r/demo/app/R.java")));
+                "app/build/generated/r/debug/demo/app/R.java")));
         assertTrue(Files.isRegularFile(root.resolve(
                 "app/build/classes/java/main/demo/app/MainActivity.class")));
 
@@ -407,6 +407,10 @@ public final class MainActivity extends Activity {
         ForgeModel model = ModelCodec.read(root);
         List<Task> tasks = jo.forge.engine.pipeline.java.JavaPipeline.tasksFor(
                 model, root, false, "x86_64");
+        // Chantier 7 : le chemin du serveur — la demande vide reste le graphe
+        // debug (la chaîne release ne s'exécute que demandée).
+        tasks = jo.forge.engine.pipeline.LifecycleTasks.target(root, tasks,
+                List.of());
         TaskGraph graph = TaskGraph.of(tasks);
         ProjectLayout layout = new ProjectLayout(root);
         FingerprintStore store = new FingerprintStore(layout.stateDir(),

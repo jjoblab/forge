@@ -51,6 +51,11 @@ import java.util.Map;
  * @param resValues     ressources générées {@code resValue 'type', 'nom',
  *                      'valeur'} (constat F4) — sémantique AGP : elles deviennent
  *                      des entrées {@code values} du R (ex. R.string.app_name).
+ * @param release       la variante RELEASE du bloc {@code buildTypes.release}
+ *                      (chantier 7) : {@link ReleaseBuildType#NONE} quand le
+ *                      script n'en déclare pas — la chaîne release prend alors
+ *                      les défauts d'AGP (pas de minification, clé de débogage
+ *                      avec AVERTISSEMENT).
  */
 public record AndroidFacet(String manifest, List<String> resourceDirs,
                            List<String> assetDirs, int minSdk, int targetSdk,
@@ -59,7 +64,8 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
                            BuildFeatures buildFeatures,
                            List<BuildConfigField> buildConfigFields,
                            Map<String, String> manifestPlaceholders,
-                           List<ResValue> resValues) {
+                           List<ResValue> resValues,
+                           ReleaseBuildType release) {
 
     /**
      * Génération de code AGP demandée pour ce module (les opt-in, désactivés
@@ -148,6 +154,56 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
     public static final String DEFAULT_VERSION_NAME = "1.0";
 
     /**
+     * La variante RELEASE du DSL AGP (chantier 7) : ce que le bloc
+     * {@code buildTypes.release} déclare — et ce que la chaîne release en fait.
+     *
+     * <p>Les mots de passe du magasin NE VIVENT JAMAIS dans le modèle : le
+     * {@code signingConfig} porte le FICHIER et l'ALIAS, les mots de passe
+     * arrivent au moteur par l'ENVIRONNEMENT du processus (la coquille les
+     * demande — {@code FORGE_KEYSTORE_PASSWORD}, {@code FORGE_KEY_PASSWORD}),
+     * masqués par le rédacteur de secrets s'ils s'échappent jamais.</p>
+     *
+     * @param minifyEnabled    {@code minifyEnabled}/{@code isMinifyEnabled} : R8.
+     * @param shrinkResources  {@code shrinkResources}/{@code isShrinkResources} :
+     *                         la réduction des ressources (limites : le mode
+     *                         simplifié du moteur, pas le mode complet de R8).
+     * @param proguardFiles    les règles du projet ({@code proguard-rules.pro}).
+     * @param signingStoreFile le magasin du signingConfig ({@code storeFile}),
+     *                         chemin relatif au module — null : clé de débogage.
+     * @param signingKeyAlias  l'alias de clé ({@code keyAlias}).
+     * @param buildConfigFields les {@code buildConfigField} de la variante —
+     *                         lus, signalés, NON appliqués à la compilation
+     *                         (la chaîne release réutilise les classes de la
+     *                         variante debug — limite documentée).
+     * @param resValues        les {@code resValue} de la variante — appliqués à
+     *                         la liaison release (surcouches des valeurs debug).
+     */
+    public record ReleaseBuildType(boolean minifyEnabled, boolean shrinkResources,
+                                   List<String> proguardFiles,
+                                   String signingStoreFile, String signingKeyAlias,
+                                   List<BuildConfigField> buildConfigFields,
+                                   List<ResValue> resValues) {
+
+        /** L'instance « pas de bloc buildTypes.release » — les défauts d'AGP. */
+        public static final ReleaseBuildType NONE = new ReleaseBuildType(false,
+                false, List.of(), null, null, List.of(), List.of());
+
+        /** Le script DÉCLARE-T-IL un buildTypes.release ? */
+        public boolean declared() {
+            return this != NONE;
+        }
+
+        /** Valide et fige la variante. */
+        public ReleaseBuildType {
+            proguardFiles = proguardFiles == null ? List.of()
+                    : List.copyOf(proguardFiles);
+            buildConfigFields = buildConfigFields == null ? List.of()
+                    : List.copyOf(buildConfigFields);
+            resValues = resValues == null ? List.of() : List.copyOf(resValues);
+        }
+    }
+
+    /**
      * Constructeur historique à sept champs (v0.2.15) : ni génération de code,
      * ni versions explicites, ni marqueurs — les modèles existants et les
      * tests restent valides.
@@ -166,7 +222,7 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
         this(manifest, resourceDirs, assetDirs, minSdk, targetSdk,
                 applicationId, namespace, DEFAULT_VERSION_CODE,
                 DEFAULT_VERSION_NAME, BuildFeatures.NONE, List.of(), Map.of(),
-                List.of());
+                List.of(), ReleaseBuildType.NONE);
     }
 
     /**
@@ -194,7 +250,39 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
                         Map<String, String> manifestPlaceholders) {
         this(manifest, resourceDirs, assetDirs, minSdk, targetSdk, applicationId,
                 namespace, versionCode, versionName, buildFeatures,
-                buildConfigFields, manifestPlaceholders, List.of());
+                buildConfigFields, manifestPlaceholders, List.of(),
+                ReleaseBuildType.NONE);
+    }
+
+    /**
+     * Constructeur historique à treize champs (avant le chantier 7) : sans
+     * variante release — les modèles et les tests existants restent valides.
+     *
+     * @param manifest      chemin du manifeste Android du module.
+     * @param resourceDirs  répertoires de ressources.
+     * @param assetDirs     répertoires d'assets.
+     * @param minSdk        niveau d'API minimal.
+     * @param targetSdk     niveau d'API cible.
+     * @param applicationId identifiant d'application (ou null).
+     * @param namespace     espace de noms Java.
+     * @param versionCode   code de version.
+     * @param versionName   nom de version.
+     * @param buildFeatures génération de code demandée.
+     * @param buildConfigFields champs personnalisés de BuildConfig.
+     * @param manifestPlaceholders substitutions ${clef} du manifeste.
+     * @param resValues     ressources générées resValue.
+     */
+    public AndroidFacet(String manifest, List<String> resourceDirs,
+                        List<String> assetDirs, int minSdk, int targetSdk,
+                        String applicationId, String namespace, int versionCode,
+                        String versionName, BuildFeatures buildFeatures,
+                        List<BuildConfigField> buildConfigFields,
+                        Map<String, String> manifestPlaceholders,
+                        List<ResValue> resValues) {
+        this(manifest, resourceDirs, assetDirs, minSdk, targetSdk, applicationId,
+                namespace, versionCode, versionName, buildFeatures,
+                buildConfigFields, manifestPlaceholders, resValues,
+                ReleaseBuildType.NONE);
     }
 
     /**
@@ -224,6 +312,7 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
         manifestPlaceholders = manifestPlaceholders == null
                 ? Map.of() : Map.copyOf(manifestPlaceholders);
         resValues = resValues == null ? List.of() : List.copyOf(resValues);
+        release = release == null ? ReleaseBuildType.NONE : release;
     }
 
     /**

@@ -102,7 +102,15 @@ jobs:
           # --result RENOMME le fichier de résultats (option dédiée :
           # --output est le RÉPERTOIRE) — un nom PAR LOT, sinon les artefacts
           # fusionnés s'écrasent les uns les autres.
-          ./gradlew --no-daemon :fidelity:run --args="--projects $PROJETS --max-duration-s 2400 --result ${DATE_ISO}-lot1.json" --stacktrace
+          # --release (chantier 7) : le lot de VEILLE compare AUSSI la
+          # variante release — assembleRelease des deux côtés, liste des
+          # classes conservées à la tolérance de 5 % (documentée dans
+          # docs/fidelite.md). Coût : ~+50 % de temps de build par projet —
+          # la veille passe de ~1h30 à ~2h30 (le timeout 300 min tient).
+          # Les lots du corpus complet (« tout ») ne la comparent PAS :
+          # 34 projets × R8 des deux côtés épuiserait le quota Actions pour
+          # un signal que la veille donne déjà chaque semaine.
+          ./gradlew --no-daemon :fidelity:run --args="--projects $PROJETS --max-duration-s 2400 --release --result ${DATE_ISO}-lot1.json" --stacktrace
 
       - name: Publier les résultats du lot en artefact
         if: always()

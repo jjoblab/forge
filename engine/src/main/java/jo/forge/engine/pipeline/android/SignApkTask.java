@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -28,15 +29,20 @@ import java.util.Map;
  */
 public final class SignApkTask implements Task {
 
-    /** Version du code de cette tâche (v0.2.9 : clé en pur Java, conteneur .forge). */
-    static final String TASK_VERSION = "2";
+    /** Version du code de cette tâche (v3 : la variante release, chantier 7). */
+    static final String TASK_VERSION = "3";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
     private final PackageApkTask packaging;
+    /** La variante signée (debug — le quotidien ; release — chantier 7). */
+    private final String variant;
+    /** Le nom de la tâche (signApk, signRelease). */
+    private final String taskName;
 
     /**
-     * Crée la tâche.
+     * Crée la tâche de signature de la variante DEBUG (la forme historique :
+     * clé de débogage générée dans le projet).
      *
      * @param module     module Android.
      * @param layout     disposition du projet.
@@ -44,14 +50,35 @@ public final class SignApkTask implements Task {
      */
     public SignApkTask(ForgeModule module, ProjectLayout layout,
                        PackageApkTask packaging) {
+        this(module, layout, packaging, ProjectLayout.VARIANT_DEBUG, "signApk");
+    }
+
+    /**
+     * Crée la tâche de signature d'une VARIANTE (chantier 7) : la RELEASE lit
+     * le {@code signingConfig} du modèle (magasin + alias — les MOTS DE PASSE
+     * n'y vivent JAMAIS : ils arrivent par l'ENVIRONNEMENT du processus,
+     * {@code FORGE_KEYSTORE_PASSWORD} et {@code FORGE_KEY_PASSWORD}, la
+     * coquille les demande) ; sans signingConfig, la clé de DÉBOGAGE signe —
+     * avec un AVERTISSEMENT DIT, jamais en silence.
+     *
+     * @param module     module Android.
+     * @param layout     disposition du projet.
+     * @param empaquetage tâche de packaging (APK non signé).
+     * @param variante   la variante ({@code debug} ou {@code release}).
+     * @param nomTâche   le nom de la tâche (sans préfixe module).
+     */
+    public SignApkTask(ForgeModule module, ProjectLayout layout,
+                       PackageApkTask packaging, String variant, String taskName) {
         this.module = module;
         this.layout = layout;
         this.packaging = packaging;
+        this.variant = variant;
+        this.taskName = taskName;
     }
 
     @Override
     public String name() {
-        return module.name() + ":signApk";
+        return module.name() + ":" + taskName;
     }
 
     @Override
@@ -61,9 +88,20 @@ public final class SignApkTask implements Task {
 
     @Override
     public TaskIO io() {
+        jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
+        java.util.Map<String, String> properties = new java.util.LinkedHashMap<>();
+        properties.put("schémas", "v1+v2");
+        properties.put("minSdk", Integer.toString(facet.minSdk()));
+        properties.put("variante", variant);
+        // Le magasin de la release participe à l'empreinte PAR SON CHEMIN et sa
+        // TAILLE — jamais son contenu (les secrets ne se hasent pas dans un
+        // oracle qu'on relit).
+        if (ProjectLayout.VARIANT_RELEASE.equals(variant)
+                && facet.release().signingStoreFile() != null) {
+            properties.put("magasin", facet.release().signingStoreFile());
+        }
         return new TaskIO(List.of(packaging.apkNoSigned()), List.of(),
-                Map.of("schémas", "v1+v2", "minSdk",
-                        Integer.toString(module.android().orElseThrow().minSdk())),
+                properties,
                 List.of(apkSigned(), apkSigned().resolveSibling(
                         "output-metadata.json")), TASK_VERSION);
     }
@@ -72,14 +110,24 @@ public final class SignApkTask implements Task {
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
         int minSdk = module.android().orElseThrow().minSdk();
-        DebugKeyStore keys = new DebugKeyStore(layout.root().resolve(".forge"));
-        DebugKeyStore.Key key = keys.loadOrGenerate();
-
+        // Chantier 7 : la signature de la VARIANTE RELEASE — le signingConfig
+        // du modèle (magasin + alias), les mots de passe par l'ENVIRONNEMENT
+        // (jamais dans le modèle, jamais écrits — le rédacteur de les masque
+        // s'ils s'échappent) ; sans signingConfig, la clé de débogage signe,
+        // AVERTISSEMENT DIT.
+        ApkSigner.SignerConfig config;
+        if (ProjectLayout.VARIANT_RELEASE.equals(variant)) {
+            config = releaseSignerConfig(context);
+        } else {
+            DebugKeyStore keys = new DebugKeyStore(layout.root().resolve(".forge"));
+            DebugKeyStore.Key key = keys.loadOrGenerate();
+            config = new ApkSigner.SignerConfig.Builder(
+                    DebugKeyStore.ALIAS, key.priv(), List.of(key.certificate()))
+                    .build();
+        }
         Path signed = apkSigned();
         Files.createDirectories(signed.getParent());
         Path temporary = signed.resolveSibling(signed.getFileName() + ".part");
-        ApkSigner.SignerConfig config = new ApkSigner.SignerConfig.Builder(
-                DebugKeyStore.ALIAS, key.priv(), List.of(key.certificate())).build();
         ApkSigner signer = new ApkSigner.Builder(List.of(config))
                 .setInputApk(packaging.apkNoSigned().toFile())
                 .setOutputApk(temporary.toFile())
@@ -122,11 +170,105 @@ public final class SignApkTask implements Task {
         writeMetadata(signed);
     }
 
-    /** APK final signé (constats D5/D6 : livrable sous outputs/apk/debug/). */
+    /** APK final signé (constats D5/D6 : livrable sous outputs/apk/<variante>/). */
     Path apkSigned() {
         return layout.outputsDir(module.name()).resolve("apk")
-                .resolve(ProjectLayout.VARIANT_DEBUG)
-                .resolve(ProjectLayout.flatModuleName(module.name()) + "-debug.apk");
+                .resolve(variant)
+                .resolve(ProjectLayout.flatModuleName(module.name())
+                        + "-" + variant + ".apk");
+    }
+
+    /**
+     * La configuration de signature de la RELEASE (chantier 7) : le magasin
+     * du signingConfig (JKS ou PKCS12) et son alias, les MOTS DE PASSE par
+     * l'ENVIRONNEMENT du processus — {@code FORGE_KEYSTORE_PASSWORD} pour le
+     * magasin, {@code FORGE_KEY_PASSWORD} pour la clé (par défaut : celui du
+     * magasin) — JAMAIS dans le modèle, JAMAIS sur la ligne de commande,
+     * JAMAIS dans les journaux (le rédacteur de secrets les masque s'ils
+     * s'échappent). Sans signingConfig : la clé de DÉBOGAGE signe, dit en
+     * AVERTISSEMENT (le Play la refusera — c'est la seule signature qu'un
+     * projet sans configuration peut produire honnêtement).
+     */
+    private ApkSigner.SignerConfig releaseSignerConfig(TaskContext context)
+            throws IOException {
+        return releaseSignerConfig(context, false);
+    }
+
+    /**
+     * La configuration de signature release, SANS l'avertissement de repli
+     * quand c'est le BUNDLE qui la demande (il le dit déjà lui-même).
+     */
+    ApkSigner.SignerConfig releaseConfigForBundle(TaskContext context)
+            throws IOException {
+        return releaseSignerConfig(context, true);
+    }
+
+    private ApkSigner.SignerConfig releaseSignerConfig(TaskContext context,
+                                                       boolean forBundle)
+            throws IOException {
+        jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
+        String storeFile = facet.release().signingStoreFile();
+        if (storeFile == null) {
+            if (!forBundle) {
+                context.logger().warn(context.texts().releaseSignedWithDebugKey(
+                        module.name()));
+            }
+            DebugKeyStore keys = new DebugKeyStore(layout.root().resolve(".forge"));
+            DebugKeyStore.Key key = keys.loadOrGenerate();
+            return new ApkSigner.SignerConfig.Builder(
+                    DebugKeyStore.ALIAS, key.priv(), List.of(key.certificate()))
+                    .build();
+        }
+        Path store = layout.moduleDir(module.name()).resolve(storeFile);
+        if (!Files.isRegularFile(store)) {
+            throw new IOException(context.texts().releaseKeystoreMissing(
+                    module.name(), store.toString()));
+        }
+        String alias = facet.release().signingKeyAlias() != null
+                ? facet.release().signingKeyAlias() : "key0";
+        char[] storePassword = passwordOf("FORGE_KEYSTORE_PASSWORD");
+        if (storePassword == null) {
+            throw new IOException(context.texts().releasePasswordMissing(
+                    "FORGE_KEYSTORE_PASSWORD"));
+        }
+        char[] keyPassword = passwordOf("FORGE_KEY_PASSWORD");
+        if (keyPassword == null) {
+            keyPassword = storePassword;
+        }
+        try {
+            java.security.KeyStore keystore = java.security.KeyStore.getInstance(
+                    Files.probeContentType(store) != null
+                            && Files.probeContentType(store).contains("pkcs12")
+                            ? "PKCS12" : "JKS");
+            try (var in = Files.newInputStream(store)) {
+                keystore.load(in, storePassword);
+            }
+            java.security.KeyStore.Entry entry = keystore.getEntry(alias,
+                    new java.security.KeyStore.PasswordProtection(keyPassword));
+            if (!(entry instanceof java.security.KeyStore.PrivateKeyEntry privateKey)) {
+                throw new IOException(context.texts().releaseKeyAliasMissing(
+                        module.name(), alias));
+            }
+            java.security.cert.Certificate[] chain = privateKey.getCertificateChain();
+            List<java.security.cert.X509Certificate> certificates =
+                    new ArrayList<>();
+            for (java.security.cert.Certificate certificate : chain) {
+                certificates.add((java.security.cert.X509Certificate) certificate);
+            }
+            return new ApkSigner.SignerConfig.Builder(alias,
+                    privateKey.getPrivateKey(), certificates).build();
+        } catch (IOException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IOException(context.texts().apkSigningFailed(module.name(),
+                    failure.getMessage()), failure);
+        }
+    }
+
+    /** Le mot de passe d'une variable d'ENVIRONNEMENT (null : absent). */
+    private static char[] passwordOf(String variable) {
+        String value = System.getenv(variable);
+        return value == null || value.isEmpty() ? null : value.toCharArray();
     }
 
     /**
@@ -137,7 +279,7 @@ public final class SignApkTask implements Task {
     private void writeMetadata(Path signed) throws IOException {
         jo.forge.engine.model.AndroidFacet facet = module.android().orElseThrow();
         java.util.Map<String, Object> metadata = new java.util.LinkedHashMap<>();
-        metadata.put("variant", ProjectLayout.VARIANT_DEBUG);
+        metadata.put("variant", variant);
         metadata.put("applicationId", facet.applicationIdEffective());
         metadata.put("versionCode", facet.versionCode());
         metadata.put("versionName", facet.versionName());

@@ -43,8 +43,15 @@ import java.util.List;
  */
 public final class ProjectLayout {
 
-    /** La variante construite par Forge (debug — la seule, aujourd'hui). */
+    /** La variante DEBUG construite par Forge (la variante du quotidien). */
     public static final String VARIANT_DEBUG = "debug";
+
+    /**
+     * La variante RELEASE (chantier 7) : le chemin de publication — la
+     * chaîne release (minification R8, signature de production, AAB) vit
+     * sous ce nom dans les intermédiaires et les sorties.
+     */
+    public static final String VARIANT_RELEASE = "release";
 
     private final Path root;
 

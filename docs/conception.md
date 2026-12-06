@@ -1677,3 +1677,82 @@ explosion, non couverts par ce chantier, extension consignée). Un moteur
 dont la clé publique est PÉRIMÉE (clé tournée côté éditeur) retombe en
 calcul local complet avec un WARN par paquet — la rotation impose une
 publication moteur.
+
+### D-37 — Le chemin de publication : la variante release, R8, la signature de production, l'AAB (chantier 7, feuille de route)
+
+La publication sur le Play Store depuis l'appareil exige ce qui manquait :
+la variante RELEASE. Elle réutilise les classes compilées de la variante
+debug (mêmes sources, même classpath — les `buildConfigField` de la
+variante restent ceux de la debug, limite documentée) et vit sous ses
+propres intermédiaires (`intermediates/…/release/`, `outputs/apk/release/`,
+`outputs/bundle/release/`).
+
+- **le modèle porte la variante** : `AndroidFacet.ReleaseBuildType` — ce que
+  le bloc `buildTypes.release` du DSL déclare (`minifyEnabled`,
+  `shrinkResources`, `proguardFiles`, le `signingConfig` RÉFÉRENCÉ résolu
+  dans les blocs `signingConfigs` : magasin + alias). Les MOTS DE PASSE
+  n'entrent JAMAIS dans le modèle : ils arrivent par l'ENVIRONNEMENT du
+  processus (`FORGE_KEYSTORE_PASSWORD`, `FORGE_KEY_PASSWORD` — la coquille
+  les demande), masqués par le rédacteur de secrets s'ils s'échappent.
+  Sans `buildTypes.release` déclaré, la chaîne reste les DÉFAUTS d'AGP :
+  pas de minification, clé de débogage à la signature — AVERTISSEMENT DIT,
+  jamais un refus silencieux.
+- **la minification R8** (`minifyReleaseWithR8`, le MÊME jar que d8) : le
+  programme ENTIER (module, frères, bibliothèques Maven) réduit, optimisé,
+  obfusqué. Les règles dans l'ordre d'AGP : celles du MANIFESTE (générées
+  par `aapt2 link --proguard` — sans elles, R8 effacerait les composants
+  déclarés comme du code mort), les DÉFAUTS d'AGP EMBARQUÉS dans le moteur
+  (l'équivalent de `proguard-android-optimize.txt` — `getDefaultProguardFile`
+  n'a rien à télécharger), celles du PROJET, et les règles CONSOMMATEUR des
+  AAR (`proguard.txt`, extrait par `ExplodedAar` depuis le format v3 —
+  les explosions existantes se refont, jamais une périmée réutilisée).
+  Sorties : le trio d'AGP sous `outputs/mapping/release/` (`mapping.txt`
+  le retracement, `seeds.txt` les règles qui gardent, `usage.txt` le
+  retraité).
+- **la signature de production** : le `signingConfig` du modèle (JKS ou
+  PKCS12), l'alias, les mots de passe de l'ENVIRONNEMENT — jamais sur une
+  ligne de commande, jamais dans le modèle, jamais dans les journaux.
+- **l'AAB** (`bundleRelease`) : la liaison PROTO (`aapt2 link
+  --proto-format`, tâche `linkResourcesBundle`) fournit la matière
+  (manifeste et ressources en protobuf, `resources.pb`) ; l'assemblage
+  suit la disposition du bundle (`base/manifest/`, `base/resources.pb`,
+  `base/res/`, `base/assets/`, `base/dex/`, `BundleConfig.pb` encodé à la
+  main — les numéros de champs du proto public, vérifiés contre la classe
+  embarquée) ; la signature du bundle est une signature JAR (v1 — le
+  geste de `jarsigner`, le Play lit le manifeste signé) avec la clé de la
+  variante.
+- **l'isolation des variantes** : `assemble` et la demande vide restent la
+  variante DEBUG (les terminales release sont EXCLUES des agrégats du
+  quotidien — `assembleRelease`/`bundleRelease`/`app:assembleRelease` les
+  demandent explicitement). `bundle`/`bundleDebug` gardent leur refus
+  dédié, qui cite désormais `bundleRelease`.
+- **le banc de fidélité compare AUSSI la release** (critère d'acceptation
+  de la feuille de route) : `--release` construit `assembleRelease` des
+  deux côtés (Gradle et Forge) et compare la LISTE DES CLASSES CONSERVÉES
+  par R8 à la TOLÉRANCE de 5 % — R8 est déterministe à version égale,
+  mais l'AGP du projet et le R8 embarqué ne le sont pas : l'EFFECTIF est
+  le détecteur (une règle consommateur manquante retire des classes
+  ENTIÈRES), les classes gardées NOMMÉES manquantes sont listées dans le
+  détail. Le verdict release (bloc `release` du JSON, colonne du tableau
+  de bord) ne fait PAS tomber le classement debug — les verdicts
+  historiques restent comparables d'une semaine à l'autre. Câblé sur le
+  lot de VEILLE du workflow Fidélité (le corpus complet ne la compare
+  pas : 34 projets × R8 des deux côtés épuiserait le quota Actions pour
+  un signal que la veille donne déjà chaque semaine).
+
+*Options écartées :* recompiler les sources pour la release (une seconde
+compilation par build pour des `buildConfigField` différents — les classes
+debug réutilisées sont le choix d'AGP pour les sources partagées, la
+limite est documentée) ; le mode complet de réduction des ressources de
+R8 (`shrinkResources` est LU, l'application complète exige le graphe de
+ressources de bundletool — le mode simplifié viendra avec la demande) ;
+embarquer bundletool dans le moteur (la VALIDATION est un test JVM —
+l'appareil n'a pas à porter l'outil).
+
+*Conséquences :* mesuré sur l'exemple de référence `application-moderne`
+(Kotlin + Compose + Room + Hilt, `minifyEnabled true`) : l'APK minifié
+passe `apksigner verify`, le trio mapping/seeds/usage est posé, l'APK
+release est plus PETIT que le debug (R8 a réduit), l'AAB suit la
+disposition du bundle ET passe `bundletool validate`. Le test de fumée à
+l'INSTALLATION (am start + logcat) exige un émulateur : consigné dans
+limites-et-suite, il attend le chantier 9 (l'installation y est le geste).

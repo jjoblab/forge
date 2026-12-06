@@ -196,6 +196,44 @@ public final class Aapt2Tool {
                      Path exitedApk, Path sourcesR,
                      List<Path> assetsDirs, DiagnosticSink diagnostics)
             throws IOException, InterruptedException {
+        link(libraryArchives, archivesModule, manifest, androidJar, namespace,
+                packagesAdditional, minSdk, targetSdk, versionCode, versionName,
+                exitedApk, sourcesR, assetsDirs, null, false, diagnostics);
+    }
+
+    /**
+     * La liaison COMPLÈTE (chantier 7) : les règles de CONSERVATION R8 du
+     * manifeste ({@code --proguard}, le geste d'AGP — activités, services et
+     * autres composants déclarés y restent adressables) et le format PROTO de
+     * la sortie ({@code --proto-format}, la matière du bundle AAB) en plus.
+     *
+     * @param libraryArchives surcouches des AAR (priorité croissante).
+     * @param archivesModule  archives du module (la base, recouvre tout).
+     * @param manifest        manifeste fusionné.
+     * @param androidJar      jar de la plate-forme.
+     * @param namespace       paquet des classes R générées.
+     * @param packagesAdditional paquets R supplémentaires des AAR.
+     * @param minSdk          niveau d'API minimal.
+     * @param targetSdk       niveau d'API cible.
+     * @param versionCode     code de version.
+     * @param versionName     nom de version.
+     * @param exitedApk       APK de base produit (proto si demandé).
+     * @param sourcesR        répertoire des sources R générées.
+     * @param assetsDirs      répertoires d'assets à inclure (éventuellement vide).
+     * @param proguardRules   sortie des règles de conservation du manifeste,
+     *                       ou {@code null} pour ne pas les demander.
+     * @param protoFormat     {@code true} : la sortie en format PROTO (AAB).
+     * @param diagnostics     puits des diagnostics.
+     * @throws IOException en cas d'échec (détail dans diagnostics/journal).
+     */
+    public void link(List<Path> libraryArchives, List<Path> archivesModule,
+                     Path manifest, Path androidJar,
+                     String namespace, List<String> packagesAdditional,
+                     int minSdk, int targetSdk, int versionCode, String versionName,
+                     Path exitedApk, Path sourcesR,
+                     List<Path> assetsDirs, Path proguardRules, boolean protoFormat,
+                     DiagnosticSink diagnostics)
+            throws IOException, InterruptedException {
         Files.createDirectories(sourcesR);
         Files.createDirectories(exitedApk.getParent());
         List<String> arguments = new ArrayList<>(List.of(
@@ -210,6 +248,17 @@ public final class Aapt2Tool {
                 "--auto-add-overlay",
                 "--version-code", Integer.toString(versionCode),
                 "--version-name", versionName));
+        if (proguardRules != null) {
+            Files.createDirectories(proguardRules.getParent());
+            // Le geste d'AGP : les composants DU MANIFESTE restent adressables
+            // (activités, services, récepteurs… — sans ces règles, R8 les
+            // effacerait comme du code mort).
+            arguments.add("--proguard");
+            arguments.add(proguardRules.toString());
+        }
+        if (protoFormat) {
+            arguments.add("--proto-format");
+        }
         if (!packagesAdditional.isEmpty()) {
             arguments.add("--extra-packages");
             arguments.add(String.join(":", packagesAdditional));

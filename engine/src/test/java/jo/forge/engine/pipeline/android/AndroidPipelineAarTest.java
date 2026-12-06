@@ -206,7 +206,7 @@ class AndroidPipelineAarTest {
 
             // Le R de la bibliothèque est généré (extra-packages) et compilé.
             assertTrue(Files.isRegularFile(root.resolve(
-                    "app/build/generated/r/demo/lib/R.java")),
+                    "app/build/generated/r/debug/demo/lib/R.java")),
                     "le R de la bibliothèque est régénéré par --extra-packages");
             assertTrue(Files.isRegularFile(root.resolve(
                     "app/build/classes/java/main/demo/lib/R.class")),
@@ -233,6 +233,9 @@ class AndroidPipelineAarTest {
         ForgeModel model = ModelCodec.read(root);
         List<Task> tasks = jo.forge.engine.pipeline.java.JavaPipeline.tasksFor(
                 model, root, false, "x86_64");
+        // Chantier 7 : le chemin du serveur (le graphe debug par défaut).
+        tasks = jo.forge.engine.pipeline.LifecycleTasks.target(root, tasks,
+                List.of());
         TaskGraph graph = TaskGraph.of(tasks);
         ProjectLayout layout = new ProjectLayout(root);
         FingerprintStore store = new FingerprintStore(layout.stateDir(),

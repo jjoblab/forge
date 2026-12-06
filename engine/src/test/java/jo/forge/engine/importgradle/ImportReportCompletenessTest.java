@@ -144,7 +144,7 @@ class ImportReportCompletenessTest {
                 "il reste TRACE en INFO : " + result.infos());
     }
 
-    /** buildTypes.release avec resValue : INFO (Forge construit debug). */
+    /** buildTypes.release : LU (chantier 7 — la chaîne release existe). */
     @Test
     void releaseBuildTypesIsSignaledInfoNotWarn() throws IOException {
         ImportGradle.ResultImport result = importOf("""
@@ -161,10 +161,11 @@ class ImportReportCompletenessTest {
                 }
                 """);
         assertTrue(result.warnings().stream().noneMatch(w -> w.contains("buildTypes")),
-                "release ne crie pas (Forge construit debug) : " + result.warnings());
+                "release ne crie pas (il est construit, chantier 7) : "
+                        + result.warnings());
         assertTrue(result.infos().stream()
-                        .anyMatch(i -> i.contains("buildTypes.release ignoré")),
-                "release est signalé honnêtement en INFO : " + result.infos());
+                        .anyMatch(i -> i.contains("buildTypes.release lu")),
+                "release est tracé en INFO (chantier 7) : " + result.infos());
     }
 
     /** Constructions neutres : INFO, jamais WARN — le bruit reste bas (F1). */

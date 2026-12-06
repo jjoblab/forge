@@ -1185,7 +1185,244 @@ public final class GradleModelBuilder {
                         features.getOrDefault("buildConfig", false),
                         features.getOrDefault("viewBinding", false),
                         features.getOrDefault("compose", false)),
-                fields, placeholders, resValues);
+                fields, placeholders, resValues,
+                readReleaseType(blocks, fileName, moduleName));
+    }
+
+    /**
+     * La variante RELEASE du bloc {@code buildTypes.release} (chantier 7) :
+     * minification R8, réduction des ressources, règles ProGuard du projet,
+     * configuration de signature (le signingConfig RÉFÉRENCÉ, résolu dans les
+     * blocs signingConfigs) — les mots de passe n'entrent JAMAIS dans le
+     * modèle (ils arrivent par l'environnement du processus à la signature).
+     *
+     * <p>Les champs non compris sont signalés un par un — jamais jetés en
+     * silence.</p>
+     */
+    private AndroidFacet.ReleaseBuildType readReleaseType(
+            List<GradleScriptParser.Block> blocks, String fileName,
+            String moduleName) {
+        boolean minify = false;
+        boolean shrink = false;
+        List<String> proguardFiles = new ArrayList<>();
+        List<AndroidFacet.BuildConfigField> fields = new ArrayList<>();
+        List<AndroidFacet.ResValue> resValues = new ArrayList<>();
+        String signingReference = null;
+        boolean releaseSeen = false;
+        // La structure du DSL : android { buildTypes { release { … } } } —
+        // les blocs reçus sont ceux d'ANDROID, le bloc buildTypes est leur
+        // ENFANT, le bloc release le sien.
+        for (GradleScriptParser.Block android : blocks) {
+            for (GradleScriptParser.Node statement : android.children()) {
+                if (!(statement instanceof GradleScriptParser.Block buildTypes)
+                        || !"buildTypes".equals(buildTypes.name())) {
+                    continue;
+                }
+                    for (GradleScriptParser.Node child : buildTypes.children()) {
+                        if (!(child instanceof GradleScriptParser.Block type)
+                                || !"release".equals(type.name())) {
+                            continue;
+                        }
+                releaseSeen = true;
+                report.info(fileName, type.line(), type.column(),
+                        "buildTypes.release lu (chantier 7) — minification, règles"
+                                + " ProGuard et signature release construites");
+                for (GradleScriptParser.Node releaseStatement : type.children()) {
+                    String name = statementName(releaseStatement);
+                    List<GradleScriptParser.Arg> args = statementArgs(releaseStatement);
+                    switch (name == null ? "" : name) {
+                        case "minifyEnabled", "isMinifyEnabled" -> {
+                            Boolean value = booleanOf(releaseStatement, args);
+                            if (value != null) {
+                                minify = value;
+                            } else {
+                                report.warn(fileName, childLine(releaseStatement),
+                                        childColumn(releaseStatement),
+                                        "minifyEnabled non compris : "
+                                                + render(releaseStatement));
+                            }
+                        }
+                        case "shrinkResources", "isShrinkResources" -> {
+                            Boolean value = booleanOf(releaseStatement, args);
+                            if (value != null) {
+                                shrink = value;
+                            } else {
+                                report.warn(fileName, childLine(releaseStatement),
+                                        childColumn(releaseStatement),
+                                        "shrinkResources non compris : "
+                                                + render(releaseStatement));
+                            }
+                        }
+                        case "proguardFiles", "proguardFile" -> {
+                            // proguardFiles getDefaultProguardFile('…'), 'règles.pro'
+                            // — getDefaultProguardFile est le geste AGP : ses
+                            // règles par défaut sont EMBARQUÉES dans le moteur
+                            // (l'équivalent de proguard-android-optimize), le
+                            // NOM n'a rien à porter ; les chaînes nues sont les
+                            // règles DU PROJET.
+                            for (GradleScriptParser.Arg arg : args) {
+                                if (arg instanceof GradleScriptParser.CallArg call
+                                        && "getDefaultProguardFile".equals(call.name())) {
+                                    report.info(fileName,
+                                            childLine(releaseStatement),
+                                            childColumn(releaseStatement),
+                                            "getDefaultProguardFile lu — les règles"
+                                                    + " par défaut d'AGP sont"
+                                                    + " EMBARQUÉES dans le moteur");
+                                    continue;
+                                }
+                                String file = fileOf(arg);
+                                if (file != null) {
+                                    proguardFiles.add(file);
+                                } else {
+                                    report.warn(fileName, childLine(releaseStatement),
+                                            childColumn(releaseStatement),
+                                            "règle proguard non comprise : "
+                                                    + renderArg(arg));
+                                }
+                            }
+                        }
+                        case "signingConfig" -> {
+                            // signingConfig signingConfigs.release (Groovy)
+                            // ou signingConfig("release") — la RÉFÉRENCE.
+                            if (!args.isEmpty()
+                                    && args.get(0) instanceof GradleScriptParser.IdentArg ident) {
+                                signingReference = ident.name();
+                            } else if (!args.isEmpty()
+                                    && args.get(0) instanceof GradleScriptParser.StringArg literal) {
+                                signingReference = literal.value();
+                            } else {
+                                report.warn(fileName, childLine(releaseStatement),
+                                        childColumn(releaseStatement),
+                                        "signingConfig non compris : "
+                                                + render(releaseStatement));
+                            }
+                        }
+                        case "buildConfigField" -> {
+                            List<String> values = stringsOf(args);
+                            if (values.size() == 3) {
+                                fields.add(new AndroidFacet.BuildConfigField(
+                                        values.get(0), values.get(1), values.get(2)));
+                            } else {
+                                report.warn(fileName, childLine(releaseStatement),
+                                        childColumn(releaseStatement),
+                                        "buildConfigField de release non compris : "
+                                                + render(releaseStatement));
+                            }
+                        }
+                        case "resValue" -> {
+                            List<String> values = stringsOf(args);
+                            if (values.size() == 3) {
+                                resValues.add(new AndroidFacet.ResValue(
+                                        values.get(0), values.get(1), values.get(2)));
+                            } else {
+                                report.warn(fileName, childLine(releaseStatement),
+                                        childColumn(releaseStatement),
+                                        "resValue de release non compris : "
+                                                + render(releaseStatement));
+                            }
+                        }
+                        default -> report.info(fileName, childLine(releaseStatement),
+                                childColumn(releaseStatement),
+                                "énoncé buildTypes.release non compris, ignoré : "
+                                        + render(releaseStatement));
+                    }
+                }
+            }
+        }
+        }
+        if (!releaseSeen) {
+            return AndroidFacet.ReleaseBuildType.NONE;
+        }
+        // Le signingConfig RÉFÉRENCÉ : résolu dans les blocs signingConfigs.
+        String storeFile = null;
+        String keyAlias = null;
+        if (signingReference != null) {
+            String configuration = signingReference.contains(".")
+                    ? signingReference.substring(signingReference.lastIndexOf('.') + 1)
+                    : signingReference;
+            for (GradleScriptParser.Block block : blocks) {
+                if (!"signingConfigs".equals(block.name())) {
+                    continue;
+                }
+                for (GradleScriptParser.Node child : block.children()) {
+                    if (!(child instanceof GradleScriptParser.Block config)
+                            || !configuration.equals(config.name())) {
+                        continue;
+                    }
+                    for (GradleScriptParser.Node statement : config.children()) {
+                        String name = statementName(statement);
+                        List<GradleScriptParser.Arg> args = statementArgs(statement);
+                        if ("storeFile".equals(name) && !args.isEmpty()) {
+                            storeFile = fileOf(args.get(0));
+                        } else if ("keyAlias".equals(name) && !args.isEmpty()
+                                && args.get(0) instanceof GradleScriptParser.StringArg alias) {
+                            keyAlias = alias.value();
+                        } else {
+                            // Les mots de passe NE VONT PAS dans le modèle — la
+                            // coquille les demande, ils arrivent par
+                            // l'environnement du processus (jamais écrits).
+                            report.info(fileName, childLine(statement),
+                                    childColumn(statement),
+                                    "énoncé signingConfig." + configuration
+                                            + " non compris (les mots de passe"
+                                            + " arrivent par l'environnement) : "
+                                            + render(statement));
+                        }
+                    }
+                }
+            }
+        }
+        return new AndroidFacet.ReleaseBuildType(minify, shrink, proguardFiles,
+                storeFile, keyAlias, fields, resValues);
+    }
+
+    /** Le booléen d'un énoncé (affectation = ident, ou appel nu). */
+    private static Boolean booleanOf(GradleScriptParser.Node statement,
+                                     List<GradleScriptParser.Arg> args) {
+        if (statement instanceof GradleScriptParser.Assign assign
+                && assign.value() instanceof GradleScriptParser.IdentArg ident) {
+            return "true".equals(ident.name()) ? Boolean.TRUE
+                    : "false".equals(ident.name()) ? Boolean.FALSE : null;
+        }
+        if (!args.isEmpty()
+                && args.get(0) instanceof GradleScriptParser.IdentArg ident) {
+            return "true".equals(ident.name()) ? Boolean.TRUE
+                    : "false".equals(ident.name()) ? Boolean.FALSE : null;
+        }
+        return null;
+    }
+
+    /** Les chaînes d'arguments nues (une liste d'Ident/String).
+     * La chaîne "null" (KTS) vaut Java null — l'expression est écrite telle
+     * quelle dans BuildConfig. */
+    private static List<String> stringsOf(List<GradleScriptParser.Arg> args) {
+        List<String> values = new ArrayList<>();
+        for (GradleScriptParser.Arg arg : args) {
+            if (arg instanceof GradleScriptParser.StringArg literal) {
+                values.add(literal.value());
+            } else if (arg instanceof GradleScriptParser.IdentArg ident) {
+                values.add(ident.name());
+            }
+        }
+        return values;
+    }
+
+    /**
+     * Le CHEMIN d'un argument : une chaîne nue, ou l'appel Groovy
+     * {@code file('chemin')} — les autres formes sont non comprises.
+     */
+    private static String fileOf(GradleScriptParser.Arg arg) {
+        if (arg instanceof GradleScriptParser.StringArg literal) {
+            return literal.value();
+        }
+        if (arg instanceof GradleScriptParser.CallArg call
+                && ("file".equals(call.name()) || "rootFile".equals(call.name()))
+                && !call.args().isEmpty()
+                && call.args().get(0) instanceof GradleScriptParser.StringArg literal) {
+            return literal.value();
+        }
+        return null;
     }
 
     /**
@@ -1245,10 +1482,14 @@ public final class GradleModelBuilder {
                                             + " debug) — champs, resValue et suffixe"
                                             + " d'identifiant appliqués");
                         } else if (child instanceof GradleScriptParser.Block type) {
+                            if ("release".equals(type.name())) {
+                                continue; // Lu par readReleaseType (chantier 7).
+                            }
                             report.info(fileName, type.line(), type.column(),
                                     "buildTypes." + type.name() + " ignoré — Forge"
-                                            + " construit la variante debug, cette"
-                                            + " variante n'existera pas");
+                                            + " construit les variantes debug et"
+                                            + " release, cette variante n'existera"
+                                            + " pas");
                         }
                     }
                     return javaRelease;

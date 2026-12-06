@@ -32,6 +32,13 @@ import java.util.zip.ZipFile;
  * commit figé), avec épargne du sous-répertoire ({@code sparse-checkout})
  * pour les dépôts multi-projets — le corpus n'a pas besoin de l'historique,
  * le commit figé le remplace.</p>
+ *
+ * <p>Chantier 7 : le banc compare AUSSI la variante RELEASE
+ * ({@code --release}) — le critère d'acceptation de la feuille de route.
+ * La comparaison debug reste LA ligne du projet (les verdicts historiques
+ * restent comparables d'une semaine à l'autre) ; la release est un bloc
+ * supplémentaire du résultat, avec sa tolérance documentée (voir
+ * {@link ReleaseComparison}).</p>
  */
 final class FidelityPipeline {
 
@@ -40,19 +47,29 @@ final class FidelityPipeline {
     private final Path aapt2;
     private final List<Verdicts.AcceptedDeviation> accepted;
     private final long maxDurationS;
+    /** Chantier 7 : comparer aussi la variante release (tolérance documentée). */
+    private final boolean compareRelease;
 
     FidelityPipeline(Path work, Path forgeHome, Path aapt2,
                      List<Verdicts.AcceptedDeviation> accepted, long maxDurationS) {
+        this(work, forgeHome, aapt2, accepted, maxDurationS, false);
+    }
+
+    FidelityPipeline(Path work, Path forgeHome, Path aapt2,
+                     List<Verdicts.AcceptedDeviation> accepted, long maxDurationS,
+                     boolean compareRelease) {
         this.work = work;
         this.forgeHome = forgeHome;
         this.aapt2 = aapt2;
         this.accepted = accepted;
         this.maxDurationS = maxDurationS;
+        this.compareRelease = compareRelease;
     }
 
     /** Le résultat d'un projet : le classement et le détail. */
     record ProjectResult(String verdict, List<ApkComparison.Deviation> deviations,
-                          String detail, int referenceClassCount, int forgeClassCount) {
+                          String detail, int referenceClassCount, int forgeClassCount,
+                          ReleaseComparison.Result release) {
 
         /** La vue JSON du résultat (rapport comparable). */
         Map<String, Object> json() {
@@ -69,6 +86,9 @@ final class FidelityPipeline {
                 deviationsJson.add(e);
             }
             map.put("écarts", deviationsJson);
+            if (release != null) {
+                map.put("release", release.json());
+            }
             return map;
         }
     }
@@ -86,7 +106,7 @@ final class FidelityPipeline {
             projectRoot = clone(entry);
         } catch (Exception cloneFailure) {
             return new ProjectResult("RÉFÉRENCE_EN_ÉCHEC", List.of(),
-                    "clone impossible : " + message(cloneFailure), 0, 0);
+                    "clone impossible : " + message(cloneFailure), 0, 0, null);
         }
         // L'échec franc d'une ENTRÉE FAUSSE (constat du 2026-12-05, trois
         // itérations de recherche : compose-rally pointait Rally/, répertoire
@@ -101,7 +121,7 @@ final class FidelityPipeline {
                             + entry.commit().substring(0, 8)
                             + " (contenu : "
                             + listDirectory(projectRoot.getParent()) + ")",
-                    0, 0);
+                    0, 0, null);
         }
         // --- La référence Gradle ---
         Path apkReference;
@@ -109,14 +129,16 @@ final class FidelityPipeline {
             apkReference = buildWithGradle(entry, projectRoot);
         } catch (Exception gradleFailure) {
             return new ProjectResult("RÉFÉRENCE_EN_ÉCHEC", List.of(),
-                    "build Gradle en échec : " + message(gradleFailure), 0, 0);
+                    "build Gradle en échec : " + message(gradleFailure), 0, 0,
+                    null);
         }
         // --- Forge ---
         try {
             return buildWithForge(entry, projectRoot, apkReference);
         } catch (Exception forgeFailure) {
             return new ProjectResult("ÉCHEC", List.of(),
-                    "build Forge en échec : " + message(forgeFailure), 0, 0);
+                    "build Forge en échec : " + message(forgeFailure), 0, 0,
+                    null);
         }
     }
 
@@ -161,9 +183,21 @@ final class FidelityPipeline {
 
     /**
      * La référence : {@code ./gradlew assembleDebug} du projet (son PROPRE
-     * wrapper — chaque projet amène sa version de Gradle).
+     * wrapper — chaque projet amène sa version de Gradle). Chantier 7 :
+     * {@code --variant release} construit {@code assembleRelease} — les
+     * projets au signingConfig cassé (fichier d'environnement absent) sont
+     * un RÉSULTAT release, pas une panne du banc.
      */
     private Path buildWithGradle(CorpusEntry entry, Path projectRoot)
+            throws IOException, InterruptedException {
+        return buildWithGradle(entry, projectRoot, "debug");
+    }
+
+    /**
+     * La référence d'une VARIANTE : {@code ./gradlew assembleDebug} ou
+     * {@code assembleRelease} (chantier 7).
+     */
+    private Path buildWithGradle(CorpusEntry entry, Path projectRoot, String variant)
             throws IOException, InterruptedException {
         // Le wrapper du PROJET d'abord ; sinon celui de la RACINE du dépôt
         // (compose-samples : une entrée par sous-répertoire, le wrapper vit
@@ -192,12 +226,14 @@ final class FidelityPipeline {
         run(projectRoot, new String[]{command, "--no-daemon",
                 "-Dorg.gradle.jvmargs=-Xmx1536m", "--max-workers=1",
                 "-Pkotlin.compiler.execution.strategy=in-process",
-                "assembleDebug", "-x", "lint"}, 3600);
+                "assemble" + (variant.equals("release") ? "Release" : "Debug"),
+                "-x", "lint"}, 3600);
         // Sorties : outputs/APK — le chercheur descend vers debug/ ou
-        // <flavor>/debug/ (markor, mesuré : trois flavors).
+        // <flavor>/debug/ (markor, mesuré : trois flavors), release/ pour la
+        // variante de publication.
         Path outputs = projectRoot.resolve(entry.module()).resolve(
                 "build/outputs/apk");
-        return findApk(outputs, "l'APK Gradle");
+        return findApk(outputs, variant, "l'APK Gradle");
     }
 
     /**
@@ -223,6 +259,57 @@ final class FidelityPipeline {
                     .forEach(FidelityPipeline::deleteSilently);
         }
 
+        BuildRun debug = runForge(entry, copy, List.of("assemble"));
+        // Le refus franc d'import se lit dans les journaux : le mur des
+        // plugins générateurs de code (safeargs, google-services, kapt…).
+        boolean refuse = !debug.succeeded() && refusalDetected(debug.logs());
+        if (!debug.succeeded() && !refuse) {
+            return new ProjectResult("ÉCHEC", List.of(),
+                    debug.message() + " ; dernières lignes : "
+                            + lastLines(debug.logs()),
+                    0, 0, null);
+        }
+        if (refuse) {
+            return new ProjectResult("NON_PRIS_EN_CHARGE_SIGNALÉ", List.of(),
+                    "Forge a refusé : " + debug.message(), 0, 0, null);
+        }
+        Path outputs = copy.resolve(entry.module()).resolve(
+                "build/outputs/apk");
+        Path apkForge;
+        try {
+            apkForge = findApk(outputs, "debug", "l'APK Forge");
+        } catch (IOException absent) {
+            return new ProjectResult("ÉCHEC", List.of(),
+                    "Forge dit réussite mais l'APK est introuvable : " + absent,
+                    0, 0, null);
+        }
+        ApkComparison.Result comparaison = ApkComparison.compare(apkReference, apkForge,
+                aapt2);
+        String verdict = Verdicts.classify(true, false, true,
+                comparaison.deviations(), accepted);
+        // Chantier 7 : la comparaison RELEASE vient APRÈS le verdict debug —
+        // elle ne le fait pas tomber (les verdicts historiques restent
+        // comparables), elle s'y AJOUTE comme bloc du résultat.
+        ReleaseComparison.Result release = compareRelease
+                ? compareReleaseVariant(entry, projectRoot, copy)
+                : null;
+        return new ProjectResult(verdict, comparaison.deviations(),
+                comparaison.identical() ? "aucun écart"
+                        : comparaison.deviations().size() + " écart(s)",
+                comparaison.referenceClassCount(), comparaison.forgeClassCount(),
+                release);
+    }
+
+    /** Un passage du moteur : l'issue et les journaux. */
+    private record BuildRun(boolean succeeded, String message, List<String> logs) {
+    }
+
+    /**
+     * Lance le moteur sur la COPIE du projet pour les tâches demandées —
+     * le geste de la coquille, une VM par build.
+     */
+    private BuildRun runForge(CorpusEntry entry, Path copy, List<String> tasks)
+            throws Exception {
         CompletableFuture<BuildEvent.BuildFinished> end = new CompletableFuture<>();
         List<String> logs = new ArrayList<>();
         Path engineDir = forgeHome.resolve("engines")
@@ -249,7 +336,7 @@ final class FidelityPipeline {
                     copy.toString(),
                     new BuildOptions(2, false, false, false, 4096, "x86_64",
                             BuildEvent.LogEvent.LogLevel.LIFECYCLE,
-                            List.of("assemble"), "fr"))).get(120, TimeUnit.SECONDS);
+                            tasks, "fr"))).get(120, TimeUnit.SECONDS);
             BuildEvent.BuildFinished finished = end.get(maxDurationS, TimeUnit.SECONDS);
             succeeded = finished.success();
             message = finished.message();
@@ -265,37 +352,54 @@ final class FidelityPipeline {
             }
             client.kill();
         }
+        return new BuildRun(succeeded, message, logs);
+    }
 
-        // Le refus franc d'import se lit dans les journaux : le mur des
-        // plugins générateurs de code (safeargs, google-services, kapt…).
-        boolean refuse = !succeeded && refusalDetected(logs);
-        if (!succeeded && !refuse) {
-            return new ProjectResult("ÉCHEC", List.of(),
-                    message + " ; dernières lignes : " + lastLines(logs),
-                    0, 0);
+    /**
+     * Chantier 7 — la comparaison de la VARIANTE RELEASE (le critère
+     * d'acceptation de la feuille de route) : la référence Gradle
+     * {@code assembleRelease} (les projets au signingConfig cassé sont un
+     * RÉSULTAT, pas une panne), Forge {@code assembleRelease} sur la COPIE
+     * (la chaîne debug déjà chaude : seules les tâches release s'exécutent),
+     * puis la liste des classes conservées comparée à la TOLÉRANCE
+     * DOCUMENTÉE de {@link ReleaseComparison} (l'effectif est le détecteur :
+     * une règle manquante retire des classes ENTIÈRES).
+     */
+    private ReleaseComparison.Result compareReleaseVariant(CorpusEntry entry,
+                                                            Path projectRoot,
+                                                            Path copy)
+            throws Exception {
+        // --- La référence Gradle release ---
+        Path apkReference;
+        try {
+            apkReference = buildWithGradle(entry, projectRoot, "release");
+        } catch (Exception gradleFailure) {
+            return new ReleaseComparison.Result("RÉFÉRENCE_RELEASE_EN_ÉCHEC",
+                    0, 0, 0, List.of(),
+                    "build Gradle release en échec : " + message(gradleFailure));
         }
-        if (refuse) {
-            return new ProjectResult("NON_PRIS_EN_CHARGE_SIGNALÉ", List.of(),
-                    "Forge a refusé : " + message, 0, 0);
+        // --- Forge release : la copie, la chaîne debug déjà chaude ---
+        BuildRun release = runForge(entry, copy, List.of("assembleRelease"));
+        if (!release.succeeded()) {
+            return new ReleaseComparison.Result("RELEASE_EN_ÉCHEC",
+                    0, 0, 0, List.of(),
+                    "build Forge release en échec : " + release.message()
+                            + " ; dernières lignes : " + lastLines(release.logs()));
         }
-        Path outputs = copy.resolve(entry.module()).resolve(
-                "build/outputs/apk");
+        Path outputs = copy.resolve(entry.module()).resolve("build/outputs/apk");
         Path apkForge;
         try {
-            apkForge = findApk(outputs, "l'APK Forge");
+            apkForge = findApk(outputs, "release", "l'APK release Forge");
         } catch (IOException absent) {
-            return new ProjectResult("ÉCHEC", List.of(),
-                    "Forge dit réussite mais l'APK est introuvable : " + absent,
-                    0, 0);
+            return new ReleaseComparison.Result("RELEASE_ABSENTE",
+                    0, 0, 0, List.of(),
+                    "Forge dit réussite mais l'APK release est introuvable : "
+                            + absent);
         }
-        ApkComparison.Result comparaison = ApkComparison.compare(apkReference, apkForge,
-                aapt2);
-        String verdict = Verdicts.classify(true, false, true,
-                comparaison.deviations(), accepted);
-        return new ProjectResult(verdict, comparaison.deviations(),
-                comparaison.identical() ? "aucun écart"
-                        : comparaison.deviations().size() + " écart(s)",
-                comparaison.referenceClassCount(), comparaison.forgeClassCount());
+        // --- La liste des classes conservées, à la tolérance près ---
+        return ReleaseComparison.compare(
+                DexAnalysis.classesOf(apkReference).keySet(),
+                DexAnalysis.classesOf(apkForge).keySet());
     }
 
     /** Le refus franc d'import : le vocabulaire des murs du moteur. */
@@ -322,13 +426,16 @@ final class FidelityPipeline {
     }
 
     /**
-     * L'unique APK debug d'un répertoire de sorties — les projets À FLAVORS
-     * le posent sous {@code apk/<flavor>/debug/} (markor, mesuré), les autres
-     * sous {@code apk/debug/}. Choix déterministe : sans flavor d'abord, un
-     * flavor « default » ensuite, sinon le premier par ordre alphabétique —
-     * le MÊME choix des deux côtés (Gradle et Forge comparent le même APK).
+     * L'unique APK d'une VARIANTE dans un répertoire de sorties — les projets
+     * À FLAVORS le posent sous {@code apk/<flavor>/debug/} (markor, mesuré),
+     * les autres sous {@code apk/debug/} (ou {@code apk/release/}). Choix
+     * déterministe : le répertoire de la VARIANTE d'abord (debug OU release),
+     * sans flavor d'abord, un flavor « default » ensuite, sinon le premier
+     * par ordre alphabétique — le MÊME choix des deux côtés (Gradle et Forge
+     * comparent le même APK).
      */
-    private static Path findApk(Path outputs, String wanted) throws IOException {
+    private static Path findApk(Path outputs, String variant, String wanted)
+            throws IOException {
         if (!Files.isDirectory(outputs)) {
             throw new IOException(wanted + " : répertoire de sorties absent ("
                     + outputs + ")");
@@ -342,7 +449,22 @@ final class FidelityPipeline {
         if (apks.isEmpty()) {
             throw new IOException(wanted + " : aucun APK sous " + outputs);
         }
-        // Sans flavor : apk/debug/x.apk (le parent du parent s'appelle "debug").
+        // La VARIANTE demandée d'abord : le parent (ou grand-parent À FLAVOR)
+        // s'appelle « debug » ou « release ».
+        List<Path> ofVariant = new ArrayList<>();
+        for (Path apk : apks) {
+            for (Path step = apk.getParent(); step != null
+                    && !step.equals(outputs); step = step.getParent()) {
+                if (step.getFileName().toString().equals(variant)) {
+                    ofVariant.add(apk);
+                    break;
+                }
+            }
+        }
+        if (!ofVariant.isEmpty()) {
+            apks = ofVariant;
+        }
+        // Sans flavor : apk/<variante>/x.apk (le parent du parent s'appelle "apk").
         for (Path apk : apks) {
             if (apk.getParent() != null && apk.getParent().getParent() != null
                     && apk.getParent().getParent().getFileName().toString()

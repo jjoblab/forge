@@ -72,6 +72,27 @@ public final class LifecycleTasks {
      *  {@code app:lint} au pipeline suffit, l'alias apparaît. */
     static final Set<String> SUFFIXES_VERIFICATION = Set.of("lint", "test");
 
+    /** Nom de l'agrégat des sorties RELEASE (chantier 7 — la chaîne de
+     *  publication : minification, signature, bundle). */
+    public static final String ASSEMBLE_RELEASE = "assembleRelease";
+
+    /** Nom de l'agrégat des bundles AAB (chantier 7). */
+    public static final String BUNDLE_RELEASE = "bundleRelease";
+
+    /** Suffixes des tâches TERMINALES de la chaîne release (chantier 7) :
+     *  elles ne rejoignent PAS {@code assemble}/{@code build} (la variante du
+     *  quotidien reste la debug), seul {@code assembleRelease} les agrège. */
+    static final Set<String> SUFFIXES_RELEASE = Set.of("signRelease",
+            "bundleRelease");
+
+    /** Suffixes de TOUTE la chaîne release (chantier 7) : le graphe COMPLET par
+     *  défaut (demande vide) reste la variante debug — la chaîne release ne
+     *  s'exécute que DEMANDÉE (assembleRelease, bundleRelease,
+     *  app:signRelease…). */
+    static final Set<String> SUFFIXES_RELEASE_CHAIN = Set.of(
+            "processResourcesRelease", "minifyReleaseWithR8", "packageRelease",
+            "signRelease", "linkResourcesBundle", "bundleRelease");
+
     private LifecycleTasks() {
     }
 
@@ -156,6 +177,18 @@ public final class LifecycleTasks {
     }
 
     /**
+     * Tâche {@code module:assembleRelease} : agrégat des terminales RELEASE
+     * d'un module (chantier 7) — l'équivalent de {@code gradlew
+     * :app:assembleRelease}. Même périmètre que {@code module:assemble}, la
+     * variante en plus.
+     */
+    static Task taskAssembleReleaseOfModule(List<Task> concrete, String module) {
+        return new TaskAggregate(module + ":" + ASSEMBLE_RELEASE,
+                tasksOfSuffixes(tasksOfModule(concrete, module),
+                        SUFFIXES_RELEASE));
+    }
+
+    /**
      * Tâche {@code module:clean} : supprime le répertoire
      * {@code <module>/build/} (constat D4 : les sorties vivent DANS le module,
      * comme Gradle) — les sorties du module seul, jamais les sources ni l'état
@@ -203,17 +236,23 @@ public final class LifecycleTasks {
     public static List<Task> target(Path root, List<Task> concrete,
                                    List<String> requested, Texts texts) {
         if (requested == null || requested.isEmpty()) {
-            return concrete;
+            // Chantier 7 : la demande vide reste le graphe DEBUG — la forme
+            // historique. La chaîne release ne s'exécute que DEMANDÉE.
+            return concrete.stream()
+                    .filter(task -> !SUFFIXES_RELEASE_CHAIN.contains(
+                            suffixed(task.name())))
+                    .toList();
         }
         // Constat F9 : les habitudes de l'IDE. assembleDebug est l'ALIAS honnête
-        // d'assemble (Forge construit la variante debug — la seule) ; bundle et
-        // install ont un refus DÉDIÉ qui dit quoi demander, pas le mur des
-        // candidats.
+        // d'assemble (Forge construit la variante debug — celle du quotidien) ;
+        // bundleRelease et assembleRelease existent DEPUIS le chantier 7 (la
+        // chaîne de publication) ; bundle/bundleDebug/install ont un refus
+        // DÉDIÉ qui dit quoi demander, pas le mur des candidats.
         List<String> normalized = new ArrayList<>(requested.size());
         for (String asked : requested) {
             switch (asked) {
                 case "assembleDebug" -> normalized.add(ASSEMBLE);
-                case "bundleDebug", "bundle", "bundleRelease" ->
+                case "bundleDebug", "bundle" ->
                         throw new GraphException(texts.taskBundleNotBuilt(asked));
                 case "installDebug", "install" ->
                         throw new GraphException(texts.taskInstallIsShell(asked));
@@ -243,11 +282,35 @@ public final class LifecycleTasks {
                 Set.of("lint"));
         injectAliasVerification(increased, concrete, requested, TEST,
                 Set.of("test"));
+        // Chantier 7 : les alias de la chaîne RELEASE — injectés SI ET SEULEMENT
+        // SI des tâches les sous-tendent (sinon le nom reste inconnu, le refus
+        // cite les candidats — un projet sans module application n'a pas de
+        // chaîne release).
+        if (requested.contains(ASSEMBLE_RELEASE)
+                && !namesConcrete.contains(ASSEMBLE_RELEASE)) {
+            List<String> release = tasksOfSuffixes(concrete, SUFFIXES_RELEASE);
+            if (!release.isEmpty()) {
+                increased.add(new TaskAggregate(ASSEMBLE_RELEASE, release));
+            }
+        }
+        if (requested.contains(BUNDLE_RELEASE)
+                && !namesConcrete.contains(BUNDLE_RELEASE)) {
+            List<String> bundles = tasksOfSuffixes(concrete,
+                    Set.of(BUNDLE_RELEASE));
+            if (!bundles.isEmpty()) {
+                increased.add(new TaskAggregate(BUNDLE_RELEASE, bundles));
+            }
+        }
         for (String asked : requested) {
             String module = moduleOfAggregate(asked, ASSEMBLE);
             if (module != null && !namesConcrete.contains(asked)) {
                 verifyModule(concrete, module, texts);
                 increased.add(taskAssembleOfModule(concrete, module));
+            }
+            module = moduleOfAggregate(asked, ASSEMBLE_RELEASE);
+            if (module != null && !namesConcrete.contains(asked)) {
+                verifyModule(concrete, module, texts);
+                increased.add(taskAssembleReleaseOfModule(concrete, module));
             }
             module = moduleOfAggregate(asked, CLEAN);
             if (module != null && !namesConcrete.contains(asked)) {
@@ -491,6 +554,11 @@ public final class LifecycleTasks {
                 // terminales sans être des SORTIES : assemble ne les exécute pas —
                 // build les ajoute aux terminales (cibleDeBuild).
                 .filter(name -> !SUFFIXES_VERIFICATION.contains(suffixed(name)))
+                // Chantier 7 : les terminales RELEASE (signRelease, bundleRelease)
+                // ne rejoignent PAS assemble/build — la variante du quotidien
+                // reste la debug (assembleDebug est l'alias d'assemble) ;
+                // assembleRelease les agrège, explicitement.
+                .filter(name -> !SUFFIXES_RELEASE.contains(suffixed(name)))
                 .sorted()
                 .toList();
     }

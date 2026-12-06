@@ -1013,3 +1013,69 @@ relaye de la coquille.
   - le niveau d'API de la publication (26/28/30/33 par défaut) fixe les
     seaux servis : un projet à minSdk 27 reçoit 404 (clé minApi27 absente)
     — la liste des niveaux publiés s'allongera avec la demande.
+
+## Feuille de route d'amélioration — chantier 7 : le chemin de publication (2026-12-06)
+
+- **Livré** : la variante RELEASE complète — le modèle lit
+  `buildTypes.release` (minifyEnabled, shrinkResources, proguardFiles, le
+  signingConfig RÉFÉRENCÉ résolu dans signingConfigs — les MOTS DE PASSE
+  par l'ENVIRONNEMENT du processus, jamais dans le modèle) ; la liaison
+  release emporte les règles de conservation du manifeste
+  (`aapt2 link --proguard`, le geste d'AGP) ; la minification R8
+  (`minifyReleaseWithR8`) réduit le programme ENTIER avec les règles du
+  manifeste + les DÉFAUTS d'AGP embarqués + les règles du projet + les
+  règles CONSOMMATEUR des AAR (extraites par `ExplodedAar` v3), et pose le
+  trio d'AGP (`outputs/mapping/release/` : mapping.txt, seeds.txt,
+  usage.txt) ; l'empaquetage et la signature release (le keystore du
+  signingConfig, la clé de débogage sinon — AVERTISSEMENT DIT) ; le bundle
+  AAB (`linkResourcesBundle` en proto + `bundleRelease` : la disposition
+  du bundle, `BundleConfig.pb` encodé à la main, la signature JAR v1 du
+  Play). L'ISOLATION : `assemble` et la demande vide restent la variante
+  debug, `assembleRelease`/`bundleRelease`/`app:assembleRelease` demandent
+  explicitement la chaîne. `getDefaultProguardFile` est reconnu (les
+  règles par défaut d'AGP sont EMBARQUÉES). Décision D-37 dans
+  `conception.md`.
+- **Tests** : `ReleasePipelineTest` — l'exemple de référence
+  `application-moderne` (Kotlin + Compose + Room + Hilt, minifyEnabled
+  true) construit debug + release + bundle dans le MÊME build : la
+  minification s'exécute et pose le trio, l'APK release est PLUS PETIT
+  que le debug, il passe `apksigner verify`, l'AAB suit la disposition du
+  bundle et passe `bundletool validate` (test JVM) ; l'isolation des
+  variantes (graphe seul : la demande vide et assemble n'exécutent aucune
+  tâche release, les alias l'agrègent, bundle/bundleDebug gardent leur
+  refus dédié qui cite bundleRelease). L'exemple porte désormais son bloc
+  `buildTypes.release` (et `proguard-rules.pro`). Le banc de fidélité
+  gagne la comparaison release (`ReleaseComparisonTest` : la tolérance
+  inclusive à la frontière, les obfusquées qui diffèrent sans faire
+  tomber le verdict, la règle consommateur manquante DÉTECTÉE par
+  l'effectif, la vue JSON) et le workflow la câble sur la veille
+  hebdomadaire.
+- **Limites assumées** :
+  - la chaîne release RÉUTILISE les classes de la variante debug : les
+    `buildConfigField` de `buildTypes.release` sont lus et signalés mais
+    n'entrent pas dans la compilation (une seconde compilation par build
+    pour des constantes différentes — le choix d'AGP pour les sources
+    partagées, documenté) ;
+  - `shrinkResources` est LU mais pas encore appliqué : le mode complet
+    exige le graphe de ressources de bundletool, le mode simplifié viendra
+    avec la demande (l'énoncé est signalé à l'import) ;
+  - le test de FUMÉE à l'installation (am start + logcat filtré sur
+    FATAL EXCEPTION) exige un émulateur : il attend le chantier 9 (où
+    l'installation devient le geste de la coquille) ;
+  - `bundletool validate` est un test JVM (bundletool en dépendance de
+    test) : le moteur produit ses bundles SEUL, la validation sur
+    l'appareil n'est pas embarquée (l'outil ne vit pas dans le moteur) ;
+  - le banc de fidélité compare AUSSI la variante release depuis ce
+    chantier (`--release`, activé sur le lot de VEILLE du workflow
+    Fidélité) : `assembleRelease` des deux côtés, LISTE DES CLASSES
+    CONSERVÉES comparée à la TOLÉRANCE de 5 % — R8 est déterministe à
+    version égale, mais l'AGP du projet et le R8 embarqué du moteur ne le
+    sont PAS : l'EFFECTIF est le détecteur (une règle consommateur
+    manquante retire des classes ENTIÈRES), les classes gardées NOMMÉES
+    manquantes sont listées dans le détail, et le verdict release ne fait
+    PAS tomber le classement debug (bloc `release` du JSON + colonne du
+    tableau de bord). Le corpus complet (« tout ») ne la compare PAS :
+    34 projets × R8 des deux côtés épuiserait le quota Actions pour un
+    signal que la veille hebdomadaire donne déjà ;
+  - la signature v3 (rotation de clé) n'est pas posée (v1+v2, comme la
+    debug) : le Play accepte v2, la rotation viendra avec la demande.
