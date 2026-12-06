@@ -1,0 +1,45 @@
+# L'alimentation du cache distant de bibliothèques précompilées (chantier 6,
+# feuille de route) : les seaux de dex des bibliothèques les plus utilisées,
+# signés Ed25519, publiés sur la BRANCHE cache-precompile (lecture seule pour
+# le moteur — https://raw.githubusercontent.com/jjoblab/forge/cache-precompile/main).
+#
+# La clé privée vit dans le secret FORGE_CACHE_ED25519 (hexadécimal PKCS8) ;
+# la clé publique correspondante est EMBARQUÉE dans le moteur
+# (RemoteDerivedCache.PUBLIC_KEY_HEX). Une clé tournée = un moteur à publier.
+name: cache-precompile
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1" # chaque lundi, hors heures de pointe
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK (android.jar de la publication)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" >/dev/null
+      - name: Publier les paquets signés
+        env:
+          FORGE_CACHE_ED25519: ${{ secrets.FORGE_CACHE_ED25519 }}
+        run: |
+          ./gradlew --no-daemon :engine:publishRemoteCache \
+            --args="--list cache/bibliotheques.txt --out build/cache-dist --key $FORGE_CACHE_ED25519 --android-jar $ANDROID_HOME/platforms/android-34/android.jar"
+      - name: Poser la branche cache-precompile
+        run: |
+          git config user.name "jjoblab"
+          git config user.email "olson12jb@gmail.com"
+          git switch --orphan cache-precompile
+          cp -r build/cache-dist/. .
+          git add -A
+          git commit -m "cache-precompile : les seaux de dex signés des bibliothèques du corpus"
+          git push origin cache-precompile --force

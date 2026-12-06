@@ -193,6 +193,29 @@ public final class JavaPipeline {
     public static List<Task> tasksFor(ForgeModel model, Path projectRoot,
                                boolean offline, String abi, Path engineHome,
                                Path cachesShared, boolean onArt, boolean refresh) {
+        return tasksFor(model, projectRoot, offline, abi, engineHome, cachesShared,
+                onArt, refresh, null);
+    }
+
+    /**
+     * Construit les tâches de tout le projet, avec CACHE DISTANT de
+     * bibliothèques précompilées (chantier 6, D-36).
+     *
+     * @param model       modèle du projet.
+     * @param projectRoot racine du projet.
+     * @param offline     mode hors ligne.
+     * @param abi         ABI de l'appareil.
+     * @param engineHome  répertoire du moteur installé (null : JVM de développement).
+     * @param cachesShared racine des caches partagés (null : cache projet).
+     * @param onArt       le moteur tourne sur ART (frontal android.jar).
+     * @param refresh     {@code --refresh-dependencies}.
+     * @param distant     le cache distant de bibliothèques précompilées (null : jamais).
+     * @return les tâches (le graphe les ordonne).
+     */
+    public static List<Task> tasksFor(ForgeModel model, Path projectRoot,
+                               boolean offline, String abi, Path engineHome,
+                               Path cachesShared, boolean onArt, boolean refresh,
+                               jo.forge.engine.deps.RemoteDerivedCache distant) {
         Map<String, ForgeModule> perName = model.modules().stream()
                 .collect(Collectors.toMap(ForgeModule::name, Function.identity()));
 
@@ -214,7 +237,7 @@ public final class JavaPipeline {
             if (module.type() != ModuleType.JAVA_LIBRARY) {
                 tasks.addAll(jo.forge.engine.pipeline.android.AndroidPipeline
                         .tasksOf(module, model, projectRoot, offline, abi, engineHome,
-                                cachesShared, refresh));
+                                cachesShared, refresh, distant));
                 continue;
             }
             ProjectLayout layout = new ProjectLayout(projectRoot);

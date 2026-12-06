@@ -402,3 +402,18 @@ tasks.register('assembleComponents', JavaExec) {
         kspJars.each { jar -> args(jar.absolutePath) }
     }
 }
+
+// Chantier 6 (D-36) : l'éditeur du cache distant de bibliothèques précompilées.
+// La CI l'exécute (workflow cache-precompile.yml) avec la clé privée Ed25519
+// (secret FORGE_CACHE_ED25519) — les paquets signés alimentent la branche
+// cache-precompile, le moteur les vérifie avec la clé publique EMBARQUÉE.
+tasks.register('publishRemoteCache', JavaExec) {
+    group = 'publication'
+    description = 'Dexe et signe les seaux des bibliothèques du corpus pour le cache distant (chantier 6).'
+    dependsOn ':engine:jar'
+
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'jo.forge.engine.deps.RemoteCachePublisher'
+
+    // Les arguments viennent de --args (JavaExec les passe tels quels).
+}

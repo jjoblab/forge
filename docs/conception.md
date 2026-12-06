@@ -1617,3 +1617,63 @@ que `extractNativeLibs=false` n'est pas négocié au manifeste —
 l'écrivain SAIT aligner sur 16 KiB, la politique viendra avec la
 décision). L'index d'APK n'est pas une sortie de l'oracle : sa perte ne
 coûte qu'une reconstruction complète, jamais un faux résultat.
+
+### D-36 — Le cache distant de bibliothèques précompilées : signé, vérifié, gratuit à l'échec (chantier 6, feuille de route)
+
+Le constat de la feuille de route : un premier build Compose télécharge des
+dizaines d'AAR, les explose puis dexe chaque bibliothèque — SUR l'appareil,
+c'est l'étape la plus longue d'un build à froid. La réponse : un cache
+distant EN LECTURE SEULE d'artefacts dérivés, indexé par
+`sha256(artefact source) + outils (minApi, format)`, sur une branche dédiée
+du dépôt (`cache-precompile`), servi par `raw.githubusercontent.com`.
+
+- **La sécurité n'est pas négociable, et elle est de BOUT EN BOUT** : chaque
+  paquet porte un manifeste (clé, empreinte SHA-256 COMPLÈTE de l'artefact
+  source assaini, empreinte de chaque fichier) SIGNÉ Ed25519 par l'éditeur
+  du cache — la clé publique est EMBARQUÉE dans le moteur
+  (`RemoteDerivedCache.PUBLIC_KEY_HEX`), la clé privée vit dans le secret
+  `FORGE_CACHE_ED25519` de la CI. Le moteur vérifie la signature, RECALCULE
+  l'empreinte du jar qu'il a de toute façon téléchargé depuis Maven (un
+  paquet qui ne correspond pas à SA source est rejeté — le critère exact de
+  la feuille de route), et vérifie chaque fichier dépaqueté contre le
+  manifeste. Toute anomalie vaut un calcul LOCAL, DIT en WARN — jamais un
+  résultat faux, jamais un build bloqué par le réseau.
+- **La consultation est gratuite** : un 404 n'est pas une anomalie (pas de
+  WARN), et le cache négatif MEMOIRE ne re-sonde pas une clé absente pendant
+  le processus. `BuildOptions.remoteCache=false` (protocole 14) coupe tout,
+  le mode hors ligne coupe aussi. Les événements `DOWNLOAD` portent
+  `fileKind=PREDEX` (protocole 14) — la coquille distingue un artefact
+  Maven d'un seau rapporté.
+- **La frontière assumée** : seuls les seaux à clé de CONTENU SEUL
+  (`minApi ≥ 26`, la voie finale D-19) sont consultables à distance — sous
+  26, la clé embarque l'empreinte de l'UNIVERS des jars du projet, propre à
+  chaque build, la consultation n'y a pas de sens. Les AAR explosés et les
+  snapshots de classpath Kotlin restent à calculer localement (l'explosion
+  est un dézip, les snapshots sont désactivés depuis 2.B) — extensions
+  consignées.
+- **L'alimentation** : `RemoteCachePublisher` (tâche Gradle
+  `:engine:publishRemoteCache`), exécuté par le workflow
+  `cache-precompile.yml` (chaque lundi + manuel) — il résout les
+  bibliothèques du corpus (`cache/bibliotheques.txt`) par le MÊME résolveur
+  que le moteur (CIBLE ANDROID : les variantes `-android` des métadonnées
+  Gradle doivent tomber sur les mêmes artefacts que le projet — mesuré :
+  un résolveur JVM ratait 32 seaux sur 56), les dexe par la MÊME voie
+  finale, paquette et signe. La branche est réécrite à chaque publication
+  (des paquets immuables, une référence mobile).
+
+*Options écartées :* un serveur de cache dédié (une infrastructure à
+maintenir pour ce qu'une branche git fait gratuitement) ; publier les
+transitives SÉPARÉMENT (la clé est le contenu : la fermeture de chaque
+racine écrit les mêmes paquets, idempotent) ; vérifier la signature des
+SEAUX seulement (le manifeste signé couvre le paquet ENTIER — fichiers
+compris).
+
+*Conséquences :* mesuré sur le banc (S1, application-compose, caches froids,
+serveur local) : 425 955 ms → 120 707 ms (**3,53× plus rapide** — le critère
+« au moins 3× » est tenu) ; la tâche de dex elle-même tombe de 60,5 s à
+4,2 s (55 seaux sur 56 rapportés, un seul dexé localement). Le reste du
+premier build vit dans la résolution Maven (102 s — téléchargements et
+explosion, non couverts par ce chantier, extension consignée). Un moteur
+dont la clé publique est PÉRIMÉE (clé tournée côté éditeur) retombe en
+calcul local complet avec un WARN par paquet — la rotation impose une
+publication moteur.
