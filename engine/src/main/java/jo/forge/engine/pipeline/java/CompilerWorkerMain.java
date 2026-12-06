@@ -160,9 +160,22 @@ public final class CompilerWorkerMain {
             String body = HeadlessCompilerFork.documentResult(
                     result.success(), result.consoleLines(),
                     result.errorCount(), diagnostics);
-            String payload = body + "W\t" + compileMs + "\t"
-                    + cache.jarCount() + "\t" + cache.readerCount() + "\n";
-            channel.write(WorkerChannel.JAVA_RES, payload);
+            StringBuilder payload = new StringBuilder(body);
+            for (java.util.Map.Entry<String, java.util.List<String>> entry
+                    : new java.util.TreeMap<>(result.classesBySource())
+                    .entrySet()) {
+                for (String className : entry.getValue()) {
+                    payload.append("E ").append(
+                            HeadlessCompilerFork.escape(entry.getKey()))
+                            .append("\t")
+                            .append(HeadlessCompilerFork.escape(className))
+                            .append("\n");
+                }
+            }
+            payload.append("W\t").append(compileMs).append("\t")
+                    .append(cache.jarCount()).append("\t")
+                    .append(cache.readerCount()).append("\n");
+            channel.write(WorkerChannel.JAVA_RES, payload.toString());
         } catch (OutOfMemoryError memory) {
             // Le tas du travailleur est épuisé : le DIRE au moteur (il
             // redescendra son échelle) puis mourir — un tas OOM ne se soigne
@@ -201,21 +214,82 @@ public final class CompilerWorkerMain {
             memoryGuard();
             List<Diagnostic> diagnostics = new ArrayList<>();
             long start = System.nanoTime();
-            KotlinCompiler.CompileResult result = KotlinCompiler.compiler(
-                    args.sources(), args.sourcesJava(), args.classpath(),
-                    args.platform(), args.jarCompiler(), args.plugins(),
-                    args.outputDir(), args.jvmTarget(), diagnostics::add,
-                    args.texts());
+            // Chantier 2.B : la forme INCRÉMENTALE quand un répertoire de
+            // caches est fourni — le runner officiel vit dans CE processus
+            // (même chargé, caches traversant les builds). Un repli franc y
+            // est géré : caches VIDÉS, compilation complète servie, ligne K à
+            // -1 (le moteur saura le dire).
+            KotlinIncremental.Result compiled;
+            int recompiled;
+            if (args.cachesDir() != null) {
+                try {
+                    compiled = KotlinCompiler.compileIncremental(
+                            args.sources(), args.sourcesJava(), args.classpath(),
+                            args.platform(), args.jarCompiler(), args.plugins(),
+                            args.outputDir(), args.jvmTarget(), args.cachesDir(),
+                            args.modified(), args.removed(), args.rootProject(),
+                            args.buildDir(), args.moduleName(),
+                            diagnostics::add, args.texts());
+                    recompiled = compiled.recompiledFiles();
+                } catch (ReflectiveOperationException unavailable) {
+                    // Le chemin incrémental ne tient pas dans CE travailleur
+                    // (composant plus ancien, API changée) : repli honnête —
+                    // caches vidés, sortie nettoyée, compilation complète,
+                    // pile sur stderr, ligne K à -1.
+                    unavailable.printStackTrace(System.err);
+                    KotlinIncremental.wipe(args.cachesDir());
+                    clearOutput(args.outputDir());
+                    compiled = new KotlinIncremental.Result(KotlinCompiler.compiler(
+                            args.sources(), args.sourcesJava(), args.classpath(),
+                            args.platform(), args.jarCompiler(), args.plugins(),
+                            args.outputDir(), args.jvmTarget(), args.moduleName(),
+                            diagnostics::add, args.texts()), -1);
+                    recompiled = -1;
+                }
+            } else {
+                compiled = new KotlinIncremental.Result(KotlinCompiler.compiler(
+                        args.sources(), args.sourcesJava(), args.classpath(),
+                        args.platform(), args.jarCompiler(), args.plugins(),
+                        args.outputDir(), args.jvmTarget(), args.moduleName(),
+                        diagnostics::add, args.texts()), args.sources().size());
+                recompiled = compiled.recompiledFiles();
+            }
+            KotlinCompiler.CompileResult result = compiled.result();
             long compileMs = (System.nanoTime() - start) / 1_000_000;
             String payload = HeadlessCompilerFork.documentResult(
                     result.success(), result.consoleLines(),
                     result.errorCount(), diagnostics)
-                    + statsLineW(compileMs);
+                    + statsLineW(compileMs)
+                    + "K\t" + recompiled + "\n";
             channel.write(WorkerChannel.KOTLIN_RES, payload);
         } catch (OutOfMemoryError memory) {
             reportMemoryAndDie();
         } catch (Throwable severe) {
             decliner(severe);
+        }
+    }
+
+    /**
+     * Vide un répertoire de sortie (le repli complet du chemin incrémental :
+     * les classes orphelines d'une suppression ne survivent pas au repli —
+     * même règle que la compilation Java complète du chantier 2.A).
+     */
+    private static void clearOutput(Path outputDir) {
+        if (!Files.isDirectory(outputDir)) {
+            return;
+        }
+        try (var walk = Files.walk(outputDir)) {
+            walk.sorted(java.util.Comparator.reverseOrder())
+                    .filter(path -> !path.equals(outputDir))
+                    .forEach(path -> {
+                        try {
+                            Files.deleteIfExists(path);
+                        } catch (IOException ignored) {
+                            // Déjà mort : le vidage continue au mieux.
+                        }
+                    });
+        } catch (IOException unreadable) {
+            // Répertoire illisible : la compilation suivante le dira.
         }
     }
 
@@ -240,7 +314,7 @@ public final class CompilerWorkerMain {
                         args.sourcesRoots(), args.libraries(),
                         args.jarsProcessors(), args.outputDir(), args.stateDir(),
                         diagnostics::add, args.projectDir(), args.options(),
-                        args.engineHome());
+                        args.engineHome(), args.increment());
             } catch (IllegalStateException wall) {
                 diagnostics.add(Diagnostic.error(KspRunner.TOOL, wall.getMessage()));
                 channel.write(WorkerChannel.KSP_RES,
@@ -319,10 +393,16 @@ public final class CompilerWorkerMain {
         }
         WarmEnvironment environment = new WarmEnvironment(
                 directories, jars);
+        // Chantier 2 : l'association source→classes vient du compilateur —
+        // le travailleur la rapporte au moteur dans le document de résultat.
+        java.util.Map<String, java.util.List<String>> classesBySource =
+                new java.util.LinkedHashMap<>();
         int errors = HeadlessCompiler.compileInternal(args.sources(),
                 environment, args.release(), args.exited(), sink, console,
-                args.texts(), args.processorPath(), args.generatedDir());
-        return new EcjCompiler.CompileResult(errors == 0, console, errors);
+                args.texts(), args.processorPath(), args.generatedDir(),
+                classesBySource);
+        return new EcjCompiler.CompileResult(errors == 0, console, errors,
+                classesBySource);
     }
 
     /**

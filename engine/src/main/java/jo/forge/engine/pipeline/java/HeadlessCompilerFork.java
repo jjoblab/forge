@@ -14,8 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -409,9 +412,10 @@ public final class HeadlessCompilerFork {
                 for (Diagnostic diagnostic : result.diagnostics) {
                     sink.report(diagnostic);
                 }
+                Map<String, List<String>> classes = readClasses(fileResult);
                 return new ChildOutcome(new EcjCompiler.CompileResult(
-                        result.success, result.consoleLines, result.errors),
-                        false, "");
+                        result.success, result.consoleLines, result.errors,
+                        classes), false, "");
             }
         }
         Files.deleteIfExists(fileResult);
@@ -455,7 +459,7 @@ public final class HeadlessCompilerFork {
                     parsed.processorPath, parsed.generatedDir);
             writeResult(Path.of(args[0]).resolveSibling(FILE_RESULT),
                     result.success(), result.consoleLines(), result.errorCount(),
-                    diagnostics);
+                    diagnostics, result.classesBySource());
             System.exit(0);
         } catch (Throwable severe) {
             severe.printStackTrace(System.err);
@@ -581,10 +585,29 @@ public final class HeadlessCompilerFork {
     static void writeResult(Path file, boolean success, List<String> consoleLines,
                                     int errors, List<Diagnostic> diagnostics)
             throws IOException {
+        writeResult(file, success, consoleLines, errors, diagnostics, Map.of());
+    }
+
+    /**
+     * Écrit le résultat AVEC l'association source→classes du compilateur
+     * (chantier 2) : les lignes {@code E} — la compilation incrémentale
+     * s'appuie dessus, l'ancien lecteur les ignore.
+     */
+    static void writeResult(Path file, boolean success, List<String> consoleLines,
+                                    int errors, List<Diagnostic> diagnostics,
+                                    Map<String, List<String>> classesBySource)
+            throws IOException {
         try (BufferedWriter writer = Files.newBufferedWriter(file,
                 StandardCharsets.UTF_8)) {
             writer.write(documentResult(success, consoleLines, errors,
                     diagnostics));
+            for (Map.Entry<String, List<String>> in
+                    : new TreeMap<>(classesBySource).entrySet()) {
+                for (String className : in.getValue()) {
+                    writer.write("E " + escape(in.getKey()) + "\t"
+                            + escape(className) + "\n");
+                }
+            }
         }
     }
 
@@ -615,6 +638,19 @@ public final class HeadlessCompilerFork {
         return writer.toString();
     }
 
+    /** L'association source→classes du fichier de résultat (lignes E). */
+    static Map<String, List<String>> readClasses(Path file) throws IOException {
+        try (BufferedReader reader = Files.newBufferedReader(file,
+                StandardCharsets.UTF_8)) {
+            StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                text.append(line).append('\n');
+            }
+            return parseClassesDocument(text.toString());
+        }
+    }
+
     static ForkResult readResult(Path file) throws IOException {
         try (BufferedReader reader = Files.newBufferedReader(file,
                 StandardCharsets.UTF_8)) {
@@ -625,6 +661,27 @@ public final class HeadlessCompilerFork {
             }
             return parseResultDocument(text.toString());
         }
+    }
+
+    /**
+     * L'association source→classes d'un document de résultat (lignes
+     * {@code E <source>\t<classe>}) — vide si le document n'en porte pas
+     * (un fourche ancien) : l'appelant repliera honnêtement sur la
+     * compilation complète.
+     */
+    static Map<String, List<String>> parseClassesDocument(String document) {
+        Map<String, List<String>> classes = new LinkedHashMap<>();
+        for (String line : document.split("\n", -1)) {
+            if (!line.startsWith("E ")) {
+                continue;
+            }
+            String[] parts = line.substring(2).split("\t", -1);
+            if (parts.length == 2) {
+                classes.computeIfAbsent(unescape(parts[0]),
+                        key -> new ArrayList<>()).add(unescape(parts[1]));
+            }
+        }
+        return classes;
     }
 
     /** Le document de résultat DEPUIS un texte (le parse historique extrait). */

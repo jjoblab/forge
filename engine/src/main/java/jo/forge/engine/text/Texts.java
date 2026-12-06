@@ -1106,6 +1106,68 @@ public enum Texts {
                         : " + " + javaJoint + " Java (joint resolution)");
     }
 
+    /**
+     * L'avertissement de repli de la compilation Kotlin incrémentale (chantier
+     * 2.B) : le chemin incrémental ne tient pas — caches vidés, compilation
+     * complète servie, jamais un résultat faux.
+     *
+     * @param detail la cause lisible.
+     */
+    public String kotlinIcFallback(String detail) {
+        return this == FRENCH
+                ? "compilation Kotlin incrémentale indisponible — repli sur la"
+                        + " compilation complète (" + detail + ")"
+                : "incremental Kotlin compilation unavailable — falling back"
+                        + " to full compilation (" + detail + ")";
+    }
+
+    /**
+     * L'avertissement de repli de la génération KSP incrémentale (chantier
+     * 2.C) : le chemin incrémental ne tient pas — caches vidés, génération
+     * complète servie, jamais un résultat faux.
+     *
+     * @param detail la cause lisible.
+     */
+    public String kspIcFallback(String detail) {
+        return this == FRENCH
+                ? "génération KSP incrémentale indisponible — repli sur la"
+                        + " génération complète (" + detail + ")"
+                : "incremental KSP generation unavailable — falling back to"
+                        + " full generation (" + detail + ")";
+    }
+
+    /**
+     * L'INFO de la génération KSP COMPLÈTE décidée par l'incrémental
+     * (chantier 2.C) : la raison se dit, jamais un retour silencieux au
+     * complet.
+     *
+     * @param reason pourquoi la génération complète a été choisie.
+     */
+    public String kspFullBuild(String reason) {
+        return this == FRENCH
+                ? "génération KSP complète : " + reason
+                : "full KSP generation: " + reason;
+    }
+
+    /**
+     * L'INFO du PLAN incrémental de la génération KSP (chantier 2.C) : le
+     * périmètre du diff que le moteur a calculé.
+     *
+     * @param modified le nombre de sources modifiées ou nouvelles.
+     * @param removed  le nombre de sources supprimées.
+     * @param total    le nombre de sources du module.
+     */
+    public String kspIncrementalPlan(int modified, int removed, int total) {
+        return this == FRENCH
+                ? "génération KSP incrémentale : " + modified + " source"
+                        + (modified > 1 ? "s" : "") + " modifiée"
+                        + (modified > 1 ? "s" : "") + ", " + removed
+                        + " supprimée" + (removed > 1 ? "s" : "") + ", sur "
+                        + total
+                : "incremental KSP generation: " + modified + " modified, "
+                        + removed + " removed, of " + total + " sources";
+    }
+
     /** La taille lisible d'un artefact (Ko/Mo — le journal parle humain). */
     public String readableSize(long bytes) {
         if (bytes >= 1024 * 1024) {
@@ -2011,6 +2073,91 @@ public enum Texts {
                         + " tas de " + mb + " Mo"
                 : "the warm worker ran out of memory — restarting with a "
                         + mb + " MB heap";
+    }
+
+    /**
+     * Raison d'état absent : le premier build du module, un processeur non
+     * isolant, ou un état invalidé (chantier 2).
+     */
+    public String incrementalReasonNoState() {
+        return this == FRENCH
+                ? "état incrémental absent — premier build du module,"
+                        + " processeur d'annotations non isolant, ou état"
+                        + " invalidé"
+                : "no incremental state — first build of the module, a"
+                        + " non-isolating annotation processor, or an"
+                        + " invalidated state";
+    }
+
+    /**
+     * Raison de la moitié : plus de la moitié des sources à recompiler, le
+     * complet est plus simple et aussi rapide (chantier 2).
+     *
+     * @param recompilees le nombre de sources à recompiler.
+     * @param total       le nombre de sources du module.
+     */
+    public String incrementalReasonHalfModule(int recompilees, int total) {
+        return this == FRENCH
+                ? recompilees + " sources sur " + total + " à recompiler"
+                        + " (plus de la moitié) — la compilation complète est"
+                        + " plus simple et aussi rapide"
+                : recompilees + " of " + total + " sources to rebuild (more"
+                        + " than half) — a full build is simpler and just as"
+                        + " fast";
+    }
+
+    /**
+     * Raison de fermeture : la fermeture transitive a dépassé la moitié du
+     * module en cours de route (chantier 2).
+     */
+    public String incrementalReasonClosureTooLarge() {
+        return this == FRENCH
+                ? "la fermeture des dépendances a dépassé la moitié du module"
+                : "the dependency closure exceeded half of the module";
+    }
+
+    /**
+     * L'INFO de la compilation COMPLÈTE décidée par l'incrémental (chantier
+     * 2) : la raison se dit, jamais un retour silencieux au complet.
+     *
+     * @param raison pourquoi la compilation complète a été choisie.
+     */
+    public String incrementalFullBuild(String reason) {
+        return this == FRENCH
+                ? "compilation complète : " + reason
+                : "full compilation: " + reason;
+    }
+
+    /**
+     * L'INFO de la compilation INCRÉMENTALE (chantier 2) : le périmètre réel
+     * de la recompilation.
+     *
+     * @param recompiles le nombre de fichiers recompilés.
+     * @param total      le nombre de fichiers du module.
+     * @param passes     le nombre de passes de compilation.
+     */
+    public String incrementalPartialBuild(int recompiles, int total, int passes) {
+        return this == FRENCH
+                ? "compilation incrémentale : " + recompiles + " fichier"
+                        + (recompiles > 1 ? "s" : "") + " recompilé"
+                        + (recompiles > 1 ? "s" : "") + " sur " + total
+                        + " (" + passes + " passe" + (passes > 1 ? "s" : "")
+                        + ")"
+                : "incremental compilation: " + recompiles + " of " + total
+                        + " files rebuilt (" + passes + " pass"
+                        + (passes > 1 ? "es" : "") + ")";
+    }
+
+    /**
+     * L'INFO du « rien à faire » (chantier 2) : l'oracle a déclenché la tâche
+     * (une entrée a changé) mais AUCUNE source ne demande de recompilation —
+     * les classes du module restent celles de l'état.
+     */
+    public String incrementalNothingToRebuild() {
+        return this == FRENCH
+                ? "aucune source à recompiler — les classes du module sont"
+                        + " conservées"
+                : "no source to rebuild — module classes kept as they are";
     }
 
     /**

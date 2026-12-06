@@ -291,10 +291,13 @@ class CompilerWorkerTest {
         Files.writeString(source, "fun principale_" + name + "() {"
                 + " println(com.exemple.Salut." + method + "()) }",
                 StandardCharsets.UTF_8);
-        return CompilerWorker.compilerKotlin(List.of(source), List.of(),
+        KotlinIncremental.Result result = CompilerWorker.compilerKotlin(
+                List.of(source), List.of(),
                 List.of(jar), List.of(), null, List.of(),
-                temp.resolve("classes-kt-" + name), 17, diagnostics::add,
+                temp.resolve("classes-kt-" + name), 17, null, List.of(),
+                List.of(), null, null, null, diagnostics::add,
                 Texts.FRENCH);
+        return result == null ? null : result.result();
     }
 
     /**
@@ -330,7 +333,8 @@ class CompilerWorkerTest {
         assertEquals(Texts.FRENCH, argsKotlin.texts());
 
         // KSP : arguments (une option avec un '=' dans la VALEUR : elle doit
-        // survivre au découpage clé=valeur).
+        // survivre au découpage clé=valeur). Le plan incrémental (chantier
+        // 2.C) voyage avec : ic, modified, removed.
         String documentKsp = KspRunner.documentArgsKsp("app", Texts.ENGLISH,
                 List.of(exotique.resolve("A.kt")), List.of(exotique.resolve("B.java")),
                 List.of(exotique.resolve("src")),
@@ -338,8 +342,17 @@ class CompilerWorkerTest {
                 List.of(exotique.resolve("processor.jar")),
                 exotique.resolve("generated"), exotique.resolve("state"),
                 exotique.resolve("projet"),
-                Map.of("ksp.option", "valeur=avec=egal"), exotique);
+                Map.of("ksp.option", "valeur=avec=egal"), exotique,
+                new KspRunner.Increment(true,
+                        List.of(exotique.resolve("A.kt")),
+                        List.of(exotique.resolve("C.kt"))));
         KspRunner.KspArgs argsKsp = KspRunner.parseArgsKsp(documentKsp);
+        assertTrue(argsKsp.increment().enabled(),
+                "le plan incrémental traverse le document");
+        assertEquals(exotique.resolve("A.kt"),
+                argsKsp.increment().modified().get(0));
+        assertEquals(exotique.resolve("C.kt"),
+                argsKsp.increment().removed().get(0));
         assertEquals("app", argsKsp.module());
         assertEquals(Texts.ENGLISH, argsKsp.texts());
         assertEquals(exotique.resolve("src"), argsKsp.sourcesRoots().get(0));
@@ -351,12 +364,14 @@ class CompilerWorkerTest {
         assertEquals(exotique, argsKsp.engineHome());
         assertEquals("valeur=avec=egal", argsKsp.options().get("ksp.option"));
 
-        // KSP : résultat (document du fourche + ligne K des compteurs).
+        // KSP : résultat (document du fourche + ligne K des compteurs +
+        // ligne I du chemin incrémental).
         List<Diagnostic> diagnosticsKsp = List.of(new Diagnostic(
                 jo.forge.api.BuildEvent.Severity.ERROR, "A.kt", 3, 5,
                 "kapt", "erreur de montage", "ksp"));
         String resultDocument = KspRunner.documentResultKsp(new KspRunner.Result(
-                false, 2, 7, 11, 13, 17, List.of("console")), diagnosticsKsp);
+                false, 2, 7, 11, 13, 17, List.of("console"), true,
+                "frontal sans setIncremental"), diagnosticsKsp);
         KspRunner.KspPass pass = KspRunner.parseResultKsp(resultDocument);
         assertFalse(pass.base().success());
         assertEquals(2, pass.base().errors());
@@ -364,9 +379,21 @@ class CompilerWorkerTest {
         assertEquals(11, pass.generatedKotlin());
         assertEquals(13, pass.generatedJava());
         assertEquals(17, pass.generatedResources());
+        assertTrue(pass.incrementalUsed(),
+                "la ligne I dit le chemin incrémental");
+        assertEquals("frontal sans setIncremental", pass.fallbackDetail());
         assertEquals(1, pass.base().diagnostics().size());
         assertEquals("erreur de montage",
                 pass.base().diagnostics().get(0).message());
+
+        // Sans repli : la ligne I porte un tiret, le détail reste nul.
+        KspRunner.KspPass clean = KspRunner.parseResultKsp(
+                KspRunner.documentResultKsp(new KspRunner.Result(
+                        true, 0, 0, 0, 0, 0, List.of(), true, null),
+                        List.of()));
+        assertTrue(clean.incrementalUsed());
+        assertNull(clean.fallbackDetail(),
+                "sans repli, le détail est nul (le tiret du document)");
     }
 
     /** Un répertoire temporaire pour les chemins exotiques du round-trip. */

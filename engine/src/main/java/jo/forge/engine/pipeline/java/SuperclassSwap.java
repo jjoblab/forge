@@ -251,10 +251,10 @@ public final class SuperclassSwap {
             // lecteur ASM du frontal Kotlin, lui, lit UN UTF8 — mesuré sur
             // le crash du sondage v0.4.5) — les compteurs qui l'entourent
             // grandissent d'autant.
-            String descripteur = "L" + newSuperclass + ";";
-            int indexDescripteur = pool.indexOfUtf8(descripteur);
+            String descriptor = "L" + newSuperclass + ";";
+            int indexDescripteur = pool.indexOfUtf8(descriptor);
             if (indexDescripteur == 0) {
-                indexDescripteur = pool.appendUtf8(descripteur);
+                indexDescripteur = pool.appendUtf8(descriptor);
             }
             int indexNameValue = pool.indexOfUtf8("value");
             if (indexNameValue == 0) {

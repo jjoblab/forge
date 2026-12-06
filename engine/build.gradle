@@ -84,13 +84,13 @@ dependencies {
     // des TESTS (exécution du résultat compilé). Pour la COMPILATION d'un module,
     // elle vient du classpath du moteur (JVM de test) ou d'une dépendance Maven du
     // module (appareil — voir examples/kotlin-simple/forge.json).
-    kotlinCompiler 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.0.21'
-    // Frontal KSP2 (v0.4.5) : trois jars, une seule ligne — la version est
-    // celle du sondage Hilt (2.1.10-1.0.31, voir la note de configuration
-    // kspFrontend ci-dessus).
-    kspFrontend 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.1.10-1.0.31'
-    kspFrontend 'com.google.devtools.ksp:symbol-processing-api:2.1.10-1.0.31'
-    kspFrontend 'com.google.devtools.ksp:symbol-processing-common-deps:2.1.10-1.0.31'
+    kotlinCompiler 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.10'
+    // Frontal KSP2 : trois jars, une seule ligne — aligné sur la ligne du
+    // compilateur depuis la montée 2.2.10 (avant : 2.1.10-1.0.31, la ligne du
+    // sondage Hilt, voir la note de configuration kspFrontend ci-dessous).
+    kspFrontend 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.10-2.0.2'
+    kspFrontend 'com.google.devtools.ksp:symbol-processing-api:2.2.10-2.0.2'
+    kspFrontend 'com.google.devtools.ksp:symbol-processing-common-deps:2.2.10-2.0.2'
     // StAX pour ART (correctif v0.2.14, rapport appareil v0.2.13 : le cœur
     // IntelliJ embarqué lit ses descripteurs de plugins avec l'API StAX —
     // javax.xml.stream — présente dans le JDK desktop mais absente d'Android,
@@ -110,12 +110,12 @@ dependencies {
     // Plugin compilateur Compose (Apache-2.0, distribution Kotlin) — version du
     // compilateur ci-dessus, jamais une autre : le plugin compile les
     // @Composable et le compilateur le charge en processus.
-    composeCompiler 'org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.0.21'
-    testImplementation 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.0.21'
-    testImplementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    composeCompiler 'org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.10'
+    testImplementation 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.10'
+    testImplementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
     // Le plugin Compose au classpath des TESTS : la sonde de compileKotlin le
     // localise là (jarDeLaClasse), et le test dédié l'applique pour de vrai.
-    testImplementation 'org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.0.21'
+    testImplementation 'org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.10'
     // Le frontal KSP2 (v0.4.4 aux tests, composant APPAREIL depuis v0.4.5) :
     // KspRunnerTest l'invoque par la réflexion de production, le test
     // d'exemple kotlin-ksp exécute le VRAI processeur Room, kotlin-hilt le
@@ -132,9 +132,9 @@ dependencies {
     // Le composant APPAREIL (jar dexé) est assemblé depuis v0.4.5 (tâche
     // « composants », --ksp) ; la tâche y échoue d'un message honnête s'il
     // n'est pas installé (docs/limites-et-suite.md).
-    testImplementation 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.1.10-1.0.31'
-    testImplementation 'com.google.devtools.ksp:symbol-processing-api:2.1.10-1.0.31'
-    testImplementation 'com.google.devtools.ksp:symbol-processing-common-deps:2.1.10-1.0.31'
+    testImplementation 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.10-2.0.2'
+    testImplementation 'com.google.devtools.ksp:symbol-processing-api:2.2.10-2.0.2'
+    testImplementation 'com.google.devtools.ksp:symbol-processing-common-deps:2.2.10-2.0.2'
     // Coroutines (correctif chantier 0) : ses classes portent des tables locales
     // INVALIDES qui font écrire d8 directement sur stdout (« Stripped invalid
     // locals information ») — EngineStdoutGuardTest dexe ce jar pour prouver

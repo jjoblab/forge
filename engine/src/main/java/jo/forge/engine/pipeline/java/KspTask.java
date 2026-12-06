@@ -41,11 +41,21 @@ import java.util.stream.Stream;
  * rejoint le classpath d'analyse — les processeurs s'y adapte (Room y admet
  * les DAO non suspendus ; sur une plateforme JVM seule, il exige les
  * fonctions suspendues — la sémantique KMP réelle, mesurée au sondage v0.4.4).</p>
+ *
+ * <p><b>Chantier 2.C — la génération incrémentale</b> : l'état
+ * {@code .forge/state/<module>/ksp-incr.bin} (empreinte SHA-256 de chaque
+ * source, contexte par résolution et par contenu) et l'empreinte du CONTEXTE
+ * (classpath, processeurs, options, frontal) décident du diff ; le frontal
+ * KSP2 l'exécute par son chemin incrémental officiel — ses caches suivent
+ * les ORIGINES des générés (une source disparue y perd ses fichiers) et les
+ * processeurs non isolants y retombent en complet TOUT SEULS. Le repli est
+ * DIT (règle 0.3 : jamais un résultat faux, jamais un échec silencieux),
+ * l'état ne s'écrit qu'après le succès.</p>
  */
 public final class KspTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "1";
+    static final String TASK_VERSION = "2";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -164,7 +174,14 @@ public final class KspTask implements Task {
         List<Path> sourcesKotlin = collect(KotlinCompiler::isSourceKotlin);
         List<Path> sourcesJava = collect(KotlinCompiler::isSourceJava);
         if (sourcesKotlin.isEmpty() && sourcesJava.isEmpty()) {
+            // Toutes les sources ont disparu : les générés d'avant sont des
+            // ORPHELINS — le répertoire repart VIDE et l'état meurt (bogue
+            // latent d'avant le chantier 2.C : les générés d'un module vidé
+            // restaient des sources du module à jamais).
+            deleteContent(generatedSourcesDir());
             Files.createDirectories(generatedSourcesDir());
+            Files.deleteIfExists(layout.stateDir().resolve(module.name())
+                    .resolve("ksp-incr.bin"));
             context.logger().info(context.texts().noKotlinSources());
             return;
         }
@@ -181,6 +198,47 @@ public final class KspTask implements Task {
         // La plate-forme (android.jar d'un module Android) rejoint l'analyse :
         // c'est elle qui dit la plateforme cible aux processeurs.
         libraries.addAll(platform);
+        // Chantier 2.C : le PLAN incrémental — l'état (empreinte de chaque
+        // source, .kt ET .java de la résolution jointe) et le CONTEXTE
+        // (classpath par résolution et par contenu des frères, jars de
+        // processeurs, options, frontal) décident du diff ; le frontal KSP2
+        // exécute l'incrémental officiel, ses caches d'origines calculent ce
+        // que le moteur ne peut pas (quelle source a généré quel fichier).
+        // La moitié du module à régénérer vaut un complet (règle du chantier
+        // 2, héritée de 2.A) — plus simple et aussi rapide.
+        Path stateFile = layout.stateDir().resolve(module.name())
+                .resolve("ksp-incr.bin");
+        String contextFingerprint = KspIncremental.contextFingerprint(
+                module.name(), classpathFile, processorsFile, classpathDirs,
+                platform, processorOptions, KspRunner.jarsRunner(engineHome),
+                KspRunner.LANGUAGE_VERSION);
+        KspIncremental.State state = KspIncremental.load(stateFile);
+        KspRunner.Increment increment = KspRunner.Increment.FULL;
+        boolean incremental = false;
+        int total = sourcesKotlin.size() + sourcesJava.size();
+        if (state != null
+                && state.contextFingerprint().equals(contextFingerprint)) {
+            KspIncremental.Changes changes = KspIncremental.diff(state,
+                    sourcesKotlin, sourcesJava, layout.root());
+            if (!changes.nothing()
+                    && changes.modified().size() > total / 2) {
+                context.logger().info(context.texts().kspFullBuild(
+                        context.texts().incrementalReasonHalfModule(
+                                changes.modified().size(), total)));
+            } else {
+                incremental = true;
+                increment = new KspRunner.Increment(true, changes.modified(),
+                        changes.removed());
+                if (!changes.nothing()) {
+                    context.logger().info(context.texts().kspIncrementalPlan(
+                            changes.modified().size(), changes.removed().size(),
+                            total));
+                }
+            }
+        } else {
+            context.logger().info(context.texts().kspFullBuild(
+                    context.texts().incrementalReasonNoState()));
+        }
         // INFO — ce que fait la tâche, comme le moteur de référence en -i :
         // les processeurs, les sources, le classpath d'analyse.
         context.logger().info(context.texts().kspRunDetail(
@@ -206,19 +264,21 @@ public final class KspTask implements Task {
                     generatedSourcesDir(),
                     layout.generatedKspStateDir(module.name()),
                     context.diagnostics(), layout.moduleDir(module.name()),
-                    processorOptions, engineHome);
+                    processorOptions, engineHome, increment);
             result = warm != null ? warm : KspRunner.run(module.name(),
                     context.texts(), sourcesKotlin, sourcesJava,
                     layout.existingSourceDirs(module), libraries, processors,
                     generatedSourcesDir(),
                     layout.generatedKspStateDir(module.name()),
                     context.diagnostics(), layout.moduleDir(module.name()),
-                    processorOptions, engineHome);
+                    processorOptions, engineHome, increment);
         } catch (IOException failure) {
             ToolTrace.close(context, toolId, "ksp", false, failure);
+            failIncremental(stateFile);
             throw failure;
         } catch (RuntimeException failure) {
             ToolTrace.close(context, toolId, "ksp", false, failure);
+            failIncremental(stateFile);
             throw failure;
         }
         ToolTrace.close(context, toolId, "ksp", result.success(), null);
@@ -231,13 +291,74 @@ public final class KspTask implements Task {
             // structuré du compteur (KspRunner) les porte déjà : la console
             // les rend, l'éditeur saute ; le doublon logger().error()
             // disparaît.
+            failIncremental(stateFile);
             throw new IllegalStateException(context.texts()
                     .kspFailed(module.name(), result.errors()));
         }
+        // Le repli DIT : l'incrémental était demandé, le frontal (ou le
+        // travailleur) a servi un passage COMPLET — caches vidés, tout
+        // régénéré, la raison se dit (règle 0.3).
+        if (incremental && result.fallbackDetail() != null) {
+            context.logger().warn(context.texts().kspIcFallback(
+                    result.fallbackDetail()));
+            incremental = false;
+        }
+        // L'état du build suivant : APRÈS le succès SEULEMENT — un passage
+        // échoué a déjà tué le sien (failIncremental), il repart complet.
+        // La liste des générés y est la table de ce que le passage a produit
+        // (les intacts RÉTABLIS par le frontal depuis ses sauvegardes
+        // compris — le geste du plugin Gradle, rejoué).
+        KspIncremental.write(stateFile, contextFingerprint, sourcesKotlin,
+                sourcesJava, layout.root(),
+                KspIncremental.walkGenerated(generatedSourcesDir()));
+        // Chantier 0 (banc de performances) : les sources réellement
+        // retraitées par le plan — le complet y passe TOUTES les sources
+        // pour modifiées (les caches d'origines s'y bâtissent, le motif du
+        // plugin Gradle).
+        context.counter("kspReprocessedSources", incremental
+                ? increment.modified().size() + increment.removed().size()
+                : total);
         if (result.generatedTotal() > 0) {
             context.logger().info(context.texts().kspGenerated(
                     result.generatedKotlin(), result.generatedJava(),
                     result.generatedResources()));
+        }
+    }
+
+    /**
+     * Un passage ÉCHOUÉ invalide l'état et vide les caches du frontal : le
+     * suivant repart d'une génération complète, DITE — les caches d'un
+     * passage mort sont des caches qui mentent (règle du chantier 2).
+     */
+    private void failIncremental(Path stateFile) {
+        try {
+            Files.deleteIfExists(stateFile);
+        } catch (IOException ignored) {
+            // L'état mort sera écrasé par le suivant.
+        }
+        KspIncremental.wipe(layout.generatedKspStateDir(module.name()));
+    }
+
+    /**
+     * Vide un répertoire de sortie sans le supprimer (les générés d'un
+     * module vidé ne restent pas des sources du module).
+     */
+    private static void deleteContent(Path directory) {
+        if (!Files.isDirectory(directory)) {
+            return;
+        }
+        try (var walk = Files.walk(directory)) {
+            walk.sorted(java.util.Comparator.reverseOrder())
+                    .filter(path -> !path.equals(directory))
+                    .forEach(path -> {
+                        try {
+                            Files.deleteIfExists(path);
+                        } catch (IOException ignored) {
+                            // Déjà mort : le vidage continue au mieux.
+                        }
+                    });
+        } catch (IOException unreadable) {
+            // Répertoire illisible : la génération suivante le dira.
         }
     }
 

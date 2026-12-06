@@ -252,22 +252,94 @@ public final class KotlinCompilerTask implements Task {
                     jarComposedPlugin.getFileName().toString(),
                     versionRuntimeCompose()));
         }
-        // Chantier 1 : kotlinc dans le TRAVAILLEUR CHAUD d'abord — compilateur
-        // chargé une fois pour toutes, tas dédié, JIT traversant les builds ;
-        // le repli (null) suit le chemin historique dans le processus du
-        // moteur, DIT en avertissement. L'opération TOOL de la trace couvre
-        // les DEUX chemins (worker=warm|froid).
+        // Chantier 2.B : le PLAN incrémental d'abord — l'état (empreinte de
+        // chaque source, .kt ET .java de la résolution jointe) et le CONTEXTE
+        // (classpath par contenu des frères, plate-forme, compilateur,
+        // plugins) décident du diff ; le runner officiel du compilateur
+        // exécute, ses caches de symboles calculant la fermeture transitive
+        // (qui recompiler parce qu'une dépendance a changé) — le motif du
+        // plugin Gradle. La compilation passe par le TRAVAILLEUR CHAUD
+        // d'abord (le runner y vit, tas dédié, caches traversant les builds),
+        // le repli complet est DIT en avertissement (règle 0.3 : jamais un
+        // résultat faux, jamais un échec silencieux).
+        Path stateFile = layout.stateDir().resolve(module.name())
+                .resolve("kotlin-incr.bin");
+        Path cachesDir = layout.intermediatesDir(module.name())
+                .resolve("kotlin-ic");
+        Path outputDir = layout.classesKotlinDir(module.name());
+        String contextFingerprint = KotlinIncremental.contextFingerprint(
+                module.javaRelease(), module.javaRelease(), classpathFile,
+                classpathDirs, platform, plugins,
+                KotlinCompiler.compilerVersion());
+        KotlinIncremental.State state = KotlinIncremental.load(stateFile);
+        List<Path> modified;
+        List<Path> removed = List.of();
+        if (state == null
+                || !state.contextFingerprint().equals(contextFingerprint)) {
+            // Premier build du module ou contexte changé : caches VIDÉS (un
+            // état que le contexte ne couvre plus est un état qui ment),
+            // sortie NETTOYÉE (les orphelines d'une suppression ne survivent
+            // pas au complet — même règle que le Java du chantier 2.A), tout
+            // passe pour modifié — le runner initialise ses caches.
+            if (state != null) {
+                KotlinIncremental.wipe(cachesDir);
+            }
+            deleteContent(outputDir);
+            modified = sources;
+            context.logger().info(context.texts().incrementalFullBuild(
+                    context.texts().incrementalReasonNoState()));
+        } else {
+            KotlinIncremental.Changes changes = KotlinIncremental.diff(
+                    state, sources, sourcesJava, layout.root());
+            modified = changes.modified();
+            removed = changes.removed();
+            if (changes.nothing() && !hasClasses(outputDir)) {
+                // L'oracle rejoue la tâche mais AUCUNE source n'a bougé et
+                // les sorties sont là : rien à faire. Si les sorties ont
+                // DISPARU (répertoire supprimé), tout recompiler — le runner
+                // ne déduit pas des sorties absentes.
+                modified = sources;
+            }
+        }
         long toolId = ToolTrace.open(context, name(), "kotlinc");
-        KotlinCompiler.CompileResult result;
+        KotlinIncremental.Result compiled;
         try {
-            KotlinCompiler.CompileResult warm = CompilerWorker.compilerKotlin(
+            KotlinIncremental.Result warm = CompilerWorker.compilerKotlin(
                     sources, sourcesJava, classpath, platform, jarCompiler,
-                    plugins, layout.classesKotlinDir(module.name()),
-                    module.javaRelease(), context.diagnostics(), context.texts());
-            result = warm != null ? warm : KotlinCompiler.compiler(sources,
-                    sourcesJava, classpath, platform, jarCompiler, plugins,
-                    layout.classesKotlinDir(module.name()),
-                    module.javaRelease(), context.diagnostics(), context.texts());
+                    plugins, outputDir, module.javaRelease(), cachesDir,
+                    modified, removed, layout.root(),
+                    layout.buildDir(module.name()), module.name(),
+                    context.diagnostics(), context.texts());
+            if (warm != null) {
+                compiled = warm;
+            } else {
+                try {
+                    compiled = KotlinCompiler.compileIncremental(sources,
+                            sourcesJava, classpath, platform, jarCompiler,
+                            plugins, outputDir, module.javaRelease(),
+                            cachesDir, modified, removed, layout.root(),
+                            layout.buildDir(module.name()), module.name(),
+                            context.diagnostics(), context.texts());
+                } catch (ReflectiveOperationException unavailable) {
+                    // Le chemin incrémental ne tient pas (composant plus
+                    // ancien, API changée) : repli franc DIT — caches vidés,
+                    // sortie nettoyée, compilation complète historique.
+                    KotlinIncremental.wipe(cachesDir);
+                    deleteContent(outputDir);
+                    String detail = unavailable.getMessage() == null
+                            ? unavailable.getClass().getSimpleName()
+                            : unavailable.getMessage();
+                    context.logger().warn(context.texts()
+                            .kotlinIcFallback(detail));
+                    compiled = new KotlinIncremental.Result(
+                            KotlinCompiler.compiler(sources, sourcesJava,
+                                    classpath, platform, jarCompiler, plugins,
+                                    outputDir, module.javaRelease(),
+                                    module.name(), context.diagnostics(),
+                                    context.texts()),
+                            sources.size());
+                }
+            }
         } catch (IOException failure) {
             ToolTrace.close(context, toolId, "kotlinc", false, failure);
             throw failure;
@@ -275,12 +347,26 @@ public final class KotlinCompilerTask implements Task {
             ToolTrace.close(context, toolId, "kotlinc", false, failure);
             throw failure;
         }
+        KotlinCompiler.CompileResult result = compiled.result();
         ToolTrace.close(context, toolId, "kotlinc", result.success(), null);
+        int recompiled = compiled.recompiledFiles();
+        if (recompiled < 0) {
+            // Le travailleur a replié à l'intérieur (ligne K à -1) : le DIRE
+            // — sa pile est partie sur stderr, la console du build mérite
+            // l'avertissement.
+            context.logger().warn(context.texts().kotlinIcFallback(
+                    "travailleur"));
+            recompiled = sources.size();
+        }
+        if (modified.size() < sources.size() || recompiled < sources.size()) {
+            context.logger().info(context.texts().incrementalPartialBuild(
+                    recompiled, sources.size(), 1));
+        }
         // Chantier 0 (banc de performances) : les .kt réellement compilés et
         // les .java passés en résolution jointe — mêmes clés que compileJava,
         // le banc agrège sans connaître le langage.
-        context.counter("recompiledFiles", sources.size());
-        context.counter("fichiersJavaJoints", sourcesJava.size());
+        context.counter("recompiledFiles", recompiled);
+        context.counter("jointJavaFiles", sourcesJava.size());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }
@@ -288,6 +374,45 @@ public final class KotlinCompilerTask implements Task {
         if (!result.success()) {
             throw new IllegalStateException(context.texts()
                     .kotlinCompileFailed(module.name(), result.errorCount()));
+        }
+        // L'état du build suivant : écrit après le succès SEULEMENT — un
+        // build échoué repart complet (honnête, jamais un état qui ment).
+        KotlinIncremental.write(stateFile, contextFingerprint, sources,
+                sourcesJava, layout.root());
+    }
+
+    /**
+     * Vide un répertoire de sortie (la compilation complète ne laisse aucune
+     * classe orpheline derrière elle — le correctif du chantier 2.A appliqué
+     * au Kotlin).
+     */
+    private static void deleteContent(Path directory) {
+        if (!Files.isDirectory(directory)) {
+            return;
+        }
+        try (var walk = Files.walk(directory)) {
+            walk.sorted(java.util.Comparator.reverseOrder())
+                    .filter(path -> !path.equals(directory))
+                    .forEach(path -> {
+                        try {
+                            Files.deleteIfExists(path);
+                        } catch (IOException ignored) {
+                            // Déjà mort : le vidage continue au mieux.
+                        }
+                    });
+        } catch (IOException unreadable) {
+            // Répertoire illisible : la compilation suivante le dira.
+        }
+    }
+
+    /** Vrai si le répertoire de sortie porte au moins une classe. */
+    private static boolean hasClasses(Path directory) throws IOException {
+        if (!Files.isDirectory(directory)) {
+            return false;
+        }
+        try (var walk = Files.walk(directory)) {
+            return walk.anyMatch(path -> path.getFileName() != null
+                    && path.getFileName().toString().endsWith(".class"));
         }
     }
 

@@ -180,6 +180,8 @@ final class HeadlessCompiler {
                                                                List<Path> processorPath,
                                                                Path generatedDir)
             throws IOException {
+        java.util.Map<String, java.util.List<String>> classesBySource =
+                new java.util.LinkedHashMap<>();
         List<Path> directories = new ArrayList<>();
         List<ZipFile> jars = new ArrayList<>();
         for (Path library : libraries) {
@@ -220,8 +222,10 @@ final class HeadlessCompiler {
                     jars, packages);
             List<String> console = new ArrayList<>();
             int errors = compilerInternal(sources, environment, levelJdk(release),
-                    exited, sink, console, texts, processorPath, generatedDir);
-            return new EcjCompiler.CompileResult(errors == 0, console, errors);
+                    exited, sink, console, texts, processorPath, generatedDir,
+                    classesBySource);
+            return new EcjCompiler.CompileResult(errors == 0, console, errors,
+                    classesBySource);
         } finally {
             for (ZipFile jar : jars) {
                 try {
@@ -248,7 +252,28 @@ final class HeadlessCompiler {
                                List<Path> processorPath, Path generatedDir)
             throws IOException {
         return compilerInternal(sources, environment, levelJdk(release), exited,
-                sink, console, texts, processorPath, generatedDir);
+                sink, console, texts, processorPath, generatedDir, null);
+    }
+
+    /**
+     * Le passage interne qui OBSERVE les classes produites par source (le
+     * chantier 2) : l'association vient du requestor ECJ — chaque résultat
+     * de compilation sait quelle unité l'a produit, c'est la seule voie
+     * juste (une heuristique de nom raterait les classes de premier niveau
+     * supplémentaires d'un fichier).
+     *
+     * @param classesBySource la table remplie par le compilateur (peut être
+     *                         null : personne n'observe).
+     */
+    static int compileInternal(List<Path> sources, INameEnvironment environment,
+                               int release, Path exited, DiagnosticSink sink,
+                               List<String> console, Texts texts,
+                               List<Path> processorPath, Path generatedDir,
+                               java.util.Map<String, java.util.List<String>> classesBySource)
+            throws IOException {
+        return compilerInternal(sources, environment, levelJdk(release), exited,
+                sink, console, texts, processorPath, generatedDir,
+                classesBySource);
     }
 
     /**
@@ -263,7 +288,9 @@ final class HeadlessCompiler {
                                        Path exited, DiagnosticSink sink,
                                        List<String> console, Texts texts,
                                        List<Path> processorPath,
-                                       Path generatedDir) throws IOException {
+                                       Path generatedDir,
+                                       java.util.Map<String, java.util.List<String>> classesBySource)
+            throws IOException {
         CompilerOptions options = new CompilerOptions();
         options.complianceLevel = level;
         options.sourceLevel = level;
@@ -324,6 +351,12 @@ final class HeadlessCompiler {
                                 new String(clazz.fileName()) + ".class");
                         Files.createDirectories(destination.getParent());
                         Files.write(destination, clazz.getBytes());
+                        if (classesBySource != null) {
+                            classesBySource.computeIfAbsent(
+                                    new String(result.getFileName()),
+                                    key -> new ArrayList<>())
+                                    .add(new String(clazz.fileName()));
+                        }
                     } catch (IOException failureWriting) {
                         errors[0]++;
                         sink.report(Diagnostic.error(EcjCompiler.TOOL,

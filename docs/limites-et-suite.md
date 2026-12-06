@@ -883,6 +883,16 @@ relaye de la coquille.
     `MEMORY_PRESSURE` : le relais n'existe que pour les coquilles livrées
     avec ce moteur (elles négocient toujours une version commune — une
     installation mixte coupe le canal, le moteur redémarre) ;
-  - le travailleur n'accélère PAS la recompilation totale par module (S3
-    recompile encore 49 fichiers pour un corps de méthode) — c'est le
-    chantier 2 qui porte la cible S3 < 3 s.
+  - le travailleur n'accélère PAS la recompilation totale par module —
+    mais le chantier 2 (incrémental Java, Kotlin, KSP) est LIVRÉ : à S3 le
+    module touché recompile SON fichier, KSP rejoint par son frontal
+    incrémental (les sources intactes y retrouvent leurs générés par les
+    sauvegardes du frontal — le geste du plugin Gradle) ; les CONSOMMATEURS
+    d'un frère reconstruit restent complets (contexte changé par le contenu
+    du répertoire de classes : la règle honnête du chantier 2) — c'est le
+    chantier 3 (l'ABI des frères) qui les épargnera ;
+  - l'incrémental KSP de KSP2 2.2.10 vit dans l'ANALYSE, pas dans la
+    préservation des sorties (le TODO assumé du plugin Gradle : la racine
+    des générés est purgée à chaque passage, le frontal rétablit les
+    intacts depuis ses sauvegardes) — quand l'amont le fera, le geste du
+    moteur suivra.

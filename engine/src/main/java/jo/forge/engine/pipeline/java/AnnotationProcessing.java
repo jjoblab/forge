@@ -190,4 +190,51 @@ final class AnnotationProcessing {
             return (int) walk.filter(Files::isRegularFile).count();
         }
     }
+
+    /**
+     * Les processeurs actifs déclarent-ils tous leur ISOLATION (chantier 2,
+     * la règle de Gradle) : {@code META-INF/gradle/incremental.annotation
+     * .processors} porte « {@code fully.qualified.Name,isolating} » par
+     * processeur. Seul un jeu ENTIÈREMENT isolant permet la recompilation
+     * partielle — un processeur {@code aggregating} voit toutes les sources
+     * à chaque tour, un processeur SANS déclaration peut générer de tout de
+     * tout : la compilation complète est la réponse honnête pour eux.
+     *
+     * <p>La déclaration manquante d'UN seul jar du chemin condamne le
+     * whole : le moindre doute vaut une recompilation.</p>
+     */
+    static boolean isolesDeclaration(List<Path> processorPath) {
+        for (Path jar : processorPath) {
+            if (!Files.isRegularFile(jar)) {
+                continue;
+            }
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(
+                    jar.toFile())) {
+                var entry = zip.getEntry(
+                        "META-INF/gradle/incremental.annotation.processors");
+                if (entry == null) {
+                    return false; // Aucune déclaration : conservateur.
+                }
+                try (var in = zip.getInputStream(entry)) {
+                    for (String line : new String(in.readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8)
+                            .split("\\R")) {
+                        String declaration = line.split("#", 2)[0].trim();
+                        if (declaration.isEmpty()) {
+                            continue;
+                        }
+                        String[] parts = declaration.split(",", 2);
+                        String comportement = parts.length > 1
+                                ? parts[1].trim() : "";
+                        if (!"isolating".equals(comportement)) {
+                            return false; // Aggregating, dynamic, inconnu.
+                        }
+                    }
+                }
+            } catch (IOException unreadable) {
+                return false; // Jar illisible : conservateur.
+            }
+        }
+        return true;
+    }
 }

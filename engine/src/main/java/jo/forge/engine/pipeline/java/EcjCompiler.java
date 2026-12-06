@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Compilateur Java embarqué : ECJ (Eclipse Compiler for Java, EPL-2.0) appelé en
@@ -344,7 +345,66 @@ public final class EcjCompiler {
                 console.add(line);
             }
         }
-        return new CompileResult(success, console, main.errorsCounted());
+        return new CompileResult(success, console, main.errorsCounted(),
+                success ? associationParSourceFrontal(sources, outputDir)
+                        : java.util.Map.of());
+    }
+
+    /**
+     * L'association source→classes du chemin du FRONTAL PAR LOTS (chantier 2)
+     * : ce frontal ne traverse pas notre requestor, l'attribut
+     * {@code SourceFile} des classes produites est la trace du fichier qui
+     * les a faites — « Sujet.java » avec le paquet de la classe donne
+     * {@code demo/Sujet.java}, cherché par FIN de chemin parmi les sources
+     * (la convention de placement de Java). Une classe dont la clé ne
+     * correspond à AUCUNE source (fichier hors convention) reste non
+     * associée : l'état incrémental ne s'écrira pas (la tâche exige une
+     * association COMPLÈTE) — le complet honnête, jamais un résultat faux.
+     */
+    private static Map<String, List<String>> associationParSourceFrontal(
+            List<Path> sources, Path outputDir) {
+        Map<String, List<String>> association = new java.util.LinkedHashMap<>();
+        List<Path> produites;
+        try (var walk = Files.walk(outputDir)) {
+            produites = walk.filter(Files::isRegularFile)
+                    .filter(f -> f.getFileName().toString().endsWith(".class"))
+                    .sorted()
+                    .toList();
+        } catch (IOException unreadable) {
+            return java.util.Map.of(); // Sortie illisible : pas d'association.
+        }
+        for (Path className : produites) {
+            try {
+                BytecodeAnalysis.Analysis analysis = BytecodeAnalysis.read(className);
+                if (analysis.fichierSource() == null
+                        || analysis.fichierSource().isEmpty()) {
+                    continue;
+                }
+                String internalName = analysis.className();
+                int dollar = internalName.indexOf('$');
+                String topLevel = dollar > 0
+                        ? internalName.substring(0, dollar) : internalName;
+                int slash = topLevel.lastIndexOf('/');
+                String pkg = slash > 0 ? topLevel.substring(0, slash)
+                        : "";
+                String relativeKey = (pkg.isEmpty() ? ""
+                        : pkg + "/") + analysis.fichierSource();
+                for (Path source : sources) {
+                    String path = source.toAbsolutePath().normalize()
+                            .toString().replace('\\', '/');
+                    if (path.endsWith(relativeKey)) {
+                        association.computeIfAbsent(source.toAbsolutePath()
+                                .normalize().toString(), key -> new ArrayList<>())
+                                .add(internalName);
+                        break;
+                    }
+                }
+            } catch (IOException unreadable) {
+                // Une classe illisible : elle ne sera pas associée — l'état
+                // exigera l'association complète et ne s'écrira pas.
+            }
+        }
+        return association;
     }
 
     /**
@@ -359,9 +419,21 @@ public final class EcjCompiler {
                 && Files.isRegularFile(Path.of(javaHome, "lib", "ct.sym"));
     }
 
-    /** Résultat d'une compilation. */
+    /**
+     * Résultat d'une compilation. Les {@code classesBySource} (chantier 2)
+     * disent quelle source a produit quelles classes — l'association vient du
+     * COMPILATEUR (le requestor ECJ), pas d'une heuristique de nom : un
+     * fichier peut définir plusieurs classes de premier niveau.
+     */
     public record CompileResult(boolean success, List<String> consoleLines,
-                                int errorCount) {
+                                int errorCount,
+                                java.util.Map<String, java.util.List<String>> classesBySource) {
+
+        /** Le résultat historique (sans association — repli complet). */
+        public CompileResult(boolean success, List<String> consoleLines,
+                             int errorCount) {
+            this(success, consoleLines, errorCount, java.util.Map.of());
+        }
     }
 
     /**
