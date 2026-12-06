@@ -160,9 +160,22 @@ public final class CompilerWorkerMain {
             String corps = HeadlessCompilerFork.documentResult(
                     resultat.success(), resultat.consoleLines(),
                     resultat.errorCount(), diagnostics);
-            String charge = corps + "W\t" + compilationMs + "\t"
-                    + cache.nombreJars() + "\t" + cache.nombreLecteurs() + "\n";
-            canal.ecrire(CanalTravailleur.JAVA_RES, charge);
+            StringBuilder charge = new StringBuilder(corps);
+            for (java.util.Map.Entry<String, java.util.List<String>> entree
+                    : new java.util.TreeMap<>(resultat.classesParSource())
+                    .entrySet()) {
+                for (String classe : entree.getValue()) {
+                    charge.append("E ").append(
+                            HeadlessCompilerFork.escape(entree.getKey()))
+                            .append("\t")
+                            .append(HeadlessCompilerFork.escape(classe))
+                            .append("\n");
+                }
+            }
+            charge.append("W\t").append(compilationMs).append("\t")
+                    .append(cache.nombreJars()).append("\t")
+                    .append(cache.nombreLecteurs()).append("\n");
+            canal.ecrire(CanalTravailleur.JAVA_RES, charge.toString());
         } catch (OutOfMemoryError memoire) {
             // Le tas du travailleur est épuisé : le DIRE au moteur (il
             // redescendra son échelle) puis mourir — un tas OOM ne se soigne
@@ -319,10 +332,16 @@ public final class CompilerWorkerMain {
         }
         EnvironnementChaud environnement = new EnvironnementChaud(
                 repertoires, jars);
+        // Chantier 2 : l'association source→classes vient du compilateur —
+        // le travailleur la rapporte au moteur dans le document de résultat.
+        java.util.Map<String, java.util.List<String>> classesParSource =
+                new java.util.LinkedHashMap<>();
         int erreurs = HeadlessCompiler.compilerInterne(args.sources(),
                 environnement, args.release(), args.exited(), sink, console,
-                args.texts(), args.processorPath(), args.generatedDir());
-        return new EcjCompiler.CompileResult(erreurs == 0, console, erreurs);
+                args.texts(), args.processorPath(), args.generatedDir(),
+                classesParSource);
+        return new EcjCompiler.CompileResult(erreurs == 0, console, erreurs,
+                classesParSource);
     }
 
     /**

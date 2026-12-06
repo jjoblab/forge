@@ -231,11 +231,13 @@ public final class CompileJavaTask implements Task {
         // devient LISIBLE (worker=chaud|froid, attente, compilation, caches),
         // et son issue accompagne la fermeture (règle 1 : tout début a une fin).
         long idOutil = OutilTrace.ouvrir(context, name(), "ecj");
-        EcjCompiler.CompileResult result;
+        PassageCompilation passage;
         try {
-            result = EcjCompiler.compile(sources, classpath,
-                    platform, exited, module.javaRelease(), context.diagnostics(),
-                    context.texts(), processors, generatedDir);
+            // Chantier 2 : la compilation incrémentale — le plan (complet ou
+            // partiel), les passes, la fermeture transitive, l'état du build
+            // suivant. L'opération TOOL couvre TOUTES les passes.
+            passage = compilerIncremental(context, sources, classpath,
+                    processors, generatedDir, exited);
         } catch (RuntimeException echec) {
             OutilTrace.fermer(context, idOutil, "ecj", false, echec);
             throw echec;
@@ -243,12 +245,13 @@ public final class CompileJavaTask implements Task {
             OutilTrace.fermer(context, idOutil, "ecj", false, echec);
             throw echec;
         }
-        OutilTrace.fermer(context, idOutil, "ecj", result.success(), null);
-        // Chantier 0 (banc de performances) : ce que la tâche a réellement
-        // compilé — aujourd'hui la recompilation est TOTALE par module ; quand
-        // l'incrémental par fichier viendra (A-9), ce compteur en mesurera le
-        // périmètre réel (il deviendra le sous-ensemble recompilé).
-        context.counter("fichiersRecompiles", sources.size());
+        OutilTrace.fermer(context, idOutil, "ecj", passage.resultat().success(),
+                null);
+        EcjCompiler.CompileResult result = passage.resultat();
+        // Chantier 0/2 : le périmètre RÉEL de la recompilation — le
+        // sous-ensemble recompilé, plus le total pour contexte.
+        context.counter("fichiersRecompiles", passage.fichiersRecompiles());
+        context.counter("fichiersModule", sources.size());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }
@@ -262,6 +265,203 @@ public final class CompileJavaTask implements Task {
             context.logger().info(context.texts()
                     .annotationProcessorsGenerated(generated,
                             layout.root().relativize(generatedDir).toString()));
+        }
+    }
+
+    // ---- La compilation incrémentale (chantier 2) ----------------------------
+
+    /** Ce qu'une compilation (complète ou incrémentale) a donné. */
+    private record PassageCompilation(EcjCompiler.CompileResult resultat,
+                                      int fichiersRecompiles) {
+    }
+
+    /**
+     * Compile le module : par le PLAN incrémental quand l'état le permet,
+     * en COMPLET sinon (la raison est dite en information) — jamais un
+     * résultat faux (la règle du chantier 2 : le moindre doute vaut une
+     * recompilation).
+     *
+     * <p>Les PASSES : la première recompile les sources modifiées et
+     * ajoutées (le répertoire des classes existantes AU classpath — les
+     * classes intactes y résolvent), puis la FERMETURE ajoute les fichiers
+     * dont les classes dépendent d'une classe d'ABI changée ou constante
+     * (jusqu'au point fixe, chaque passe re-sélectionne). La compilation
+     * complète VIDE le répertoire de sortie d'abord : les classes orphelines
+     * d'une suppression ne survivent plus au build (elles y survivaient
+     * depuis l'origine — le JAR les embarquait).</p>
+     */
+    private PassageCompilation compilerIncremental(TaskContext context,
+                                                   List<Path> sources,
+                                                   List<Path> classpath,
+                                                   List<Path> processors,
+                                                   Path generatedDir,
+                                                   Path exited) throws IOException {
+        Path fichierEtat = layout.stateDir().resolve(module.name())
+                .resolve("java-incr.bin");
+        String contexte = EtatIncremental.empreinteContexte(
+                module.javaRelease(), classpathFile, classpathDirs, platform);
+        EtatIncremental etat = etatIncremental(context, fichierEtat, contexte,
+                processors);
+        CompilationIncrementale planificateur = new CompilationIncrementale(
+                etat, sources, layout.root());
+        CompilationIncrementale.Plan plan = planificateur.planifier(
+                context.texts());
+        if (plan.complet()) {
+            context.logger().info(context.texts().incrementalComplet(
+                    plan.raison()));
+            deleteContent(exited);
+            EcjCompiler.CompileResult complet = EcjCompiler.compile(sources,
+                    classpath, platform, exited, module.javaRelease(),
+                    context.diagnostics(), context.texts(), processors,
+                    generatedDir);
+            ecrireEtat(complet, planificateur, contexte, fichierEtat, exited,
+                    sources);
+            return new PassageCompilation(complet, sources.size());
+        }
+        if (plan.rienAFaire()) {
+            context.logger().info(context.texts().incrementalSansChangement());
+            return new PassageCompilation(new EcjCompiler.CompileResult(
+                    true, List.of(), 0), 0);
+        }
+        // Le classpath de l'incrémental : le répertoire des classes du module
+        // EN TÊTE — les classes intactes y résolvent pour la liaison.
+        List<Path> classpathIncremental = new ArrayList<>();
+        classpathIncremental.add(exited);
+        classpathIncremental.addAll(classpath);
+        supprimerClasses(plan.classesASupprimer(), exited);
+
+        java.util.Set<Path> recompilees = new java.util.LinkedHashSet<>();
+        Map<String, List<String>> classesTotales = new java.util.LinkedHashMap<>();
+        Map<String, AnalyseBytecode.Analyse> analysesFraises =
+                new java.util.LinkedHashMap<>();
+        // Les ANCIENNES classes des fichiers traités : celles-là seules
+        // peuvent avoir DISPARU (les classes des fichiers intacts, elles,
+        // n'ont pas été relues — elles ne sont PAS supprimées pour autant).
+        java.util.Set<String> supprimees = new java.util.HashSet<>(
+                plan.classesASupprimer());
+        for (Path source : plan.aCompiler()) {
+            EtatIncremental.SourceEtat ancienne = etat == null ? null
+                    : etat.sources().get(EtatIncremental.cleSource(
+                            layout.root(), source.toAbsolutePath()));
+            if (ancienne != null) {
+                supprimees.addAll(ancienne.classes());
+            }
+        }
+        List<Path> aCompiler = new ArrayList<>(plan.aCompiler());
+        if (aCompiler.isEmpty()) {
+            // Une suppression SANS compilation : la fermeture des classes
+            // supprimées doit TOUJOURS tourner — les référenceurs partent
+            // (et échouent honnêtement si la classe a disparu), jamais un
+            // succès avec un .class périmé.
+            aCompiler = new ArrayList<>(planificateur.fermer(
+                    java.util.Set.of(), java.util.Map.of(), supprimees));
+        }
+        int passes = 0;
+        EcjCompiler.CompileResult resultat = null;
+        while (!aCompiler.isEmpty()) {
+            passes++;
+            resultat = EcjCompiler.compile(aCompiler, classpathIncremental,
+                    platform, exited, module.javaRelease(),
+                    context.diagnostics(), context.texts(), processors,
+                    generatedDir);
+            if (!resultat.success()) {
+                // Une passe qui échoue : l'état n'est PAS écrit (le build
+                // suivant repartira complet — honnête), l'échec remonte.
+                return new PassageCompilation(resultat,
+                        recompilees.size() + aCompiler.size());
+            }
+            recompilees.addAll(aCompiler);
+            classesTotales.putAll(resultat.classesParSource());
+            for (List<String> classes : resultat.classesParSource().values()) {
+                analysesFraises.putAll(CompilationIncrementale.lireAnalyses(
+                        classes, exited));
+            }
+            // La fermeture : les dépendants des classes changeantes.
+            aCompiler = new ArrayList<>(planificateur.fermer(recompilees,
+                    analysesFraises, supprimees));
+            if (aCompiler.isEmpty()) {
+                break;
+            }
+            if (recompilees.size() + aCompiler.size()
+                    > sources.size() * CompilationIncrementale.PART_COMPLETE) {
+                // La fermeture a dépassé la moitié : le complet reste le plus
+                // simple (la règle des 50 % s'applique AUSSI en cours de
+                // route, pas seulement au plan initial).
+                context.logger().info(context.texts().incrementalComplet(
+                        context.texts().incrementalRaisonFermeture()));
+                deleteContent(exited);
+                EcjCompiler.CompileResult complet = EcjCompiler.compile(sources,
+                        classpath, platform, exited, module.javaRelease(),
+                        context.diagnostics(), context.texts(), processors,
+                        generatedDir);
+                ecrireEtat(complet, planificateur, contexte, fichierEtat,
+                        exited, sources);
+                return new PassageCompilation(complet, sources.size());
+            }
+            context.checkCancelled();
+        }
+        context.logger().info(context.texts().incrementalPartiel(
+                recompilees.size(), sources.size(), passes));
+        EtatIncremental nouvelEtat = planificateur.nouvelEtat(contexte,
+                recompilees, classesTotales, analysesFraises, exited);
+        nouvelEtat.ecrire(fichierEtat);
+        return new PassageCompilation(resultat != null ? resultat
+                : new EcjCompiler.CompileResult(true, List.of(), 0),
+                recompilees.size());
+    }
+
+    /**
+     * L'état à charger : null (compilation complète) si l'état est absent,
+     * d'un autre contexte, ou si un processeur d'annotations NON ISOLANT est
+     * actif — la règle de Gradle ({@code incremental.annotation.processors})
+     * : un processeur qui ne déclare pas son isolation peut tout générer de
+     * tout, la recompilation partielle serait fausse.
+     */
+    private EtatIncremental etatIncremental(TaskContext context,
+                                            Path fichierEtat, String contexte,
+                                            List<Path> processors) {
+        if (!processors.isEmpty()
+                && !AnnotationProcessing.isolesDeclaration(processors)) {
+            return null;
+        }
+        EtatIncremental charge = EtatIncremental.charger(fichierEtat);
+        if (charge != null && !charge.empreinteContexte().equals(contexte)) {
+            return null;
+        }
+        return charge;
+    }
+
+    /** Écrit l'état d'une compilation complète (si l'association est là). */
+    private void ecrireEtat(EcjCompiler.CompileResult resultat,
+                            CompilationIncrementale planificateur,
+                            String contexte, Path fichierEtat, Path exited,
+                            List<Path> sources) throws IOException {
+        if (resultat.classesParSource().isEmpty() && !sources.isEmpty()) {
+            // L'association source→classes manque (un vieux fourche) : ne
+            // JAMAIS écrire un état appauvri — le prochain build sera complet.
+            Files.deleteIfExists(fichierEtat);
+            return;
+        }
+        Map<String, AnalyseBytecode.Analyse> analyses =
+                new java.util.LinkedHashMap<>();
+        for (List<String> classes : resultat.classesParSource().values()) {
+            analyses.putAll(CompilationIncrementale.lireAnalyses(classes,
+                    exited));
+        }
+        planificateur.etatComplet(contexte, resultat.classesParSource(),
+                analyses, exited).ecrire(fichierEtat);
+    }
+
+    /** Supprime les classes obsolètes du répertoire de sortie. */
+    private static void supprimerClasses(List<String> classes, Path sortie) {
+        for (String classe : classes) {
+            Path fichier = sortie.resolve(classe + ".class");
+            try {
+                Files.deleteIfExists(fichier);
+            } catch (IOException ignored) {
+                // Une classe indélétable : la compilation complète qui suit
+                // (ou l'empaquetage) la dira — jamais un build pendu.
+            }
         }
     }
 

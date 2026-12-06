@@ -2014,6 +2014,91 @@ public enum Texts {
     }
 
     /**
+     * Raison d'état absent : le premier build du module, un processeur non
+     * isolant, ou un état invalidé (chantier 2).
+     */
+    public String incrementalRaisonEtatAbsent() {
+        return this == FRENCH
+                ? "état incrémental absent — premier build du module,"
+                        + " processeur d'annotations non isolant, ou état"
+                        + " invalidé"
+                : "no incremental state — first build of the module, a"
+                        + " non-isolating annotation processor, or an"
+                        + " invalidated state";
+    }
+
+    /**
+     * Raison de la moitié : plus de la moitié des sources à recompiler, le
+     * complet est plus simple et aussi rapide (chantier 2).
+     *
+     * @param recompilees le nombre de sources à recompiler.
+     * @param total       le nombre de sources du module.
+     */
+    public String incrementalRaisonMoitie(int recompilees, int total) {
+        return this == FRENCH
+                ? recompilees + " sources sur " + total + " à recompiler"
+                        + " (plus de la moitié) — la compilation complète est"
+                        + " plus simple et aussi rapide"
+                : recompilees + " of " + total + " sources to rebuild (more"
+                        + " than half) — a full build is simpler and just as"
+                        + " fast";
+    }
+
+    /**
+     * Raison de fermeture : la fermeture transitive a dépassé la moitié du
+     * module en cours de route (chantier 2).
+     */
+    public String incrementalRaisonFermeture() {
+        return this == FRENCH
+                ? "la fermeture des dépendances a dépassé la moitié du module"
+                : "the dependency closure exceeded half of the module";
+    }
+
+    /**
+     * L'INFO de la compilation COMPLÈTE décidée par l'incrémental (chantier
+     * 2) : la raison se dit, jamais un retour silencieux au complet.
+     *
+     * @param raison pourquoi la compilation complète a été choisie.
+     */
+    public String incrementalComplet(String raison) {
+        return this == FRENCH
+                ? "compilation complète : " + raison
+                : "full compilation: " + raison;
+    }
+
+    /**
+     * L'INFO de la compilation INCRÉMENTALE (chantier 2) : le périmètre réel
+     * de la recompilation.
+     *
+     * @param recompiles le nombre de fichiers recompilés.
+     * @param total      le nombre de fichiers du module.
+     * @param passes     le nombre de passes de compilation.
+     */
+    public String incrementalPartiel(int recompiles, int total, int passes) {
+        return this == FRENCH
+                ? "compilation incrémentale : " + recompiles + " fichier"
+                        + (recompiles > 1 ? "s" : "") + " recompilé"
+                        + (recompiles > 1 ? "s" : "") + " sur " + total
+                        + " (" + passes + " passe" + (passes > 1 ? "s" : "")
+                        + ")"
+                : "incremental compilation: " + recompiles + " of " + total
+                        + " files rebuilt (" + passes + " pass"
+                        + (passes > 1 ? "es" : "") + ")";
+    }
+
+    /**
+     * L'INFO du « rien à faire » (chantier 2) : l'oracle a déclenché la tâche
+     * (une entrée a changé) mais AUCUNE source ne demande de recompilation —
+     * les classes du module restent celles de l'état.
+     */
+    public String incrementalSansChangement() {
+        return this == FRENCH
+                ? "aucune source à recompiler — les classes du module sont"
+                        + " conservées"
+                : "no source to rebuild — module classes kept as they are";
+    }
+
+    /**
      * La compilation interne a épuisé la mémoire du moteur lui-même (garde
      * v0.4.8 sur le repli interne) : l'échec part proprement au lieu de tuer
      * le moteur.

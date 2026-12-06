@@ -9,9 +9,11 @@
 [LIFECYCLE] > Tâche core:compileJava
 [INFO]   Raison : première exécution
 [INFO]   Compilation Java avec ECJ : 1 fichier, classpath 0 entrée
+[INFO]   compilation complète : état incrémental absent — premier build du module, processeur d'annotations non isolant, ou état invalidé
 [LIFECYCLE] > Tâche app:compileJava
 [INFO]   Raison : première exécution
 [INFO]   Compilation Java avec ECJ : 1 fichier, classpath 1 entrée
+[INFO]   compilation complète : état incrémental absent — premier build du module, processeur d'annotations non isolant, ou état invalidé
 [LIFECYCLE] > Tâche core:compileTestJava
 [INFO]   Raison : première exécution
 [INFO]   aucune source de test Java — rien à compiler

@@ -13,6 +13,7 @@
 [ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur — voir les diagnostics
 [INFO]   Raison : première exécution
 [INFO]   Compilation Java avec ECJ : 2 fichiers, classpath 0 entrée
+[INFO]   compilation complète : état incrémental absent — premier build du module, processeur d'annotations non isolant, ou état invalidé
 [DEBUG]   ----------
 [DEBUG]   1. ERROR in <projet>/core/src/main/java/demo/core/Fautif.java (at line 4)
 [DEBUG]   	int calcul() { return inconnu; }

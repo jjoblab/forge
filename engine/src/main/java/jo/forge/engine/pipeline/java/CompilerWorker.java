@@ -395,7 +395,8 @@ final class CompilerWorker {
                             statistiques[1]), EcjCompiler.TOOL));
         }
         return new EcjCompiler.CompileResult(resultat.success(),
-                resultat.consoleLines(), resultat.errors());
+                resultat.consoleLines(), resultat.errors(),
+                HeadlessCompilerFork.parseClassesDocument(charge));
     }
 
     /** La ligne {@code W\tcompilationMs\tjars\tlecteurs} de la réponse. */
