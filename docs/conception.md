@@ -1530,7 +1530,9 @@ calcul que les compilations font déjà en passant).
 
 *Conséquences :* à S3 (corps de méthode touché dans `core`) le consommateur
 reste À JOUR — seuls `core:compileJava`, le jar, le dex et l'empaquetage
-s'exécutent ; à S5 (signature publique, valeur de constante) et sur le
+s'exécutent (mesuré sur le banc, multi-modules-java : 185 ms contre 325
+avant le pacte et 342 à la référence Gradle — le détail par tâche montre
+`app:compileJava` ABSENT des tâches exécutées) ; à S5 (signature publique, valeur de constante) et sur le
 corps d'une `inline` Kotlin publique, le consommateur est RECOMPILÉ — le
 pacte ne pardonne pas un changement d'ABI. Les annotations comptent avec
 leurs VALEURS (`@JvmName("a")` n'est pas `@JvmName("b")` — les valeurs des

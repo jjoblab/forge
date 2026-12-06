@@ -1,0 +1,147 @@
+{
+  "appareil": "jvm-c-6b143041-1463cd94-e2a05ffb7934",
+  "date": "2026-12-06",
+  "moteur": "0.4.8",
+  "mesures": [
+    {
+      "projet": "multi-modules-java",
+      "scenario": "S1",
+      "succes": true,
+      "dureeMs": 1271,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 144,
+      "sommePicsEnfantsMo": 0,
+      "taches": {
+        "app:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 124,
+          "compteurs": {
+            "fichiersModule": 1,
+            "recompiledFiles": 1
+          }
+        },
+        "app:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 2
+        },
+        "app:resolveDependencies": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 22
+        },
+        "assemble": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 3
+        },
+        "core:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 1106,
+          "compteurs": {
+            "fichiersModule": 2,
+            "recompiledFiles": 2
+          }
+        },
+        "core:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 20
+        },
+        "core:resolveDependencies": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 18
+        }
+      },
+      "detailEchec": ""
+    },
+    {
+      "projet": "multi-modules-java",
+      "scenario": "S3",
+      "succes": true,
+      "dureeMs": 185,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 143,
+      "sommePicsEnfantsMo": 0,
+      "taches": {
+        "app:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 160,
+          "compteurs": {
+            "fichiersModule": 2,
+            "recompiledFiles": 1
+          }
+        },
+        "core:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 3
+        },
+        "core:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        }
+      },
+      "detailEchec": ""
+    },
+    {
+      "projet": "multi-modules-java",
+      "scenario": "S5",
+      "succes": true,
+      "dureeMs": 276,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 157,
+      "sommePicsEnfantsMo": 0,
+      "taches": {
+        "app:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 115,
+          "compteurs": {
+            "fichiersModule": 1,
+            "recompiledFiles": 1
+          }
+        },
+        "app:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 148,
+          "compteurs": {
+            "fichiersModule": 2,
+            "recompiledFiles": 1
+          }
+        },
+        "core:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 3
+        },
+        "core:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        }
+      },
+      "detailEchec": ""
+    }
+  ]
+}

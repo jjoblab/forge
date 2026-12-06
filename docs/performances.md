@@ -141,8 +141,14 @@ touché dans `core` laisse `app` À JOUR (le pacte d'ABI :
 `build/abi/fingerprint.txt`, hashé par les oracles et les contextes
 incrémentaux à la place des répertoires de classes) ; une signature
 publique, une constante, le corps d'une `inline` Kotlin le réveillent.
-Le dex et l'empaquetage restent liés aux classes réelles — la cible S3
-« cœur + dex + empaquetage seulement » est atteinte côté compilation.
+Le dex et l'empaquetage restent liés aux classes réelles.
+
+**Mesuré (dev-jvm, multi-modules-java, S1 puis S3 puis S5)** : S3 tombe à
+185 ms (325 ms avant le pacte, 342 ms à la référence Gradle — 1,85×) : le
+détail par tâche dit le pacte — `app:compileJava` n'apparaît même pas
+(À JOUR), seuls `core:compileJava` (1 fichier recompilé sur 2), son jar,
+le dex et l'empaquetage s'exécutent ; à S5 le consommateur se réveille
+(115 ms) et l'ensemble tient en 276 ms.
 
 ## Historique
 
@@ -152,6 +158,7 @@ Le dex et l'empaquetage restent liés aux classes réelles — la cible S3
 | 2026-12-06 | dev-jvm | Chantier 1 (travailleur chaud) : durées égales sur JVM (compilation déjà in-process), moteur allégé de 873 Mo à S4 (kotlinc+KSP déportés au travailleur) | `bench/results/2026-12-06-jvm-c-*` |
 | 2026-12-06 | dev-jvm | Chantier 2 (incrémental Java/Kotlin/KSP) : S3 core 2→1 fichier recompilé, 325 ms (réf 342) ; les consommateurs restent complets (chantier 3) | `bench/results/` |
 | 2026-12-06 | dev-jvm | Chantier 3 (pacte d'ABI) : S3 — le consommateur du frère touché reste À JOUR (corps de méthode Java), seule l'ABI le réveille (signature, constante, inline Kotlin) | `bench/results/` |
+| 2026-12-06 | dev-jvm | Chantier 3 (mesures) : S3 multi-modules-java 325 → 185 ms (réf Gradle 342 — 1,85×), S5 276 ms ; app:compileJava À JOUR à S3 | `bench/results/2026-12-06-jvm-c-*` |
 
 Chaque chantier de performance (1, 2, 3, 4, 6, 9) ajoute ici sa ligne
 avant/après.
