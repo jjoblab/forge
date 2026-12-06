@@ -1141,3 +1141,48 @@ relaye de la coquille.
   - `workspace/prepare` peut compiler des FRÈRES quand les générations
     l'exigent (KSP contre les classes du frère) : le flot du pont est
     prepare-puis-lectures, le contrat le dit.
+
+## Feuille de route d'amélioration — chantier 9 : le déploiement sans réinstallation complète, étape 1 (2026-12-07)
+
+- **Livré (étape 1)** : le PLAN D'INSTALLATION (`InstallPlan` — l'instantané
+  d'index de la dernière installation réussie contre l'index du build
+  courant : À JOUR / DEX SEULS / COMPLET, les replis honnêtes : absent,
+  illisible, format étranger → COMPLET) et la RÉINSTALLATION SILENCIEUSE
+  (`ApkInstaller` — `setRequireUserAction(USER_ACTION_NOT_REQUIRED)` sur
+  Android 12+, le SYSTÈME arbitre : installeur d'enregistrement + permission
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION` déclarée, le dialogue revient quand
+  il doit ; avant Android 12 : le dialogue) ; le résultat d'installation
+  n'est plus un trou noir (récepteur de statut, instantané posé au SUCCÈS
+  seul). Décision D-39 dans `conception.md`. L'étape 2 (l'agent JVMTI) est
+  DESSINÉE — décision D-40 : l'agent natif `libforgeswap.so` (NDK désormais
+  installé sur la machine de développement), la bibliothèque injectée
+  (debug seul, amorce par provider du manifeste fusionné), le client de la
+  coquille ; le verdict DEX SEULS du plan en est le déclencheur.
+- **Tests** : `InstallPlanTest` (sept : première installation sans
+  instantané, index identiques À JOUR, un dex changé → la voie rapide avec
+  le NOM du dex, ressource changée → structurel, entrée ajoutée/retirée →
+  structurel — un multidex qui grandit est structurel, instantané
+  illisible → complet, format étranger → complet) ; la coquille s'assemble
+  (permission nouvelle au manifeste, chaînes FR).
+- **Limites assumées** :
+  - le critère « réinstallation après S3 au moins 2× plus rapide » est une
+    mesure APPAREIL (le dialogue et l'attente disparaissent de la boucle ;
+    le dexopt des dex inchangés est déjà sauté par le système) : la mesure
+    attend l'appareil, comme le test de fumée du chantier 7 (am start +
+    logcat) qui attend ce chantier ;
+  - le transfert par-entrée à la session est IMPOSSIBLE côté stock Android
+    (l'APK complet est exigé avant commit ; IncFS streame pour Play/shell,
+    pas pour les sideloaders) : la voie rapide livrée attaque les VRAIS
+    coûts de la boucle (ne rien faire quand rien n'a changé, pas de
+    dialogue quand le système l'accorde) — le transfert par-dex de l'étape
+    2 le remplace là où il compte ;
+  - avant Android 12 (API 31) : le dialogue système reste à CHAQUE
+    installation (l'API de dispense n'existe pas avant) — la coquille
+    promet minSdk 28, le repli est total ;
+  - la coquille devient INSTALLEUR D'ENREGISTREMENT des applications
+    qu'elle installe (c'est le prix de la voie silencieuse — un autre
+    installeur reprend la main en les mettant à jour lui-même, le dialogue
+    revient alors) ;
+  - l'instantané d'index vit à côté de l'APK construit (le répertoire de
+    sortie du projet) : effacer `build/` rede la première installation
+    complète — honnête, jamais un verdict déduit du néant.

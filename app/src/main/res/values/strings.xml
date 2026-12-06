@@ -120,6 +120,12 @@
     <string name="task_state_from_cache">DU CACHE</string>
     <string name="install_started">Installation proposée : %1$s (confirmez dans la
         boîte système)</string>
+    <string name="install_started_fast">Réinstallation rapide : %1$s (sans dialogue
+        quand le système l\'accorde — dex seuls changés)</string>
+    <string name="install_up_to_date">Déjà à jour : l\'application installée est le
+        build courant — rien à installer.</string>
+    <string name="install_done">Installation réussie : %1$s</string>
+    <string name="install_failed">Échec de l\'installation : %1$s</string>
     <string name="install_error_no_apk">Aucun APK construit à installer — construisez
         d\'abord un projet avec un module application.</string>
     <string name="install_error">Installation impossible : %1$s</string>

@@ -1850,3 +1850,94 @@ rétréci — identique EN PROCESSUS : le coût est au compilateur, pas à la
 voie) ; le critère « moins d'une seconde » se joue sur la MEILLEURE des
 saisies en état stable (903 ms mesuré ici, les mesures complètes dans
 `docs/performances.md`).
+
+### D-39 — Le déploiement sans réinstallation complète : le plan d'installation et la voie silencieuse (chantier 9 étape 1, feuille de route)
+
+Raccourcir la boucle « je modifie → l'application tourne » : après S3, la
+réinstallation ne doit plus coûter le dialogue système et l'attente. Deux
+leviers, le premier livré.
+
+- **le plan d'installation** (`InstallPlan`, coquille) : la coquille compare
+  l'INSTANTANÉ d'index de sa dernière installation réussie
+  (`installed.apk.index`, couché à côté de l'APK au succès — jamais sur un
+  échec : un instantané qui mentirait vaut pire qu'aucun) et l'index du build
+  courant (`unsigned.apk.index`, écrit par le moteur à chaque empaquetage,
+  décision D-34). Les verdicts : À JOUR (rien à installer — le plus rapide
+  des chemins est de ne rien faire), DEX SEULS (le jeu d'entrées est
+  identique, seuls des `classes*.dex` ont changé : la voie rapide — le
+  dexopt des dex inchangés est DÉJÀ sauté par le système, qui clé ses
+  optimisations sur les sommes de contrôle), COMPLET (ressource, manifeste
+  fusionné, entrée ajoutée ou retirée — un `classes4.dex` de plus est
+  structurel). Un instantané absent, illisible ou d'un autre format vaut
+  COMPLET — jamais un verdict déduit d'un index qui mentirait.
+- **la réinstallation silencieuse** (`ApkInstaller`, coquille) : la session
+  demande `setRequireUserAction(USER_ACTION_NOT_REQUIRED)` (Android 12+) —
+  le SYSTÈME arbitre : il l'accorde quand la coquille est l'installeur
+  d'enregistrement de l'application (elle l'a installée une première fois,
+  dialogue compris) et que la permission
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION` est déclarée (elle l'est, au
+  manifeste). Première installation, autre installeur, signature changée :
+  le dialogue REVIENT (`PENDING_USER_ACTION`) — jamais contourné. Avant
+  Android 12 : le dialogue, comme toujours.
+- **le résultat n'est plus un trou noir** : le statut du système arrive à un
+  récepteur (réponse finale ou exigence de dialogue, le récepteur reste
+  inscrit entre les deux) — succès : l'instantané se pose ; échec : le
+  message dit pourquoi. Le constat B-4 (session abandonnée après échec)
+  est préservé.
+
+*Options écartées :* le transfert par-entrée à la session (`openWrite` exige
+l'APK COMPLET avant commit — le stock Android n'offre pas d'installation
+différentielle aux sideloaders ; IncFS, qui streame les pages, est réservé
+aux sessions Play/shell) ; embarquer bundletool ou un installeur privé
+(la voie système est la seule qui installe) ; copier l'instantané au COMMIT
+plutôt qu'au succès (une installation abandonnée par l'utilisateur aurait
+laissé un instantané menteur).
+
+*Conséquences :* le gain mesurable de l'étape 1 (le critère « 2× plus vite »
+de la feuille de route) est un gain APPAREIL (le dialogue et l'attente
+disparaissent de la boucle après S3) — la mesure exige l'appareil, le test
+de fumée du chantier 7 attend le même. Le verdict DEX SEULS est AUSSI le
+candidat de l'échange à chaud (étape 2, décision D-40) : c'est lui qui dira
+« corps de méthode seulement → rien à réinstaller du tout ».
+
+### D-40 — L'échange de code à chaud : l'agent JVMTI (chantier 9 étape 2, dessin livré — l'implémentation suit)
+
+Le modèle d'*Apply Changes* : pour une application DÉBOGABLE, voir le
+changement d'un corps de méthode SANS réinstaller, SANS relancer l'activité.
+
+- **l'agent natif** (`libforgeswap.so`, à compiler par le NDK — l'outil est
+  désormais installé sur la machine de développement) :
+  `Agent_OnAttach` (l'attache vient de la BIBLIOTHÈQUE INJECTÉE, par
+  `Debug.attachJvmtiAgent` — API 34, ou l'amorce JDWP des débogables plus
+  anciens), un fil d'écoute sur une socket locale ABSTRAITE nommée par le
+  PAQUET (les espaces de noms d'adresses sont communs à l'appareil), et la
+  commande JVMTI `RedefineClasses` sur les classes résolues. ART l'offre
+  depuis Android 8.1 pour les applications débogables — les limites sont
+  celles d'Apply Changes : corps de méthode seulement.
+- **la bibliothèque injectée** (Java pur, ajoutée par le moteur aux builds
+  DEBUG SEULS — « bibliothèque ajoutée automatiquement en debug seulement »,
+  la feuille de route) : l'amorce (charger l'agent, l'attacher), la
+  résolution des classes (`Class.forName` par le chargeur de
+  l'application — le natif ne peut pas, les fils attachés résolvent par le
+  chargeur système), et la passerelle vers `RedefineClasses`. Elle entre
+  dans l'APK par un PROVIDER du manifeste fusionné (le geste d'AGP pour les
+  amorceurs) — la seule façon de DÉMARRER du code dans un processus qui ne
+  connaît pas Forge.
+- **le client de la coquille** : après un build dont le plan dit DEX SEULS,
+  extraire les classes redéfinies du dex changé (le moteur connaît le
+  classe-par-unité du chantier 4), se connecter à la socket, envoyer les
+  paires (nom de classe, dex), lire le verdict.
+
+*Options écartées :* un client JDWP depuis la coquille (les sockets JDWP ne
+sont servies que par adbd — la coquille n'y a pas accès) ; l'injection à
+l'exécution sans composant déclaré (un processus ne démarre pas du code
+inconnu — le provider est le geste minimal) ; Live Edit de Compose (étape
+ULTÉRIEURE assumée : la recomposition exige la stabilité des deux
+premières).
+
+*Conséquences :* le critère « changement visible en moins de 2 s » exige
+l'appareil (application débogable lancée). Ce qui est EN PLACE : le verdict
+DEX SEULS du plan (D-39), la connaissance classe-par-unité du moteur
+(chantier 4), le NDK sur la machine de développement. Ce qui SUIT : l'agent
+C, la bibliothèque d'amorce, l'injection au packaging debug, le client, la
+validation sur appareil.
