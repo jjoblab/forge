@@ -162,13 +162,20 @@ public final class BuildTrace {
      * Rétention (R5, constat L-6) : ne garde que les {@link #RETENTION} traces
      * les plus récentes — les plus anciennes sortent, SILENCIEUSEMENT pour le
      * build (un échec de purge ne doit jamais faire échouer un build réussi).
+     *
+     * <p>Le tri est par date de modification, puis par NOM en départage : sur
+     * un système de fichiers à granularité coarse (la seconde), des traces
+     * écrites dans la même fenêtre portent la MÊME date — sans départage, la
+     * purge y choisirait arbitrairement (et pourrait y retenir la plus
+     * récente). Le nom rend le choix déterministe.</p>
      */
     private static void purgeAnciennes(Path directoryTraces) {
         try (var files = Files.list(directoryTraces)) {
             List<Path> traces = files
                     .filter(f -> f.getFileName().toString().endsWith(".json"))
-                    .sorted(java.util.Comparator.comparingLong(
-                            f -> f.toFile().lastModified()))
+                    .sorted(java.util.Comparator
+                            .comparingLong((Path f) -> f.toFile().lastModified())
+                            .thenComparing(f -> f.getFileName().toString()))
                     .toList();
             for (int i = 0; i + RETENTION < traces.size(); i++) {
                 Files.deleteIfExists(traces.get(i));

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
 
@@ -87,6 +88,14 @@ class LogAndTraceTest {
             new BuildTrace("b-" + i, "/projets/demo", "0.3.2",
                     List.of(), Map.of(), List.of("INFO build " + i))
                     .write(traces, 100, true);
+            // La date de modification est POSÉE explicitement : l'écriture des
+            // 25 traces tient en une milliseconde et le système de fichiers
+            // leur donnerait la MÊME — le tri par date seule serait alors
+            // arbitraire (leçon : le départage par nom est la ceinture, la date
+            // distincte est la bretelle).
+            Files.setLastModifiedTime(traces.resolve("b-" + i + ".json"),
+                    FileTime.fromMillis(java.time.Instant.now().toEpochMilli()
+                            - (25 - i) * 60_000L));
         }
         try (var files = Files.list(traces)) {
             long kept = files.filter(f -> f.getFileName().toString().endsWith(".json"))
