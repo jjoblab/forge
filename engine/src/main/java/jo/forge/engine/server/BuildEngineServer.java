@@ -19,6 +19,15 @@ import jo.forge.api.Status;
 import jo.forge.api.TaskDescription;
 import jo.forge.api.TasksRequest;
 import jo.forge.api.TasksResponse;
+import jo.forge.api.WorkspaceAnalyzeKotlin;
+import jo.forge.api.WorkspaceAndroidRequest;
+import jo.forge.api.WorkspaceChanged;
+import jo.forge.api.WorkspaceClasspathRequest;
+import jo.forge.api.WorkspaceDiagnostic;
+import jo.forge.api.WorkspaceDiagnosticsBuild;
+import jo.forge.api.WorkspaceKotlinAnalysis;
+import jo.forge.api.WorkspaceOpen;
+import jo.forge.api.WorkspacePrepareRequest;
 import jo.forge.engine.EngineVersion;
 import jo.forge.engine.diag.Diagnostic;
 import jo.forge.engine.diag.SevereErrorMessages;
@@ -84,7 +93,7 @@ public final class BuildEngineServer {
 
     /** Capacités annoncées dans la poignée de main. */
     public static final List<String> CAPABILITIES = List.of("ping", "status", "build",
-            "sync", "tasks");
+            "sync", "tasks", "workspace");
 
     private static final long START_TIME = System.nanoTime();
 
@@ -100,6 +109,15 @@ public final class BuildEngineServer {
     /** Répertoire du moteur installé (composants aapt2, plate-forme), ou null.
      * Transmit par la coquille via la variable d'environnement FORGE_ENGINE_DIR. */
     private final java.nio.file.Path engineHome;
+
+    /** Le service de l'espace de travail (chantier 8, protocole 15). */
+    private final WorkspaceService workspace;
+
+    /** Empreinte du dernier modèle lu PAR RACINE (protocole 15 : le changement
+     * de modèle se NOTIFIE — workspace/changed quoi=model — après un build qui
+     * l'a fait changer). */
+    private final ConcurrentHashMap<java.nio.file.Path, Integer> modelFingerprints =
+            new ConcurrentHashMap<>();
 
     /** Un build en cours : son exécution et son jeton d'annulation. */
     private record BuildInProgress(Future<?> future, CancellationFlag cancellation) {
@@ -118,6 +136,7 @@ public final class BuildEngineServer {
         this.buildExecutor = Executors.newCachedThreadPool();
         this.channel = new WriterChannel();
         this.engineHome = engineHomeSinceEnvironment();
+        this.workspace = new WorkspaceService(engineHome, cachesShared());
     }
 
     /**
@@ -248,6 +267,23 @@ public final class BuildEngineServer {
                 relay.setDaemon(true);
                 relay.start();
             }
+            case WORKSPACE_OPEN, WORKSPACE_CLASSPATH, WORKSPACE_ANDROID,
+                 WORKSPACE_PREPARE, WORKSPACE_ANALYZE_KOTLIN -> {
+                // Protocole 15 (chantier 8) : le protocole « espace de
+                // travail » — les lectures et générations que le pont
+                // :forge-bridge de code-lsp consomme. Une coquille qui n'a pas
+                // négocié 15 ne peut pas envoyer ces trames ; si elle le fait
+                // quand même, le canal est réputé désordonné (motif
+                // TASKS_REQUEST) : refus, le canal se ferme.
+                if (protocolNegotiated < 15) {
+                    reply(frame, FrameType.PROTOCOL_ERROR, out ->
+                            MessageIO.writeErrorMessage(out,
+                                    frame.type() + " refusée : protocole négocié "
+                                            + protocolNegotiated + " < 15"));
+                    return false;
+                }
+                handleWorkspace(frame);
+            }
             case SHUTDOWN -> {
                 reply(frame, FrameType.SHUTDOWN, out -> { });
                 return false;
@@ -312,6 +348,121 @@ public final class BuildEngineServer {
                                     inattendu.getClass().getSimpleName(),
                                     inattendu.getMessage())));
         }
+    }
+
+    /**
+     * Traite une trame du protocole « espace de travail » (protocole 15,
+     * chantier 8) : les LECTURES (open, classpath, android) répondent sur le
+     * fil lecteur — assez courtes pour ne pas retarder les builds ; les
+     * OPÉRATIONS (prepare, analyzeKotlin) partent sur l'exécuteur dédié et
+     * répondent DEPUIS leur fil (le fil rédacteur du canal sérialise tout —
+     * une préparation peut télécharger des dépendances, le lecteur reste
+     * vivant).
+     *
+     * <p>Une erreur de modèle est une erreur de la DEMANDE (racine illisible,
+     * module inconnu) : trame {@code INTERNAL_ERROR}, le moteur reste vivant —
+     * le motif de {@code replyTasks}.</p>
+     */
+    private void handleWorkspace(Frame frame) throws IOException {
+        switch (frame.type()) {
+            case WORKSPACE_OPEN -> {
+                WorkspaceOpen request = decode(frame, MessageIO::readWorkspaceOpen);
+                try {
+                    jo.forge.api.WorkspaceModel model = workspace.open(
+                            Path.of(request.projectRoot()), Texts.engineDefault());
+                    reply(frame, FrameType.WORKSPACE_MODEL, out ->
+                            MessageIO.writeWorkspaceModel(out, model));
+                } catch (Exception failure) {
+                    replyInternalError(frame, failure,
+                            Texts.engineDefault().projectUnreadable(
+                                    failure.getMessage()));
+                }
+            }
+            case WORKSPACE_CLASSPATH -> {
+                WorkspaceClasspathRequest request = decode(frame,
+                        MessageIO::readWorkspaceClasspathRequest);
+                try {
+                    jo.forge.api.WorkspaceClasspaths classpaths = workspace.classpath(
+                            Path.of(request.projectRoot()), request.module(),
+                            request.scope(), Texts.engineDefault());
+                    reply(frame, FrameType.WORKSPACE_CLASSPATHS, out ->
+                            MessageIO.writeWorkspaceClasspaths(out, classpaths));
+                } catch (Exception failure) {
+                    replyInternalError(frame, failure, failure.getMessage());
+                }
+            }
+            case WORKSPACE_ANDROID -> {
+                WorkspaceAndroidRequest request = decode(frame,
+                        MessageIO::readWorkspaceAndroidRequest);
+                try {
+                    jo.forge.api.WorkspaceAndroidData data = workspace.android(
+                            Path.of(request.projectRoot()), request.module(),
+                            Texts.engineDefault());
+                    reply(frame, FrameType.WORKSPACE_ANDROID_DATA, out ->
+                            MessageIO.writeWorkspaceAndroidData(out, data));
+                } catch (Exception failure) {
+                    replyInternalError(frame, failure, failure.getMessage());
+                }
+            }
+            case WORKSPACE_PREPARE -> {
+                WorkspacePrepareRequest request = decode(frame,
+                        MessageIO::readWorkspacePrepareRequest);
+                // La préparation est une OPÉRATION (résolution, générations) :
+                // elle part sur l'exécuteur dédié, la réponse suit DEPUIS ce
+                // fil — le fil lecteur reste libre (le motif de
+                // MEMORY_PRESSURE : jamais d'attente derrière la voie unique).
+                buildExecutor.submit(() -> {
+                    try {
+                        jo.forge.api.WorkspacePrepared prepared = workspace.prepare(
+                                Path.of(request.projectRoot()), request.module(),
+                                Texts.engineDefault(), diagnostics);
+                        reply(frame, FrameType.WORKSPACE_PREPARED, out ->
+                                MessageIO.writeWorkspacePrepared(out, prepared));
+                    } catch (Exception failure) {
+                        diagnostics.println("Échec de la préparation de "
+                                + request.projectRoot() + " : " + failure);
+                        failure.printStackTrace(diagnostics);
+                        replyInternalError(frame, failure, failure.getMessage());
+                    }
+                });
+            }
+            case WORKSPACE_ANALYZE_KOTLIN -> {
+                WorkspaceAnalyzeKotlin request = decode(frame,
+                        MessageIO::readWorkspaceAnalyzeKotlin);
+                // L'analyse K2 est une OPÉRATION (le travailleur chaud tient
+                // la voie unique) : même motif que la préparation.
+                buildExecutor.submit(() -> {
+                    try {
+                        ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(
+                                Path.of(request.projectRoot()),
+                                Texts.engineDefault());
+                        WorkspaceKotlinAnalysis analysis =
+                                jo.forge.engine.pipeline.java.KotlinAnalysis.analyze(
+                                        loaded.model(), Path.of(request.projectRoot()),
+                                        engineHome, cachesShared(), request,
+                                        Texts.engineDefault());
+                        reply(frame, FrameType.WORKSPACE_KOTLIN_ANALYSIS, out ->
+                                MessageIO.writeWorkspaceKotlinAnalysis(out, analysis));
+                    } catch (Exception failure) {
+                        diagnostics.println("Échec de l'analyse Kotlin de "
+                                + request.module() + " : " + failure);
+                        failure.printStackTrace(diagnostics);
+                        replyInternalError(frame, failure, failure.getMessage());
+                    }
+                });
+            }
+            default -> reply(frame, FrameType.PROTOCOL_ERROR, out ->
+                    MessageIO.writeErrorMessage(out,
+                            "Trame workspace inattendue : " + frame.type()));
+        }
+    }
+
+    /** La réponse d'erreur d'une demande workspace : le moteur reste vivant. */
+    private void replyInternalError(Frame frame, Exception failure, String message) {
+        diagnostics.println("Demande workspace échouée : " + failure);
+        diagnostics.println("  message : " + message);
+        reply(frame, FrameType.INTERNAL_ERROR, out ->
+                MessageIO.writeErrorMessage(out, message));
     }
 
     /**
@@ -392,6 +543,16 @@ public final class BuildEngineServer {
                         texts.importDeviations((int) deviations));
             }
             ForgeModel model = loaded.model();
+            // Protocole 15 : le changement de MODÈLE se notifie — l'empreinte
+            // canonique du modèle lu (le toString d'un record porte TOUT son
+            // état) se compare à celle du build précédent ; un changement dit
+            // au pont de REPLIER l'espace de travail (workspace/changed
+            // quoi=model — la sémantique « remplacer tout » est idempotente,
+            // un faux positif ne coûte qu'une relecture).
+            int fingerprintModel = model.toString().hashCode();
+            Integer fingerprintPrevious = modelFingerprints.put(root, fingerprintModel);
+            boolean modelChanged = fingerprintPrevious == null
+                    || fingerprintPrevious != fingerprintModel;
             // Chantier 6 (D-36) : le cache distant de bibliothèques précompilées —
             // résolu UNE fois par build (options + hors ligne coupent tout).
             jo.forge.engine.deps.RemoteDerivedCache distant =
@@ -438,6 +599,12 @@ public final class BuildEngineServer {
             // Remarque de contrat : le BuildFinished émis par l'exécuteur est TOUJOURS
             // le dernier événement du build — rien ne doit être journalisé après.
             executor.execute();
+            // Protocole 15 : les notifications de l'espace de travail suivent la
+            // trame de fin (elles ne sont pas des ÉVÉNEMENTS de build — le
+            // contrat « fin = dernier événement » tient) : ce qui a changé par
+            // module, et les diagnostics groupés par fichier. Une coquille
+            // (ou un pont) qui n'a pas négocié 15 n'en reçoit AUCUN.
+            emitWorkspaceNotifications(events, root, modelChanged);
         } catch (ModelException model) {
             failureClean(events, buildId, start, model.getMessage());
         } catch (GraphException graph) {
@@ -469,6 +636,96 @@ public final class BuildEngineServer {
             }
         } finally {
             runningBuilds.remove(buildId);
+        }
+    }
+
+    /**
+     * Les notifications de l'espace de travail à l'issue d'un build (protocole
+     * 15, chantier 8) : ce qui a CHANGÉ par module — dérivé des tâches qui ont
+     * RÉELLEMENT tourné (état autre qu'À JOUR : la résolution → classpath,
+     * les générations → sources générées, la chaîne android → android ; un
+     * modèle changé → model pour TOUS les modules) — et les diagnostics du
+     * build GROUPÉS PAR FICHIER.
+     *
+     * <p>Émises APRÈS la trame de fin (elles ne sont pas des événements de
+     * build — le contrat « fin = dernier événement » tient), uniquement vers
+     * un canal qui a négocié le protocole 15 (le silence d'avant reste la
+     * norme des coquilles plus anciennes).</p>
+     */
+    private void emitWorkspaceNotifications(EventsToFrames events, Path root,
+                                            boolean modelChanged) {
+        if (protocolNegotiated < 15) {
+            return;
+        }
+        if (modelChanged) {
+            // Le modèle a changé : TOUS les modules qui ont tourné le voient
+            // (le pont ré-ouvre l'espace de travail — lecture, jamais un
+            // build). UN SEUL avis par module, quel que soit son nombre de
+            // tâches.
+            java.util.Set<String> modules = new java.util.LinkedHashSet<>();
+            for (String taskName : events.statesTasksView().keySet()) {
+                modules.add(taskName.contains(":")
+                        ? taskName.substring(0, taskName.indexOf(':')) : taskName);
+            }
+            for (String module : modules) {
+                channel.write(FrameType.WORKSPACE_CHANGED, 0, out ->
+                        MessageIO.writeWorkspaceChanged(out, new WorkspaceChanged(
+                                root.toString(), module,
+                                WorkspaceChanged.WHAT_MODEL)));
+            }
+        }
+        Map<String, WorkspaceChanged> changes = new java.util.LinkedHashMap<>();
+        for (BuildEvent.TaskStateEvent state : events.statesTasksView().values()) {
+            // Seules les tâches qui ont TOURNÉ notifient (À JOUR = rien
+            // n'a changé pour l'éditeur).
+            if (state.state() != BuildEvent.TaskState.SUCCEEDED
+                    && state.state() != BuildEvent.TaskState.FROM_CACHE
+                    && state.state() != BuildEvent.TaskState.FAILED) {
+                continue;
+            }
+            String taskName = state.taskName();
+            String module = taskName.contains(":")
+                    ? taskName.substring(0, taskName.indexOf(':')) : taskName;
+            String what = null;
+            if (taskName.endsWith(":resolveDependencies")) {
+                what = WorkspaceChanged.WHAT_CLASSPATH;
+            } else if (taskName.endsWith(":generateBuildConfig")
+                    || taskName.endsWith(":generateViewBinding")
+                    || taskName.endsWith(":kspKotlin")
+                    || taskName.endsWith(":rewriteHilt")) {
+                what = WorkspaceChanged.WHAT_GENERATED_SOURCES;
+            } else if (taskName.endsWith(":processResources")
+                    || taskName.endsWith(":linkResources")) {
+                what = WorkspaceChanged.WHAT_ANDROID;
+            }
+            if (what != null) {
+                changes.putIfAbsent(module + '\n' + what, new WorkspaceChanged(
+                        root.toString(), module, what));
+            }
+        }
+        for (WorkspaceChanged change : changes.values()) {
+            channel.write(FrameType.WORKSPACE_CHANGED, 0, out ->
+                    MessageIO.writeWorkspaceChanged(out, change));
+        }
+        // Les diagnostics du build, groupés par fichier — le pont les relaie
+        // aux serveurs LSP (l'éditeur les affiche dans ses problèmes).
+        Map<String, List<WorkspaceDiagnostic>> perFile =
+                new java.util.LinkedHashMap<>();
+        for (Diagnostic diagnostic : events.diagnosticsCollected()) {
+            perFile.computeIfAbsent(diagnostic.file(), f -> new ArrayList<>())
+                    .add(new WorkspaceDiagnostic(diagnostic.severity().name(),
+                            diagnostic.file(), diagnostic.line(), diagnostic.column(),
+                            diagnostic.code(),
+                            jo.forge.engine.diag.SecretRedactor.write(
+                                    diagnostic.message()),
+                            diagnostic.tool()));
+        }
+        for (Map.Entry<String, List<WorkspaceDiagnostic>> entry
+                : perFile.entrySet()) {
+            channel.write(FrameType.WORKSPACE_DIAGNOSTICS, 0, out ->
+                    MessageIO.writeWorkspaceDiagnosticsBuild(out,
+                            new WorkspaceDiagnosticsBuild(root.toString(),
+                                    entry.getKey(), List.copyOf(entry.getValue()))));
         }
     }
 
@@ -536,6 +793,14 @@ public final class BuildEngineServer {
                 new java.util.concurrent.ConcurrentHashMap<>();
         /** La première erreur structurée du build (la CAUSE du bloc d'échec, §7). */
         private volatile String firstErrorDiagnostic;
+
+        /**
+         * Les diagnostics du build, DANS L'ORDRE (protocole 15) : ils
+         * deviennent les notifications workspace/diagnostics GROUPÉES PAR
+         * FICHIER à l'issue du build — le pont les relaie aux serveurs LSP.
+         */
+        private final List<Diagnostic> diagnosticsCollected =
+                java.util.Collections.synchronizedList(new ArrayList<>());
 
         /**
          * L'opération de BUILD racine de l'arbre (protocole 12, §10) : ouverte
@@ -702,6 +967,7 @@ public final class BuildEngineServer {
         @Override
         public void diagnostic(Diagnostic diagnostic) {
             diagnosticsPerSeverity.merge(diagnostic.severity().name(), 1L, Long::sum);
+            diagnosticsCollected.add(diagnostic);
             if (diagnostic.severity() == BuildEvent.Severity.ERROR
                     && firstErrorDiagnostic == null) {
                 firstErrorDiagnostic = diagnostic.message();
@@ -831,6 +1097,18 @@ public final class BuildEngineServer {
         public void taskCounters(String taskName, Map<String, Long> counters) {
             if (counters != null && !counters.isEmpty()) {
                 countersPerTask.put(taskName, Map.copyOf(counters));
+            }
+        }
+
+        /** Les états finaux des tâches du build (la vue du protocole 15). */
+        Map<String, BuildEvent.TaskStateEvent> statesTasksView() {
+            return statesTasks;
+        }
+
+        /** Les diagnostics du build dans l'ordre (la vue du protocole 15). */
+        List<Diagnostic> diagnosticsCollected() {
+            synchronized (diagnosticsCollected) {
+                return List.copyOf(diagnosticsCollected);
             }
         }
 

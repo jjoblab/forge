@@ -295,22 +295,22 @@ final class HeadlessCompiler {
         options.complianceLevel = level;
         options.sourceLevel = level;
         options.targetJDK = level;
-        // Correctif décisif : les liaisons des méthodes BINAIRES lisent
-        // originalSourceLevel (BinaryTypeBinding.createMethod) — par défaut
-        // JDK1_3, ce qui dépouille TOUTE méthode binaire de son drapeau
-        // varargs (« not applicable for the arguments » sur la moindre
-        // expansion String.format/join). Le frontal par lots tient ce champ à
-        // jour via sa table d'options ; ici il faut le poser à la main.
-        options.originalComplianceLevel = level;
-        options.originalSourceLevel = level;
-        // Correctif décisif (v0.4.3, mesuré sur un try/finally minimal) : le
-        // frontal pose inlineJsrBytecode pour toute cible moderne, les options
-        // brutes le laissent désactivé — ECJ émettait alors du jsr/ret pour
-        // les blocs finally et le scanner de tables de pile avortait (« SANITY
-        // CHECK: Invalid opcode -88 », 0xA8 = jsr). Aucune source Java avec
-        // un try/finally ne passait donc le compilateur interne (les modules
-        // Android à cible moderne) — le code de Room généré l'a exposé.
-        options.inlineJsrBytecode = true;
+        // Correctif décisif (varargs des liaisons BINAIRES) : en 3.36, les
+        // options brutes laissaient originalSourceLevel à JDK1_3 —
+        // BinaryTypeBinding.createMethod le lisait et dépouillait TOUTE
+        // méthode binaire de son drapeau varargs (« not applicable for the
+        // arguments » sur la moindre expansion String.format/join). ECJ 3.40
+        // (chantier 8.3, un seul ECJ pour les deux dépôts) a RETIRÉ les champs
+        // originalComplianceLevel et originalSourceLevel — la refonte amont
+        // lit sourceLevel directement, poser les trois niveaux ci-dessus
+        // suffit.
+        //
+        // Correctif décisif (v0.4.3, try/finally) : en 3.36, les options
+        // brutes laissaient inlineJsrBytecode désactivé — ECJ émettait du
+        // jsr/ret pour les blocs finally et le scanner de tables de pile
+        // avortait (« SANITY CHECK: Invalid opcode -88 », 0xA8 = jsr). ECJ
+        // 3.40 a RETIRÉ le drapeau : l'inlining des sous-routines est devenu
+        // inconditionnel côté amont, le champ n'existe plus.
         // v0.4.3, processeurs d'annotations : storeAnnotations bascule
         // LookupEnvironment sur AnnotatableTypeSystem — sans lui les tours
         // voient des racines VIDES et aucun processeur n'est invoqué (mesuré —

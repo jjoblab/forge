@@ -34,8 +34,9 @@ dependencies {
     api project(':json')
 
     // ECJ pour le test d'assemblage du jar API java.compiler (compat ART) :
-    // la compilation de secours d'ECJ elle-même est testée avec le vrai jar.
-    testImplementation 'org.eclipse.jdt:ecj:3.36.0'
+    // la compilation de secours d'ECJ elle-même est testée avec le vrai jar —
+    // le MÊME que le moteur (chantier 8.3 : ECJ 3.40 patché ART de code-lsp).
+    testImplementation 'com.github.jjoblab.code-lsp:jo-codeide-lsp-java-ecj-art:2.1.0'
 
     // StAX pour le test « StAX sur ART simulé » (correctif v0.2.14) : le test
     // charge ces jars dans un classloader qui CACHE javax.xml.stream du JDK —

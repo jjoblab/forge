@@ -494,4 +494,46 @@ public final class KotlinCompilerTask implements Task {
         files.sort(Path::compareTo);
         return files;
     }
+
+    // ---- Vue pour l'analyse Kotlin (chantier 8.4) ---------------------------
+    // L'analyse « faisant autorité » réutilise le CÂBLAGE EXACT de la
+    // compilation : mêmes racines, même classpath, même plate-forme, mêmes
+    // plugins — un diagnostic différent du build serait un mensonge. La tâche
+    // n'est PAS exécutée : elle sert de PORTEUSE de câblage (le graphe est
+    // assemblé pour ses noms, le motif du répertoire de tâches).
+
+    /** Les dépendances de projet (répertoires de classes des frères). */
+    public List<Path> viewClasspathDirs() {
+        return classpathDirs;
+    }
+
+    /** La bibliothèque de plate-forme (android.jar, vide sur JVM bureau). */
+    public List<Path> viewPlatform() {
+        return platform;
+    }
+
+    /** Le fichier de classpath Maven résolu du module. */
+    public Path viewClasspathFile() {
+        return classpathFile;
+    }
+
+    /** Le jar du composant kotlin-compiler (null sur la JVM de développement). */
+    public Path viewJarCompiler() {
+        return jarCompiler;
+    }
+
+    /** Le jar du plugin compilateur Compose (null si non localisé). */
+    public Path viewJarComposedPlugin() {
+        return jarComposedPlugin;
+    }
+
+    /** Les racines des sources générées KSP. */
+    public List<Path> viewRootsKsp() {
+        return rootsKsp;
+    }
+
+    /** Les racines Java additionnelles (ex. R.java généré). */
+    public List<Path> viewRootsJavaAdditional() {
+        return rootsJavaAdditional;
+    }
 }

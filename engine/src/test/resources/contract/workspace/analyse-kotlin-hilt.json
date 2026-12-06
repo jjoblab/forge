@@ -1,0 +1,37 @@
+{
+  "module": "app",
+  "documentVersion": 42,
+  "durationMs": 0,
+  "recompiledFiles": 0,
+  "warm": true,
+  "available": true,
+  "diagnostics": [
+    {
+      "severity": "ERROR",
+      "file": "<projet>/app/src/main/kotlin/demo/app/MainActivity.kt",
+      "line": 4,
+      "column": 19,
+      "code": "kotlinc",
+      "message": "Unresolved reference 'Zzzzzz'.",
+      "tool": "kotlin-compiler"
+    },
+    {
+      "severity": "ERROR",
+      "file": "<projet>/app/src/main/kotlin/demo/app/MainActivity.kt",
+      "line": 21,
+      "column": 5,
+      "code": "kotlinc",
+      "message": "'onCreate' overrides nothing. Potential signatures for overriding:\nfun onCreate(p0: Bundle?): Unit\nfun onCreate(p0: Bundle?, p1: PersistableBundle?): Unit",
+      "tool": "kotlin-compiler"
+    },
+    {
+      "severity": "ERROR",
+      "file": "<projet>/app/src/main/kotlin/demo/app/MainActivity.kt",
+      "line": 21,
+      "column": 34,
+      "code": "kotlinc",
+      "message": "Unresolved reference 'Bundle'.",
+      "tool": "kotlin-compiler"
+    }
+  ]
+}

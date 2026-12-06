@@ -1155,8 +1155,12 @@ public final class GradleModelBuilder {
             }
         }
         int minSdk = firstNumber(numbers, 28, "minSdk", "minSdkVersion");
-        int targetSdk = firstNumber(numbers,
-                firstNumber(numbers, 34, "compileSdk", "compileSdkVersion"),
+        // Chantier 8 : le niveau de COMPILATION entre dans la facette — c'est
+        // lui que le contrat de l'espace de travail rapporte champ pour champ
+        // (ContractAndroidEngine de lspjava l'exige ; le moteur compile
+        // toujours contre android.jar du niveau cible — écart documenté).
+        int compileSdk = firstNumber(numbers, 34, "compileSdk", "compileSdkVersion");
+        int targetSdk = firstNumber(numbers, compileSdk,
                 "targetSdk", "targetSdkVersion");
         String namespace = strings.get("namespace");
         if (namespace == null) {
@@ -1177,6 +1181,12 @@ public final class GradleModelBuilder {
                 "versionCode");
         String versionName = strings.getOrDefault("versionName",
                 AndroidFacet.DEFAULT_VERSION_NAME);
+        // Chantier 8 : les drapeaux R de gradle.properties (projet), défauts
+        // AGP 8 — nonTransitiveRClass et nonFinalResIds tous deux VRAIS.
+        boolean nonTransitiveRClass = booleanProperty(fileName,
+                "android.nonTransitiveRClass", true);
+        boolean nonFinalResIds = booleanProperty(fileName,
+                "android.nonFinalResIds", true);
         return new AndroidFacet("src/main/AndroidManifest.xml",
                 List.of("src/main/res"), List.of("src/main/assets"), minSdk,
                 targetSdk, applicationId, namespace, versionCode,
@@ -1186,7 +1196,36 @@ public final class GradleModelBuilder {
                         features.getOrDefault("viewBinding", false),
                         features.getOrDefault("compose", false)),
                 fields, placeholders, resValues,
-                readReleaseType(blocks, fileName, moduleName));
+                readReleaseType(blocks, fileName, moduleName),
+                compileSdk, nonTransitiveRClass, nonFinalResIds);
+    }
+
+    /**
+     * Une propriété BOOLÉENNE du projet ({@code gradle.properties} et les
+     * propriétés collectées des scripts) — les défauts d'AGP 8 pour les
+     * drapeaux R (chantier 8).
+     *
+     * @param fileName le nom du script en cours (le rapport cite la source).
+     * @param key    la clef (ex. {@code android.nonTransitiveRClass}).
+     * @param fallback le défaut quand la propriété est absente ou illisible.
+     * @return la valeur lue, sinon le défaut.
+     */
+    private boolean booleanProperty(String fileName, String key, boolean fallback) {
+        String value = properties.resolve("${" + key + "}");
+        if (value == null) {
+            return fallback;
+        }
+        String cleaned = value.trim();
+        if ("true".equalsIgnoreCase(cleaned)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(cleaned)) {
+            return false;
+        }
+        report.warn(fileName, 0, 0,
+                "propriété " + key + " non comprise : " + cleaned
+                        + " (booléen attendu) — le défaut " + fallback + " suit");
+        return fallback;
     }
 
     /**

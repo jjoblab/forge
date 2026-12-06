@@ -633,7 +633,18 @@ class ConsoleGoldenTest {
         /** Lit la prochaine trame du canal (jamais nulle : le banc attend). */
         Frame nextFrame() throws IOException {
             Frame frame = reader.readFrame();
-            return Objects.requireNonNull(frame, "canal fermé avant la trame attendue");
+            Objects.requireNonNull(frame, "canal fermé avant la trame attendue");
+            // Les notifications de l'espace de travail (protocole 15, chantier
+            // 8) suivent la trame de fin de CHAQUE build — ce test consomme
+            // le contrat de la CONSOLE, pas celui du pont : elles sont
+            // sautées (la coquille réelle les route vers ses écoutes).
+            while (frame.type() == FrameType.WORKSPACE_CHANGED
+                    || frame.type() == FrameType.WORKSPACE_DIAGNOSTICS) {
+                frame = reader.readFrame();
+                Objects.requireNonNull(frame,
+                        "canal fermé avant la trame attendue");
+            }
+            return frame;
         }
 
         /** Écrit une trame sur le canal. */

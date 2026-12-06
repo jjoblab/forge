@@ -87,8 +87,19 @@ dependencies {
     testRuntimeOnly 'com.google.protobuf:protobuf-java:3.25.5'
     testRuntimeOnly 'com.android.tools.build:aapt2-proto:7.3.0-alpha07-8248216'
 
-    // Compilateur Java embarqué (pur Java, EPL-2.0 — voir docs/distribution.md §7).
-    implementation 'org.eclipse.jdt:ecj:3.36.0'
+    // Compilateur Java embarqué — le MÊME ECJ que code-lsp (chantier 8.3, un
+    // seul ECJ pour les deux dépôts) : ECJ 3.40.0 patché ART par ASM (socle
+    // ecj-art de code-lsp, publiable JitPack) — renommages Runtime.Version /
+    // StackWalker / readAllBytes vers les cales jo.codeide.lsp.ecjart.compat,
+    // registre des modifications embarqué. Pur Java, EPL-2.0 — voir
+    // docs/distribution.md §7 : jar à part, jamais fusionné.
+    implementation 'com.github.jjoblab.code-lsp:jo-codeide-lsp-java-ecj-art:2.1.0'
+
+    // Les cales d'ecj-art sont compilées KOTLIN (LectureFlux, VersionJava) :
+    // la stdlib doit vivre PARTOUT où ECJ tourne — sur la JVM elle rejoint le
+    // classpath d'exécution du moteur (sur l'appareil, le composant
+    // java-compiler la porte DEXÉE AVEC ECJ — voir la tâche composants).
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
 
     // Dexeur (d8) et signature d'APK (Apache-2.0 — voir docs/distribution.md §7).
     implementation 'com.android.tools:r8:8.5.35'
@@ -211,8 +222,15 @@ tasks.register('compileLambdaStubs', JavaExec) {
     description = 'Compile les tranches lambda java.lang.invoke (ECJ --release 8).'
     inputs.files(stubsSources)
     outputs.dir(stubsClasses)
-    def jarEcj = configurations.runtimeClasspath.find { it.name.startsWith('ecj-') }
-    classpath = files(jarEcj)
+    def jarEcj = configurations.runtimeClasspath.find {
+        it.name.startsWith('ecj-') || it.name.startsWith('jo-codeide-lsp-java-ecj-art-')
+    }
+    // La stdlib accomplice : les cales d'ecj-art (Kotlin) l'exigent au moindre
+    // ECJ lancé — la tranches aussi.
+    def jarStdlib = configurations.runtimeClasspath.find {
+        it.name.startsWith('kotlin-stdlib-')
+    }
+    classpath = files(jarEcj, jarStdlib)
     mainClass = 'org.eclipse.jdt.internal.compiler.batch.Main'
     args(['--release', '8', '-nowarn', '-encoding', 'UTF-8',
           '-d', stubsClasses.get().asFile.absolutePath]
@@ -317,7 +335,16 @@ tasks.register('assembleComponents', JavaExec) {
     }()
 
     def r8Jar = configurations.runtimeClasspath.find { it.name.startsWith('r8-') }
-    def ecjJar = configurations.runtimeClasspath.find { it.name.startsWith('ecj-') }
+    def ecjJar = configurations.runtimeClasspath.find {
+        it.name.startsWith('ecj-') || it.name.startsWith('jo-codeide-lsp-java-ecj-art-')
+    }
+    // La stdlib accomplice du composant java-compiler (chantier 8.3) : les
+    // cales d'ecj-art sont compilées Kotlin — sur l'appareil, la stdlib doit
+    // être DEXÉE DANS LE MÊME composant qu'ECJ (la leçon du composant
+    // kotlin-compiler : l'embarquable seul meurt d'un NoClassDefFoundError).
+    def stdlibJar = configurations.runtimeClasspath.find {
+        it.name.startsWith('kotlin-stdlib-')
+    }
     def apksigJar = configurations.runtimeClasspath.find { it.name.startsWith('apksig-') }
     // NOTE : la configuration kotlinCompiler (compilateur + dépendances runtime de
     // son POM, ~62 Mo) est résolue À L'EXÉCUTION de la tâche (doFirst ci-dessous),
@@ -336,7 +363,6 @@ tasks.register('assembleComponents', JavaExec) {
                      project(':json').tasks.jar.archiveFile.get().asFile.absolutePath,
                      project(':client').tasks.jar.archiveFile.get().asFile.absolutePath,
                      project(':engine').tasks.jar.archiveFile.get().asFile.absolutePath,
-                     '--compiler', ecjJar?.absolutePath,
                      '--compat-art',
                      project(':setup').file('src/compatArt/java').absolutePath,
                      // Shims du composant kotlin-compiler (correctif v0.2.14) :
@@ -386,6 +412,19 @@ tasks.register('assembleComponents', JavaExec) {
     // l'embarquable seul meurt à l'exécution (NoClassDefFoundError coroutines,
     // constaté) et la stdlib doit vivre dans le même composant dexé.
     doFirst {
+        // Le composant java-compiler (chantier 8.3) : ECJ 3.40 ecj-art ET la
+        // stdlib de ses cales Kotlin, DEXÉS ENSEMBLE — résolu ici aussi (même
+        // économie que l'ensemble Kotlin : jamais à la configuration).
+        if (ecjJar != null) {
+            args('--compiler', ecjJar.absolutePath)
+            if (stdlibJar != null) {
+                args(stdlibJar.absolutePath)
+            } else {
+                throw new GradleException("kotlin-stdlib introuvable sur le "
+                        + "classpath d'exécution — les cales d'ecj-art en ont "
+                        + "besoin (chantier 8.3)")
+            }
+        }
         def kotlinJars = configurations.kotlinCompiler.files
                 .findAll { it.isFile() }.sort { a, b -> a.name <=> b.name }
         if (kotlinJars.isEmpty()) {

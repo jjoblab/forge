@@ -742,4 +742,632 @@ public final class MessageIO {
     public static String readErrorMessage(DataInput in) throws IOException {
         return readString(in);
     }
+
+    // ---- Espace de travail (protocole 15, chantier 8) -----------------------
+
+    /**
+     * Encode une ouverture d'espace de travail ({@code WORKSPACE_OPEN}).
+     *
+     * @param out      flux cible.
+     * @param message  la requête.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceOpen(DataOutput out,
+                                          WorkspaceOpen message) throws IOException {
+        writeString(out, message.projectRoot());
+    }
+
+    /**
+     * Décode une ouverture d'espace de travail.
+     *
+     * @param in flux source.
+     * @return la requête.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceOpen readWorkspaceOpen(DataInput in) throws IOException {
+        return new WorkspaceOpen(readString(in));
+    }
+
+    /**
+     * Encode un module de l'espace de travail.
+     */
+    private static void writeWorkspaceModule(DataOutput out,
+                                             WorkspaceModule module) throws IOException {
+        writeString(out, module.name());
+        writeString(out, module.type());
+        writeString(out, module.language());
+        out.writeInt(module.javaRelease());
+        writeStringList(out, module.sourceRoots());
+        writeStringList(out, module.generatedRoots());
+        writeStringList(out, module.testSourceRoots());
+        writeStringList(out, module.resourceRoots());
+        writeStringList(out, module.moduleDependencies());
+        out.writeBoolean(module.android());
+        out.writeBoolean(module.composeActive());
+        writeStringList(out, module.compilerPlugins());
+    }
+
+    /**
+     * Décode un module de l'espace de travail.
+     */
+    private static WorkspaceModule readWorkspaceModule(DataInput in) throws IOException {
+        return new WorkspaceModule(readString(in), readString(in), readString(in),
+                in.readInt(), readStringList(in), readStringList(in),
+                readStringList(in), readStringList(in), readStringList(in),
+                in.readBoolean(), in.readBoolean(), readStringList(in));
+    }
+
+    /**
+     * Encode le modèle de l'espace de travail ({@code WORKSPACE_MODEL}).
+     *
+     * @param out     flux cible.
+     * @param message la réponse.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceModel(DataOutput out,
+                                           WorkspaceModel message) throws IOException {
+        writeString(out, message.projectRoot());
+        writeStringList(out, message.importGaps());
+        out.writeBoolean(message.kotlinCompilerAvailable());
+        writeString(out, message.kotlinCompilerVersion());
+        out.writeInt(message.modules().size());
+        for (WorkspaceModule module : message.modules()) {
+            writeWorkspaceModule(out, module);
+        }
+    }
+
+    /**
+     * Décode le modèle de l'espace de travail.
+     *
+     * @param in flux source.
+     * @return la réponse.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceModel readWorkspaceModel(DataInput in) throws IOException {
+        String projectRoot = readString(in);
+        List<String> importGaps = readStringList(in);
+        boolean kotlinAvailable = in.readBoolean();
+        String kotlinVersion = readString(in);
+        int count = in.readInt();
+        if (count < 0 || count > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : " + count);
+        }
+        List<WorkspaceModule> modules = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            modules.add(readWorkspaceModule(in));
+        }
+        return new WorkspaceModel(projectRoot, modules, importGaps,
+                kotlinAvailable, kotlinVersion);
+    }
+
+    /**
+     * Encode une demande de classpath ({@code WORKSPACE_CLASSPATH}).
+     *
+     * @param out     flux cible.
+     * @param message la requête.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceClasspathRequest(DataOutput out,
+                                                      WorkspaceClasspathRequest message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.module());
+        writeString(out, message.scope());
+    }
+
+    /**
+     * Décode une demande de classpath.
+     *
+     * @param in flux source.
+     * @return la requête.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceClasspathRequest readWorkspaceClasspathRequest(
+            DataInput in) throws IOException {
+        return new WorkspaceClasspathRequest(readString(in), readString(in),
+                readString(in));
+    }
+
+    /**
+     * Encode une entrée de classpath.
+     */
+    private static void writeWorkspaceClasspathEntry(DataOutput out,
+                                                     WorkspaceClasspathEntry entry)
+            throws IOException {
+        writeString(out, entry.coordinate());
+        writeString(out, entry.path());
+        writeString(out, entry.sha256());
+        writeString(out, entry.packaging());
+        writeString(out, entry.explodedDirectory());
+    }
+
+    /**
+     * Décode une entrée de classpath.
+     */
+    private static WorkspaceClasspathEntry readWorkspaceClasspathEntry(
+            DataInput in) throws IOException {
+        return new WorkspaceClasspathEntry(readString(in), readString(in),
+                readString(in), readString(in), readString(in));
+    }
+
+    /**
+     * Encode la réponse de classpath ({@code WORKSPACE_CLASSPATHS}).
+     *
+     * @param out     flux cible.
+     * @param message la réponse.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceClasspaths(DataOutput out,
+                                                WorkspaceClasspaths message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.module());
+        writeString(out, message.scope());
+        out.writeBoolean(message.resolved());
+        out.writeInt(message.entries().size());
+        for (WorkspaceClasspathEntry entry : message.entries()) {
+            writeWorkspaceClasspathEntry(out, entry);
+        }
+    }
+
+    /**
+     * Décode la réponse de classpath.
+     *
+     * @param in flux source.
+     * @return la réponse.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceClasspaths readWorkspaceClasspaths(
+            DataInput in) throws IOException {
+        String projectRoot = readString(in);
+        String module = readString(in);
+        String scope = readString(in);
+        boolean resolved = in.readBoolean();
+        int count = in.readInt();
+        if (count < 0 || count > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : " + count);
+        }
+        List<WorkspaceClasspathEntry> entries = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            entries.add(readWorkspaceClasspathEntry(in));
+        }
+        return new WorkspaceClasspaths(projectRoot, module, scope, entries,
+                resolved);
+    }
+
+    /**
+     * Encode une demande de données Android ({@code WORKSPACE_ANDROID}).
+     *
+     * @param out     flux cible.
+     * @param message la requête.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceAndroidRequest(DataOutput out,
+                                                    WorkspaceAndroidRequest message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.module());
+    }
+
+    /**
+     * Décode une demande de données Android.
+     *
+     * @param in flux source.
+     * @return la requête.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceAndroidRequest readWorkspaceAndroidRequest(
+            DataInput in) throws IOException {
+        return new WorkspaceAndroidRequest(readString(in), readString(in));
+    }
+
+    /**
+     * Encode un AAR explosé.
+     */
+    private static void writeWorkspaceAar(DataOutput out, WorkspaceAar aar)
+            throws IOException {
+        writeString(out, aar.coordinate());
+        writeString(out, aar.directory());
+        writeString(out, aar.manifest());
+        writeString(out, aar.resDirectory());
+        writeString(out, aar.rTxt());
+    }
+
+    /**
+     * Décode un AAR explosé.
+     */
+    private static WorkspaceAar readWorkspaceAar(DataInput in) throws IOException {
+        return new WorkspaceAar(readString(in), readString(in), readString(in),
+                readString(in), readString(in));
+    }
+
+    /**
+     * Encode les données Android ({@code WORKSPACE_ANDROID_DATA}).
+     *
+     * @param out     flux cible.
+     * @param message la réponse.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceAndroidData(DataOutput out,
+                                                 WorkspaceAndroidData message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.module());
+        writeString(out, message.namespace());
+        writeString(out, message.applicationId());
+        out.writeInt(message.minSdk());
+        out.writeInt(message.targetSdk());
+        out.writeInt(message.compileSdk());
+        writeStringList(out, message.resourceDirs());
+        writeString(out, message.manifest());
+        out.writeBoolean(message.viewBinding());
+        out.writeBoolean(message.dataBinding());
+        out.writeBoolean(message.buildConfig());
+        out.writeBoolean(message.nonTransitiveRClass());
+        out.writeBoolean(message.nonFinalResIds());
+        out.writeInt(message.resValues().size());
+        for (WorkspaceResValue resValue : message.resValues()) {
+            writeString(out, resValue.type());
+            writeString(out, resValue.name());
+            writeString(out, resValue.value());
+        }
+        out.writeInt(message.buildConfigFields().size());
+        for (WorkspaceBuildConfigField field : message.buildConfigFields()) {
+            writeString(out, field.type());
+            writeString(out, field.name());
+            writeString(out, field.value());
+        }
+        writeString(out, message.androidJar());
+        out.writeInt(message.aars().size());
+        for (WorkspaceAar aar : message.aars()) {
+            writeWorkspaceAar(out, aar);
+        }
+    }
+
+    /**
+     * Décode les données Android.
+     *
+     * @param in flux source.
+     * @return la réponse.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceAndroidData readWorkspaceAndroidData(
+            DataInput in) throws IOException {
+        String projectRoot = readString(in);
+        String module = readString(in);
+        String namespace = readString(in);
+        String applicationId = readString(in);
+        int minSdk = in.readInt();
+        int targetSdk = in.readInt();
+        int compileSdk = in.readInt();
+        List<String> resourceDirs = readStringList(in);
+        String manifest = readString(in);
+        boolean viewBinding = in.readBoolean();
+        boolean dataBinding = in.readBoolean();
+        boolean buildConfig = in.readBoolean();
+        boolean nonTransitiveRClass = in.readBoolean();
+        boolean nonFinalResIds = in.readBoolean();
+        int countResValues = in.readInt();
+        if (countResValues < 0 || countResValues > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : "
+                    + countResValues);
+        }
+        List<WorkspaceResValue> resValues = new ArrayList<>(countResValues);
+        for (int i = 0; i < countResValues; i++) {
+            resValues.add(new WorkspaceResValue(readString(in), readString(in),
+                    readString(in)));
+        }
+        int countFields = in.readInt();
+        if (countFields < 0 || countFields > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : "
+                    + countFields);
+        }
+        List<WorkspaceBuildConfigField> fields =
+                new ArrayList<>(countFields);
+        for (int i = 0; i < countFields; i++) {
+            fields.add(new WorkspaceBuildConfigField(readString(in),
+                    readString(in), readString(in)));
+        }
+        String androidJar = readString(in);
+        int countAars = in.readInt();
+        if (countAars < 0 || countAars > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : " + countAars);
+        }
+        List<WorkspaceAar> aars = new ArrayList<>(countAars);
+        for (int i = 0; i < countAars; i++) {
+            aars.add(readWorkspaceAar(in));
+        }
+        return new WorkspaceAndroidData(projectRoot, module, namespace,
+                applicationId, minSdk, targetSdk, compileSdk, resourceDirs,
+                manifest, viewBinding, dataBinding, buildConfig,
+                nonTransitiveRClass, nonFinalResIds, resValues, fields,
+                androidJar, aars);
+    }
+
+    /**
+     * Encode une demande de préparation ({@code WORKSPACE_PREPARE}).
+     *
+     * @param out     flux cible.
+     * @param message la requête.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspacePrepareRequest(DataOutput out,
+                                                    WorkspacePrepareRequest message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.module());
+    }
+
+    /**
+     * Décode une demande de préparation.
+     *
+     * @param in flux source.
+     * @return la requête.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspacePrepareRequest readWorkspacePrepareRequest(
+            DataInput in) throws IOException {
+        return new WorkspacePrepareRequest(readString(in), readString(in));
+    }
+
+    /**
+     * Encode un module préparé.
+     */
+    private static void writeWorkspacePreparedModule(DataOutput out,
+                                                     WorkspacePreparedModule module)
+            throws IOException {
+        writeString(out, module.module());
+        writeString(out, module.buildConfig());
+        writeString(out, module.viewBinding());
+        writeString(out, module.ksp());
+        writeString(out, module.hilt());
+    }
+
+    /**
+     * Décode un module préparé.
+     */
+    private static WorkspacePreparedModule readWorkspacePreparedModule(
+            DataInput in) throws IOException {
+        return new WorkspacePreparedModule(readString(in), readString(in),
+                readString(in), readString(in), readString(in));
+    }
+
+    /**
+     * Encode la réponse de préparation ({@code WORKSPACE_PREPARED}).
+     *
+     * @param out     flux cible.
+     * @param message la réponse.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspacePrepared(DataOutput out,
+                                              WorkspacePrepared message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        out.writeLong(message.durationMs());
+        out.writeBoolean(message.success());
+        writeStringList(out, message.failures());
+        out.writeInt(message.prepared().size());
+        for (WorkspacePreparedModule module : message.prepared()) {
+            writeWorkspacePreparedModule(out, module);
+        }
+    }
+
+    /**
+     * Décode la réponse de préparation.
+     *
+     * @param in flux source.
+     * @return la réponse.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspacePrepared readWorkspacePrepared(
+            DataInput in) throws IOException {
+        String projectRoot = readString(in);
+        long durationMs = in.readLong();
+        boolean success = in.readBoolean();
+        List<String> failures = readStringList(in);
+        int count = in.readInt();
+        if (count < 0 || count > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : " + count);
+        }
+        List<WorkspacePreparedModule> prepared = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            prepared.add(readWorkspacePreparedModule(in));
+        }
+        return new WorkspacePrepared(projectRoot, prepared, durationMs, success,
+                failures);
+    }
+
+    /**
+     * Encode une notification de changement ({@code WORKSPACE_CHANGED}).
+     *
+     * @param out     flux cible.
+     * @param message la notification.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceChanged(DataOutput out,
+                                             WorkspaceChanged message) throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.module());
+        writeString(out, message.what());
+    }
+
+    /**
+     * Décode une notification de changement.
+     *
+     * @param in flux source.
+     * @return la notification.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceChanged readWorkspaceChanged(
+            DataInput in) throws IOException {
+        return new WorkspaceChanged(readString(in), readString(in),
+                readString(in));
+    }
+
+    /**
+     * Encode un diagnostic de l'espace de travail.
+     */
+    private static void writeWorkspaceDiagnostic(DataOutput out,
+                                                 WorkspaceDiagnostic diagnostic)
+            throws IOException {
+        writeString(out, diagnostic.severity());
+        writeString(out, diagnostic.file());
+        out.writeInt(diagnostic.line());
+        out.writeInt(diagnostic.column());
+        writeString(out, diagnostic.code());
+        writeString(out, diagnostic.message());
+        writeString(out, diagnostic.tool());
+    }
+
+    /**
+     * Décode un diagnostic de l'espace de travail.
+     */
+    private static WorkspaceDiagnostic readWorkspaceDiagnostic(
+            DataInput in) throws IOException {
+        return new WorkspaceDiagnostic(readString(in), readString(in),
+                in.readInt(), in.readInt(), readString(in), readString(in),
+                readString(in));
+    }
+
+    /**
+     * Encode une notification de diagnostics de build
+     * ({@code WORKSPACE_DIAGNOSTICS}).
+     *
+     * @param out     flux cible.
+     * @param message la notification.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceDiagnosticsBuild(DataOutput out,
+                                                      WorkspaceDiagnosticsBuild message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.file());
+        out.writeInt(message.diagnostics().size());
+        for (WorkspaceDiagnostic diagnostic : message.diagnostics()) {
+            writeWorkspaceDiagnostic(out, diagnostic);
+        }
+    }
+
+    /**
+     * Décode une notification de diagnostics de build.
+     *
+     * @param in flux source.
+     * @return la notification.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceDiagnosticsBuild readWorkspaceDiagnosticsBuild(
+            DataInput in) throws IOException {
+        String projectRoot = readString(in);
+        String file = readString(in);
+        int count = in.readInt();
+        if (count < 0 || count > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : " + count);
+        }
+        List<WorkspaceDiagnostic> diagnostics = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            diagnostics.add(readWorkspaceDiagnostic(in));
+        }
+        return new WorkspaceDiagnosticsBuild(projectRoot, file, diagnostics);
+    }
+
+    /**
+     * Encode une demande d'analyse Kotlin ({@code WORKSPACE_ANALYZE_KOTLIN}).
+     *
+     * @param out     flux cible.
+     * @param message la requête.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceAnalyzeKotlin(DataOutput out,
+                                                   WorkspaceAnalyzeKotlin message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.module());
+        out.writeLong(message.documentVersion());
+        writeStringList(out, message.modified());
+        writeStringList(out, message.removed());
+        out.writeInt(message.unsaved().size());
+        for (WorkspaceAnalyzeKotlin.UnsavedContent content : message.unsaved()) {
+            writeString(out, content.path());
+            writeString(out, content.content());
+        }
+    }
+
+    /**
+     * Décode une demande d'analyse Kotlin.
+     *
+     * @param in flux source.
+     * @return la requête.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceAnalyzeKotlin readWorkspaceAnalyzeKotlin(
+            DataInput in) throws IOException {
+        String projectRoot = readString(in);
+        String module = readString(in);
+        long documentVersion = in.readLong();
+        List<String> modified = readStringList(in);
+        List<String> removed = readStringList(in);
+        int count = in.readInt();
+        if (count < 0 || count > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : " + count);
+        }
+        List<WorkspaceAnalyzeKotlin.UnsavedContent> unsaved =
+                new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            unsaved.add(new WorkspaceAnalyzeKotlin.UnsavedContent(
+                    readString(in), readString(in)));
+        }
+        return new WorkspaceAnalyzeKotlin(projectRoot, module, documentVersion,
+                modified, removed, unsaved);
+    }
+
+    /**
+     * Encode la réponse d'analyse Kotlin ({@code WORKSPACE_KOTLIN_ANALYSIS}).
+     *
+     * @param out     flux cible.
+     * @param message la réponse.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeWorkspaceKotlinAnalysis(DataOutput out,
+                                                    WorkspaceKotlinAnalysis message)
+            throws IOException {
+        writeString(out, message.projectRoot());
+        writeString(out, message.module());
+        out.writeLong(message.documentVersion());
+        out.writeLong(message.durationMs());
+        out.writeInt(message.recompiledFiles());
+        out.writeBoolean(message.warm());
+        out.writeBoolean(message.available());
+        out.writeInt(message.diagnostics().size());
+        for (WorkspaceDiagnostic diagnostic : message.diagnostics()) {
+            writeWorkspaceDiagnostic(out, diagnostic);
+        }
+    }
+
+    /**
+     * Décode la réponse d'analyse Kotlin.
+     *
+     * @param in flux source.
+     * @return la réponse.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static WorkspaceKotlinAnalysis readWorkspaceKotlinAnalysis(
+            DataInput in) throws IOException {
+        String projectRoot = readString(in);
+        String module = readString(in);
+        long documentVersion = in.readLong();
+        long durationMs = in.readLong();
+        int recompiledFiles = in.readInt();
+        boolean warm = in.readBoolean();
+        boolean available = in.readBoolean();
+        int count = in.readInt();
+        if (count < 0 || count > 1000_000) {
+            throw new ProtocolException("Taille de liste invalide : " + count);
+        }
+        List<WorkspaceDiagnostic> diagnostics = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            diagnostics.add(readWorkspaceDiagnostic(in));
+        }
+        return new WorkspaceKotlinAnalysis(projectRoot, module, documentVersion,
+                diagnostics, durationMs, recompiledFiles, warm, available);
+    }
 }

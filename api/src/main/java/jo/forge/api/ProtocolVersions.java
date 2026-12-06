@@ -142,8 +142,32 @@ public final class ProtocolVersions {
      * cache distant). Champs additifs en fin de charge : une coquille plus
      * ancienne les ignore, un moteur plus ancien ne les écrit pas (cache
      * consulté par défaut, nature vide).</p>
+     * <p>Version 15 (additive, chantier 8 — Forge fournisseur de l'espace de
+     * travail pour code-lsp) : le protocole « espace de travail ». Nouvelles
+     * trames {@code WORKSPACE_OPEN}/{@code WORKSPACE_MODEL} (le modèle vu par
+     * l'éditeur : modules, racines sources ET générées, niveau Java, Kotlin,
+     * écarts d'import), {@code WORKSPACE_CLASSPATH}/{@code WORKSPACE_CLASSPATHS}
+     * (entrées ordonnées avec sha256 par portée compile/test/ksp/processors),
+     * {@code WORKSPACE_ANDROID}/{@code WORKSPACE_ANDROID_DATA} (champ pour champ
+     * {@code ContractAndroidEngine} de lspjava, plus {@code android.jar} et par
+     * AAR son répertoire explosé, son manifeste, son {@code res/} et son
+     * {@code R.txt}), {@code WORKSPACE_PREPARE}/{@code WORKSPACE_PREPARED} (les
+     * générations utiles à l'éditeur SEULES — résolution, BuildConfig,
+     * ViewBinding, KSP, Hilt — jamais compilation ni dex),
+     * {@code WORKSPACE_ANALYZE_KOTLIN}/{@code WORKSPACE_KOTLIN_ANALYSIS} (la
+     * compilation K2 incrémentale sans écriture de sortie, travailleur chaud,
+     * contenus non enregistrés compris — la version du document revient avec les
+     * diagnostics) et les notifications SANS réponse {@code WORKSPACE_CHANGED}
+     * (un module, ce qui a changé : classpath, sources générées, modèle,
+     * android) et {@code WORKSPACE_DIAGNOSTICS} (les diagnostics de build
+     * groupés par fichier). Une coquille qui n'a pas négocié 15 ne peut pas
+     * envoyer les requêtes (refus {@code PROTOCOL_ERROR} côté moteur, motif
+     * {@code TASKS_REQUEST}) et ne reçoit AUCUNE notification workspace (le
+     * silence d'avant reste sa norme). Le modèle gagne les champs
+     * {@code compileSdk}, {@code nonTransitiveRClass} et {@code nonFinalResIds}
+     * (lecture DSL + gradle.properties, défauts AGP 8).</p>
      */
-    public static final int PROTOCOL_MAX = 14;
+    public static final int PROTOCOL_MAX = 15;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

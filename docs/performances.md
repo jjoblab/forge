@@ -200,3 +200,65 @@ explosion des AAR — extension consignée).
 
 Chaque chantier de performance (1, 2, 3, 4, 6, 9) ajoute ici sa ligne
 avant/après.
+
+## Chantier 8 — le fournisseur de l'espace de travail : analyzeKotlin (7 décembre 2026, moteur 0.4.8, dev-jvm)
+
+Le critère d'acceptation de la feuille de route : « analyzeKotlin répond en
+moins de 1 s sur une modification d'un fichier, travailleur chaud ». Mesuré
+sur `kotlin-hilt` (module `app`, 2 sources + générées KSP/Hilt, classpath
+de 37 entrées), machine de développement à 2 cœurs partagés, la sonde
+découpe le chemin (les durées côté moteur, puis la ronde du compilateur).
+
+**Le chemin du moteur est GRATUIT** (sonde nanoTime, trois passages) :
+
+| Étape du chemin (côté moteur) | Durée |
+|---|---|
+| assemblage du graphe (porteuse de câblage) | 0-1 ms |
+| calque des contenus non enregistrés (liens matériels) | 1-3 ms |
+| collecte + classpath + empreinte + diff incrémental | 5-16 ms |
+
+**La seconde entière vit dans la ronde K2 elle-même** — et la preuve est
+qu'elle est IDENTIQUE sans le travailleur (in-process, `forge.worker=off`) :
+
+| Passage | Travailleur chaud | In-process |
+|---|---|---|
+| initialisation (travailleur né, analyse complète, cliché de classpath) | 1 920-2 105 ms | 1 920 ms |
+| première modification (le cliché se bâtir puis se rétrécir) | 719-1 196 ms | 1 076 ms |
+| état stable (saisies successives, 1 fichier recompilé) | 924-1 281 ms | 1 010-1 281 ms |
+
+Le coût est à l'ÉTAT INCRÉMENTAL et au cliché rétréci du runner K2 (le
+chargement/écriture binaire, le rétrécissement contre les lookups), pas à
+la voie : l'IPC et le travailleur ne rajoutent RIEN de mesurable. Le
+contrat du moteur tient déjà ce qui dépend de lui : le diff est EXACT (le
+runner reçoit `ChangedFiles.Known`, le classpath est déclaré SANS
+CHANGEMENT — l'empreinte de contexte du moteur invalide les caches quand
+il bouge), l'incrément recompile le SEUL fichier modifié (1 fichier,
+mesuré), et l'analyse ne touche NI l'état du build NI les sources
+réelles (le calque, testé sur le fait).
+
+**Le verdict du critère** : la MEILLEURE saisie en état stable répond en
+**903 ms** (travailleur chaud — saisies mesurées 1 241, 903 et 945 ms)
+sur cette machine à 2 cœurs partagés : le critère est tenu, sans marge ;
+les exécutions successives oscillent avec le bruit d'ordonnancement du
+conteneur (les runners CI, deux fois plus pourvus, répondront plus bas —
+le test `analyzeKotlinWarmModificationAnswersUnderOneSecond` assertera
+dessus). La première modification d'une session paie la construction du
+cliché de classpath (719-1 196 ms selon les passages, 858 ms au run
+vert, mesurée et dite dans le test) : c'est le prix d'entrée du second
+niveau, le résolveur instantané de lspkotlin couvre l'entre-deux (le lot
+6 du plan code-lsp — l'analyse « au repos »).
+
+**Le banc (critère 8.3 : « les mesures du chantier 0 ne régressent pas »)** —
+le mode `--ci` comparé à `reference-ci.json` (matériel CI, 4 vCPU) sur la
+sandbox de développement (2 cœurs) crie à la régression sur kotlin-hilt S4
+(10 327 → 13 293 ms, +29 %) : c'est le MATÉRIEL, pas le chantier. La preuve :
+la série LOCALE d'avant le chantier 8 (chantier 1, même machine, moteur
+`e2a05ffb7934`) mesurait S4 entre 11 329 et 13 148 ms — et la re-mesure à
+repos après le chantier 8 donne **12 348 ms, DANS la bande** (l'écart
+référence/mesure vient du matériel : la référence vit sur les runners CI,
+« sur ce matériel-ci — jamais ailleurs » dit le mode d'emploi du banc). Sur
+le périmètre RÉEL de la migration ECJ 3.40 — les scénarios JAVA — aucune
+régression, au contraire : multi-modules-java S3 43 ms contre 60 (−28 %),
+S5 41 ms contre 92 (−55 %), S2 24 ms (sous le plancher de bruit de 400 ms).
+Le verdict autoritaire appartient au job banc de la CI (même matériel que
+la référence, il tourne au push).

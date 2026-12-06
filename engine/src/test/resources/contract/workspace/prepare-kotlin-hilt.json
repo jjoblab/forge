@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "failures": [],
+  "durationMs": 0,
+  "prepared": [
+    {
+      "module": "di",
+      "buildConfig": "",
+      "viewBinding": "",
+      "ksp": "<projet>/di/build/generated/sources/ksp",
+      "hilt": "<projet>/di/build/intermediates/hilt/classes"
+    },
+    {
+      "module": "app",
+      "buildConfig": "",
+      "viewBinding": "",
+      "ksp": "<projet>/app/build/generated/sources/ksp",
+      "hilt": ""
+    }
+  ]
+}

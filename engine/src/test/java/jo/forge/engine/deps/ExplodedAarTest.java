@@ -106,9 +106,12 @@ class ExplodedAarTest {
         ExplodedAar first = ExplodedAar.explode(aar, target);
         assertEquals(Optional.of("demo.lib"), first.packageOfManifest());
 
-        // Le marqueur porte format et empreinte (C3).
+        // Le marqueur porte format et empreinte (C3) — le format est la
+        // CONSTANTE du moteur (v4 depuis le chantier 8 : le R.txt y est
+        // extrait), jamais un nombre recopié qui vieillirait mal.
         String marker = Files.readString(target.resolve(".forge-exploded"));
-        assertTrue(marker.startsWith("format=3\nsha256="),
+        assertTrue(marker.startsWith(
+                        "format=" + ExplodedAar.FORMAT_EXPLOSION + "\nsha256="),
                 "le marqueur porte le format et l'empreinte : " + marker);
 
         // L'AAR est REMPLACÉ (même chemin, autre contenu) : la ré-explosion
@@ -128,7 +131,7 @@ class ExplodedAarTest {
                 "un marqueur d'avant C3 force la re-explosion — et le nouveau "
                         + "marqueur reprend sa place");
         assertTrue(Files.readString(target.resolve(".forge-exploded"))
-                        .startsWith("format=3"),
+                        .startsWith("format=" + ExplodedAar.FORMAT_EXPLOSION),
                 "le marqueur re-écrit porte le format");
     }
 

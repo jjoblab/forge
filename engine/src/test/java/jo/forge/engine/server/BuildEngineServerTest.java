@@ -16,6 +16,11 @@ import jo.forge.api.Status;
 import jo.forge.api.TaskDescription;
 import jo.forge.api.TasksRequest;
 import jo.forge.api.TasksResponse;
+import jo.forge.api.WorkspaceChanged;
+import jo.forge.api.WorkspaceClasspathRequest;
+import jo.forge.api.WorkspaceClasspaths;
+import jo.forge.api.WorkspaceModel;
+import jo.forge.api.WorkspaceOpen;
 import jo.forge.engine.testutil.Projects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -639,6 +644,140 @@ class BuildEngineServerTest {
             assertTrue(Files.isDirectory(temporary.resolve(".forge")),
                     "l'état .forge/ (empreintes) survit au clean");
             session.stop();
+        }
+    }
+
+    // ---- Espace de travail (protocole 15, chantier 8) -----------------------
+
+    @Test
+    @Timeout(60)
+    void workspaceOpenServesTheModelOnTheChannel() throws Exception {
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(15);
+            session.writePublic(FrameType.WORKSPACE_OPEN, out ->
+                    MessageIO.writeWorkspaceOpen(out,
+                            new WorkspaceOpen(temporary.toString())));
+            Frame response = session.readFramePublic();
+            assertEquals(FrameType.WORKSPACE_MODEL, response.type(),
+                    "la réponse est le modèle de l'espace de travail");
+            WorkspaceModel model = MessageIO.readWorkspaceModel(
+                    new DataInputStream(new ByteArrayInputStream(response.payload())));
+            assertEquals(temporary.toString(), model.projectRoot());
+            assertEquals(2, model.modules().size(), "core et app");
+            assertEquals(List.of("app", "core"),
+                    model.modules().stream().map(m -> m.name()).sorted().toList());
+            assertTrue(model.modules().get(0).sourceRoots().stream()
+                    .anyMatch(source -> source.endsWith("src/main/java")),
+                    "les racines sources sont absolues et réelles : "
+                            + model.modules().get(0).sourceRoots());
+            session.stop();
+        }
+    }
+
+    @Test
+    @Timeout(60)
+    void workspaceClasspathEmptyBeforeResolutionIsNotAnError() throws Exception {
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(15);
+            session.writePublic(FrameType.WORKSPACE_CLASSPATH, out ->
+                    MessageIO.writeWorkspaceClasspathRequest(out,
+                            new WorkspaceClasspathRequest(temporary.toString(), "app",
+                                    WorkspaceClasspathRequest.SCOPE_COMPILE)));
+            Frame response = session.readFramePublic();
+            assertEquals(FrameType.WORKSPACE_CLASSPATHS, response.type());
+            WorkspaceClasspaths classpath = MessageIO.readWorkspaceClasspaths(
+                    new DataInputStream(new ByteArrayInputStream(response.payload())));
+            assertFalse(classpath.resolved(),
+                    "la résolution n'a pas tourné — le contrat le dit, pas une erreur");
+            assertTrue(classpath.entries().isEmpty());
+            session.stop();
+        }
+    }
+
+    @Test
+    @Timeout(60)
+    void workspaceFrameWithoutProtocol15IsRefusedAndClosesTheChannel() throws Exception {
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(14);
+            session.writePublic(FrameType.WORKSPACE_OPEN, out ->
+                    MessageIO.writeWorkspaceOpen(out,
+                            new WorkspaceOpen(temporary.toString())));
+            Frame response = session.readFramePublic();
+            assertEquals(FrameType.PROTOCOL_ERROR, response.type(),
+                    "le refus suit le motif TASKS_REQUEST");
+            String message = MessageIO.readErrorMessage(
+                    new DataInputStream(new ByteArrayInputStream(response.payload())));
+            assertTrue(message.contains("15"),
+                    "le message cite la version exigée : " + message);
+            // Le refus coupe la boucle de lecture du serveur (return false) :
+            // la fermeture du try-with-resources joint son fil — un fil qui
+            // survivrait au refus ferait échouer le join du close() en 10 s
+            // et le test par le délai.
+        }
+    }
+
+    @Test
+    @Timeout(120)
+    void workspaceChangedNotificationsFollowTheBuild() throws Exception {
+        Projects.projectTwoModules(temporary);
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(15);
+            // Un lecteur de fond collecte TOUT ce qui suit le BuildFinished :
+            // les notifications workspace ne sont pas des événements de build.
+            List<Frame> after = new java.util.concurrent.CopyOnWriteArrayList<>();
+            final Session sessionFinal = session;
+            Thread reader = new Thread(() -> {
+                try {
+                    Frame frame;
+                    while ((frame = sessionFinal.readFramePublic()) != null) {
+                        after.add(frame);
+                    }
+                } catch (Exception closed) {
+                    // Fin de session : normale.
+                }
+            }, "lecteur-notifications");
+            reader.setDaemon(true);
+            List<BuildEvent> events = session.build(temporary);
+            assertTrue(last(events, BuildEvent.BuildFinished.class).success(),
+                    "le build réussit");
+            reader.start();
+            Thread.sleep(1500);
+            List<WorkspaceChanged> changed = new ArrayList<>();
+            for (Frame frame : after) {
+                if (frame.type() == FrameType.WORKSPACE_CHANGED) {
+                    changed.add(MessageIO.readWorkspaceChanged(
+                            new DataInputStream(new ByteArrayInputStream(
+                                    frame.payload()))));
+                }
+            }
+            // Premier build : le modèle a changé (première lecture) ET la
+            // résolution a tourné — les DEUX modules sont notifiés des deux.
+            assertTrue(changed.stream().anyMatch(c ->
+                            WorkspaceChanged.WHAT_MODEL.equals(c.what())
+                                    && "core".equals(c.module())),
+                    "le modèle changé de core est notifié : " + changed);
+            assertTrue(changed.stream().anyMatch(c ->
+                            WorkspaceChanged.WHAT_MODEL.equals(c.what())
+                                    && "app".equals(c.module())),
+                    "le modèle changé de app est notifié : " + changed);
+            assertTrue(changed.stream().anyMatch(c ->
+                            WorkspaceChanged.WHAT_CLASSPATH.equals(c.what())
+                                    && "core".equals(c.module())),
+                    "le classpath résolu de core est notifié : " + changed);
+            assertTrue(changed.stream().anyMatch(c ->
+                            WorkspaceChanged.WHAT_CLASSPATH.equals(c.what())
+                                    && "app".equals(c.module())),
+                    "le classpath résolu de app est notifié : " + changed);
+            // Un avis PAR module et nature — jamais le spam.
+            long models = changed.stream()
+                    .filter(c -> WorkspaceChanged.WHAT_MODEL.equals(c.what())).count();
+            assertTrue(models <= 2, "au plus UN avis modèle par module : " + changed);
+            // Pas de session.stop() ici : le lecteur de fond tient le canal —
+            // la fermeture du try-with-resources coupe le tuyau, le lecteur
+            // voit l'EOF et meurt (il est démon).
         }
     }
 

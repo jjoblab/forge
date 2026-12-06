@@ -1079,3 +1079,65 @@ relaye de la coquille.
     signal que la veille hebdomadaire donne déjà ;
   - la signature v3 (rotation de clé) n'est pas posée (v1+v2, comme la
     debug) : le Play accepte v2, la rotation viendra avec la demande.
+
+## Feuille de route d'amélioration — chantier 8 : le fournisseur de l'espace de travail code-lsp (2026-12-07)
+
+- **Livré** : le protocole 15 — les demandes `workspace/open` (le modèle
+  vu par l'éditeur), `workspace/classpath` (entrées ordonnées sha256
+  compris, par portée compile/test/ksp/processors), `workspace/android`
+  (champ pour champ `ContractAndroidEngine` de lspjava, plus `android.jar`
+  et par AAR son répertoire explosé, son manifeste, son `res/`, son
+  `R.txt` — `ExplodedAar` format v4), `workspace/prepare` (les générations
+  utiles à l'éditeur SEULES : résolution, BuildConfig, ViewBinding, KSP,
+  la clôture de leurs exigences — jamais compilation propre ni dex) et
+  `workspace/analyzeKotlin` (K2 incrémentale sans écriture de sortie,
+  contenus non enregistrés par CALQUE stable, version du document) ; les
+  notifications `workspace/changed` et `workspace/diagnosticsBuild`
+  suivent les builds. La bibliothèque cliente vit dans `:client`
+  (publiée avec forge-api — le pont `:forge-bridge` de code-lsp la
+  consomme). La migration ECJ 3.40 `ecj-art` (un seul ECJ pour les deux
+  dépôts, JitPack — les correctifs 3.36 qui meurent amont sont documentés
+  dans le code, la stdlib des cales rejoint le composant `java-compiler`).
+  Décision D-38 dans `conception.md`.
+- **Tests** : `WorkspaceProtocolTest` (sept aller-retours binaires) ;
+  `WorkspaceContractTest` (les CINQ fichiers d'or du contrat versionnés
+  sous `contract/workspace/` — modèle, classpath compile, android,
+  prepare, analyse — comparés champ à champ, chemins normalisés,
+  mesures figées : un fichier d'or absent est ÉCRIT puis le test échoue
+  pour qu'on relise le diff avant de le committer) ; `WorkspaceServiceTest`
+  (huit : prepare sur `kotlin-hilt` ET `application-compose` — critères
+  d'acceptation —, classpath ordonné avec AAR explosés, les champs
+  `ContractAndroidEngine`, open, analyzeKotlin avec diagnostics sur
+  contenu non enregistré SANS toucher la source réelle, la MEILLEURE des
+  saisies en état stable sous la seconde, module inconnu refusé) ;
+  `BuildEngineServerTest` (+quatre : open sur le canal, classpath vide
+  avant résolution n'est pas une erreur, trame workspace sans protocole 15
+  refusée et canal fermé, les notifications suivent le build) ;
+  `WorkspaceClientTest` (trois, avec `FakeWorkspaceEngine` en fixture).
+- **Limites assumées** :
+  - `workspace/classpath` sert les entrées RÉSOLUES seules (jars Maven,
+    AAR explosés) : les classes des FRÈRES et la PLATE-FORME n'y vivent
+    pas — les frères viennent du modèle (le graphe des modules, leurs
+    sorties), `android.jar` de `workspace/android` ; le pont assemble ;
+  - la PREMIÈRE modification d'une session d'analyse paie la construction
+    du cliché de classpath du runner K2 (mesurée et dite dans le test,
+    ~0,7-1,2 s sur la machine de développement à 2 cœurs) : le critère
+    « moins d'une seconde » porte sur la MEILLEURE des saisies en état
+    stable — le coût vit dans la ronde K2 elle-même (mesuré IDENTIQUE en
+    processus : état incrémental, cliché rétréci), pas dans la voie du
+    moteur (~20 ms) ;
+  - le service `analyzeJava` partagé (8.5) n'est PAS construit : il ne se
+    construit que si le lot 7 du plan code-lsp (topologie des processus)
+    montre que deux ECJ chargés dépassent le budget mémoire — la décision
+    explicite reste à consigner le cas échéant ;
+  - l'analyse ne SÉRIALISE pas les correctifs rapides de K2 (seuls les
+    diagnostics traversent) : l'info immédiate et les correctifs restent
+    au résolveur instantané de lspkotlin, l'analyse est le second niveau
+    « faisant autorité » (le lot 6 du plan code-lsp) ;
+  - les diagnostics de l'analyse sur contenus non enregistrés portent le
+    chemin RÉEL du fichier (le calque est invisible au rapport) — un
+    éditeur qui afficherait le chemin du calque serait un bogue du pont,
+    le contrat le documente ;
+  - `workspace/prepare` peut compiler des FRÈRES quand les générations
+    l'exigent (KSP contre les classes du frère) : le flot du pont est
+    prepare-puis-lectures, le contrat le dit.

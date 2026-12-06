@@ -1,0 +1,50 @@
+{
+  "projectRoot": "<projet>",
+  "kotlinCompilerAvailable": true,
+  "modules": [
+    {
+      "name": "di",
+      "type": "android_library",
+      "language": "kotlin",
+      "javaRelease": 17,
+      "sourceRoots": [
+        "<projet>/di/src/main/kotlin"
+      ],
+      "generatedRoots": [
+        "<projet>/di/build/generated/sources/ksp",
+        "<projet>/di/build/intermediates/hilt/classes"
+      ],
+      "testSourceRoots": [],
+      "resourceRoots": [],
+      "moduleDependencies": [],
+      "android": true,
+      "composeActive": false,
+      "compilerPlugins": []
+    },
+    {
+      "name": "app",
+      "type": "application",
+      "language": "kotlin",
+      "javaRelease": 17,
+      "sourceRoots": [
+        "<projet>/app/src/main/kotlin"
+      ],
+      "generatedRoots": [
+        "<projet>/app/build/generated/sources/ksp"
+      ],
+      "testSourceRoots": [],
+      "resourceRoots": [
+        "<projet>/app/src/main/res"
+      ],
+      "moduleDependencies": [
+        "di"
+      ],
+      "android": true,
+      "composeActive": false,
+      "compilerPlugins": []
+    }
+  ],
+  "importGaps": [
+    "forge.json ignoré : les scripts Gradle sont la source du modèle quand settings.gradle existe"
+  ]
+}

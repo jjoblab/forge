@@ -1,0 +1,155 @@
+{
+  "module": "app",
+  "namespace": "demo.app",
+  "applicationId": "demo.app",
+  "minSdk": 28,
+  "targetSdk": 34,
+  "compileSdk": 34,
+  "resourceDirs": [
+    "<projet>/app/src/main/res"
+  ],
+  "manifest": "<projet>/app/src/main/AndroidManifest.xml",
+  "viewBinding": false,
+  "dataBinding": false,
+  "buildConfig": false,
+  "nonTransitiveRClass": true,
+  "nonFinalResIds": true,
+  "resValues": [],
+  "buildConfigFields": [],
+  "androidJar": "<sdk>/android.jar",
+  "aars": [
+    {
+      "coordinate": "com.google.dagger:hilt-android:2.56.2",
+      "directory": "<projet>/.forge/deps/com/google/dagger/hilt-android/2.56.2/hilt-android-2.56.2-exploded",
+      "manifest": "<projet>/.forge/deps/com/google/dagger/hilt-android/2.56.2/hilt-android-2.56.2-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/com/google/dagger/hilt-android/2.56.2/hilt-android-2.56.2-exploded/R.txt"
+    },
+    {
+      "coordinate": "com.google.dagger:dagger-lint-aar:2.56.2",
+      "directory": "<projet>/.forge/deps/com/google/dagger/dagger-lint-aar/2.56.2/dagger-lint-aar-2.56.2-exploded",
+      "manifest": "<projet>/.forge/deps/com/google/dagger/dagger-lint-aar/2.56.2/dagger-lint-aar-2.56.2-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/com/google/dagger/dagger-lint-aar/2.56.2/dagger-lint-aar-2.56.2-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.activity:activity:1.5.1",
+      "directory": "<projet>/.forge/deps/androidx/activity/activity/1.5.1/activity-1.5.1-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/activity/activity/1.5.1/activity-1.5.1-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/activity/activity/1.5.1/activity-1.5.1-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/activity/activity/1.5.1/activity-1.5.1-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.core:core:1.8.0",
+      "directory": "<projet>/.forge/deps/androidx/core/core/1.8.0/core-1.8.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/core/core/1.8.0/core-1.8.0-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/core/core/1.8.0/core-1.8.0-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/core/core/1.8.0/core-1.8.0-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.annotation:annotation-experimental:1.3.1",
+      "directory": "<projet>/.forge/deps/androidx/annotation/annotation-experimental/1.3.1/annotation-experimental-1.3.1-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/annotation/annotation-experimental/1.3.1/annotation-experimental-1.3.1-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/annotation/annotation-experimental/1.3.1/annotation-experimental-1.3.1-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/annotation/annotation-experimental/1.3.1/annotation-experimental-1.3.1-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime:2.5.1",
+      "directory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-runtime/2.5.1/lifecycle-runtime-2.5.1-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-runtime/2.5.1/lifecycle-runtime-2.5.1-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-runtime/2.5.1/lifecycle-runtime-2.5.1-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-runtime/2.5.1/lifecycle-runtime-2.5.1-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.arch.core:core-runtime:2.1.0",
+      "directory": "<projet>/.forge/deps/androidx/arch/core/core-runtime/2.1.0/core-runtime-2.1.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/arch/core/core-runtime/2.1.0/core-runtime-2.1.0-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/androidx/arch/core/core-runtime/2.1.0/core-runtime-2.1.0-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.versionedparcelable:versionedparcelable:1.1.1",
+      "directory": "<projet>/.forge/deps/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.5.1",
+      "directory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-viewmodel/2.5.1/lifecycle-viewmodel-2.5.1-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-viewmodel/2.5.1/lifecycle-viewmodel-2.5.1-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-viewmodel/2.5.1/lifecycle-viewmodel-2.5.1-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-viewmodel/2.5.1/lifecycle-viewmodel-2.5.1-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.5.1",
+      "directory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-viewmodel-savedstate/2.5.1/lifecycle-viewmodel-savedstate-2.5.1-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-viewmodel-savedstate/2.5.1/lifecycle-viewmodel-savedstate-2.5.1-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-viewmodel-savedstate/2.5.1/lifecycle-viewmodel-savedstate-2.5.1-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-viewmodel-savedstate/2.5.1/lifecycle-viewmodel-savedstate-2.5.1-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.core:core-ktx:1.2.0",
+      "directory": "<projet>/.forge/deps/androidx/core/core-ktx/1.2.0/core-ktx-1.2.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/core/core-ktx/1.2.0/core-ktx-1.2.0-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/androidx/core/core-ktx/1.2.0/core-ktx-1.2.0-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.5.1",
+      "directory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-livedata-core/2.5.1/lifecycle-livedata-core-2.5.1-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-livedata-core/2.5.1/lifecycle-livedata-core-2.5.1-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-livedata-core/2.5.1/lifecycle-livedata-core-2.5.1-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-livedata-core/2.5.1/lifecycle-livedata-core-2.5.1-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.savedstate:savedstate:1.2.0",
+      "directory": "<projet>/.forge/deps/androidx/savedstate/savedstate/1.2.0/savedstate-1.2.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/savedstate/savedstate/1.2.0/savedstate-1.2.0-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/savedstate/savedstate/1.2.0/savedstate-1.2.0-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/savedstate/savedstate/1.2.0/savedstate-1.2.0-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.tracing:tracing:1.0.0",
+      "directory": "<projet>/.forge/deps/androidx/tracing/tracing/1.0.0/tracing-1.0.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/tracing/tracing/1.0.0/tracing-1.0.0-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/androidx/tracing/tracing/1.0.0/tracing-1.0.0-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.fragment:fragment:1.5.1",
+      "directory": "<projet>/.forge/deps/androidx/fragment/fragment/1.5.1/fragment-1.5.1-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/fragment/fragment/1.5.1/fragment-1.5.1-exploded/AndroidManifest.xml",
+      "resDirectory": "<projet>/.forge/deps/androidx/fragment/fragment/1.5.1/fragment-1.5.1-exploded/res",
+      "rTxt": "<projet>/.forge/deps/androidx/fragment/fragment/1.5.1/fragment-1.5.1-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.loader:loader:1.0.0",
+      "directory": "<projet>/.forge/deps/androidx/loader/loader/1.0.0/loader-1.0.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/loader/loader/1.0.0/loader-1.0.0-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/androidx/loader/loader/1.0.0/loader-1.0.0-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata:2.0.0",
+      "directory": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-livedata/2.0.0/lifecycle-livedata-2.0.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-livedata/2.0.0/lifecycle-livedata-2.0.0-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/androidx/lifecycle/lifecycle-livedata/2.0.0/lifecycle-livedata-2.0.0-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.viewpager:viewpager:1.0.0",
+      "directory": "<projet>/.forge/deps/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0-exploded/R.txt"
+    },
+    {
+      "coordinate": "androidx.customview:customview:1.0.0",
+      "directory": "<projet>/.forge/deps/androidx/customview/customview/1.0.0/customview-1.0.0-exploded",
+      "manifest": "<projet>/.forge/deps/androidx/customview/customview/1.0.0/customview-1.0.0-exploded/AndroidManifest.xml",
+      "resDirectory": "",
+      "rTxt": "<projet>/.forge/deps/androidx/customview/customview/1.0.0/customview-1.0.0-exploded/R.txt"
+    }
+  ]
+}
