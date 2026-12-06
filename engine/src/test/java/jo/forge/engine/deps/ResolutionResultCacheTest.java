@@ -107,9 +107,9 @@ class ResolutionResultCacheTest {
     /** Encodage hexadécimal d'un nom de module (même règle que le cache). */
     private static String hex(String module) {
         StringBuilder text = new StringBuilder();
-        for (byte octet : module.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
-            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            text.append(Character.forDigit(octet & 0xF, 16));
+        for (byte b : module.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            text.append(Character.forDigit((b >> 4) & 0xF, 16));
+            text.append(Character.forDigit(b & 0xF, 16));
         }
         return text.toString();
     }

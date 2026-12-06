@@ -37,7 +37,7 @@ public final class DiagnosticReport {
     }
 
     /** Dernière trace de build trouvée (nom de fichier et contenu JSON). */
-    public record TraceLast(String name, String contenu) {
+    public record TraceLast(String name, String content) {
     }
 
     /** Horodatage lisible du rapport. */
@@ -85,7 +85,7 @@ public final class DiagnosticReport {
                     + "a été réimporté depuis : la réimportation efface les traces)\n");
         } else {
             report.append('(').append(trace.name()).append(") ---\n");
-            report.append(truncate(trace.contenu())).append('\n');
+            report.append(truncate(trace.content())).append('\n');
         }
         return report.toString();
     }
@@ -135,11 +135,11 @@ public final class DiagnosticReport {
     /**
      * Tronque un contenu long en marquant la coupure.
      */
-    private static String truncate(String contenu) {
-        if (contenu.length() <= LIMIT_TRACE) {
-            return contenu;
+    private static String truncate(String content) {
+        if (content.length() <= LIMIT_TRACE) {
+            return content;
         }
-        return contenu.substring(0, LIMIT_TRACE) + "\n… (tronquée à " + LIMIT_TRACE
+        return content.substring(0, LIMIT_TRACE) + "\n… (tronquée à " + LIMIT_TRACE
                 + " caractères)";
     }
 }

@@ -43,12 +43,12 @@ public record Coordinate(String group, String artifact, String version) {
      * @throws IllegalArgumentException si le format est incorrect.
      */
     public static Coordinate parse(String text) {
-        String[] parties = text.split(":");
-        if (parties.length != 3) {
+        String[] parts = text.split(":");
+        if (parts.length != 3) {
             throw new IllegalArgumentException(
                     "Coordonnée Maven mal formée : \"" + text + "\"");
         }
-        return new Coordinate(parties[0], parties[1], parties[2]);
+        return new Coordinate(parts[0], parts[1], parts[2]);
     }
 
     @Override

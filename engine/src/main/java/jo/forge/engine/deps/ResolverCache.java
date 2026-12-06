@@ -147,8 +147,8 @@ public final class ResolverCache {
      * @return le chemin écrit.
      * @throws IOException si l'écriture échoue.
      */
-    public Path writeModule(Coordinate coordinate, InputStream contenu) throws IOException {
-        return writingAtomic(pathModule(coordinate), contenu);
+    public Path writeModule(Coordinate coordinate, InputStream content) throws IOException {
+        return writingAtomic(pathModule(coordinate), content);
     }
 
     /**
@@ -180,8 +180,8 @@ public final class ResolverCache {
      * @return le chemin écrit.
      * @throws IOException si l'écriture échoue.
      */
-    public Path writePom(Coordinate coordinate, InputStream contenu) throws IOException {
-        return writingAtomic(pathPom(coordinate), contenu);
+    public Path writePom(Coordinate coordinate, InputStream content) throws IOException {
+        return writingAtomic(pathPom(coordinate), content);
     }
 
     /**
@@ -192,9 +192,9 @@ public final class ResolverCache {
      * @return le chemin écrit.
      * @throws IOException si l'écriture échoue.
      */
-    public Path writeArtefact(Coordinate coordinate, InputStream contenu)
+    public Path writeArtefact(Coordinate coordinate, InputStream content)
             throws IOException {
-        return writingAtomic(pathArtefact(coordinate), contenu);
+        return writingAtomic(pathArtefact(coordinate), content);
     }
 
     /**
@@ -207,7 +207,7 @@ public final class ResolverCache {
      *                   (marqueurs distincts).
      * @param dépôts     les dépôts essayés (l'empreinte les mémorise).
      */
-    public void markIntrouvable(Coordinate coordinate, String kind,
+    public void markNotFound(Coordinate coordinate, String kind,
                                 List<String> repositories) {
         try {
             Files.createDirectories(directory(coordinate));
@@ -224,7 +224,7 @@ public final class ResolverCache {
      * @param coordonnée la coordonnée.
      * @param sorte      {@code "pom"}, {@code "module"} ou {@code "jar"}.
      */
-    public void markIntrouvable(Coordinate coordinate, String kind) {
+    public void markNotFound(Coordinate coordinate, String kind) {
         try {
             Files.createDirectories(directory(coordinate));
             Files.writeString(directory(coordinate).resolve("introuvable-" + kind),
@@ -245,7 +245,7 @@ public final class ResolverCache {
      * @param dépôts     les dépôts de la résolution courante.
      * @return {@code true} si un marqueur récent, POSÉ POUR CES DÉPÔTS, existe.
      */
-    public boolean markedIntrouvableRecently(Coordinate coordinate, String kind,
+    public boolean markedNotFoundRecently(Coordinate coordinate, String kind,
                                               List<String> repositories) {
         Path marker = directory(coordinate).resolve("introuvable-" + kind);
         if (!Files.isRegularFile(marker)) {
@@ -276,8 +276,8 @@ public final class ResolverCache {
      * @param sorte      {@code "pom"}, {@code "module"} ou {@code "jar"}.
      * @return {@code true} si un marqueur récent existe.
      */
-    public boolean markedIntrouvableRecently(Coordinate coordinate, String kind) {
-        return markedIntrouvableRecently(coordinate, kind, List.of());
+    public boolean markedNotFoundRecently(Coordinate coordinate, String kind) {
+        return markedNotFoundRecently(coordinate, kind, List.of());
     }
 
     /**
@@ -316,14 +316,14 @@ public final class ResolverCache {
      * par deux modules d'un projet) ; un temporaire partagé faisait s'entrelacer
      * deux flux dans le même {@code .part} (somme invalide, échec de build).</p>
      */
-    private static Path writingAtomic(Path target, InputStream contenu)
+    private static Path writingAtomic(Path target, InputStream content)
             throws IOException {
         Files.createDirectories(target.getParent());
         Path temporary = Files.createTempFile(target.getParent(),
                 target.getFileName().toString(), ".part");
         try {
             try (var exited = Files.newOutputStream(temporary)) {
-                contenu.transferTo(exited);
+                content.transferTo(exited);
             }
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,

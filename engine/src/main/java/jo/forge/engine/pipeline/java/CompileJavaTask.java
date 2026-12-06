@@ -228,27 +228,27 @@ public final class CompileJavaTask implements Task {
                     String.join(", ", module.annotationProcessors())));
         }
         // Chantier 1 : l'opération TOOL de la trace — la compilation ECJ y
-        // devient LISIBLE (worker=chaud|froid, attente, compilation, caches),
+        // devient LISIBLE (worker=warm|froid, attente, compilation, caches),
         // et son issue accompagne la fermeture (règle 1 : tout début a une fin).
-        long idOutil = OutilTrace.ouvrir(context, name(), "ecj");
+        long toolId = ToolTrace.open(context, name(), "ecj");
         EcjCompiler.CompileResult result;
         try {
             result = EcjCompiler.compile(sources, classpath,
                     platform, exited, module.javaRelease(), context.diagnostics(),
                     context.texts(), processors, generatedDir);
-        } catch (RuntimeException echec) {
-            OutilTrace.fermer(context, idOutil, "ecj", false, echec);
-            throw echec;
-        } catch (IOException echec) {
-            OutilTrace.fermer(context, idOutil, "ecj", false, echec);
-            throw echec;
+        } catch (RuntimeException failure) {
+            ToolTrace.close(context, toolId, "ecj", false, failure);
+            throw failure;
+        } catch (IOException failure) {
+            ToolTrace.close(context, toolId, "ecj", false, failure);
+            throw failure;
         }
-        OutilTrace.fermer(context, idOutil, "ecj", result.success(), null);
+        ToolTrace.close(context, toolId, "ecj", result.success(), null);
         // Chantier 0 (banc de performances) : ce que la tâche a réellement
         // compilé — aujourd'hui la recompilation est TOTALE par module ; quand
         // l'incrémental par fichier viendra (A-9), ce compteur en mesurera le
         // périmètre réel (il deviendra le sous-ensemble recompilé).
-        context.counter("fichiersRecompiles", sources.size());
+        context.counter("recompiledFiles", sources.size());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }

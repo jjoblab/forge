@@ -22,7 +22,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 application {
-    mainClass = 'jo.forge.fidelite.FideliteMain'
+    mainClass = 'jo.forge.fidelity.FidelityMain'
 }
 
 dependencies {

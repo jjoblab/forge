@@ -128,14 +128,14 @@ final class HeadlessCompiler {
         // compilateurs chargés, cache des lecteurs de classes des jars
         // immuables, pas de VM à relancer par compilation. Le travailleur
         // rend null (repli ci-dessous) s'il est coupé
-        // (forge.travailleur=off), refroidi après une double panne, ou
+        // (forge.worker=off), refroidi après une double panne, ou
         // simplement indisponible : le chemin historique suit, DIT en
         // avertissement.
-        EcjCompiler.CompileResult chaud = CompilerWorker.compilerJava(sources,
+        EcjCompiler.CompileResult warm = CompilerWorker.compilerJava(sources,
                 libraries, exited, release, sink, texts, processorPath,
                 generatedDir);
-        if (chaud != null) {
-            return chaud;
+        if (warm != null) {
+            return warm;
         }
 
         // v0.4.7 (rapport appareil v0.4.6 : OOM au parsing dans un tas de 256
@@ -236,13 +236,13 @@ final class HeadlessCompiler {
     /**
      * Le passage du compilateur interne EXPOSÉ au travailleur chaud (chantier
      * 1) : le travailleur construit son environnement de noms
-     * ({@link EnvironnementChaud}, jars servis par le cache) et appelle CE
+     * ({@link WarmEnvironment}, jars servis par le cache) et appelle CE
      * pont — le passage historique et le passage chaud partagent tout le
      * reste (options, processeurs, écriture des classes).
      *
      * @return le nombre d'erreurs rencontrées.
      */
-    static int compilerInterne(List<Path> sources, INameEnvironment environment,
+    static int compileInternal(List<Path> sources, INameEnvironment environment,
                                int release, Path exited, DiagnosticSink sink,
                                List<String> console, Texts texts,
                                List<Path> processorPath, Path generatedDir)
@@ -381,11 +381,11 @@ final class HeadlessCompiler {
      * l'environnement historique et l'environnement chaud du travailleur
      * (chantier 1).
      */
-    static NameEnvironmentAnswer reponse(byte[] octets, String entre) {
+    static NameEnvironmentAnswer response(byte[] bytes, String entry) {
         try {
             return new NameEnvironmentAnswer(ClassFileReader.read(
-                    new ByteArrayInputStream(octets), entre), null);
-        } catch (Exception illisible) {
+                    new ByteArrayInputStream(bytes), entry), null);
+        } catch (Exception unreadable) {
             return null;
         }
     }
@@ -395,7 +395,7 @@ final class HeadlessCompiler {
      * hiérarchiquement ({@code java} puis {@code java/lang} puis
      * {@code java/lang/invoke}) — chaque préfixe doit être présent.
      * Package-privé depuis le chantier 1 : le cache du travailleur chaud
-     * ({@link CacheBibliotheques}) note les paquets pareil.
+     * ({@link JarCache}) note les paquets pareil.
      */
     static void notePkg(Set<String> packages, String nameEntered) {
         if (!nameEntered.endsWith(".class")) {
@@ -471,7 +471,7 @@ final class HeadlessCompiler {
                 }
                 try {
                     byte[] bytes = Files.readAllBytes(clazz);
-                    return reponse(bytes, entered);
+                    return response(bytes, entered);
                 } catch (IOException ignored) {
                     // Entrée illisible : la recherche continue.
                 }
@@ -483,26 +483,26 @@ final class HeadlessCompiler {
                 }
                 try {
                     byte[] bytes = jar.getInputStream(found).readAllBytes();
-                    return reponse(bytes, entered);
+                    return response(bytes, entered);
                 } catch (IOException ignored) {
                     // Entrée illisible : la recherche continue.
                 }
             }
             byte[] slice = slices.get(entered);
-            return slice == null ? null : reponse(slice, entered);
+            return slice == null ? null : response(slice, entered);
         }
 
-        private static NameEnvironmentAnswer reponse(byte[] bytes, String entered) {
-            return HeadlessCompiler.reponse(bytes, entered);
+        private static NameEnvironmentAnswer response(byte[] bytes, String entered) {
+            return HeadlessCompiler.response(bytes, entered);
         }
 
-        private static String join(char[][] parties) {
+        private static String join(char[][] parts) {
             StringBuilder text = new StringBuilder();
-            for (int i = 0; i < parties.length; i++) {
+            for (int i = 0; i < parts.length; i++) {
                 if (i > 0) {
                     text.append('/');
                 }
-                text.append(parties[i]);
+                text.append(parts[i]);
             }
             return text.toString();
         }

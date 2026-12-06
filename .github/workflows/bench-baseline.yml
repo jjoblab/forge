@@ -1,7 +1,7 @@
 # Génération de la RÉFÉRENCE du banc de performances (chantier 0).
 #
 # Manuel (workflow_dispatch), volontairement : la référence
-# bench/resultats/reference-ci.json se mesure sur le MATÉRIEL DE LA CI —
+# bench/results/reference-ci.json se mesure sur le MATÉRIEL DE LA CI —
 # jamais sur la machine d'un développeur, qui comparerait des machines au
 # lieu de comparer des builds. À déclencher :
 #   - une fois, pour poser la première référence ;
@@ -50,20 +50,20 @@ jobs:
       - name: Cache Maven du banc
         uses: actions/cache@v4
         with:
-          path: bench/build/banc/forge-home/cache
+          path: bench/build/bench/forge-home/cache
           key: banc-maven-v1-${{ hashFiles('examples/**/build.gradle*', 'examples/**/gradle/libs.versions.toml', 'gradle.properties') }}
           restore-keys: banc-maven-v1-
 
       - name: Banc (S2-S5) et écriture de la référence
-        run: ./gradlew --no-daemon :bench:run --args="--ci --actualiser-reference" --stacktrace
+        run: ./gradlew --no-daemon :bench:run --args="--ci --update-reference" --stacktrace
 
       - name: Consigner la référence dans le dépôt
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "ci-forge"
-          git config user.email "ci@joide.local"
-          git add bench/resultats/reference-ci.json
+          git config user.name "jjoblab"
+          git config user.email "olson12jb@gmail.com"
+          git add bench/results/reference-ci.json
           if git diff --cached --quiet; then
             echo "référence inchangée — rien à consigner"
             exit 0
@@ -77,5 +77,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: banc-reference-rapport
-          path: bench/resultats/*.md
+          path: bench/results/*.md
           retention-days: 30

@@ -256,30 +256,30 @@ public final class KotlinCompilerTask implements Task {
         // chargé une fois pour toutes, tas dédié, JIT traversant les builds ;
         // le repli (null) suit le chemin historique dans le processus du
         // moteur, DIT en avertissement. L'opération TOOL de la trace couvre
-        // les DEUX chemins (worker=chaud|froid).
-        long idOutil = OutilTrace.ouvrir(context, name(), "kotlinc");
+        // les DEUX chemins (worker=warm|froid).
+        long toolId = ToolTrace.open(context, name(), "kotlinc");
         KotlinCompiler.CompileResult result;
         try {
-            KotlinCompiler.CompileResult chaud = CompilerWorker.compilerKotlin(
+            KotlinCompiler.CompileResult warm = CompilerWorker.compilerKotlin(
                     sources, sourcesJava, classpath, platform, jarCompiler,
                     plugins, layout.classesKotlinDir(module.name()),
                     module.javaRelease(), context.diagnostics(), context.texts());
-            result = chaud != null ? chaud : KotlinCompiler.compiler(sources,
+            result = warm != null ? warm : KotlinCompiler.compiler(sources,
                     sourcesJava, classpath, platform, jarCompiler, plugins,
                     layout.classesKotlinDir(module.name()),
                     module.javaRelease(), context.diagnostics(), context.texts());
-        } catch (IOException echec) {
-            OutilTrace.fermer(context, idOutil, "kotlinc", false, echec);
-            throw echec;
-        } catch (RuntimeException echec) {
-            OutilTrace.fermer(context, idOutil, "kotlinc", false, echec);
-            throw echec;
+        } catch (IOException failure) {
+            ToolTrace.close(context, toolId, "kotlinc", false, failure);
+            throw failure;
+        } catch (RuntimeException failure) {
+            ToolTrace.close(context, toolId, "kotlinc", false, failure);
+            throw failure;
         }
-        OutilTrace.fermer(context, idOutil, "kotlinc", result.success(), null);
+        ToolTrace.close(context, toolId, "kotlinc", result.success(), null);
         // Chantier 0 (banc de performances) : les .kt réellement compilés et
         // les .java passés en résolution jointe — mêmes clés que compileJava,
         // le banc agrège sans connaître le langage.
-        context.counter("fichiersRecompiles", sources.size());
+        context.counter("recompiledFiles", sources.size());
         context.counter("fichiersJavaJoints", sourcesJava.size());
         for (String line : result.consoleLines()) {
             context.logger().debug(line);

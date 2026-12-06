@@ -224,9 +224,9 @@ public final class ResolutionResultCache {
      * différentes coexistent au lieu de s'écraser à chaque build. */
     private Path fileOf(String module, String fingerprint) {
         StringBuilder hex = new StringBuilder();
-        for (byte octet : module.getBytes(StandardCharsets.UTF_8)) {
-            hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            hex.append(Character.forDigit(octet & 0xF, 16));
+        for (byte b : module.getBytes(StandardCharsets.UTF_8)) {
+            hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+            hex.append(Character.forDigit(b & 0xF, 16));
         }
         return directory.resolve(fingerprint.substring(0,
                 Math.min(12, fingerprint.length())) + "-" + hex + ".json");
@@ -244,9 +244,9 @@ public final class ResolutionResultCache {
 
     private static String hex(byte[] sum) {
         StringBuilder text = new StringBuilder(sum.length * 2);
-        for (byte octet : sum) {
-            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            text.append(Character.forDigit(octet & 0xF, 16));
+        for (byte b : sum) {
+            text.append(Character.forDigit((b >> 4) & 0xF, 16));
+            text.append(Character.forDigit(b & 0xF, 16));
         }
         return text.toString();
     }

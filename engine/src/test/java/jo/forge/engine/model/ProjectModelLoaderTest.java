@@ -116,7 +116,7 @@ class ProjectModelLoaderTest {
     /**
      * Lot L4 : le mode strict ({@code forge.strict=true} dans le
      * gradle.properties du projet) — un avertissement d'import devient une
-     * ERREUR de build, citée (rapport §6.4, recommandé en CI).
+     * DECLINED de build, citée (rapport §6.4, recommandé en CI).
      */
     @Test
     void ModeStrictRefusedWarningsOfImport() throws IOException {
@@ -179,11 +179,11 @@ class ProjectModelLoaderTest {
         assertEquals("a", strict.model().modules().get(0).name());
     }
 
-    private void write(String path, String contenu) throws IOException {
+    private void write(String path, String content) throws IOException {
         Path file = temporary.resolve(path);
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
         }
-        Files.writeString(file, contenu);
+        Files.writeString(file, content);
     }
 }

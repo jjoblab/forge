@@ -222,9 +222,9 @@ public final class ExplodedAar {
                 digest.update(buffer, 0, read);
             }
             StringBuilder hex = new StringBuilder(digest.getDigestLength() * 2);
-            for (byte octet : digest.digest()) {
-                hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
-                hex.append(Character.forDigit(octet & 0xF, 16));
+            for (byte b : digest.digest()) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
             }
             return hex.toString();
         } catch (java.security.NoSuchAlgorithmException impossible) {

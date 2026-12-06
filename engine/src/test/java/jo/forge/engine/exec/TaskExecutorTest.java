@@ -105,8 +105,8 @@ class TaskExecutorTest {
                 new java.util.concurrent.ConcurrentHashMap<>();
 
         @Override
-        public void taskCounters(String taskName, java.util.Map<String, Long> compteurs) {
-            counters.put(taskName, java.util.Map.copyOf(compteurs));
+        public void taskCounters(String taskName, java.util.Map<String, Long> taskCounters) {
+            counters.put(taskName, java.util.Map.copyOf(taskCounters));
         }
 
         @Override
@@ -208,8 +208,8 @@ class TaskExecutorTest {
                 "le message de progression doit voyager : " + log.heartbeats);
         // Chaque pulsation porte un temps écoulé croissant (ou égal) pour sa tâche.
         for (String heartbeat : log.heartbeats) {
-            String[] parties = heartbeat.split("\\|");
-            assertTrue(Long.parseLong(parties[2]) >= 0, "temps écoulé lisible");
+            String[] parts = heartbeat.split("\\|");
+            assertTrue(Long.parseLong(parts[2]) >= 0, "temps écoulé lisible");
         }
     }
 
@@ -663,8 +663,8 @@ class TaskExecutorTest {
 
             @Override
             public void execute(TaskContext context) {
-                context.counter("fichiersRecompiles", 3);
-                context.counter("fichiersRecompiles", 4); // addition, pas remplacement
+                context.counter("recompiledFiles", 3);
+                context.counter("recompiledFiles", 4); // addition, pas remplacement
                 context.counter("classesRedexees", 12);
                 context.counter("sansNom", 0); // valeur nulle : ignorée
             }
@@ -691,7 +691,7 @@ class TaskExecutorTest {
         new TaskExecutor(graph, log, new jo.forge.engine.tasks.CancellationFlag(),
                 jo.forge.engine.exec.UpToDateOracle.ALWAYS_RUN, 1).execute();
 
-        assertEquals(java.util.Map.of("fichiersRecompiles", 7L,
+        assertEquals(java.util.Map.of("recompiledFiles", 7L,
                         "classesRedexees", 12L),
                 log.counters.get("app:compileJava"),
                 "les compteurs s'additionnent par nom, les valeurs nulles s'ignorent");

@@ -98,13 +98,13 @@ public final class Files2 {
      * @param contenu octets à écrire.
      * @throws IOException en cas d'erreur d'écriture ou de renommage.
      */
-    public static void writeAtomic(Path target, byte[] contenu) throws IOException {
+    public static void writeAtomic(Path target, byte[] content) throws IOException {
         Path temporary = target.resolveSibling(target.getFileName() + ".tmp-"
                 + Long.toHexString(System.nanoTime()));
         try {
             java.io.OutputStream exited = Files.newOutputStream(temporary);
             try (java.io.OutputStream stream = exited) {
-                stream.write(contenu);
+                stream.write(content);
                 stream.flush();
             }
             // Force sur disque avant le renommage : l'état survit à une coupure brutale.
@@ -165,9 +165,9 @@ public final class Files2 {
      */
     public static String hex(byte[] bytes) {
         StringBuilder text = new StringBuilder(bytes.length * 2);
-        for (byte octet : bytes) {
-            text.append(Character.forDigit((octet >> 4) & 0xF, 16));
-            text.append(Character.forDigit(octet & 0xF, 16));
+        for (byte b : bytes) {
+            text.append(Character.forDigit((b >> 4) & 0xF, 16));
+            text.append(Character.forDigit(b & 0xF, 16));
         }
         return text.toString();
     }

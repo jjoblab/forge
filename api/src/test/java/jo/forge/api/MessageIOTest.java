@@ -256,10 +256,10 @@ class MessageIOTest {
                         List.of("app:signApk"), true),
                 new TaskDescription("clean", "cycle de vie",
                         "Supprime le répertoire build/ du projet", List.of(), true)));
-        TasksResponse relu = roundTrip(directory, MessageIO::writeTasksResponse,
+        TasksResponse reread = roundTrip(directory, MessageIO::writeTasksResponse,
                 MessageIO::readTasksResponse);
-        assertEquals(directory, relu, "le répertoire complet doit survivre intact");
-        assertTrue(relu.tasks().stream().anyMatch(TaskDescription::lifecycle),
+        assertEquals(directory, reread, "le répertoire complet doit survivre intact");
+        assertTrue(reread.tasks().stream().anyMatch(TaskDescription::lifecycle),
                 "les tâches de cycle de vie restent marquées");
     }
 
@@ -355,12 +355,12 @@ class MessageIOTest {
 
     /**
      * Protocole 9 (additif) : une charge d'ANCIEN moteur — sans les quatre
-     * champs de fin — se lit SANS ERREUR, avec les défauts (id 0, sans tâche,
+     * champs de fin — se lit SANS DECLINED, avec les défauts (id 0, sans tâche,
      * sans coordonnée, non échoué) : la dégradation est propre dans les deux
      * sens, comme l'annulation typée du protocole 7.
      */
     @Test
-    void downloadEventOldChargeSeLitAvecDefaultValues() throws IOException {
+    void downloadEventOldPayloadReadsWithDefaults() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             MessageIO.writeString(out, "b1");

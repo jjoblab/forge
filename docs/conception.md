@@ -1252,7 +1252,7 @@ ralenti la boucle de build. Trois choix structurent le banc livré
   boucle réelle de l'utilisateur. Un scénario qui échoue ARRÊTE son projet :
   les suivants sont consignés « abandonnés », jamais mesurés sur un état cassé.
 - **Les compteurs vivent dans la trace, pas dans le protocole.** Une tâche
-  pose ses mesures par `TaskContext.counter` (« fichiersRecompiles »,
+  pose ses mesures par `TaskContext.counter` (« recompiledFiles »,
   « classesRedexees », « seauxReconstruits »/« seauxRepris ») ; l'exécuteur
   les vide vers la trace JSON (format v2) sur chaque chemin de sortie. La
   coquille n'en entend pas parler : AUCUN bump de version de protocole,
@@ -1263,7 +1263,7 @@ ralenti la boucle de build. Trois choix structurent le banc livré
   compteurs mesurent le travail RÉEL.
 - **La référence CI se mesure sur le matériel de la CI, jamais ailleurs.** Le
   job `bench` compare chaque scénario S2-S5 à
-  `bench/resultats/reference-ci.json` (alerte au-delà de 20 %, le job
+  `bench/results/reference-ci.json` (alerte au-delà de 20 %, le job
   échoue) ; la référence se régénère UNIQUEMENT par le job manuel
   `bench-baseline` (workflow dédié), qui la consigne dans le dépôt. Une
   référence mesurée sur la machine d'un développeur comparerait des
@@ -1308,7 +1308,7 @@ MESURÉ et publié. Trois choix structurent le banc livré (module `:fidelity`,
   natif, et des sondeurs VOLONTAIRES de refus franc — safeargs,
   google-services, kapt : la classe attendue y est
   `NON_PRIS_EN_CHARGE_SIGNALÉ`, jamais `ÉCHEC`). Un écart non couvert par
-  `fidelity/ecarts-acceptes.yml` (liste vide au départ, chaque règle porte sa
+  `fidelity/accepted-deviations.yml` (liste vide au départ, chaque règle porte sa
   RAISON) est un `ÉCART` : c'est la porte « zéro échec silencieux » de la
   feuille de route — tout APK différent sans raison écrite est un bug
   bloquant. Une référence Gradle qui ne construit pas est classée
@@ -1344,7 +1344,7 @@ de travail PERSISTANT (`CompilerWorkerMain`, lancé paresseusement) qui
 héberge ECJ, kotlinc et KSP, relié au moteur par un canal privé. Quatre
 choix le structurent :
 
-- **Un canal PRIVÉ, pas le protocole public.** `CanalTravailleur` : trames
+- **Un canal PRIVÉ, pas le protocole public.** `WorkerChannel` : trames
   longueur-préfixées (`[int32][int8 genre][charge UTF-8]`) sur les flux
   standards du travailleur, charges = les documents TEXTE du fourche
   (arguments, résultats — formats éprouvés par ses tests aller-retour,
@@ -1362,7 +1362,7 @@ choix le structurent :
   statique des processeurs à travers un chargeur partagé n'a aucune garantie
   d'isolation — exactement le « jamais un résultat faux » de la règle 0.3).
   Seuls les caches de JARS IMMUABLES traversent les builds (empreinte
-  chemin+taille+date, `CacheBibliotheques` : les `ClassFileReader` ECJ et
+  chemin+taille+date, `JarCache` : les `ClassFileReader` ECJ et
   rien d'autre — les répertoires de classes des frères, qui changent à chaque
   build, ne sont jamais cachés). La garde des 75 % : un tas occupé au-delà
   du seuil APRÈS un `System.gc()` vide les caches — le travailleur préfère
@@ -1376,7 +1376,7 @@ choix le structurent :
   PANNE en pleine requête donne UNE relance, puis le repli franc sur le
   chemin historique (fourche sur ART, in-process sinon), DIT en
   avertissement ; après une double panne, cinq minutes de refroidissement
-  sans spam. Échappatoire de diagnostic : `forge.travailleur=off` (annexe B :
+  sans spam. Échappatoire de diagnostic : `forge.worker=off` (annexe B :
   l'optimisation reste désactivable).
 - **La pression mémoire se RELAYE, elle ne se devine pas.** La coquille est
   la composante VISIBLE du processus : seule elle reçoit
@@ -1390,7 +1390,7 @@ choix le structurent :
 L'opération `TOOL` de la trace (définie depuis le protocole 12, jamais
 émise) trouve ENFIN son émetteur : chaque tâche de compilation ouvre
 l'opération de son outil (ecj, kotlinc, ksp) et la ferme avec le rapport du
-passage (`worker=chaud|froid`, attente dans la voie, compilation côté
+passage (`worker=warm|froid`, attente dans la voie, compilation côté
 travailleur, taille des caches) — le rapport voyage par `ThreadLocal` : les
 tâches s'exécutent chacune sur leur fil et leurs compilations sont
 synchrones, ce que le passage écrit, la tâche le lit juste après, jamais de

@@ -21,7 +21,7 @@ class LogAndTraceTest {
 
     @Test
     void logBoundedKeptHeadAndQueueWithMarker() {
-        BoundedJournal log = new BoundedJournal(3);
+        BoundedLog log = new BoundedLog(3);
         log.add("un");
         log.add("deux");
         log.add("trois");
@@ -41,7 +41,7 @@ class LogAndTraceTest {
 
     @Test
     void logUnderCapacityResteCompleteWithoutMarker() {
-        BoundedJournal log = new BoundedJournal(100);
+        BoundedLog log = new BoundedLog(100);
         for (int i = 1; i <= 60; i++) {
             log.add("entrée " + i);
         }
@@ -64,12 +64,12 @@ class LogAndTraceTest {
 
         assertTrue(Files.isRegularFile(written), "la trace est écrite");
         assertTrue(written.getFileName().toString().equals("b42.json"));
-        String contenu = Files.readString(written);
-        assertTrue(contenu.contains("\"app:compileJava\""));
-        assertTrue(contenu.contains("\"SUCCEEDED\""));
-        assertTrue(contenu.contains("\"ERROR\""));
-        assertTrue(contenu.contains("INFO build démarré"));
-        assertTrue(contenu.contains("\"succès\""));
+        String content = Files.readString(written);
+        assertTrue(content.contains("\"app:compileJava\""));
+        assertTrue(content.contains("\"SUCCEEDED\""));
+        assertTrue(content.contains("\"ERROR\""));
+        assertTrue(content.contains("INFO build démarré"));
+        assertTrue(content.contains("\"succès\""));
         assertTrue(Files.list(temporary.resolve("traces")).noneMatch(
                 p -> p.getFileName().toString().endsWith(".part")),
                 "aucun temporaire oublié");
@@ -124,12 +124,12 @@ class LogAndTraceTest {
                 Map.of("ERROR", 1L),
                 List.of("ERROR Échec de app:compileJava : fichier introuvable"));
         Path written = trace.write(temporary.resolve("traces"), 900, false);
-        String contenu = Files.readString(written);
-        assertTrue(contenu.contains("\"pile\""),
+        String content = Files.readString(written);
+        assertTrue(content.contains("\"pile\""),
                 "le champ pile existe pour la tâche échouée");
-        assertTrue(contenu.contains("Causé par : java.nio.file.NoSuchFileException"),
+        assertTrue(content.contains("Causé par : java.nio.file.NoSuchFileException"),
                 "la cause racine est dans la pile");
-        assertTrue(contenu.contains("Foo.java:12"), "les cadres sont dans la pile");
+        assertTrue(content.contains("Foo.java:12"), "les cadres sont dans la pile");
     }
 
     /**
@@ -142,21 +142,21 @@ class LogAndTraceTest {
         BuildTrace trace = new BuildTrace("b44", "/projets/demo", "0.4.8",
                 List.of(new BuildTrace.Task("app:compileJava", "SUCCEEDED", 120,
                                 List.of(),
-                                java.util.Map.of("fichiersRecompiles", 3L)),
+                                java.util.Map.of("recompiledFiles", 3L)),
                         new BuildTrace.Task("app:jar", "UP_TO_DATE", 0)),
                 Map.of(), List.of("INFO build"));
         Path written = trace.write(temporary.resolve("traces"), 2500, true);
-        String contenu = Files.readString(written);
-        assertTrue(contenu.contains("\"compteurs\""),
+        String content = Files.readString(written);
+        assertTrue(content.contains("\"compteurs\""),
                 "le champ compteurs existe pour la tâche qui en a posé");
-        assertTrue(contenu.contains("\"fichiersRecompiles\""),
+        assertTrue(content.contains("\"recompiledFiles\""),
                 "le compteur nommé est écrit");
-        assertTrue(contenu.contains("\"version\":2")
-                        || contenu.replaceAll("\\s", "").contains("\"version\":2"),
+        assertTrue(content.contains("\"version\":2")
+                        || content.replaceAll("\\s", "").contains("\"version\":2"),
                 "le format de trace est monté en version 2");
-        int premiere = contenu.indexOf("\"compteurs\"");
-        org.junit.jupiter.api.Assertions.assertEquals(contenu.lastIndexOf("\"compteurs\""),
-                premiere,
+        int first = content.indexOf("\"compteurs\"");
+        org.junit.jupiter.api.Assertions.assertEquals(content.lastIndexOf("\"compteurs\""),
+                first,
                 "une seule tâche porte des compteurs : l'autre n'a pas le champ");
     }
 }

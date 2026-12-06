@@ -57,14 +57,14 @@ class ManifestToolTest {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(256);
         KeyPair pair = generator.generateKeyPair();
-        byte[] contenu = "contenu de test".getBytes();
+        byte[] content = "contenu de test".getBytes();
         Signature signer = Signature.getInstance("SHA256withECDSA");
         signer.initSign(pair.getPrivate());
-        signer.update(contenu);
+        signer.update(content);
         String signature = Base64.getEncoder().encodeToString(signer.sign());
 
         ManifestVerifier verifier = new ManifestVerifier(
                 Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()));
-        assertTrue(verifier.verify(contenu, signature));
+        assertTrue(verifier.verify(content, signature));
     }
 }

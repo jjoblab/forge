@@ -749,13 +749,13 @@ optimise.
 
 - **Livré** : module `:bench` (une seule commande, `bench/README.md`),
   scénarios S1..S7 scriptés sur cinq projets d'exemples, compteurs dans la
-  trace JSON (format v2 — `fichiersRecompiles`, `classesRedexees`,
+  trace JSON (format v2 — `recompiledFiles`, `classesRedexees`,
   `seauxReconstruits`/`seauxRepris`), mesure mémoire par lecture `/proc`
   (pic RSS du moteur par scénario, pics propres des enfants), rapports
-  `bench/resultats/<date>-<appareil>.{md,json}` comparables, valeurs de
+  `bench/results/<date>-<appareil>.{md,json}` comparables, valeurs de
   départ dans [`performances.md`](performances.md).
 - **CI** : job `bench` (S2-S5 sur `multi-modules-java` et `kotlin-hilt` à
-  chaque poussée) contre la référence `bench/resultats/reference-ci.json`
+  chaque poussée) contre la référence `bench/results/reference-ci.json`
   (alerte au-delà de 20 % ET au-delà d'un plancher ABSOLU de 400 ms — le
   constat du 2026-12-06 : S3 multi-modules-java a rendu 60, 141, 154 puis
   246 ms d'un run à l'autre SUR LE MÊME code, la variance d'un exécutant
@@ -794,12 +794,12 @@ Le chantier 5 est livré : le taux de compatibilité avec Gradle se MESURE.
 
 - **Livré** : module `:fidelity` (pipeline clone→Gradle→Forge→comparer→classer,
   une seule commande, voir `fidelity/README.md` s'il existe et l'aide de
-  `FideliteMain`), corpus de 34 projets open source FIGÉS au commit
+  `FidelityMain`), corpus de 34 projets open source FIGÉS au commit
   (`fidelity/corpus.yml`, épinglés le 2026-12-05), comparaison d'APK sur cinq
   axes (`fidelity/compare` — lecteur dex maison, dumps aapt2 normalisés,
   empreintes hors signatures), classement
   IDENTIQUE/ÉQUIVALENT/ÉCART/NON_PRIS_EN_CHARGE_SIGNALÉ/ÉCHEC/RÉFÉRENCE_EN_ÉCHEC,
-  écarts acceptés consignés avec leur raison (`fidelity/ecarts-acceptes.yml`,
+  écarts acceptés consignés avec leur raison (`fidelity/accepted-deviations.yml`,
   vide au départ par décision D-31), page générée `docs/fidelite.md`,
   workflow `fidelite.yml` (veille hebdomadaire de 8 projets, corpus complet
   en déclenchement manuel « tout », six lots parallèles, fusion et
@@ -814,7 +814,7 @@ Le chantier 5 est livré : le taux de compatibilité avec Gradle se MESURE.
     à brancher dans le workflow quand le corpus de comparaison sera stabilisé ;
   - la première exécution du corpus complet (34 projets) relève de la CI
     (workflow manuel « tout ») : les résultats nourriront
-    `fidelity/ecarts-acceptes.yml` un écart à la fois, avec leurs raisons ;
+    `fidelity/accepted-deviations.yml` un écart à la fois, avec leurs raisons ;
   - les dumps aapt2 (manifeste, arsc) comparent les deux APK avec le MÊME
     binaire : une divergence de VERSION d'aapt2 entre Gradle et Forge
     n'est PAS mesurée (elle n'existe pas encore — les deux utilisent la
@@ -833,20 +833,20 @@ persistant à tas dédié, le moteur redevient léger, la pression mémoire se
 relaye de la coquille.
 
 - **Livré** : `CompilerWorkerMain` (le travailleur : canal privé
-  `CanalTravailleur` sur ses flux standards, documents texte du fourche
+  `WorkerChannel` sur ses flux standards, documents texte du fourche
   réutilisés, garde des 75 % après GC, chien de garde d'inactivité 10 min —
-  `forge.travailleur.inactivite-s`), `CompilerWorker` (démarrage paresseux,
+  `forge.worker.idle-timeout-s`), `CompilerWorker` (démarrage paresseux,
   sonde PING/PONG, échelle de tas du fourche reprise, UNE reprise puis repli
-  franc SIGNALÉ, refroidissement 5 min, `forge.travailleur=off`),
-  `CacheBibliotheques` (lecteurs ECJ des jars immuables, empreinte
+  franc SIGNALÉ, refroidissement 5 min, `forge.worker=off`),
+  `JarCache` (lecteurs ECJ des jars immuables, empreinte
   chemin+taille+date), kotlinc et KSP dans le travailleur (documents
   d'arguments/résultats dédiés, `KotlinCompilerTask`/`KotlinTestCompilerTask`/`
   KspTask` passent par le travailleur d'abord, repli local honnête), le
   relais de pression mémoire (trame `MEMORY_PRESSURE`, protocole 13 :
-  `MainActivity.onTrimMemory` → moteur → `TravailleurChaud.pressionMemoire`
+  `MainActivity.onTrimMemory` → moteur → `WarmWorker.pressionMemoire`
   — vidage des caches, ou arrêt franc si critique), l'opération `TOOL` de la
-  trace ENFIN émise (`OutilTrace` : chaque tâche de compilation y ouvre
-  l'opération de son outil, `worker=chaud|froid`, attente, compilation,
+  trace ENFIN émise (`ToolTrace` : chaque tâche de compilation y ouvre
+  l'opération de son outil, `worker=warm|froid`, attente, compilation,
   caches). Décision D-32 dans `conception.md`.
 - **Tests** : `CompilerWorkerTest` (persistance du MÊME processus à travers
   les builds, deux classpaths sans contamination, mort en pleine requête →

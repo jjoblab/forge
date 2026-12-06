@@ -210,7 +210,7 @@ class ExamplesBuildTest {
      */
     @Test
     @Timeout(300)
-    void applicationBibliothequeBuildsLibraryAndApkWithRuntimeClosure() throws Exception {
+    void applicationLibraryBuildsLibraryAndApkWithRuntimeClosure() throws Exception {
         assumeAndroidTools();
         Recorder events = new Recorder();
         TaskExecutor.BuildResult result = build("application-bibliotheque", events);
@@ -389,16 +389,16 @@ class ExamplesBuildTest {
                 "hilt-compiler a généré Hilt_MainActivity.java (KSP)");
         // LA PREUVE de la réécriture : la copie porte la superclasse
         // permutée, l'original porte la sienne INTACTE (jamais en place).
-        Path copie = root("kotlin-hilt")
+        Path copy = root("kotlin-hilt")
                 .resolve("app/build/intermediates/hilt/classes/demo/app/App.class");
         Path original = root("kotlin-hilt")
                 .resolve("app/build/classes/kotlin/main/demo/app/App.class");
-        assertTrue(Files.isRegularFile(copie), "la copie réécrite existe : "
-                + copie);
+        assertTrue(Files.isRegularFile(copy), "la copie réécrite existe : "
+                + copy);
         assertTrue(Files.isRegularFile(original), "l'original existe : "
                 + original);
         jo.forge.engine.pipeline.java.SuperclassSwap.ClassInfo read =
-                jo.forge.engine.pipeline.java.SuperclassSwap.read(copie);
+                jo.forge.engine.pipeline.java.SuperclassSwap.read(copy);
         assertTrue("demo/app/Hilt_App".equals(read.superclass()),
                 "la copie porte la superclasse permutée : " + read);
         assertTrue("android/app/Application".equals(

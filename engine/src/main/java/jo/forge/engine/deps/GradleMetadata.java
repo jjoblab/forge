@@ -91,12 +91,12 @@ public final class GradleMetadata {
         try {
             Object root = Json.parse(new String(bytes,
                     java.nio.charset.StandardCharsets.UTF_8));
-            if (!(root instanceof Map<?, ?> carte)) {
+            if (!(root instanceof Map<?, ?> map)) {
                 return Optional.empty();
             }
-            Object component = carte.get("component");
+            Object component = map.get("component");
             List<Variant> variants = new ArrayList<>();
-            if (carte.get("variants") instanceof List<?> list) {
+            if (map.get("variants") instanceof List<?> list) {
                 for (Object element : list) {
                     variant(element).ifPresent(variants::add);
                 }
@@ -245,14 +245,14 @@ public final class GradleMetadata {
 
     /** Analyse une variante du JSON. */
     private static Optional<Variant> variant(Object element) {
-        if (!(element instanceof Map<?, ?> carte) || !(carte.get("name") instanceof String name)) {
+        if (!(element instanceof Map<?, ?> map) || !(map.get("name") instanceof String name)) {
             return Optional.empty();
         }
-        Map<String, String> attributes = attributes(carte.get("attributes"));
-        List<Dependency> dependencies = dependencies(carte.get("dependencies"));
-        List<Dependency> constraints = dependencies(carte.get("dependencyConstraints"));
+        Map<String, String> attributes = attributes(map.get("attributes"));
+        List<Dependency> dependencies = dependencies(map.get("dependencies"));
+        List<Dependency> constraints = dependencies(map.get("dependencyConstraints"));
         List<String> files = new ArrayList<>();
-        if (carte.get("files") instanceof List<?> list) {
+        if (map.get("files") instanceof List<?> list) {
             for (Object file : list) {
                 if (file instanceof Map<?, ?> f && f.get("name") instanceof String n) {
                     files.add(n);
@@ -260,7 +260,7 @@ public final class GradleMetadata {
             }
         }
         Availability availableAt = null;
-        if (carte.get("available-at") instanceof Map<?, ?> at
+        if (map.get("available-at") instanceof Map<?, ?> at
                 && at.get("group") instanceof String g
                 && at.get("module") instanceof String m
                 && at.get("version") instanceof String v) {
@@ -277,13 +277,13 @@ public final class GradleMetadata {
             return result;
         }
         for (Object element : list) {
-            if (!(element instanceof Map<?, ?> carte)
-                    || !(carte.get("group") instanceof String groupe)
-                    || !(carte.get("module") instanceof String name)) {
+            if (!(element instanceof Map<?, ?> map)
+                    || !(map.get("group") instanceof String groupe)
+                    || !(map.get("module") instanceof String name)) {
                 continue;
             }
             String version = null;
-            if (carte.get("version") instanceof Map<?, ?> v) {
+            if (map.get("version") instanceof Map<?, ?> v) {
                 if (v.get("requires") instanceof String r) {
                     version = r;
                 } else if (v.get("strictly") instanceof String s) {
@@ -293,7 +293,7 @@ public final class GradleMetadata {
                 }
             }
             Set<String> exclusions = new LinkedHashSet<>();
-            if (carte.get("excludes") instanceof List<?> excluded) {
+            if (map.get("excludes") instanceof List<?> excluded) {
                 for (Object exclusion : excluded) {
                     if (exclusion instanceof Map<?, ?> e && e.get("group") instanceof String g
                             && e.get("module") instanceof String m) {
@@ -302,7 +302,7 @@ public final class GradleMetadata {
                 }
             }
             result.add(new Dependency(groupe, name, version,
-                    attributes(carte.get("attributes")), Set.copyOf(exclusions)));
+                    attributes(map.get("attributes")), Set.copyOf(exclusions)));
         }
         return result;
     }
@@ -310,10 +310,10 @@ public final class GradleMetadata {
     /** Coerce les valeurs d'attributs (chaîne, nombre, booléen) en chaînes. */
     private static Map<String, String> attributes(Object value) {
         Map<String, String> result = new LinkedHashMap<>();
-        if (!(value instanceof Map<?, ?> carte)) {
+        if (!(value instanceof Map<?, ?> map)) {
             return result;
         }
-        for (Map.Entry<?, ?> entered : carte.entrySet()) {
+        for (Map.Entry<?, ?> entered : map.entrySet()) {
             if (entered.getKey() instanceof String key && entered.getValue() != null) {
                 Object val = entered.getValue();
                 result.put(key, val instanceof String s ? s : String.valueOf(val));

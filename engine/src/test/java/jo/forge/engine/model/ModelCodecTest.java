@@ -197,8 +197,8 @@ class ModelCodecTest {
                         { "maven": "com.exemple:outils:2.0" } ] } ] }
                 """;
         ForgeModel model = ModelCodec.parse(json);
-        ForgeModel relu = ModelCodec.parse(ModelCodec.write(model));
-        assertEquals(model, relu, "le round-trip doit donner un modèle égal");
+        ForgeModel reread = ModelCodec.parse(ModelCodec.write(model));
+        assertEquals(model, reread, "le round-trip doit donner un modèle égal");
     }
 
     /**
@@ -232,8 +232,8 @@ class ModelCodecTest {
         assertEquals(List.of("src/test/integration"),
                 model.module("app").orElseThrow().testSources(),
                 "les sources de test explicites restent");
-        ForgeModel relu = ModelCodec.parse(ModelCodec.write(model));
-        assertEquals(model, relu, "le round-trip du source set de test est stable");
+        ForgeModel reread = ModelCodec.parse(ModelCodec.write(model));
+        assertEquals(model, reread, "le round-trip du source set de test est stable");
     }
 
     @Test

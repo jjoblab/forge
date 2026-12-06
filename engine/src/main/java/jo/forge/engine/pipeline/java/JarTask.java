@@ -110,11 +110,11 @@ public final class JarTask implements Task {
         Path jar = layout.jarFile(module.name());
         Files.createDirectories(jar.getParent());
         Path staging = jar.resolveSibling(jar.getFileName() + ".part");
-        List<Contenu> contenu = collectionContenu(context);
+        List<Content> content = contentCollection(context);
         try (OutputStream file = Files.newOutputStream(staging);
              ZipOutputStream zip = new ZipOutputStream(file)) {
             writeManifest(zip);
-            for (Contenu entry : contenu) {
+            for (Content entry : content) {
                 zip.putNextEntry(entryZip(entry.name()));
                 Files.copy(entry.file(), zip);
                 zip.closeEntry();
@@ -124,7 +124,7 @@ public final class JarTask implements Task {
         Files.move(staging, jar,
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        context.logger().info(context.texts().jarAssembled(contenu.size(),
+        context.logger().info(context.texts().jarAssembled(content.size(),
                 jar.getFileName().toString(),
                 context.texts().readableSize(Files.size(jar))));
     }
@@ -152,24 +152,24 @@ public final class JarTask implements Task {
     /**
      * Collecte classes + ressources, triées par nom d'entrée, collisions refusées.
      */
-    private List<Contenu> collectionContenu(TaskContext context) throws IOException {
-        List<Contenu> contenu = new ArrayList<>();
+    private List<Content> contentCollection(TaskContext context) throws IOException {
+        List<Content> content = new ArrayList<>();
         for (Path classes : classesDirs()) {
             if (Files.isDirectory(classes)) {
-                addTree(classes, classes, contenu);
+                addTree(classes, classes, content);
             }
         }
         for (Path resources : layout.existingResourceDirs(module)) {
-            addTree(resources, resources, contenu);
+            addTree(resources, resources, content);
         }
-        contenu.sort(Comparator.comparing(Contenu::name));
-        for (int i = 1; i < contenu.size(); i++) {
-            if (contenu.get(i - 1).name().equals(contenu.get(i).name())) {
+        content.sort(Comparator.comparing(Content::name));
+        for (int i = 1; i < content.size(); i++) {
+            if (content.get(i - 1).name().equals(content.get(i).name())) {
                 throw new IOException(context.texts().jarEntryConflict(module.name(),
-                        contenu.get(i).name()));
+                        content.get(i).name()));
             }
         }
-        return contenu;
+        return content;
     }
 
     /**
@@ -184,18 +184,18 @@ public final class JarTask implements Task {
     /**
      * Ajoute tous les fichiers d'un arbre, relativement à sa racine.
      */
-    private void addTree(Path root, Path dir, List<Contenu> contenu)
+    private void addTree(Path root, Path dir, List<Content> content)
             throws IOException {
         try (Stream<Path> walk = Files.walk(dir)) {
             walk.filter(Files::isRegularFile).forEach(file -> {
                 String name = root.relativize(file).toString()
                         .replace('\\', '/');
-                contenu.add(new Contenu(name, file));
+                content.add(new Content(name, file));
             });
         }
     }
 
     /** Une entrée du jar : nom relatif et fichier source. */
-    private record Contenu(String name, Path file) {
+    private record Content(String name, Path file) {
     }
 }

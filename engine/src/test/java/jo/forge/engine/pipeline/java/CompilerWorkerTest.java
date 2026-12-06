@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>deux builds successifs avec des classpaths différents ne se
  *       contaminent pas (le cache ne sert QUE les jars immuables, l'empreinte
  *       vérifiée) ;</li>
- *   <li>l'échappatoire {@code forge.travailleur=off} revient au passage
+ *   <li>l'échappatoire {@code forge.worker=off} revient au passage
  *       interne sans casser rien.</li>
  * </ul>
  */
@@ -62,8 +62,8 @@ class CompilerWorkerTest {
     private Path plateforme;
 
     @BeforeEach
-    void avant() throws IOException {
-        CompilerWorker.reinitialiser();
+    void before() throws IOException {
+        CompilerWorker.reset();
         diagnostics.clear();
         plateforme = AndroidTestTools.androidJar();
         Assumptions.assumeTrue(plateforme != null,
@@ -72,9 +72,9 @@ class CompilerWorkerTest {
     }
 
     @AfterEach
-    void apres() {
+    void after() {
         // Jamais d'orphelin : le travailleur d'un test ne survit pas au test.
-        CompilerWorker.reinitialiser();
+        CompilerWorker.reset();
     }
 
     /**
@@ -83,20 +83,20 @@ class CompilerWorkerTest {
      * « persistant » — pas une VM relancée par build).
      */
     @Test
-    void compileParLeTravailleurEtResteVivant(@TempDir Path temp) throws Exception {
-        Path sources = ecrireSources(temp.resolve("src"), 3);
-        Path sorties = temp.resolve("sortie");
-        EcjCompiler.CompileResult resultat = HeadlessCompiler.compiler(
+    void compilesThroughTheWorkerAndStaysAlive(@TempDir Path temp) throws Exception {
+        Path sources = writeSources(temp.resolve("src"), 3);
+        Path outputs = temp.resolve("sortie");
+        EcjCompiler.CompileResult result = HeadlessCompiler.compiler(
                 List.copyOf(listeJava(sources)), List.of(plateforme),
-                sorties, 17, diagnostics::add, Texts.FRENCH,
+                outputs, 17, diagnostics::add, Texts.FRENCH,
                 List.of(), null);
-        assertTrue(resultat.success(),
-                "la première compilation réussit : " + resultat.consoleLines());
-        assertTrue(Files.isRegularFile(sorties.resolve("exemple/A0.class"))
-                        && Files.isRegularFile(sorties.resolve("exemple/A2.class")),
+        assertTrue(result.success(),
+                "la première compilation réussit : " + result.consoleLines());
+        assertTrue(Files.isRegularFile(outputs.resolve("exemple/A0.class"))
+                        && Files.isRegularFile(outputs.resolve("exemple/A2.class")),
                 "les classes sont écrites");
-        Process premier = CompilerWorker.processusVivant();
-        assertTrue(premier != null && premier.isAlive(),
+        Process first = CompilerWorker.liveProcess();
+        assertTrue(first != null && first.isAlive(),
                 "le travailleur vit après la compilation (persistant)");
         assertTrue(diagnostics.stream().anyMatch(d ->
                         d.message().contains("travailleur chaud")),
@@ -104,7 +104,7 @@ class CompilerWorkerTest {
                         + diagnostics);
 
         // La deuxième compilation sur le MÊME travailleur (le cache y gagne).
-        Path autres = ecrireSources(temp.resolve("src2"), 2);
+        Path autres = writeSources(temp.resolve("src2"), 2);
         EcjCompiler.CompileResult deuxieme = HeadlessCompiler.compiler(
                 List.copyOf(listeJava(autres)), List.of(plateforme),
                 temp.resolve("sortie2"), 17, diagnostics::add, Texts.FRENCH,
@@ -112,10 +112,10 @@ class CompilerWorkerTest {
         assertTrue(deuxieme.success(),
                 "la deuxième compilation réussit : "
                         + deuxieme.consoleLines());
-        Process second = CompilerWorker.processusVivant();
-        assertTrue(second == premier && second.isAlive(),
+        Process second = CompilerWorker.liveProcess();
+        assertTrue(second == first && second.isAlive(),
                 "le MÊME travailleur sert la deuxième compilation "
-                        + "(pas de relance) : " + second + " contre " + premier);
+                        + "(pas de relance) : " + second + " contre " + first);
     }
 
     /**
@@ -126,7 +126,7 @@ class CompilerWorkerTest {
      * la sienne, et une classe de l'un ne compile PAS contre l'autre.
      */
     @Test
-    void deuxClasspathsSansContamination(@TempDir Path temp) throws Exception {
+    void twoClasspathsWithoutContamination(@TempDir Path temp) throws Exception {
         Path jarUn = jar(temp, "un", "int unSeul()");
         Path jarDeux = jar(temp, "deux", "int deuxSeul()");
         // Contre le jar UN : la méthode unSeul y est, la compilation passe.
@@ -158,19 +158,19 @@ class CompilerWorkerTest {
     void mortEnPleineRequeteRepriseTransparente(@TempDir Path temp) throws Exception {
         // Premier passage : le travailleur démarre et répond (poignée
         // PING/PONG franchie).
-        Path petits = ecrireSources(temp.resolve("chaud"), 3);
+        Path petits = writeSources(temp.resolve("warm"), 3);
         assertTrue(HeadlessCompiler.compiler(List.copyOf(listeJava(petits)),
                 List.of(plateforme), temp.resolve("s1"), 17, diagnostics::add,
                 Texts.FRENCH, List.of(), null).success(),
                 "le premier passage réchauffe le travailleur");
-        Process travailleur = CompilerWorker.processusVivant();
-        assertTrue(travailleur != null && travailleur.isAlive(),
+        Process worker = CompilerWorker.liveProcess();
+        assertTrue(worker != null && worker.isAlive(),
                 "le travailleur est vivant avant l'attaque");
 
         // L'attaque : un gros lot part dans le travailleur, un tueur le
         // détruit EN PLEINE REQUÊTE (le moment exact importe peu : mort
         // pendant la compilation ou juste après, la reprise doit couvrir).
-        Path gros = ecrireSources(temp.resolve("gros"), 400);
+        Path gros = writeSources(temp.resolve("gros"), 400);
         List<Path> sourcesGrosses = listeJava(gros);
         Thread compilatrice = new Thread(() -> {
             try {
@@ -189,7 +189,7 @@ class CompilerWorkerTest {
             } catch (InterruptedException ignored) {
                 // Tuer tout de suite, alors.
             }
-            travailleur.destroyForcibly();
+            worker.destroyForcibly();
         }, "forge-test-tueur");
         tueur.setDaemon(true);
         tueur.start();
@@ -199,16 +199,16 @@ class CompilerWorkerTest {
 
         // Le build d'après : un travailleur sain sert — la mort n'a laissé
         // NI orphelin NI panne durable.
-        EcjCompiler.CompileResult apres = HeadlessCompiler.compiler(
+        EcjCompiler.CompileResult after = HeadlessCompiler.compiler(
                 List.copyOf(listeJava(petits)), List.of(plateforme),
                 temp.resolve("s3"), 17, diagnostics::add, Texts.FRENCH,
                 List.of(), null);
-        assertTrue(apres.success(),
+        assertTrue(after.success(),
                 "la compilation d'après la mort réussit (reprise transparente) : "
-                        + apres.consoleLines());
-        Process suivant = CompilerWorker.processusVivant();
-        assertTrue(suivant != null && suivant.isAlive()
-                        && suivant != travailleur,
+                        + after.consoleLines());
+        Process next = CompilerWorker.liveProcess();
+        assertTrue(next != null && next.isAlive()
+                        && next != worker,
                 "un travailleur NEUF et vivant sert la suite");
         assertTrue(diagnostics.stream().anyMatch(d -> d.message().contains(
                         "travailleur") && (d.message().contains("reprise")
@@ -217,24 +217,24 @@ class CompilerWorkerTest {
     }
 
     /**
-     * L'échappatoire de diagnostic : {@code forge.travailleur=off} coupe le
+     * L'échappatoire de diagnostic : {@code forge.worker=off} coupe le
      * travailleur — la compilation suit le passage interne, résultat juste.
      */
     @Test
     void echappatoireOffCompileEnInterne(@TempDir Path temp) throws Exception {
-        System.setProperty(CompilerWorker.PROPRIETE_OFF, "off");
+        System.setProperty(CompilerWorker.PROPERTY_OFF, "off");
         try {
-            Path sources = ecrireSources(temp.resolve("src"), 3);
-            EcjCompiler.CompileResult resultat = HeadlessCompiler.compiler(
+            Path sources = writeSources(temp.resolve("src"), 3);
+            EcjCompiler.CompileResult result = HeadlessCompiler.compiler(
                     List.copyOf(listeJava(sources)), List.of(plateforme),
                     temp.resolve("sortie"), 17, diagnostics::add, Texts.FRENCH,
                     List.of(), null);
-            assertTrue(resultat.success(),
+            assertTrue(result.success(),
                     "la compilation sans travailleur réussit (passage interne)");
-            assertNull(CompilerWorker.processusVivant(),
+            assertNull(CompilerWorker.liveProcess(),
                     "aucun travailleur n'a été lancé (échappatoire)");
         } finally {
-            System.clearProperty(CompilerWorker.PROPRIETE_OFF);
+            System.clearProperty(CompilerWorker.PROPERTY_OFF);
         }
     }
 
@@ -246,18 +246,18 @@ class CompilerWorkerTest {
      * travailleur ne fait pas fuir un jar d'un build dans l'autre).
      */
     @Test
-    void kotlinParLeTravailleurSansContamination(@TempDir Path temp) throws Exception {
+    void kotlinThroughTheWorkerWithoutContamination(@TempDir Path temp) throws Exception {
         Assumptions.assumeTrue(KotlinCompiler.available(),
                 "compilateur Kotlin absent du classpath de test");
         // Le travailleur se réchauffe côté ECJ d'abord (le MÊME processus doit
         // servir la compilation Kotlin qui suit — c'est la promesse).
-        Path java = ecrireSources(temp.resolve("src-java"), 2);
+        Path java = writeSources(temp.resolve("src-java"), 2);
         assertTrue(HeadlessCompiler.compiler(List.copyOf(listeJava(java)),
                 List.of(plateforme), temp.resolve("classes-java"), 17,
                 diagnostics::add, Texts.FRENCH, List.of(), null).success(),
                 "le passage ECJ réchauffe le travailleur");
-        Process avantKotlin = CompilerWorker.processusVivant();
-        assertTrue(avantKotlin != null && avantKotlin.isAlive(),
+        Process beforeKotlin = CompilerWorker.liveProcess();
+        assertTrue(beforeKotlin != null && beforeKotlin.isAlive(),
                 "le travailleur vit après le passage ECJ");
 
         // Deux jars aux classes différentes (montés par le moteur, motif du
@@ -265,35 +265,35 @@ class CompilerWorkerTest {
         // classe de l'un ne doit résoudre contre l'autre.
         Path jarUn = jar(temp, "kt-un", "int unSeul()");
         Path jarDeux = jar(temp, "kt-deux", "int deuxSeul()");
-        CompilerWorker.oublierRapport();
+        CompilerWorker.forgetReport();
         assertTrue(kotlinContre(temp, "un", jarUn, "unSeul").success(),
                 "le Kotlin compile contre le jar un (travailleur chaud)");
-        CompilerWorker.Rapport rapport = CompilerWorker.dernierRapport();
-        assertTrue(rapport != null && CompilerWorker.CHEMIN_CHAUD
-                        .equals(rapport.chemin()),
-                "le rapport du fil dit le passage CHAUD : " + rapport);
+        CompilerWorker.Report report = CompilerWorker.lastReport();
+        assertTrue(report != null && CompilerWorker.WARM_PATH
+                        .equals(report.path()),
+                "le rapport du fil dit le passage CHAUD : " + report);
         assertTrue(kotlinContre(temp, "deux", jarDeux, "deuxSeul").success(),
                 "le Kotlin compile contre le jar deux (pas de contamination)");
         assertFalse(kotlinContre(temp, "fuite", jarUn, "deuxSeul").success(),
                 "deuxSeul NE compile PAS contre le jar un — l'environnement"
                         + " Kotlin persistant ne fuit pas d'un build à l'autre");
         // Le MÊME travailleur a tout servi (la promesse de persistance).
-        Process apres = CompilerWorker.processusVivant();
-        assertTrue(apres == avantKotlin && apres.isAlive(),
+        Process after = CompilerWorker.liveProcess();
+        assertTrue(after == beforeKotlin && after.isAlive(),
                 "le MÊME travailleur a servi ECJ et les compilations Kotlin");
     }
 
     /** Compile un petit fichier Kotlin qui appelle la méthode donnée du jar. */
-    private KotlinCompiler.CompileResult kotlinContre(Path temp, String nom,
-                                                      Path jar, String methode)
+    private KotlinCompiler.CompileResult kotlinContre(Path temp, String name,
+                                                      Path jar, String method)
             throws IOException {
-        Path source = temp.resolve(nom + ".kt");
-        Files.writeString(source, "fun principale_" + nom + "() {"
-                + " println(com.exemple.Salut." + methode + "()) }",
+        Path source = temp.resolve(name + ".kt");
+        Files.writeString(source, "fun principale_" + name + "() {"
+                + " println(com.exemple.Salut." + method + "()) }",
                 StandardCharsets.UTF_8);
         return CompilerWorker.compilerKotlin(List.of(source), List.of(),
                 List.of(jar), List.of(), null, List.of(),
-                temp.resolve("classes-kt-" + nom), 17, diagnostics::add,
+                temp.resolve("classes-kt-" + name), 17, diagnostics::add,
                 Texts.FRENCH);
     }
 
@@ -355,18 +355,18 @@ class CompilerWorkerTest {
         List<Diagnostic> diagnosticsKsp = List.of(new Diagnostic(
                 jo.forge.api.BuildEvent.Severity.ERROR, "A.kt", 3, 5,
                 "kapt", "erreur de montage", "ksp"));
-        String documentResultat = KspRunner.documentResultKsp(new KspRunner.Result(
+        String resultDocument = KspRunner.documentResultKsp(new KspRunner.Result(
                 false, 2, 7, 11, 13, 17, List.of("console")), diagnosticsKsp);
-        KspRunner.KspPasse passe = KspRunner.parseResultKsp(documentResultat);
-        assertFalse(passe.base().success());
-        assertEquals(2, passe.base().errors());
-        assertEquals(7, passe.warnings());
-        assertEquals(11, passe.generatedKotlin());
-        assertEquals(13, passe.generatedJava());
-        assertEquals(17, passe.generatedResources());
-        assertEquals(1, passe.base().diagnostics().size());
+        KspRunner.KspPass pass = KspRunner.parseResultKsp(resultDocument);
+        assertFalse(pass.base().success());
+        assertEquals(2, pass.base().errors());
+        assertEquals(7, pass.warnings());
+        assertEquals(11, pass.generatedKotlin());
+        assertEquals(13, pass.generatedJava());
+        assertEquals(17, pass.generatedResources());
+        assertEquals(1, pass.base().diagnostics().size());
         assertEquals("erreur de montage",
-                passe.base().diagnostics().get(0).message());
+                pass.base().diagnostics().get(0).message());
     }
 
     /** Un répertoire temporaire pour les chemins exotiques du round-trip. */
@@ -377,29 +377,29 @@ class CompilerWorkerTest {
     // ---- Les montages -------------------------------------------------------
 
     /** Écrit N sources interdépendantes (A référence A-1… la chaîne force la liaison). */
-    private static Path ecrireSources(Path racine, int nombre) throws IOException {
-        Files.createDirectories(racine.resolve("exemple"));
-        for (int i = 0; i < nombre; i++) {
-            String corps = i == 0
+    private static Path writeSources(Path root, int count) throws IOException {
+        Files.createDirectories(root.resolve("exemple"));
+        for (int i = 0; i < count; i++) {
+            String body = i == 0
                     ? ("package exemple; public class A%d "
                             + "{ public int valeur() { return %d; } }")
                             .formatted(i, i)
                     : ("package exemple; public class A%d extends A%d {"
                             + " public int valeur() { return super.valeur() + %d; } }")
                             .formatted(i, i - 1, i);
-            Files.writeString(racine.resolve("exemple").resolve("A" + i + ".java"),
-                    corps, StandardCharsets.UTF_8);
+            Files.writeString(root.resolve("exemple").resolve("A" + i + ".java"),
+                    body, StandardCharsets.UTF_8);
         }
-        return racine;
+        return root;
     }
 
-    private static List<Path> listeJava(Path racine) throws IOException {
-        try (Stream<Path> walk = Files.walk(racine)) {
-            List<Path> fichiers = new ArrayList<>(walk
+    private static List<Path> listeJava(Path root) throws IOException {
+        try (Stream<Path> walk = Files.walk(root)) {
+            List<Path> files = new ArrayList<>(walk
                     .filter(Files::isRegularFile)
                     .filter(p -> p.toString().endsWith(".java")).toList());
-            fichiers.sort(Path::compareTo);
-            return fichiers;
+            files.sort(Path::compareTo);
+            return files;
         }
     }
 
@@ -408,33 +408,33 @@ class CompilerWorkerTest {
      * la classe est compilée par le moteur (vrai bytecode), le jar est un
      * vrai zip — le cache du travailleur voit un vrai jar immuable.
      */
-    private Path jar(Path temp, String nom, String methode) throws IOException {
-        Path sources = temp.resolve("jar-" + nom).resolve("src");
+    private Path jar(Path temp, String name, String method) throws IOException {
+        Path sources = temp.resolve("jar-" + name).resolve("src");
         Files.createDirectories(sources.resolve("com/exemple"));
         Files.writeString(sources.resolve("com/exemple").resolve("Salut.java"),
                 "package com.exemple; public class Salut { public static "
-                        + methode + " { return 1; } }",
+                        + method + " { return 1; } }",
                 StandardCharsets.UTF_8);
-        Path classes = temp.resolve("jar-" + nom).resolve("classes");
-        EcjCompiler.CompileResult resultat = HeadlessCompiler.compiler(
+        Path classes = temp.resolve("jar-" + name).resolve("classes");
+        EcjCompiler.CompileResult result = HeadlessCompiler.compiler(
                 List.of(sources.resolve("com/exemple/Salut.java")),
                 List.of(plateforme),
                 classes, 17, diagnostics::add, Texts.FRENCH, List.of(), null);
-        assertTrue(resultat.success(),
-                "la classe du jar " + nom + " compile : "
-                        + resultat.consoleLines());
-        Path fichier = temp.resolve("salut-" + nom + ".jar");
+        assertTrue(result.success(),
+                "la classe du jar " + name + " compile : "
+                        + result.consoleLines());
+        Path file = temp.resolve("salut-" + name + ".jar");
         try (ZipOutputStream zip = new ZipOutputStream(
-                Files.newOutputStream(fichier))) {
+                Files.newOutputStream(file))) {
             try (Stream<Path> walk = Files.walk(classes)) {
                 walk.filter(Files::isRegularFile)
                         .filter(p -> p.toString().endsWith(".class"))
-                        .forEach(fichierClasse -> {
+                        .forEach(classFile -> {
                             try {
                                 zip.putNextEntry(new ZipEntry(
-                                        classes.relativize(fichierClasse)
+                                        classes.relativize(classFile)
                                                 .toString().replace('\\', '/')));
-                                zip.write(Files.readAllBytes(fichierClasse));
+                                zip.write(Files.readAllBytes(classFile));
                                 zip.closeEntry();
                             } catch (IOException impossible) {
                                 throw new IllegalStateException(impossible);
@@ -442,23 +442,23 @@ class CompilerWorkerTest {
                         });
             }
         }
-        return fichier;
+        return file;
     }
 
     /** Compile une classe qui appelle la méthode donnée de Salut, contre le jar. */
-    private EcjCompiler.CompileResult compileContre(Path temp, String nom,
-                                                    Path jar, String methode,
+    private EcjCompiler.CompileResult compileContre(Path temp, String name,
+                                                    Path jar, String method,
                                                     List<Diagnostic> puits)
             throws IOException {
-        Path source = temp.resolve(nom + ".java");
+        Path source = temp.resolve(name + ".java");
         Files.writeString(source,
-                "public class " + nom + " { public static void main(String[] a) {"
-                        + " System.out.println(com.exemple.Salut." + methode
+                "public class " + name + " { public static void main(String[] a) {"
+                        + " System.out.println(com.exemple.Salut." + method
                         + "()); } }",
                 StandardCharsets.UTF_8);
         return HeadlessCompiler.compiler(List.of(source),
                 List.of(plateforme, jar),
-                temp.resolve("classes-" + nom), 17, puits::add, Texts.FRENCH,
+                temp.resolve("classes-" + name), 17, puits::add, Texts.FRENCH,
                 List.of(), null);
     }
 }

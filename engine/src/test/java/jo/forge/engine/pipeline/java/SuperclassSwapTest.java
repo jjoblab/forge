@@ -110,11 +110,11 @@ class SuperclassSwapTest {
 
     @Test
     @Timeout(120)
-    void permuteSuperclasseAppelsSuperEtValeur() throws Exception {
+    void swapsSuperclassSuperCallsAndValue() throws Exception {
         Path classes = compiler(BASE, ANNOTATION, BASE_HILT, ACTIVITE, CITATRICE);
         Path original = classes.resolve("demo/MyActivity.class");
-        Path copie = tmp.resolve("copie");
-        Files.createDirectories(copie.resolve("demo"));
+        Path copy = tmp.resolve("copie");
+        Files.createDirectories(copy.resolve("demo"));
 
         // La lecture : superclasse, annotation — et le faux positif refusé.
         SuperclassSwap.ClassInfo info = SuperclassSwap.read(original);
@@ -128,10 +128,10 @@ class SuperclassSwapTest {
 
         // La réécriture : la copie porte la superclasse ET la valeur permutées.
         boolean change = SuperclassSwap.rewrite(original,
-                copie.resolve("demo/MyActivity.class"), "demo/Hilt_MyActivity");
+                copy.resolve("demo/MyActivity.class"), "demo/Hilt_MyActivity");
         assertTrue(change, "la réécriture a eu lieu");
         SuperclassSwap.ClassInfo relue = SuperclassSwap.read(
-                copie.resolve("demo/MyActivity.class"));
+                copy.resolve("demo/MyActivity.class"));
         assertEquals("demo/Hilt_MyActivity", relue.superclass(),
                 "la copie porte la base Hilt_");
 
@@ -142,14 +142,14 @@ class SuperclassSwapTest {
         // La valeur d'annotation : le descripteur de la base Hilt_ (javap le
         // lit « value=class Ldemo/Hilt_MyActivity; » — la convention des
         // compilateurs réels, lue par l'ASM du frontal).
-        assertTrue(valeurAnnotation(copie.resolve("demo/MyActivity.class"),
+        assertTrue(annotationValue(copy.resolve("demo/MyActivity.class"),
                         "Ldemo/Hilt_MyActivity;"),
                 "l'élément value porte le descripteur de la base Hilt_");
 
         // La vérification de la JVM : charger, instancier, appeler — le
         // vérificateur VALIDE la classe réécrite (appels super compris).
         try (URLClassLoader loader = new URLClassLoader(new URL[]{
-                copie.toUri().toURL(), classes.toUri().toURL()},
+                copy.toUri().toURL(), classes.toUri().toURL()},
                 getClass().getClassLoader())) {
             Class<?> reecrite = Class.forName("demo.MyActivity", true, loader);
             assertEquals("demo.Hilt_MyActivity",
@@ -177,7 +177,7 @@ class SuperclassSwapTest {
         Path copie2 = tmp.resolve("copie2");
         Files.createDirectories(copie2.resolve("demo"));
         boolean rejouee = SuperclassSwap.rewrite(
-                copie.resolve("demo/MyActivity.class"),
+                copy.resolve("demo/MyActivity.class"),
                 copie2.resolve("demo/MyActivity.class"), "demo/Hilt_MyActivity");
         assertFalse(rejouee, "la transformation rejouée ne réécrit rien");
         assertEquals("demo/Hilt_MyActivity", SuperclassSwap.read(
@@ -187,20 +187,20 @@ class SuperclassSwapTest {
     @Test
     @Timeout(300)
     void litEtReecritLesClassesReellesDuFrontal() throws Exception {
-        int lus = 0;
+        int parsed = 0;
         for (Path jar : KspRunner.jarsRunner()) {
-            String nom = jar.getFileName().toString();
-            if (nom.startsWith("symbol-processing-aa-embeddable")) {
+            String name = jar.getFileName().toString();
+            if (name.startsWith("symbol-processing-aa-embeddable")) {
                 // L'embarquable : 27 000+ classes relocalisées — un
                 // échantillon BORNÉ (les 400 premières entrées, IntelliJ et
                 // métadonnées Kotlin comprises) : la boucle reste courte.
-                lus += reecritEchantillon(jar, 400);
+                parsed += reecritEchantillon(jar, 400);
                 continue;
             }
-            lus += reecritTout(jar);
+            parsed += reecritTout(jar);
         }
-        assertTrue(lus > 100, "des classes réelles ont été lues et réécrites : "
-                + lus);
+        assertTrue(parsed > 100, "des classes réelles ont été lues et réécrites : "
+                + parsed);
     }
 
     /** Toutes les classes d'un jar : lues, réécrites vers Object, relues. */
@@ -213,19 +213,19 @@ class SuperclassSwapTest {
                 if (!entry.getName().endsWith(".class")) {
                     continue;
                 }
-                Path sortie = Files.createTempFile("swp", ".class");
+                Path output = Files.createTempFile("swp", ".class");
                 try (var in = zip.getInputStream(entry)) {
-                    Files.copy(in, sortie,
+                    Files.copy(in, output,
                             java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
-                SuperclassSwap.ClassInfo info = SuperclassSwap.read(sortie);
-                assertEquals("java/lang/Object", SuperclassSwap.rewrite(sortie,
-                        sortie.resolveSibling("sortie.class"),
+                SuperclassSwap.ClassInfo info = SuperclassSwap.read(output);
+                assertEquals("java/lang/Object", SuperclassSwap.rewrite(output,
+                        output.resolveSibling("sortie.class"),
                         "java/lang/Object") || true
                         ? "java/lang/Object" : "",
                         "la réécriture se relit : " + entry.getName());
                 assertEquals("java/lang/Object", SuperclassSwap.read(
-                                sortie.resolveSibling("sortie.class")).superclass(),
+                                output.resolveSibling("sortie.class")).superclass(),
                         "la superclasse permutée se relit : " + entry.getName());
                 count++;
             }
@@ -243,14 +243,14 @@ class SuperclassSwapTest {
                 if (!entry.getName().endsWith(".class")) {
                     continue;
                 }
-                Path sortie = Files.createTempFile("swp", ".class");
+                Path output = Files.createTempFile("swp", ".class");
                 try (var in = zip.getInputStream(entry)) {
-                    Files.copy(in, sortie,
+                    Files.copy(in, output,
                             java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
-                SuperclassSwap.read(sortie);
-                assertDoesNotThrow(() -> SuperclassSwap.rewrite(sortie,
-                        sortie.resolveSibling("sortie.class"), "java/lang/Object"),
+                SuperclassSwap.read(output);
+                assertDoesNotThrow(() -> SuperclassSwap.rewrite(output,
+                        output.resolveSibling("sortie.class"), "java/lang/Object"),
                         "la classe relocalisée se réécrit : " + entry.getName());
                 count++;
             }
@@ -265,13 +265,13 @@ class SuperclassSwapTest {
      * « entrée Class » du premier essai (mesuré : {@code Type.getType} sur un
      * {@code readUTF8}).
      */
-    private boolean valeurAnnotation(Path classe, String descripteurAttendu)
+    private boolean annotationValue(Path className, String descripteurAttendu)
             throws IOException {
         try {
             boolean[] found = {false};
             ksp.org.jetbrains.org.objectweb.asm.ClassReader reader =
                     new ksp.org.jetbrains.org.objectweb.asm.ClassReader(
-                            Files.readAllBytes(classe));
+                            Files.readAllBytes(className));
             reader.accept(new ksp.org.jetbrains.org.objectweb.asm.ClassVisitor(
                     ksp.org.jetbrains.org.objectweb.asm.Opcodes.ASM9) {
                 @Override
@@ -305,15 +305,15 @@ class SuperclassSwapTest {
             // (paquet compris) — le nom est extrait de la source.
             java.util.regex.Matcher packageMatcher = java.util.regex.Pattern
                     .compile("package\\s+([\\w.]+);").matcher(sources[i]);
-            java.util.regex.Matcher classeMatcher = java.util.regex.Pattern
+            java.util.regex.Matcher matcherClass = java.util.regex.Pattern
                     .compile("(?:class|interface|enum|@interface)\\s+(\\w+)")
                     .matcher(sources[i]);
-            if (!classeMatcher.find()) {
+            if (!matcherClass.find()) {
                 throw new IllegalStateException("source sans classe : " + i);
             }
-            String paquet = packageMatcher.find() ? packageMatcher.group(1) : "";
-            Path file = dir.resolve(paquet.replace('.', '/'))
-                    .resolve(classeMatcher.group(1) + ".java");
+            String pkg = packageMatcher.find() ? packageMatcher.group(1) : "";
+            Path file = dir.resolve(pkg.replace('.', '/'))
+                    .resolve(matcherClass.group(1) + ".java");
             Files.createDirectories(file.getParent());
             Files.writeString(file, sources[i]);
             files.add(file.toString());

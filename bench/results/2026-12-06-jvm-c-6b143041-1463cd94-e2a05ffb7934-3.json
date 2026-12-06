@@ -1,0 +1,176 @@
+{
+  "appareil": "jvm-c-6b143041-1463cd94-e2a05ffb7934",
+  "date": "2026-12-06",
+  "moteur": "0.4.8",
+  "mesures": [
+    {
+      "projet": "kotlin-hilt",
+      "scenario": "S2",
+      "succes": true,
+      "dureeMs": 320,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 141,
+      "sommePicsEnfantsMo": 742,
+      "taches": {
+        "app:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:compileKotlin": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:dex": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:kspKotlin": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:packageApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:processResources": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:rewriteHilt": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:signApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:compileKotlin": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:kspKotlin": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:rewriteHilt": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        }
+      },
+      "detailEchec": ""
+    },
+    {
+      "projet": "kotlin-hilt",
+      "scenario": "S4",
+      "succes": true,
+      "dureeMs": 13148,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 185,
+      "sommePicsEnfantsMo": 940,
+      "taches": {
+        "app:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 811,
+          "compteurs": {
+            "recompiledFiles": 32
+          }
+        },
+        "app:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 1126,
+          "compteurs": {
+            "recompiledFiles": 2,
+            "fichiersJavaJoints": 32
+          }
+        },
+        "app:dex": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 255,
+          "compteurs": {
+            "seauxRepris": 39
+          }
+        },
+        "app:kspKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 5845
+        },
+        "app:packageApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:processResources": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:rewriteHilt": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:signApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 88,
+          "compteurs": {
+            "recompiledFiles": 5
+          }
+        },
+        "di:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 1807,
+          "compteurs": {
+            "recompiledFiles": 3,
+            "fichiersJavaJoints": 5
+          }
+        },
+        "di:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 5
+        },
+        "di:kspKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 2680
+        },
+        "di:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:rewriteHilt": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 4
+        }
+      },
+      "detailEchec": ""
+    }
+  ]
+}

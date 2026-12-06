@@ -128,9 +128,9 @@ final class ComponentsCache {
      * @return {@code true} si tous les fichiers sont en place.
      */
     boolean linkIn(String fingerprint, Path staging, Map<String, String> files) {
-        Path contenu = root.resolve(fingerprint).resolve(CONTENU);
+        Path content = root.resolve(fingerprint).resolve(CONTENU);
         for (String path : files.keySet()) {
-            Path source = contenu.resolve(path);
+            Path source = content.resolve(path);
             Path destination = staging.resolve(path);
             try {
                 Files.createDirectories(destination.getParent());
@@ -165,10 +165,10 @@ final class ComponentsCache {
         try {
             restoreWriting(entered);
             Files2.removeRecursivement(entered);
-            Path contenu = entered.resolve(CONTENU);
+            Path content = entered.resolve(CONTENU);
             for (String path : files.keySet()) {
                 Path origin = source.resolve(path);
-                Path target = contenu.resolve(path);
+                Path target = content.resolve(path);
                 Files.createDirectories(target.getParent());
                 if (!copyOrLink(origin, target)) {
                     throw new IOException("copie impossible : " + path);

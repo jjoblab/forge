@@ -944,7 +944,7 @@ public final class DependencyResolver {
             return readModule(cache.pathModule(coordinate));
         }
         if (offline || (!refresh
-                && cache.markedIntrouvableRecently(coordinate, "module", repositories))) {
+                && cache.markedNotFoundRecently(coordinate, "module", repositories))) {
             return null;
         }
         int misses = 0;
@@ -954,7 +954,7 @@ public final class DependencyResolver {
                 transport.downloadToFile(url, cache.pathModule(coordinate),
                         url + ".sha1", coordinate.toString(), repository);
                 return readModule(cache.pathModule(coordinate));
-            } catch (HttpTransport.Introuvable introuvable) {
+            } catch (HttpTransport.NotFound notFound) {
                 misses++;
             } catch (HttpTransport.Cancelled cancelled) {
                 throw cancelled(cancelled);
@@ -968,7 +968,7 @@ public final class DependencyResolver {
             // normal) : seul ce cas marqué, jamais un 404 isolé d'un dépôt
             // pendant qu'un autre fil télécharge le fichier (course des
             // résolutions parallèles d'un même projet, correctif v0.4.4).
-            cache.markIntrouvable(coordinate, "module", repositories);
+            cache.markNotFound(coordinate, "module", repositories);
         }
         return null;
     }
@@ -1224,12 +1224,12 @@ public final class DependencyResolver {
                             cache.pathArtefact(coordinate, extension), url + ".sha1",
                             coordinate.toString(), repository);
                     return completeArtefact(coordinate, packaging);
-                } catch (HttpTransport.Introuvable introuvable) {
+                } catch (HttpTransport.NotFound notFound) {
                     // Correctif v0.4.4 (courses parallèles) : le marqueur
                     // négatif se pose à la FIN, sur l'absence PARTOUT — jamais
                     // au premier 404 d'un dépôt pendant qu'un autre fil
                     // télécharge le même fichier du dépôt suivant.
-                    errors.append(introuvable.getMessage()).append(" ; ");
+                    errors.append(notFound.getMessage()).append(" ; ");
                 } catch (HttpTransport.Cancelled cancelled) {
                     throw cancelled(cancelled);
                 } catch (IOException e) {
@@ -1238,7 +1238,7 @@ public final class DependencyResolver {
                 }
             }
             if (trial == names.size() - 1) {
-                cache.markIntrouvable(coordinate, packaging, repositories);
+                cache.markNotFound(coordinate, packaging, repositories);
                 throw new ResolverException(texts.artifactNotFound(packaging,
                         coordinate.toString(), errors.toString()));
             }
@@ -1455,9 +1455,9 @@ public final class DependencyResolver {
                 digest.update(buffer, 0, read);
             }
             StringBuilder hex = new StringBuilder(digest.getDigestLength() * 2);
-            for (byte octet : digest.digest()) {
-                hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
-                hex.append(Character.forDigit(octet & 0xF, 16));
+            for (byte b : digest.digest()) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
             }
             return hex.toString();
         } catch (Exception unreadable) {
@@ -1472,7 +1472,7 @@ public final class DependencyResolver {
         if (offline) {
             throw new ResolverException(texts.pomAbsentOffline(coordinate.toString()));
         }
-        if (!refresh && cache.markedIntrouvableRecently(coordinate, "pom", repositories)) {
+        if (!refresh && cache.markedNotFoundRecently(coordinate, "pom", repositories)) {
             throw new ResolverException(coordinate + " : POM récemment introuvable"
                     + " (cache négatif) et toujours absent du cache");
         }
@@ -1491,9 +1491,9 @@ public final class DependencyResolver {
                 transport.downloadToFile(url, cache.pathPom(coordinate),
                         url + ".sha1", coordinate.toString(), repository);
                 return PomParser.parse(cache.pathPom(coordinate), coordinate);
-            } catch (HttpTransport.Introuvable introuvable) {
+            } catch (HttpTransport.NotFound notFound) {
                 misses++;
-                errors.append(introuvable.getMessage()).append(" ; ");
+                errors.append(notFound.getMessage()).append(" ; ");
             } catch (HttpTransport.Cancelled cancelled) {
                 throw cancelled(cancelled);
             } catch (ResolverException invalid) {
@@ -1514,7 +1514,7 @@ public final class DependencyResolver {
         }
         if (misses == repositories.size()) {
             // Absence PARTOUT : c'est elle que le cache négatif mémorise.
-            cache.markIntrouvable(coordinate, "pom", repositories);
+            cache.markNotFound(coordinate, "pom", repositories);
         }
         throw new ResolverException((downloadedButInvalid
                 ? "POM invalide pour " + coordinate

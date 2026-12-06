@@ -295,7 +295,7 @@ class EngineInstallerTest {
             zip.write(new byte[8192]);
             zip.closeEntry();
         }
-        final byte[] contenu = Files.readAllBytes(archiveZip);
+        final byte[] content = Files.readAllBytes(archiveZip);
 
         // Requête 1 : corps annoncé complet, coupure à 4 096 octets → l'installation
         // échoue proprement ; appel suivant : reprise Range puis installation complète.
@@ -306,9 +306,9 @@ class EngineInstallerTest {
             exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
             if (range == null && call == 0) {
                 // Annonce la taille complète puis coupe à mi-corps (vrai arrêt réseau).
-                exchange.sendResponseHeaders(200, contenu.length);
+                exchange.sendResponseHeaders(200, content.length);
                 try (OutputStream exited = exchange.getResponseBody()) {
-                    exited.write(contenu, 0, 4096);
+                    exited.write(content, 0, 4096);
                     exited.flush();
                 }
                 exchange.close();
@@ -318,17 +318,17 @@ class EngineInstallerTest {
                     : Long.parseLong(range.substring("bytes=".length()).replace("-", ""));
             if (range != null) {
                 exchange.getResponseHeaders().set("Content-Range",
-                        "bytes " + start + "-" + (contenu.length - 1) + "/" + contenu.length);
+                        "bytes " + start + "-" + (content.length - 1) + "/" + content.length);
             }
             exchange.sendResponseHeaders(range == null ? 200 : 206,
-                    contenu.length - start);
+                    content.length - start);
             try (OutputStream exited = exchange.getResponseBody()) {
-                exited.write(contenu, (int) start, (int) (contenu.length - start));
+                exited.write(content, (int) start, (int) (content.length - start));
             }
         });
 
         ComponentManifest component = new ComponentManifest("engine-core", "0.1.0",
-                contenu.length, Files2.sha256(archiveZip),
+                content.length, Files2.sha256(archiveZip),
                 List.of("http://127.0.0.1:" + server.getAddress().getPort()
                         + "/engine-core"), List.of("all"), 1, List.of());
 
@@ -642,16 +642,16 @@ class EngineInstallerTest {
                 "date", List.of(core))), "après désinstallation, plus de verrou");
     }
 
-    private void write(HttpExchange exchange, byte[] contenu, long start, long end,
+    private void write(HttpExchange exchange, byte[] content, long start, long end,
                         int code) throws IOException {
         exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
         if (code == 206) {
             exchange.getResponseHeaders().set("Content-Range",
-                    "bytes " + start + "-" + (end - 1) + "/" + contenu.length);
+                    "bytes " + start + "-" + (end - 1) + "/" + content.length);
         }
         exchange.sendResponseHeaders(code, end - start);
         try (OutputStream exited = exchange.getResponseBody()) {
-            exited.write(contenu, (int) start, (int) (end - start));
+            exited.write(content, (int) start, (int) (end - start));
         }
     }
 }

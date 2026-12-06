@@ -144,7 +144,7 @@ class PomParserTest {
     }
 
     @Test
-    void doctypeCitedInCdataOfContenuStepRejected() {
+    void doctypeCitedInCdataOfContentStepRejected() {
         // Une CDATA du CONTENU peut citer « <!DOCTYPE » sans danger : le scan ne
         // lit que le prologue (avant la racine) — pas de faux positif.
         RawPom pom = PomParser.parse(("""

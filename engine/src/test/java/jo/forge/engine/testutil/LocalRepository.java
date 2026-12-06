@@ -93,8 +93,8 @@ public final class LocalRepository implements AutoCloseable {
      * @param chemin   chemin absolu dans le dépôt (avec barre initiale).
      * @param contenu  le contenu binaire.
      */
-    public void publishFile(String path, byte[] contenu) {
-        publish(path, contenu);
+    public void publishFile(String path, byte[] content) {
+        publish(path, content);
     }
 
     /**
@@ -172,9 +172,9 @@ public final class LocalRepository implements AutoCloseable {
                 + coordinate.version() + suffixed;
     }
 
-    private void publish(String path, byte[] contenu) {
-        resources.put(path, contenu);
-        resources.put(path + ".sha1", sha1(contenu).getBytes(StandardCharsets.UTF_8));
+    private void publish(String path, byte[] content) {
+        resources.put(path, content);
+        resources.put(path + ".sha1", sha1(content).getBytes(StandardCharsets.UTF_8));
     }
 
     private void serve(HttpExchange exchange) throws IOException {
@@ -198,15 +198,15 @@ public final class LocalRepository implements AutoCloseable {
             exchange.close();
             return;
         }
-        byte[] contenu = resources.get(path);
-        if (contenu == null) {
+        byte[] content = resources.get(path);
+        if (content == null) {
             exchange.sendResponseHeaders(404, -1);
             exchange.close();
             return;
         }
-        exchange.sendResponseHeaders(200, contenu.length);
+        exchange.sendResponseHeaders(200, content.length);
         try (OutputStream exited = exchange.getResponseBody()) {
-            exited.write(contenu);
+            exited.write(content);
         }
     }
 
@@ -214,9 +214,9 @@ public final class LocalRepository implements AutoCloseable {
         try {
             byte[] sum = MessageDigest.getInstance("SHA-1").digest(bytes);
             StringBuilder hex = new StringBuilder(sum.length * 2);
-            for (byte octet : sum) {
-                hex.append(Character.forDigit((octet >> 4) & 0xF, 16));
-                hex.append(Character.forDigit(octet & 0xF, 16));
+            for (byte b : sum) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
             }
             return hex.toString();
         } catch (Exception impossible) {

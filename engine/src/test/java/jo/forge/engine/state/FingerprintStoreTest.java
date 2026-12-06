@@ -95,10 +95,10 @@ class FingerprintStoreTest {
         }
     }
 
-    private Path file(String name, String contenu) throws Exception {
+    private Path file(String name, String content) throws Exception {
         Path path = tempDir.resolve(name);
         Files.createDirectories(path.getParent());
-        Files.writeString(path, contenu);
+        Files.writeString(path, content);
         return path;
     }
 
@@ -323,8 +323,8 @@ class FingerprintStoreTest {
     /** Encodage injectif du nom (même règle que le magasin). */
     private static String hexName(String name) {
         StringBuilder hex = new StringBuilder();
-        for (byte octet : name.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
-            hex.append(String.format("%02x", octet));
+        for (byte b : name.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            hex.append(String.format("%02x", b));
         }
         return hex.toString();
     }
