@@ -1756,3 +1756,97 @@ release est plus PETIT que le debug (R8 a réduit), l'AAB suit la
 disposition du bundle ET passe `bundletool validate`. Le test de fumée à
 l'INSTALLATION (am start + logcat) exige un émulateur : consigné dans
 limites-et-suite, il attend le chantier 9 (l'installation y est le geste).
+
+### D-38 — Forge, fournisseur de l'espace de travail de `code-lsp` (chantier 8, feuille de route)
+
+Les serveurs LSP de `code-lsp` (`lspjava`, `lspkotlin`, `lspxml`) sont
+matures mais ORPHELINS sur l'appareil : leur ligne de commande attend des
+jars du cache Gradle (inexistant sur un téléphone) et leur régime vivant
+exige un hôte qui n'existe plus. Forge calcule déjà tout ce qui leur
+manque. La décision : le moteur devient la SOURCE DE VÉRITÉ du projet pour
+l'éditeur — il SERVIRA l'espace de travail (modèle, classpaths, données
+Android, générations, diagnostics), les serveurs ne relisent plus Gradle
+quand il est là. Forge fournit, il ne REMPLACE pas (les serveurs restent
+les serveurs).
+
+- **le protocole 15, additif** : les demandes `workspace/open` (le modèle
+  vu par l'éditeur : modules, langages, racines de sources ET générées,
+  racines `res`, niveau Java, Kotlin — Compose et plugins compilateur —,
+  écarts d'import), `workspace/classpath` (les entrées ORDONNÉES d'un
+  module pour une portée compile/test/ksp/processors, sha256 PAR ENTRÉE —
+  recalculé quand le résolveur ne l'a pas consigné), `workspace/android`
+  (champ pour champ `ContractAndroidEngine` de lspjava, PLUS `android.jar`
+  et, pour chaque AAR, son répertoire explosé, son manifeste, son `res/`
+  et son `R.txt`), `workspace/prepare` (les générations utiles à
+  l'éditeur SEULES : résolution, BuildConfig, ViewBinding, KSP — la
+  CLÔTURE de ce qu'elles exigent comprise, jamais compilation propre ni
+  dex) et `workspace/analyzeKotlin` (les contenus NON ENREGISTRÉS, la
+  version du document). Les notifications SANS réponse `workspace/changed`
+  (un module, ce qui a changé : classpath, sources générées, modèle,
+  android) et `workspace/diagnosticsBuild` (les diagnostics groupés par
+  fichier) suivent les builds. La DÉGRADATION suit le motif établi : une
+  coquille qui n'a pas négocié 15 essuie `PROTOCOL_ERROR` (motif
+  `TASKS_REQUEST`) et ne reçoit AUCUNE notification workspace — le silence
+  d'avant reste sa norme.
+- **la séparation des voies** : `workspace/classpath` sert les entrées
+  RÉSOLUES (jars Maven, AAR explosés) — les classes des FRÈRES et la
+  PLATE-FORME n'y vivent pas : les frères viennent du MODÈLE (le graphe
+  des modules, leurs sorties), `android.jar` de `workspace/android`. Le
+  pont assemble — le moteur ne duplique pas ce que le modèle dit déjà.
+- **le client** (`:client`, pur Java, dépendant de `:api` seul) : les
+  méthodes workspace d'`EngineClient`, `workspaceAvailable` (la poignée
+  de main dit `protocolMax >= 15`), les écoutes posées à la volée
+  (`onWorkspaceChanged`, `onWorkspaceDiagnostics`), les délais dédiés
+  (60 s lecture, 600 s préparation) et le refus franc sur moteur ancien.
+  « Un petit jar, sans dépendance lourde » (feuille de route, 8.2) : il
+  se publie avec forge-api.
+- **UN SEUL ECJ** (8.3) : Forge quitte `org.eclipse.jdt:ecj:3.36.0` pour
+  l'ECJ 3.40.0 patché ART de code-lsp (`jo-codeide-lsp-java-ecj-art`,
+  JitPack — les renommages `Runtime.Version`/`StackWalker`/`readAllBytes`
+  vers les cales `jo.codeide.lsp.ecjart.compat`, EPL-2.0 préservée, jar à
+  part). ECJ 3.40 a RETIRÉ les champs `originalComplianceLevel` et
+  `originalSourceLevel` (la refonte amont lit `sourceLevel` — le correctif
+  varargs de 3.36 meurt, le commentaire le raconte) et le drapeau
+  `inlineJsrBytecode` (l'inlining des sous-routines est inconditionnel —
+  le correctif try/finally de v0.4.3 meurt aussi). Les cales d'ecj-art
+  sont compilées KOTLIN : la stdlib rejoint le classpath d'exécution du
+  moteur, le composant `java-compiler` dexe ECJ ET la stdlib ENSEMBLE (la
+  leçon du composant kotlin-compiler) et les tranches `java.lang.invoke`
+  la portent aussi.
+- **l'analyse Kotlin faisant autorité** (8.4) : la compilation K2
+  incrémentale SANS ÉCRITURE DE SORTIE, le câblage EXACT de
+  `compileKotlin` (la tâche est PORTEUSE de câblage — mêmes racines, même
+  classpath, mêmes plugins : un diagnostic différent du build serait un
+  mensonge). L'émission vit sous `.forge/workspace/analysis/<module>/` —
+  JAMAIS dans `build/`, l'état du build n'est PAS touché (état PROPRE
+  `analysis-kotlin.bin`, un build qui suit une analyse repart de SON
+  état). Les contenus non enregistrés passent par un CALQUE stable
+  (liens matériels pour les fichiers INTACTS — l'inoeud partagé ne coûte
+  rien à relire —, écriture FRAICHE pour les modifiés : JAMAIS à travers
+  le lien, l'inoeud commun RÉÉCRIRAIT la source de l'utilisateur, pris
+  sur le fait par le test). La voie est DITE : travailleur chaud d'abord
+  (`warm=true`), le repli in-process est annoncé, jamais caché.
+
+*Options écartées :* réécrire les serveurs LSP dans Forge (la feuille de
+route l'interdit : « Forge leur fournit l'espace de travail, il ne les
+remplace pas ») ; le service `analyzeJava` partagé (8.5, OPTIONNEL : il
+ne se construit que si le lot 7 du plan code-lsp — la topologie des
+processus — montre que deux ECJ chargés dépassent le budget mémoire) ;
+servir les frères et `android.jar` dans `workspace/classpath` (la
+duplication du modèle — le pont les assemble).
+
+*Conséquences :* le protocole 15 exige une coquille ET un moteur à jour
+pour l'espace de travail (les deux bouts vivent et sont publiés
+ensemble). L'explosion des AAR passe au format v4 (`R.txt` extrait — les
+R TRANSITIFS pour l'éditeur, le geste `--aar` de lspxml ; les explosions
+v3 se refont, jamais une périmée réutilisée en silence). Le premier
+passage du runner K2 sur des caches neufs semait un
+`FileNotFoundException` (`shrunk-classpath-snapshot.bin` lu sans garde) :
+la sémantique d'un premier passage est un rétrécissement VIDE, le fichier
+est semé comme une liste vide. Mesuré (dev-jvm, 2 cœurs partagés) : le
+chemin du moteur coûte ~20 ms (graphe 0-1, calque 1-3, diff 5-16), la
+seconde entière vit dans la ronde K2 elle-même (état incrémental, cliché
+rétréci — identique EN PROCESSUS : le coût est au compilateur, pas à la
+voie) ; le critère « moins d'une seconde » se joue sur la MEILLEURE des
+saisies en état stable (903 ms mesuré ici, les mesures complètes dans
+`docs/performances.md`).

@@ -1,0 +1,115 @@
+{
+  "appareil": "jvm-c-6b159dac-1463cd94-64cf563a40c4",
+  "date": "2026-12-06",
+  "moteur": "0.4.8",
+  "mesures": [
+    {
+      "projet": "kotlin-hilt",
+      "scenario": "S4",
+      "succes": true,
+      "dureeMs": 12348,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 245,
+      "sommePicsEnfantsMo": 860,
+      "taches": {
+        "app:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 750,
+          "compteurs": {
+            "fichiersModule": 32,
+            "recompiledFiles": 32
+          }
+        },
+        "app:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 1564,
+          "compteurs": {
+            "recompiledFiles": 2,
+            "jointJavaFiles": 32
+          }
+        },
+        "app:dex": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 126,
+          "compteurs": {
+            "seauxRepris": 37,
+            "moduleClassesCached": 325
+          }
+        },
+        "app:kspKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 7423,
+          "compteurs": {
+            "kspReprocessedSources": 2
+          }
+        },
+        "app:packageApk": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 32,
+          "compteurs": {
+            "apkEntriesCopied": 138,
+            "apkEntriesWritten": 1
+          }
+        },
+        "app:processResources": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:rewriteHilt": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:signApk": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 65,
+          "compteurs": {
+            "signDurationMs": 58
+          }
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 29,
+          "compteurs": {
+            "fichiersModule": 5
+          }
+        },
+        "di:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 745,
+          "compteurs": {
+            "recompiledFiles": 1,
+            "jointJavaFiles": 5
+          }
+        },
+        "di:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 3
+        },
+        "di:kspKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 1137,
+          "compteurs": {
+            "kspReprocessedSources": 1
+          }
+        },
+        "di:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:rewriteHilt": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 5
+        }
+      },
+      "detailEchec": ""
+    }
+  ]
+}

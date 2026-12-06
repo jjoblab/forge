@@ -94,7 +94,7 @@ public final class FakeWorkspaceEngine {
                                                 "/projets/demo",
                                                 List.of(new jo.forge.api
                                                         .WorkspacePreparedModule("app",
-                                                        "/build/ksp", "", "", "")),
+                                                        "", "", "/build/ksp", "")),
                                                 5L, true, List.of())));
                 case WORKSPACE_ANALYZE_KOTLIN -> {
                     jo.forge.api.WorkspaceAnalyzeKotlin request =

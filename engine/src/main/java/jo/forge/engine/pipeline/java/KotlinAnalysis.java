@@ -17,8 +17,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -332,12 +334,26 @@ public final class KotlinAnalysis {
                 : perRoot.entrySet()) {
             Path root = entry.getKey();
             Path projected = overlayDir.resolve("root-" + index++);
+            // Les chemins NON ENREGISTRÉS de cette racine : ils ne passent
+            // JAMAIS par le lien matériel — un lien partage l'inoeud avec la
+            // source réelle, écrire à travers lui RÉÉCRIRAIT le fichier de
+            // l'utilisateur (pris sur le fait par le test : la source réelle
+            // doit rester intacte). Le calque les écrit frais, après la
+            // projection des fichiers intacts seuls.
+            Set<Path> unsavedFiles = new LinkedHashSet<>();
+            for (WorkspaceAnalyzeKotlin.UnsavedContent content : entry.getValue()) {
+                unsavedFiles.add(
+                        Path.of(content.path()).toAbsolutePath().normalize());
+            }
             // Le calque se REFAIT à chaque appel : les liens matériels ne
             // copient pas les données, le coût tient en métadonnées.
             deleteContent(projected);
             Files.createDirectories(projected);
             try (Stream<Path> walk = Files.walk(root)) {
-                walk.filter(Files::isRegularFile).forEach(file -> {
+                walk.filter(Files::isRegularFile)
+                        .filter(file -> !unsavedFiles.contains(
+                                file.toAbsolutePath().normalize()))
+                        .forEach(file -> {
                     try {
                         Path target = projected.resolve(root.relativize(file));
                         Files.createDirectories(target.getParent());
