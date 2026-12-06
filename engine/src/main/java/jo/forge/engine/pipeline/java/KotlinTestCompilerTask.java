@@ -161,10 +161,27 @@ public final class KotlinTestCompilerTask implements Task {
             context.logger().info(context.texts().composePluginAppliedTest(
                     jarComposedPlugin.getFileName().toString()));
         }
-        KotlinCompiler.CompileResult result = KotlinCompiler.compiler(sources,
-                sourcesJava, classpath, platform, jarCompiler, plugins,
-                directoryExited(), module.javaRelease(), context.diagnostics(),
-                context.texts());
+        // Chantier 1 : kotlinc (tests) dans le travailleur chaud d'abord, le
+        // repli local suit — l'opération TOOL couvre les deux chemins.
+        long idOutil = OutilTrace.ouvrir(context, name(), "kotlinc");
+        KotlinCompiler.CompileResult result;
+        try {
+            KotlinCompiler.CompileResult chaud = CompilerWorker.compilerKotlin(
+                    sources, sourcesJava, classpath, platform, jarCompiler,
+                    plugins, directoryExited(), module.javaRelease(),
+                    context.diagnostics(), context.texts());
+            result = chaud != null ? chaud : KotlinCompiler.compiler(sources,
+                    sourcesJava, classpath, platform, jarCompiler, plugins,
+                    directoryExited(), module.javaRelease(), context.diagnostics(),
+                    context.texts());
+        } catch (IOException echec) {
+            OutilTrace.fermer(context, idOutil, "kotlinc", false, echec);
+            throw echec;
+        } catch (RuntimeException echec) {
+            OutilTrace.fermer(context, idOutil, "kotlinc", false, echec);
+            throw echec;
+        }
+        OutilTrace.fermer(context, idOutil, "kotlinc", result.success(), null);
         for (String line : result.consoleLines()) {
             context.logger().debug(line);
         }

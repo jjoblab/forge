@@ -825,3 +825,64 @@ Le chantier 5 est livré : le taux de compatibilité avec Gradle se MESURE.
     détecteur lit le vocabulaire des murs d'import du moteur — si un mur
     change de formulation, le test du corpus le dira (la classe attendue
     deviendrait ÉCHEC, jamais l'inverse).
+
+## Feuille de route d'amélioration — chantier 1 : travailleur chaud (2026-12-06)
+
+Le chantier 1 est livré : ECJ, kotlinc et KSP vivent dans un processus
+persistant à tas dédié, le moteur redevient léger, la pression mémoire se
+relaye de la coquille.
+
+- **Livré** : `CompilerWorkerMain` (le travailleur : canal privé
+  `CanalTravailleur` sur ses flux standards, documents texte du fourche
+  réutilisés, garde des 75 % après GC, chien de garde d'inactivité 10 min —
+  `forge.travailleur.inactivite-s`), `CompilerWorker` (démarrage paresseux,
+  sonde PING/PONG, échelle de tas du fourche reprise, UNE reprise puis repli
+  franc SIGNALÉ, refroidissement 5 min, `forge.travailleur=off`),
+  `CacheBibliotheques` (lecteurs ECJ des jars immuables, empreinte
+  chemin+taille+date), kotlinc et KSP dans le travailleur (documents
+  d'arguments/résultats dédiés, `KotlinCompilerTask`/`KotlinTestCompilerTask`/`
+  KspTask` passent par le travailleur d'abord, repli local honnête), le
+  relais de pression mémoire (trame `MEMORY_PRESSURE`, protocole 13 :
+  `MainActivity.onTrimMemory` → moteur → `TravailleurChaud.pressionMemoire`
+  — vidage des caches, ou arrêt franc si critique), l'opération `TOOL` de la
+  trace ENFIN émise (`OutilTrace` : chaque tâche de compilation y ouvre
+  l'opération de son outil, `worker=chaud|froid`, attente, compilation,
+  caches). Décision D-32 dans `conception.md`.
+- **Tests** : `CompilerWorkerTest` (persistance du MÊME processus à travers
+  les builds, deux classpaths sans contamination, mort en pleine requête →
+  reprise transparente, échappatoire `off`, KOTLIN par le travailleur sans
+  contamination de l'environnement persistant, round-trip exact des
+  documents — chemins exotiques compris), `BuildEngineServerTest`
+  (`MEMORY_PRESSURE` refusée sous le protocole 13, acceptée SANS réponse à
+  13 avec canal vivant), la suite engine complète (423 tests, dont
+  `ExamplesBuildTest` : tous les builds d'exemples passent PAR le
+  travailleur).
+- **Mesures** (`performances.md`) : durées ÉGALES sur la machine de
+  développement (honnête : la compilation y était déjà in-process avec
+  keepalive, il n'y a pas de fourche à éliminer) ; le moteur passe de
+  1 058 Mo à 185 Mo de pic à S4 kotlin-hilt (kotlinc et KSP déportés dans
+  l'échelle de tas du travailleur, avec reprise en cas de mort de mémoire).
+  Le gain de DURÉE vise l'appareil (fin des fourches 1-3 s PAR compilation
+  ECJ) — mesure appareil à faire.
+- **Limites levées** : « chaque compilation ECJ repart à froid » (constat du
+  chantier 1) sur APPAREIL ; « kotlinc sous la contrainte du tas du moteur »
+  (le tas du travailleur est dédié, l'échelle sondée) ; l'opération TOOL
+  définie jamais émise.
+- **Limites assumées** :
+  - la mesure DURÉE sur appareil (fourche contre travailleur) reste à faire
+    — le banc y est ART-compatible, procédure dans `bench/README.md` ;
+  - le cache du chargeur KSP par ensemble de jars processeurs est ÉCARTÉ
+    (D-32) : l'isolation des processeurs passe par un chargeur JETABLE par
+    passage — le gain de rechargement ne vaut pas le risque d'un état statique
+    partagé entre deux builds ;
+  - la voie du travailleur est UNIQUE : deux modules qui compilent en
+    parallèle passent l'un après l'autre (l'attente est mesurée et dite dans
+    l'opération TOOL) — la mémoire d'un appareil est le goulot, pas la
+    parallélisation ;
+  - une coquille ANCIENNE (protocole < 13) ne peut pas envoyer
+    `MEMORY_PRESSURE` : le relais n'existe que pour les coquilles livrées
+    avec ce moteur (elles négocient toujours une version commune — une
+    installation mixte coupe le canal, le moteur redémarre) ;
+  - le travailleur n'accélère PAS la recompilation totale par module (S3
+    recompile encore 49 fichiers pour un corps de méthode) — c'est le
+    chantier 2 qui porte la cible S3 < 3 s.

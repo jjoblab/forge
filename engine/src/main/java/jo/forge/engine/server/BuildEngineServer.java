@@ -31,6 +31,7 @@ import jo.forge.engine.model.ProjectModelLoader;
 import jo.forge.engine.model.ModelException;
 import jo.forge.engine.pipeline.LifecycleTasks;
 import jo.forge.engine.pipeline.ProjectLayout;
+import jo.forge.engine.pipeline.java.TravailleurChaud;
 import jo.forge.engine.pipeline.java.JavaPipeline;
 import jo.forge.engine.state.FingerprintStore;
 import jo.forge.engine.tasks.CancellationFlag;
@@ -220,6 +221,32 @@ public final class BuildEngineServer {
             case CANCEL_BUILD -> {
                 CancelRequest cancel = decode(frame, MessageIO::readCancelRequest);
                 cancelBuild(frame, cancel.buildId());
+            }
+            case MEMORY_PRESSURE -> {
+                // Protocole 13 (chantier 1) : la coquille traduit
+                // onTrimMemory d'Android — elle est la composante VISIBLE du
+                // processus, elle seule reçoit le signal. Une trame d'un canal
+                // qui n'a pas négocié 13 dénonce un canal désordonné (motif
+                // TASKS_REQUEST) : refus, le canal se ferme.
+                if (protocolNegotiated < 13) {
+                    reply(frame, FrameType.PROTOCOL_ERROR, out ->
+                            MessageIO.writeErrorMessage(out,
+                                    "MEMORY_PRESSURE refusée : protocole négocié "
+                                            + protocolNegotiated + " < 13"));
+                    return false;
+                }
+                // Le relais se joue sur SON fil : si une compilation tient la
+                // voie unique du travailleur, le fil lecteur ne doit PAS
+                // attendre derrière elle — les trames suivantes (dont
+                // CANCEL_BUILD) doivent rester lisibles. Une notification sans
+                // réponse : la coquille n'attend rien, le moteur n'accuse rien.
+                boolean critique = decode(frame, MessageIO::readMemoryPressure);
+                final boolean critiqueFinal = critique;
+                Thread relais = new Thread(() ->
+                        TravailleurChaud.pressionMemoire(critiqueFinal),
+                        "forge-pression-memoire");
+                relais.setDaemon(true);
+                relais.start();
             }
             case SHUTDOWN -> {
                 reply(frame, FrameType.SHUTDOWN, out -> { });

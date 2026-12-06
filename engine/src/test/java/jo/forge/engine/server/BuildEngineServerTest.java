@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -315,6 +316,42 @@ class BuildEngineServerTest {
             assertTrue(events.stream().anyMatch(e -> e instanceof BuildEvent.LogEvent l
                             && l.message().startsWith("build de ")),
                     "le comportement d'avant tient : l'INFO n'est pas trié pour elle");
+            session.stop();
+        }
+    }
+
+    @Test
+    @Timeout(60)
+    void pressureOfMemoryRefusedUnderProtocol13() throws Exception {
+        // Protocole 13 (chantier 1) : une trame MEMORY_PRESSURE d'un canal qui
+        // n'a PAS négocié 13 dénonce un canal désordonné — refus PROTOCOL_ERROR,
+        // le canal se ferme (motif TASKS_REQUEST d'un protocole inférieur).
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(9);
+            session.writePublic(FrameType.MEMORY_PRESSURE,
+                    out -> MessageIO.writeMemoryPressure(out, true));
+            Frame refused = session.readFramePublic();
+            assertEquals(FrameType.PROTOCOL_ERROR, refused.type(),
+                    "la notification mémoire est refusée sous le protocole 13");
+        }
+    }
+
+    @Test
+    @Timeout(60)
+    void pressureOfMemoryAcceptedAtProtocol13WithoutResponse() throws Exception {
+        // À 13 : la notification est une REQUÊTE SANS RÉPONSE — le moteur
+        // relance la pression vers son travailleur sur SON fil (jamais derrière
+        // une compilation) et le canal reste VIVANT : la sonde d'état qui suit
+        // doit être servie normalement.
+        try (Session session = Session.start()) {
+            session.handshakeOfMain(13);
+            session.writePublic(FrameType.MEMORY_PRESSURE,
+                    out -> MessageIO.writeMemoryPressure(out, true));
+            // Le fil du relais vit sa vie : lui laisser une seconde.
+            Thread.sleep(1_000);
+            // La preuve que le canal n'a pas cassé : l'état répond.
+            Status status = session.status();
+            assertNotNull(status, "le moteur répond à la sonde après la notification");
             session.stop();
         }
     }

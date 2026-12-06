@@ -1,0 +1,394 @@
+{
+  "appareil": "jvm-c-6b143041-1463cd94-e2a05ffb7934",
+  "date": "2026-12-06",
+  "moteur": "0.4.8",
+  "mesures": [
+    {
+      "projet": "application-moderne",
+      "scenario": "S2",
+      "succes": true,
+      "dureeMs": 193,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 189,
+      "sommePicsEnfantsMo": 538,
+      "taches": {
+        "app:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:compileKotlin": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:dex": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:packageApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:processResources": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:signApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:compileKotlin": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        }
+      },
+      "detailEchec": ""
+    },
+    {
+      "projet": "application-moderne",
+      "scenario": "S3",
+      "succes": true,
+      "dureeMs": 4383,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 232,
+      "sommePicsEnfantsMo": 579,
+      "taches": {
+        "app:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 912,
+          "compteurs": {
+            "fichiersRecompiles": 46
+          }
+        },
+        "app:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 2300,
+          "compteurs": {
+            "fichiersJavaJoints": 46,
+            "fichiersRecompiles": 1
+          }
+        },
+        "app:dex": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 210,
+          "compteurs": {
+            "seauxRepris": 66
+          }
+        },
+        "app:packageApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:processResources": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:signApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 134,
+          "compteurs": {
+            "fichiersRecompiles": 1
+          }
+        },
+        "core:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 575,
+          "compteurs": {
+            "fichiersJavaJoints": 1,
+            "fichiersRecompiles": 1
+          }
+        },
+        "core:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 3
+        },
+        "core:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        }
+      },
+      "detailEchec": ""
+    },
+    {
+      "projet": "application-moderne",
+      "scenario": "S4",
+      "succes": true,
+      "dureeMs": 3325,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 266,
+      "sommePicsEnfantsMo": 688,
+      "taches": {
+        "app:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 362,
+          "compteurs": {
+            "fichiersRecompiles": 46
+          }
+        },
+        "app:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 1745,
+          "compteurs": {
+            "fichiersJavaJoints": 46,
+            "fichiersRecompiles": 1
+          }
+        },
+        "app:dex": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 298,
+          "compteurs": {
+            "seauxRepris": 66
+          }
+        },
+        "app:packageApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:processResources": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:signApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 159,
+          "compteurs": {
+            "fichiersRecompiles": 1
+          }
+        },
+        "core:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 615,
+          "compteurs": {
+            "fichiersJavaJoints": 1,
+            "fichiersRecompiles": 1
+          }
+        },
+        "core:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 2
+        },
+        "core:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        }
+      },
+      "detailEchec": ""
+    },
+    {
+      "projet": "application-moderne",
+      "scenario": "S5",
+      "succes": true,
+      "dureeMs": 2897,
+      "octetsTelecharges": 0,
+      "picMoteurMo": 267,
+      "sommePicsEnfantsMo": 741,
+      "taches": {
+        "app:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 311,
+          "compteurs": {
+            "fichiersRecompiles": 46
+          }
+        },
+        "app:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 1753,
+          "compteurs": {
+            "fichiersJavaJoints": 46,
+            "fichiersRecompiles": 1
+          }
+        },
+        "app:dex": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 181,
+          "compteurs": {
+            "seauxRepris": 66
+          }
+        },
+        "app:packageApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:processResources": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "app:signApk": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "assemble": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "core:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 124,
+          "compteurs": {
+            "fichiersRecompiles": 1
+          }
+        },
+        "core:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 343,
+          "compteurs": {
+            "fichiersJavaJoints": 1,
+            "fichiersRecompiles": 1
+          }
+        },
+        "core:jar": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 2
+        },
+        "core:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "data:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:compileJava": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:jar": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        },
+        "di:resolveDependencies": {
+          "etat": "UP_TO_DATE",
+          "dureeMs": 0
+        }
+      },
+      "detailEchec": ""
+    }
+  ]
+}

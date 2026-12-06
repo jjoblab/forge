@@ -581,6 +581,118 @@ public final class KotlinCompiler {
         }
     }
 
+    // ---- Le document du travailleur chaud (chantier 1) -----------------------
+
+    /** Le marqueur du document d'arguments Kotlin du travailleur. */
+    static final String MARKER_KOTLIN_ARGS = "forge-ktl-args 1";
+
+    /** Les arguments Kotlin sérialisés pour le travailleur chaud. */
+    record KotlinArgs(List<Path> sources, List<Path> sourcesJava,
+                      List<Path> classpath, List<Path> platform,
+                      Path jarCompiler, List<Path> plugins, Path outputDir,
+                      int jvmTarget, Texts texts) {
+    }
+
+    /**
+     * Le document d'arguments Kotlin EN TEXTE (chantier 1) : le travailleur
+     * chaud reçoit SES arguments dans ce format sur le canal privé — le motif
+     * du document du fourche ECJ ({@link HeadlessCompilerFork}), une valeur
+     * par ligne, chemins absolus échappés. Les deux bouts vivent dans le même
+     * paquet : pas de numéro de version au-delà du marqueur.
+     */
+    static String documentArgsKotlin(List<Path> sources, List<Path> sourcesJava,
+                                     List<Path> classpath, List<Path> platform,
+                                     Path jarCompiler, List<Path> plugins,
+                                     Path outputDir, int jvmTarget, Texts texts) {
+        StringBuilder writer = new StringBuilder();
+        writer.append(MARKER_KOTLIN_ARGS).append('\n');
+        writer.append("jvm ").append(jvmTarget).append('\n');
+        writer.append("texts ").append(texts.name()).append('\n');
+        writer.append("out ").append(absolu(outputDir)).append('\n');
+        writer.append("kotlinhome ")
+                .append(jarCompiler == null ? "-" : absolu(jarCompiler)).append('\n');
+        for (Path source : sources) {
+            writer.append("srcK ").append(absolu(source)).append('\n');
+        }
+        for (Path source : sourcesJava) {
+            writer.append("srcJ ").append(absolu(source)).append('\n');
+        }
+        for (Path library : classpath) {
+            writer.append("lib ").append(absolu(library)).append('\n');
+        }
+        for (Path plateforme : platform) {
+            writer.append("platform ").append(absolu(plateforme)).append('\n');
+        }
+        for (Path plugin : plugins) {
+            if (plugin != null) {
+                writer.append("plugin ").append(absolu(plugin)).append('\n');
+            }
+        }
+        return writer.toString();
+    }
+
+    /**
+     * Le document d'arguments Kotlin DEPUIS un texte — l'inverse exact de
+     * {@link #documentArgsKotlin}. Les clés inconnues sont ignorées (un
+     * travailleur d'aujourd'hui lit les documents d'un moteur de demain).
+     */
+    static KotlinArgs parseArgsKotlin(String document) throws IOException {
+        List<Path> sources = new ArrayList<>();
+        List<Path> sourcesJava = new ArrayList<>();
+        List<Path> classpath = new ArrayList<>();
+        List<Path> platform = new ArrayList<>();
+        List<Path> plugins = new ArrayList<>();
+        int jvmTarget = 17;
+        Texts texts = Texts.FRENCH;
+        Path outputDir = null;
+        Path jarCompiler = null;
+        String[] lignes = document.split("\n", -1);
+        if (lignes.length == 0 || !MARKER_KOTLIN_ARGS.equals(lignes[0])) {
+            throw new IOException("marqueur Kotlin inattendu : "
+                    + (lignes.length == 0 ? "(vide)" : lignes[0]));
+        }
+        for (int i = 1; i < lignes.length; i++) {
+            String ligne = lignes[i];
+            if (ligne.isEmpty()) {
+                continue;
+            }
+            int espace = ligne.indexOf(' ');
+            if (espace < 0) {
+                continue;
+            }
+            String cle = ligne.substring(0, espace);
+            String valeur = HeadlessCompilerFork.unescape(
+                    ligne.substring(espace + 1));
+            switch (cle) {
+                case "jvm" -> jvmTarget = Integer.parseInt(valeur);
+                case "texts" -> texts = Texts.valueOf(valeur);
+                case "out" -> outputDir = Path.of(valeur);
+                case "kotlinhome" -> jarCompiler =
+                        "-".equals(valeur) ? null : Path.of(valeur);
+                case "srcK" -> sources.add(Path.of(valeur));
+                case "srcJ" -> sourcesJava.add(Path.of(valeur));
+                case "lib" -> classpath.add(Path.of(valeur));
+                case "platform" -> platform.add(Path.of(valeur));
+                case "plugin" -> plugins.add(Path.of(valeur));
+                default -> {
+                    // Clé inconnue : ignorée.
+                }
+            }
+        }
+        if (outputDir == null || sources.isEmpty()) {
+            throw new IOException("arguments Kotlin incomplets : sortie="
+                    + outputDir + ", sources=" + sources.size());
+        }
+        return new KotlinArgs(sources, sourcesJava, classpath, platform,
+                jarCompiler, plugins, outputDir, jvmTarget, texts);
+    }
+
+    /** Le chemin absolu échappé d'une ligne de document. */
+    private static String absolu(Path path) {
+        return HeadlessCompilerFork.escape(
+                path.toAbsolutePath().normalize().toString());
+    }
+
     /**
      * Collecteur de messages proxyfié : chaque rapport devient un diagnostic Forge
      * (sévérité, fichier, ligne, colonne — lus par réflexion sur l'emplacement

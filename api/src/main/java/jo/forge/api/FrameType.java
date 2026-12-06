@@ -63,7 +63,14 @@ public enum FrameType {
     /** Réponse du moteur à {@link #TASKS_REQUEST} : les descripteurs de tâches
      *  ({@code TasksResponse}) — noms, groupes, descriptions, dépendances, tâches
      *  de cycle de vie ({@code assemble}, {@code clean}). */
-    TASKS(17);
+    TASKS(17),
+
+    /** Notification coquille → moteur : la MÉMOIRE de l'appareil est sous
+     *  pression (protocole 13, chantier 1) — {@code onTrimMemory} traduit en
+     *  trame. Charge utile : un booléen « critique » (arrêt franc du travailleur
+     *  de compilation) ou non (vidage des caches). SANS réponse : le moteur
+     *  n'accuse jamais réception, la coquille n'attend rien. */
+    MEMORY_PRESSURE(18);
 
     private final int wireCode;
 
