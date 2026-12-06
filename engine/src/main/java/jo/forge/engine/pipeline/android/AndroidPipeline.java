@@ -111,6 +111,32 @@ public final class AndroidPipeline {
                                       Path projectRoot, boolean offline, String abi,
                                       Path engineHome, Path cachesShared,
                                       boolean refresh) {
+        return tasksOf(module, model, projectRoot, offline, abi, engineHome,
+                cachesShared, refresh, null);
+    }
+
+    /**
+     * Construit les tâches Android d'un module, avec caches partagés (D-18),
+     * rafraîchissement (protocole 10) et CACHE DISTANT de bibliothèques
+     * précompilées (chantier 6, D-36 — passe au dex des bibliothèques).
+     *
+     * @param module    module {@code application} ou {@code android-library}.
+     * @param model     modèle complet (pour les dépendances).
+     * @param projectRoot racine du projet.
+     * @param horsLigne mode hors ligne pour la résolution.
+     * @param abi       ABI de l'appareil (résolution du binaire aapt2).
+     * @param engineHome répertoire du moteur installé (outils Android embarqués),
+     *                   ou {@code null} (machine de développement : SDK local).
+     * @param cachesPartagés racine des caches partagés (null : cache projet).
+     * @param rafraîchir équivalent {@code --refresh-dependencies}.
+     * @param distant   le cache distant de bibliothèques précompilées (null : jamais).
+     * @return les tâches du module (le graphe les ordonne).
+     */
+    public static List<Task> tasksOf(ForgeModule module, ForgeModel model,
+                                      Path projectRoot, boolean offline, String abi,
+                                      Path engineHome, Path cachesShared,
+                                      boolean refresh,
+                                      jo.forge.engine.deps.RemoteDerivedCache distant) {
         Map<String, ForgeModule> perName = model.modules().stream()
                 .collect(Collectors.toMap(ForgeModule::name, Function.identity()));
         ProjectLayout layout = new ProjectLayout(projectRoot);
@@ -335,7 +361,7 @@ public final class AndroidPipeline {
         DexTask dex = new DexTask(module, layout, classesDependencies,
                 resolve.pathClasspath(), androidJar,
                 cachesShared != null ? cachesShared.resolve("dex") : null,
-                RewriteHiltTask.classesEffective(layout, module), depsDex);
+                RewriteHiltTask.classesEffective(layout, module), depsDex, distant);
         tasks.add(dex);
 
         // Constat C4 : les ressources Java du module ET de ses frères (la

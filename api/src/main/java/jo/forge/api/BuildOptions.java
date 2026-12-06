@@ -41,6 +41,13 @@ import java.util.List;
  * re-téléchargé (constats C1-C2 du rapport d'analyse : ajouter un dépôt doit
  * débloquer une dépendance, pas attendre l'expiration du marqueur).</p>
  *
+ * <p>{@code remoteCache} (protocole 14) consulte le CACHE DISTANT de
+ * bibliothèques précompilées (chantier 6) : les seaux de dex des bibliothèques
+ * y sont servis signés (Ed25519, clé publique embarquée dans le moteur) et
+ * VÉRIFIÉS contre l'empreinte de l'artefact source téléchargé de Maven — une
+ * anomalie retombe sur le calcul local, signalée en WARN. {@code false} coupe
+ * toute consultation distante (parité avec {@code offline}, qui la coupe aussi).</p>
+ *
  * @param parallelism  nombre maximal de tâches exécutées en parallèle souhaité ;
  *                     le moteur peut le plafonner selon son propre budget.
  * @param lowMemory    mode basse mémoire : tas et budgets réduits, une seule travailleuse.
@@ -62,12 +69,17 @@ import java.util.List;
  *                     ({@code --lang}, {@code FORGE_LANG}, français).
  * @param refreshDependencies {@code --refresh-dependencies} : ignorer le cache
  *                     négatif et re-vérifier les artefacts en cache (protocole 10).
+ * @param remoteCache    consulter le cache distant de bibliothèques précompilées
+ *                     (protocole 14, chantier 6) ; le défaut vaut {@code true}
+ *                     (la consultation est gratuite : un échec retombe sur le
+ *                     calcul local).
  */
 public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
                            boolean verbose, long totalRamMb, String abi,
                            BuildEvent.LogEvent.LogLevel consoleLevel,
                            List<String> tasks,
-                           String language, boolean refreshDependencies) {
+                           String language, boolean refreshDependencies,
+                           boolean remoteCache) {
 
     /**
      * Construit les options avec le niveau de console, les tâches explicites et
@@ -86,8 +98,9 @@ public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
     }
 
     /**
-     * Construit les options SANS rafraîchissement (protocoles 2 à 9 — la
-     * forme des coquilles actuelles : {@code refreshDependencies} faux).
+     * Construit les options SANS rafraîchissement (protocoles 2 à 13 — la
+     * forme des coquilles actuelles : {@code refreshDependencies} faux, le
+     * cache distant suit son défaut).
      *
      * @param parallelism parallélisme souhaité.
      * @param lowMemory   mode basse mémoire.
@@ -104,7 +117,30 @@ public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
                         BuildEvent.LogEvent.LogLevel consoleLevel, List<String> tasks,
                         String language) {
         this(parallelism, lowMemory, offline, verbose, totalRamMb, abi,
-                consoleLevel, tasks, language, false);
+                consoleLevel, tasks, language, false, true);
+    }
+
+    /**
+     * Construit les options avec rafraîchissement (protocole 10) — le cache
+     * distant suit son défaut (consulté).
+     *
+     * @param parallelism parallélisme souhaité.
+     * @param lowMemory   mode basse mémoire.
+     * @param offline     mode hors ligne.
+     * @param verbose     journal détaillé demandé (dérivé du niveau).
+     * @param totalRamMb  mémoire totale de l'appareil en Mo.
+     * @param abi         ABI de l'appareil.
+     * @param consoleLevel niveau de console demandé (null → LIFECYCLE).
+     * @param tasks       tâches demandées (null → graphe complet).
+     * @param language    langue des sorties (null → défaut du moteur).
+     * @param refreshDependencies {@code --refresh-dependencies}.
+     */
+    public BuildOptions(int parallelism, boolean lowMemory, boolean offline,
+                        boolean verbose, long totalRamMb, String abi,
+                        BuildEvent.LogEvent.LogLevel consoleLevel, List<String> tasks,
+                        String language, boolean refreshDependencies) {
+        this(parallelism, lowMemory, offline, verbose, totalRamMb, abi,
+                consoleLevel, tasks, language, refreshDependencies, true);
     }
 
     /**

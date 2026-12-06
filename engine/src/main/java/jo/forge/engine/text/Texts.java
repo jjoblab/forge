@@ -1502,6 +1502,15 @@ public enum Texts {
                 : "unsigned APK assembled: " + name + " (" + size + ")";
     }
 
+    /** Le paquet du cache distant rejeté (chantier 6) — calcul local. */
+    public String remoteCacheRejected(String key, String reason) {
+        return this == FRENCH
+                ? "paquet du cache distant rejeté (" + key + ") : " + reason
+                        + " — calcul local"
+                : "remote cache package rejected (" + key + "): " + reason
+                        + " — computing locally";
+    }
+
     /** L'index d'APK absent — reconstruction complète (DEBUG, chantier 4.B). */
     public String apkIndexAbsent() {
         return this == FRENCH

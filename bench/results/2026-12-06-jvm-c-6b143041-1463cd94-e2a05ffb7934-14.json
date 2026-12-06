@@ -1,0 +1,71 @@
+{
+  "appareil": "jvm-c-6b143041-1463cd94-e2a05ffb7934",
+  "date": "2026-12-06",
+  "moteur": "0.4.8",
+  "mesures": [
+    {
+      "projet": "application-compose",
+      "scenario": "S1",
+      "succes": true,
+      "dureeMs": 120707,
+      "octetsTelecharges": 43323678,
+      "picMoteurMo": 353,
+      "sommePicsEnfantsMo": 542,
+      "taches": {
+        "app:compileJava": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 1882,
+          "compteurs": {
+            "fichiersModule": 42,
+            "recompiledFiles": 42
+          }
+        },
+        "app:compileKotlin": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 11163,
+          "compteurs": {
+            "recompiledFiles": 1,
+            "jointJavaFiles": 42
+          }
+        },
+        "app:dex": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 4203,
+          "compteurs": {
+            "seauxRepris": 55,
+            "seauxDistaux": 55,
+            "classesRedexees": 463,
+            "seauxReconstruits": 1
+          }
+        },
+        "app:packageApk": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 182,
+          "compteurs": {
+            "apkEntriesWritten": 597
+          }
+        },
+        "app:processResources": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 481
+        },
+        "app:resolveDependencies": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 102258
+        },
+        "app:signApk": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 473,
+          "compteurs": {
+            "signDurationMs": 200
+          }
+        },
+        "assemble": {
+          "etat": "SUCCEEDED",
+          "dureeMs": 0
+        }
+      },
+      "detailEchec": ""
+    }
+  ]
+}

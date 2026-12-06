@@ -174,6 +174,18 @@ C4), le répertoire de dex avait QUITTÉ les entrées de l'oracle de
 l'empaquetage — un dex changé seul laissait `packageApk` À JOUR et
 livrait un APK PÉRIMÉ (le banc S3 l'a pris sur le fait).
 
+
+**Ce que le chantier 6 ajoute** : le PREMIER build consulte un cache
+distant de seaux de dex signés (Ed25519, clé publique embarquée, empreinte
+de l'artefact source recalculée — un paquet qui ne correspond pas à SA
+source est rejeté et recalculé localement). Mesuré sur le banc (S1,
+application-compose, caches froids, serveur local servi par l'éditeur) :
+**425 955 ms → 120 707 ms (3,53× plus rapide — le critère « au moins 3× »
+de la feuille de route est tenu)** ; la tâche `app:dex` tombe de 60,5 s à
+4,2 s (55 seaux sur 56 rapportés du distant, 1 dexé localement). Le reste
+du premier build vit dans la résolution Maven (102 s : téléchargements +
+explosion des AAR — extension consignée).
+
 ## Historique
 
 | Date | Appareil | Changement | Rapport |
@@ -184,6 +196,7 @@ livrait un APK PÉRIMÉ (le banc S3 l'a pris sur le fait).
 | 2026-12-06 | dev-jvm | Chantier 3 (pacte d'ABI) : S3 — le consommateur du frère touché reste À JOUR (corps de méthode Java), seule l'ABI le réveille (signature, constante, inline Kotlin) | `bench/results/` |
 | 2026-12-06 | dev-jvm | Chantier 3 (mesures) : S3 multi-modules-java 325 → 185 ms (réf Gradle 342 — 1,85×), S5 276 ms ; app:compileJava À JOUR à S3 | `bench/results/2026-12-06-jvm-c-*` |
 | 2026-12-06 | dev-jvm | Chantier 4 (dex et APK incrémentaux) : S3/S4 — 1 classe redexée (37-187 ms de dex), packageApk 8-149 ms (1 entrée réécrite sur 622, le reste recopié brut), APK aligné sans zipalign, signature mesurée (6-178 ms) ; correctif APK périmé depuis la v0.4.3 | `bench/results/2026-12-06-jvm-c-*-11` |
+| 2026-12-06 | dev-jvm | Chantier 6 (cache distant précompilé) : S1 application-compose 425 955 → 120 707 ms (3,53×, critère ≥ 3× tenu) ; app:dex 60,5 s → 4,2 s (55/56 seaux rapportés signés Ed25519) | `bench/results/2026-12-06-jvm-c-*-14` |
 
 Chaque chantier de performance (1, 2, 3, 4, 6, 9) ajoute ici sa ligne
 avant/après.

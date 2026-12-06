@@ -90,6 +90,9 @@ final class LibraryDexTask {
     /** Empreinte de l'univers des jars (désucrage sous minApi 26), vide sinon. */
     private final String fingerprintUniverse;
 
+    /** Le cache distant de bibliothèques précompilées (chantier 6), ou null. */
+    private final jo.forge.engine.deps.RemoteDerivedCache remote;
+
     /**
      * Voie finale sans fusion (D-19) : chaque jar est dexé en forme finale et
      * l'assemblage multidex est une copie — dès {@code minApi 26} (frontière sans
@@ -120,9 +123,27 @@ final class LibraryDexTask {
      *                          l'ensemble des jars à dexer ; ignorée dès minApi 26.
      */
     LibraryDexTask(Path directoryCache, int minApi, String fingerprintUniverse) {
+        this(directoryCache, minApi, fingerprintUniverse, null);
+    }
+
+    /**
+     * Crée le dexeur par bibliothèque avec cache distant (chantier 6, D-36) :
+     * un seau manquant à clé de CONTENU SEUL (minApi ≥ 26, voie finale) est
+     * d'abord DEMANDÉ au cache distant signé — la clé d'univers sous 26 y est
+     * propre au projet, la consultation n'y a pas de sens.
+     *
+     * @param répertoireCache   racine du cache.
+     * @param minApi            niveau d'API minimal du module.
+     * @param empreinteUnivers  empreinte (hexadécimale, éventuellement vide) de
+     *                          l'ensemble des jars à dexer ; ignorée dès minApi 26.
+     * @param distant           le cache distant (null : jamais consulté).
+     */
+    LibraryDexTask(Path directoryCache, int minApi, String fingerprintUniverse,
+                   jo.forge.engine.deps.RemoteDerivedCache remote) {
         this.directoryCache = directoryCache;
         this.minApi = minApi;
         this.fingerprintUniverse = minApi >= 26 ? "" : fingerprintUniverse;
+        this.remote = remote;
         this.modeFinal = minApi >= 26;
     }
 
@@ -185,6 +206,21 @@ final class LibraryDexTask {
         Path sentinel = bucket.resolve(SENTINEL);
         if (Files.isRegularFile(sentinel)) {
             return new SeauDexe(bucket, false); // Seau complet d'un build précédent : reprise immédiate.
+        }
+        // Chantier 6 (D-36) : le cache distant d'abord — un seau à clé de contenu
+        // seul (voie finale) peut avoir été précompilé et PUBLIÉ signé. La
+        // vérification y est de bout en bout (signature Ed25519, empreinte de
+        // l'ARTEFACT SOURCE recalculée ici même, empreinte de chaque fichier) ;
+        // une anomalie vaut calcul local, DIT en WARN.
+        if (modeFinal && remote != null) {
+            byte[] source = Files.readAllBytes(sanitized);
+            String key = rootBuckets().getFileName() + "/" + hash;
+            if (remote.fetchDexBucket(key, bucket,
+                    jo.forge.engine.deps.RemoteDerivedCache.sha256(source),
+                    context)) {
+                context.counter("seauxDistaux", 1);
+                return new SeauDexe(bucket, false); // Précompilé rapporté : aucun dexage.
+            }
         }
         // Seau partiel d'une exécution tuée en cours : on repart proprement.
         removeTree(bucket);

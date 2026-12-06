@@ -135,8 +135,15 @@ public final class ProtocolVersions {
      * et re-vérifie les artefacts en cache contre les sommes publiées. Champ
      * additif en fin de charge de la requête : une coquille plus ancienne
      * l'ignore, un moteur plus ancien ne l'écrit pas (faux par défaut).</p>
+     * <p>Version 14 (additive, chantier 6) : {@code BuildOptions.remoteCache}
+     * — le cache distant de bibliothèques précompilées (seaux de dex signés
+     * Ed25519, vérifiés contre l'empreinte de l'artefact source), et
+     * {@code DownloadEvent.fileKind} ({@code PREDEX} pour un seau rapporté du
+     * cache distant). Champs additifs en fin de charge : une coquille plus
+     * ancienne les ignore, un moteur plus ancien ne les écrit pas (cache
+     * consulté par défaut, nature vide).</p>
      */
-    public static final int PROTOCOL_MAX = 13;
+    public static final int PROTOCOL_MAX = 14;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

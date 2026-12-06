@@ -963,3 +963,53 @@ relaye de la coquille.
     comparaison se fait sur l'empreinte du CONTENU, jamais sur les octets
     compressés — un index qui mentirait (décalage illisible) échoue
     nommément et la reconstruction complète reprend.
+
+## Feuille de route d'amélioration — chantier 6 : cache distant de bibliothèques précompilées (2026-12-06)
+
+- **Livré** : la consultation du cache distant AVANT le dexage local
+  (`RemoteDerivedCache` : seaux à clé de contenu seul — minApi ≥ 26, voie
+  finale D-19 — téléchargés, VÉRIFIÉS de bout en bout (signature Ed25519 du
+  manifeste, clé publique EMBARQUÉE dans le moteur, empreinte SHA-256
+  complète de l'ARTEFACT SOURCE recalculée, empreinte de chaque fichier)
+  et dépaquetés avec leur sentinelle). Toute anomalie vaut calcul local DIT
+  en WARN ; un 404 n'est pas une anomalie (cache négatif mémoire : une clé
+  absente n'est pas re-sondée). `BuildOptions.remoteCache=false` et le mode
+  hors ligne coupent la consultation (protocole 14, dégradation : une
+  coquille ancienne laisse le cache consulté). Les événements DOWNLOAD
+  portent `fileKind=PREDEX` (protocole 14). L'éditeur :
+  `RemoteCachePublisher` (tâche `:engine:publishRemoteCache`), alimenté par
+  le workflow `cache-precompile.yml` (chaque lundi) sur la branche
+  `cache-precompile`, avec la liste `cache/bibliotheques.txt` — résolution
+  par le MÊME résolveur CIBLE ANDROID que le moteur (la leçon de la mesure :
+  un résolveur à variante JVM ratait 32 seaux sur 56), dexage par la MÊME
+  voie finale, paquets signés avec la clé du secret
+  `FORGE_CACHE_ED25519`. Décision D-36 dans `conception.md`.
+- **Tests** : `RemoteDerivedCacheTest` (serveur HTTP local : paquet valide
+  rapporté avec événements PREDEX, signature falsifiée rejetée, paquet d'un
+  AUTRE artefact source rejeté — le critère exact de la feuille de route,
+  charge utile falsifiée rejetée, manifeste signé d'une autre clé rejeté,
+  clé absente sondée UNE fois, options qui coupent, protocole 14 en
+  round-trip + dégradation d'une coquille ancienne).
+- **Compteur du banc** : `seauxDistaux` (les seaux rapportés du distant).
+- **Mesures** (banc, S1 application-compose, caches froids, serveur local
+  servi par l'éditeur) : 425 955 ms → 120 707 ms = **3,53× plus rapide**
+  (critère « au moins 3× » tenu) ; `app:dex` 60,5 s → 4,2 s (55 seaux sur
+  56 rapportés, 1 dexé localement — 463 classes) ; le temps restant vit
+  dans `resolveDependencies` (102 s : téléchargements Maven + explosion des
+  AAR, hors périmètre de ce chantier).
+- **Limites assumées** :
+  - seuls les seaux `minApi ≥ 26` (clé de contenu seul) sont consultables —
+    sous 26, la clé embarque l'univers des jars DU PROJET (D-16), la
+    consultation n'a pas de sens ; l'AAR explosé et les snapshots de
+    classpath Kotlin (désactivés depuis 2.B) restent locaux — extensions
+    consignées (l'explosion est un dézip, le gain serait petit) ;
+  - la branche `cache-precompile` n'existe pas encore : jusqu'à la première
+    exécution du workflow, chaque consultation reçoit 404 et retombe sur le
+    calcul local (gratuit, silencieux — le cache négatif mémoire borne le
+    coût) ;
+  - la rotation de la clé de signature impose une publication moteur (la
+    clé publique est embarquée) : un moteur ancien face à un cache signé
+    d'une nouvelle clé retombe en calcul local complet, WARN par paquet ;
+  - le niveau d'API de la publication (26/28/30/33 par défaut) fixe les
+    seaux servis : un projet à minSdk 27 reçoit 404 (clé minApi27 absente)
+    — la liste des niveaux publiés s'allongera avec la demande.

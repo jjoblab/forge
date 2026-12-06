@@ -277,6 +277,10 @@ public final class MessageIO {
         // coquille plus ancienne ignore l'excédent, un moteur plus ancien ne
         // l'écrit pas (lecture tolérante : faux).
         out.writeBoolean(message.options().refreshDependencies());
+        // Protocole 14 (additif, fin de charge) : le cache distant de
+        // bibliothèques précompilées — un moteur plus ancien ne l'écrit pas
+        // (lecture tolérante : consulté).
+        out.writeBoolean(message.options().remoteCache());
     }
 
     /**
@@ -331,9 +335,19 @@ public final class MessageIO {
         } catch (java.io.EOFException beforeProtocolTen) {
             refreshDependencies = false;
         }
+        // Protocole 14 (additif, fin de charge) : le cache distant de
+        // bibliothèques précompilées — une coquille ancienne ne l'envoie pas,
+        // le défaut y vaut « consulté » (un échec retombe sur le calcul local).
+        boolean remoteCache;
+        try {
+            remoteCache = in.readBoolean();
+        } catch (java.io.EOFException beforeProtocolFourteen) {
+            remoteCache = true;
+        }
         return new BuildRequest(buildId, projectRoot,
                 new BuildOptions(parallelism, lowMemory, offline, verbose, totalRamMb,
-                        abi, consoleLevel, tasks, language, refreshDependencies));
+                        abi, consoleLevel, tasks, language, refreshDependencies,
+                        remoteCache));
     }
 
     /**
@@ -556,6 +570,9 @@ public final class MessageIO {
             writeString(out, download.taskName());
             writeString(out, download.coordinate());
             out.writeBoolean(download.failed());
+            // Protocole 14 (additif, fin de charge) : la NATURE du fichier —
+            // vide pour un artefact Maven, PREDEX pour le cache distant.
+            writeString(out, download.fileKind());
         } else if (event instanceof BuildEvent.HeartbeatEvent heartbeat) {
             out.writeByte(KIND_HEARTBEAT);
             out.writeLong(heartbeat.timestamp());
@@ -634,10 +651,12 @@ public final class MessageIO {
                 // Protocole 9 (additif) : id, tâche, coordonnée et issue d'échec
                 // terminent la charge — absents d'un moteur plus ancien, les
                 // défauts y valent « sans contexte, non échoué ».
+                // Protocole 14 (additif) : la nature du fichier (chaîne vide
+                // pour un artefact Maven).
                 return new BuildEvent.DownloadEvent(buildId, timestamp, readString(in),
                         in.readLong(), in.readLong(), in.readBoolean(),
                         readIdField(in), readStringField(in), readStringField(in),
-                        readCancelledField(in));
+                        readCancelledField(in), readStringField(in));
             case KIND_HEARTBEAT:
                 return new BuildEvent.HeartbeatEvent(buildId, timestamp, readString(in),
                         readString(in), in.readLong());

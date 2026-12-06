@@ -280,10 +280,14 @@ public sealed interface BuildEvent permits
      * @param taskName        tâche qui télécharge (ex. {@code app:resolveDependencies}).
      * @param coordinate      coordonnée Maven ({@code g:a:v}), vide si inconnue.
      * @param failed          {@code true} : le téléchargement est clos sur ÉCHEC.
+     * @param fileKind        nature du fichier (protocole 14, chantier 6) :
+     *                        vide pour un artefact Maven, {@code PREDEX} pour un
+     *                        seau de dex précompilé du cache distant.
      */
     record DownloadEvent(String buildId, long timestamp, String resource,
                          long bytesDownloaded, long bytesTotal, boolean done,
-                         long id, String taskName, String coordinate, boolean failed)
+                         long id, String taskName, String coordinate, boolean failed,
+                         String fileKind)
             implements BuildEvent {
 
         /**
@@ -300,7 +304,29 @@ public sealed interface BuildEvent permits
         public DownloadEvent(String buildId, long timestamp, String resource,
                              long bytesDownloaded, long bytesTotal, boolean done) {
             this(buildId, timestamp, resource, bytesDownloaded, bytesTotal, done,
-                    0, "", "", false);
+                    0, "", "", false, "");
+        }
+
+        /**
+         * Forme du protocole 9 à 13 : avec contexte, sans nature de fichier.
+         *
+         * @param buildId         identifiant du build.
+         * @param timestamp       horodatage côté moteur.
+         * @param resource        fichier téléchargé.
+         * @param bytesDownloaded octets reçus à ce stade.
+         * @param bytesTotal      taille totale annoncée, ou {@code -1} si inconnue.
+         * @param done            {@code true} quand le téléchargement est terminé.
+         * @param id              identifiant unique du téléchargement.
+         * @param taskName        tâche qui télécharge.
+         * @param coordinate      coordonnée Maven ({@code g:a:v}).
+         * @param failed          {@code true} : le téléchargement est clos sur ÉCHEC.
+         */
+        public DownloadEvent(String buildId, long timestamp, String resource,
+                             long bytesDownloaded, long bytesTotal, boolean done,
+                             long id, String taskName, String coordinate,
+                             boolean failed) {
+            this(buildId, timestamp, resource, bytesDownloaded, bytesTotal, done,
+                    id, taskName, coordinate, failed, "");
         }
     }
 

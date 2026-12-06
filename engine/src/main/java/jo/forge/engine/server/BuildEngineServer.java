@@ -392,10 +392,16 @@ public final class BuildEngineServer {
                         texts.importDeviations((int) deviations));
             }
             ForgeModel model = loaded.model();
+            // Chantier 6 (D-36) : le cache distant de bibliothèques précompilées —
+            // résolu UNE fois par build (options + hors ligne coupent tout).
+            jo.forge.engine.deps.RemoteDerivedCache distant =
+                    jo.forge.engine.deps.RemoteDerivedCache.of(
+                            request.options().remoteCache(),
+                            request.options().offline());
             List<jo.forge.engine.tasks.Task> tasks = JavaPipeline.tasksFor(model, root,
                     request.options().offline(), request.options().abi(), engineHome,
                     cachesShared(), jo.forge.engine.pipeline.java.EcjCompiler.onArt(),
-                    request.options().refreshDependencies());
+                    request.options().refreshDependencies(), distant);
             if (sync) {
                 tasks = tasks.stream()
                         .filter(task -> task.name().endsWith(":resolveDependencies"))

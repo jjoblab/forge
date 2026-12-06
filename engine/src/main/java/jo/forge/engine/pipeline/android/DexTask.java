@@ -56,6 +56,8 @@ public final class DexTask implements Task {
     private final Path classpathFile;
     private final Path androidJar;
     private final Path cacheShared;
+    /** Le cache distant de bibliothèques précompilées (chantier 6), ou null. */
+    private final jo.forge.engine.deps.RemoteDerivedCache remote;
     /**
      * Le répertoire de classes du module : la COPIE réécrite par Hilt quand la
      * transformation est active, les sorties de compilation SINON — Java et
@@ -121,12 +123,39 @@ public final class DexTask implements Task {
                    List<Path> programsAdditional, Path classpathFile,
                    Path androidJar, Path cacheShared, List<Path> classesModule,
                    List<String> dependenciesModule) {
+        this(module, layout, programsAdditional, classpathFile, androidJar,
+                cacheShared, classesModule, dependenciesModule, null);
+    }
+
+    /**
+     * Crée la tâche complète avec cache distant (chantier 6, D-36) : les
+     * bibliothèques Maven à clé de contenu seul (minSdk ≥ 26) consultent le
+     * cache distant AVANT de dexer localement.
+     *
+     * @param module      module Android.
+     * @param layout      disposition du projet.
+     * @param programmesSupplémentaires classes des dépendances de projet (répertoires).
+     * @param classpathFile fichier de classpath Maven résolu.
+     * @param androidJar  jar de la plate-forme (bibliothèque de référence d8).
+     * @param cachePartagé racine du cache de seaux partagé (null : cache projet).
+     * @param classesModule répertoire de classes du module (null : sortie de
+     *                      compilation — comportement historique).
+     * @param dependenciesModule dépendances dures (compileJava + rewriteHilt
+     *                           quand Hilt est actif).
+     * @param distant     le cache distant de bibliothèques précompilées (null : jamais).
+     */
+    public DexTask(ForgeModule module, ProjectLayout layout,
+                   List<Path> programsAdditional, Path classpathFile,
+                   Path androidJar, Path cacheShared, List<Path> classesModule,
+                   List<String> dependenciesModule,
+                   jo.forge.engine.deps.RemoteDerivedCache remote) {
         this.module = module;
         this.layout = layout;
         this.programsAdditional = List.copyOf(programsAdditional);
         this.classpathFile = classpathFile;
         this.androidJar = androidJar;
         this.cacheShared = cacheShared;
+        this.remote = remote;
         this.classesModule = classesModule != null
                 ? List.copyOf(classesModule) : layout.classesMainDirs(module.name());
         this.dependenciesModule = dependenciesModule == null
@@ -322,8 +351,9 @@ public final class DexTask implements Task {
             context.logger().info(context.texts().dexIncrementalFallback(program));
         }
 
-        // Les jars : seaux D-16/D-19 comme avant, avec reprise du cache.
-        LibraryDexTask dexer = new LibraryDexTask(rootCache, minSdk);
+        // Les jars : seaux D-16/D-19 comme avant, avec reprise du cache — et
+        // consultation du DISTANT d'abord (chantier 6, D-36).
+        LibraryDexTask dexer = new LibraryDexTask(rootCache, minSdk, "", remote);
         List<Path> buckets = new ArrayList<>();
         int resumes = 0;
         long classesLibraries = 0;
@@ -437,6 +467,27 @@ public final class DexTask implements Task {
     /** Nom APK du i-ème dex : {@code classes.dex}, {@code classes2.dex}… */
     private static String nameDex(int index) {
         return index == 0 ? "classes.dex" : "classes" + (index + 1) + ".dex";
+    }
+
+    /**
+     * Dexe un jar de bibliothèque pour PUBLICATION (chantier 6, D-36) : le seau
+     * EXACT que le moteur produirait localement (même voie finale D-19, même
+     * sentinelle, même format de répertoire) — l'éditeur du cache distant
+     * ({@code RemoteCachePublisher}) le paquette et le signe.
+     *
+     * @param jar        le jar à dexer (assaini au passage : module-info écarté).
+     * @param minApi     le niveau d'API minimal visé (≥ 26 : clé de contenu seul).
+     * @param cacheRoot  la racine du cache de travail de la publication.
+     * @param androidJar jar de la plate-forme (bibliothèque de référence d8).
+     * @param context    contexte d'exécution.
+     * @return le répertoire du seau complet.
+     * @throws IOException si le dexage échoue.
+     */
+    public static Path bucketForPublication(Path jar, int minApi, Path cacheRoot,
+                                            Path androidJar, TaskContext context)
+            throws IOException {
+        return new LibraryDexTask(cacheRoot, minApi)
+                .bucketOf(jar, androidJar, context);
     }
 
     /**
