@@ -99,7 +99,7 @@ class BytecodeAnalysisTest {
                     Personne personne();
                 }
                 """);
-        BytecodeAnalysis.Analyse analysis =
+        BytecodeAnalysis.Analysis analysis =
                 BytecodeAnalysis.read(classes.resolve("demo/Sujet.class"));
         assertEquals("demo/Sujet", analysis.className());
         assertEquals("java/util/ArrayList", analysis.superclassName());
@@ -148,7 +148,7 @@ class BytecodeAnalysisTest {
                     private static int compteur = 0;
                 }
                 """);
-        BytecodeAnalysis.Analyse analysis =
+        BytecodeAnalysis.Analysis analysis =
                 BytecodeAnalysis.read(classes.resolve("demo/Regle.class"));
         assertTrue(analysis.definesConstants(),
                 "MAX et NOM sont des constantes de compilation (ConstantValue)");
@@ -164,7 +164,7 @@ class BytecodeAnalysisTest {
      * chantier 3 (l'ABI entre modules) et la fermeture limitée du chantier 2.
      */
     @Test
-    void abiFingerprintChangesOnDéclarationsSeules(@TempDir Path temp)
+    void abiFingerprintChangesOnDédeclarationsOnly(@TempDir Path temp)
             throws Exception {
         String sourceBase = """
                 package demo;
@@ -175,43 +175,43 @@ class BytecodeAnalysisTest {
                 }
                 """;
         Path classes = compiler(temp, sourceBase);
-        String abiBase = BytecodeAnalysis.read(
+        String baseAbi = BytecodeAnalysis.read(
                 classes.resolve("demo/Service.class")).abiFingerprint();
 
         // Corps modifié : l'ABI ne change PAS.
-        Path classesCorps = compiler(temp, sourceBase.replace("x * 2", "x * 3"));
-        assertEquals(abiBase, BytecodeAnalysis.read(
-                        classesCorps.resolve("demo/Service.class")).abiFingerprint(),
+        Path bodyClasses = compiler(temp, sourceBase.replace("x * 2", "x * 3"));
+        assertEquals(baseAbi, BytecodeAnalysis.read(
+                        bodyClasses.resolve("demo/Service.class")).abiFingerprint(),
                 "un corps de méthode ne change pas l'ABI");
 
         // Méthode publique AJOUTÉE : l'ABI change.
-        Path classesAjout = compiler(temp, sourceBase.replace("private int secret",
+        Path addedClasses = compiler(temp, sourceBase.replace("private int secret",
                 "public int publie(int y) { return y; }\n    private int secret"));
-        assertNotEquals(abiBase, BytecodeAnalysis.read(
-                        classesAjout.resolve("demo/Service.class")).abiFingerprint(),
+        assertNotEquals(baseAbi, BytecodeAnalysis.read(
+                        addedClasses.resolve("demo/Service.class")).abiFingerprint(),
                 "une méthode publique ajoutée change l'ABI");
 
         // Méthode PRIVÉE modifiée : l'ABI ne change PAS.
-        Path classesPrive = compiler(temp, sourceBase.replace("x + 1", "x + 2"));
-        assertEquals(abiBase, BytecodeAnalysis.read(
-                        classesPrive.resolve("demo/Service.class")).abiFingerprint(),
+        Path privateClasses = compiler(temp, sourceBase.replace("x + 1", "x + 2"));
+        assertEquals(baseAbi, BytecodeAnalysis.read(
+                        privateClasses.resolve("demo/Service.class")).abiFingerprint(),
                 "un membre privé ne change pas l'ABI");
 
         // SIGNATURE publique modifiée : l'ABI change.
         Path signatureClasses = compiler(temp,
                 sourceBase.replace("calculer(int x) { return x * 2; }",
                         "calculer(long x) { return (int) x; }"));
-        assertNotEquals(abiBase, BytecodeAnalysis.read(
+        assertNotEquals(baseAbi, BytecodeAnalysis.read(
                         signatureClasses.resolve("demo/Service.class")).abiFingerprint(),
                 "une signature publique modifiée change l'ABI");
 
         // Annotation RUNTIME publique posée : l'ABI change (le consommateur
         // la voit à la compilation).
-        Path classesAnnotee = compiler(temp,
+        Path annotatedClass = compiler(temp,
                 sourceBase.replace("public int calculer",
                         "@java.lang.Deprecated public int calculer"));
-        assertNotEquals(abiBase, BytecodeAnalysis.read(
-                        classesAnnotee.resolve("demo/Service.class")).abiFingerprint(),
+        assertNotEquals(baseAbi, BytecodeAnalysis.read(
+                        annotatedClass.resolve("demo/Service.class")).abiFingerprint(),
                 "une annotation runtime posée sur une méthode publique change"
                         + " l'ABI");
     }
@@ -221,7 +221,7 @@ class BytecodeAnalysisTest {
      * fichier A$1.class d'une classe anonyme est un .class ordinaire).
      */
     @Test
-    void classesInternesEtAnonymes(@TempDir Path temp) throws Exception {
+    void innerAndAnonymousClasses(@TempDir Path temp) throws Exception {
         Path classes = compiler(temp, """
                 package demo;
 
@@ -240,14 +240,14 @@ class BytecodeAnalysisTest {
                 """);
         assertTrue(Files.isRegularFile(classes.resolve("demo/Contenant$Interne.class")),
                 "la classe interne produit Contenant$Interne.class");
-        BytecodeAnalysis.Analyse anonyme = BytecodeAnalysis.read(
+        BytecodeAnalysis.Analysis anonymous = BytecodeAnalysis.read(
                 classes.resolve("demo/Contenant$1.class"));
-        assertEquals("demo/Contenant$1", anonyme.className());
-        assertTrue(analysisTypesContain(anonyme, "java/lang/Runnable"),
-                "l'anonyme implémente Runnable : " + anonyme.typesReferences());
+        assertEquals("demo/Contenant$1", anonymous.className());
+        assertTrue(analysisTypesContain(anonymous, "java/lang/Runnable"),
+                "l'anonyme implémente Runnable : " + anonymous.typesReferences());
     }
 
-    private static boolean analysisTypesContain(BytecodeAnalysis.Analyse analysis,
+    private static boolean analysisTypesContain(BytecodeAnalysis.Analysis analysis,
                                                    String type) {
         return analysis.typesReferences().contains(type);
     }
@@ -285,9 +285,9 @@ class BytecodeAnalysisTest {
             if (position >= 0) {
                 String reste = source.substring(position + mot.length()).trim();
                 StringBuilder name = new StringBuilder();
-                for (char caractère : reste.toCharArray()) {
-                    if (Character.isJavaIdentifierPart(caractère)) {
-                        name.append(caractère);
+                for (char charsère : reste.toCharArray()) {
+                    if (Character.isJavaIdentifierPart(charsère)) {
+                        name.append(charsère);
                     } else {
                         break;
                     }

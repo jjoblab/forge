@@ -66,11 +66,11 @@ final class IncrementalState {
     }
 
     private final Map<String, SourceState> sources;
-    private final Map<String, BytecodeAnalysis.Analyse> analyses;
+    private final Map<String, BytecodeAnalysis.Analysis> analyses;
     private final String contextFingerprint;
 
     private IncrementalState(Map<String, SourceState> sources,
-                            Map<String, BytecodeAnalysis.Analyse> analyses,
+                            Map<String, BytecodeAnalysis.Analysis> analyses,
                             String contextFingerprint) {
         this.sources = sources;
         this.analyses = analyses;
@@ -89,7 +89,7 @@ final class IncrementalState {
      * des intactes).
      */
     static IncrementalState fromTables(Map<String, SourceState> sources,
-                                    Map<String, BytecodeAnalysis.Analyse> analyses,
+                                    Map<String, BytecodeAnalysis.Analysis> analyses,
                                     String contextFingerprint) {
         return new IncrementalState(new LinkedHashMap<>(sources),
                 new LinkedHashMap<>(analyses), contextFingerprint);
@@ -101,7 +101,7 @@ final class IncrementalState {
     }
 
     /** Les analyses de classes (nom interne → analyse). */
-    Map<String, BytecodeAnalysis.Analyse> analyses() {
+    Map<String, BytecodeAnalysis.Analysis> analyses() {
         return analyses;
     }
 
@@ -151,7 +151,7 @@ final class IncrementalState {
                         qualified));
             }
             int nombreAnalyses = in.readInt();
-            Map<String, BytecodeAnalysis.Analyse> analyses = new LinkedHashMap<>();
+            Map<String, BytecodeAnalysis.Analysis> analyses = new LinkedHashMap<>();
             for (int i = 0; i < nombreAnalyses; i++) {
                 String className = in.readUTF();
                 String superclassName = in.readUTF();
@@ -163,7 +163,7 @@ final class IncrementalState {
                 for (int r = 0; r < nombreReferences; r++) {
                     references.add(in.readUTF());
                 }
-                analyses.put(className, new BytecodeAnalysis.Analyse(className,
+                analyses.put(className, new BytecodeAnalysis.Analysis(className,
                         superclassName, new java.util.TreeSet<>(references),
                         constants, abi, constantsFingerprint, ""));
             }
@@ -209,9 +209,9 @@ final class IncrementalState {
                 }
             }
             out.writeInt(analyses.size());
-            for (Map.Entry<String, BytecodeAnalysis.Analyse> in
+            for (Map.Entry<String, BytecodeAnalysis.Analysis> in
                     : new TreeMap<>(analyses).entrySet()) {
-                BytecodeAnalysis.Analyse analysis = in.getValue();
+                BytecodeAnalysis.Analysis analysis = in.getValue();
                 out.writeUTF(in.getKey());
                 out.writeUTF(analysis.superclassName());
                 out.writeBoolean(analysis.definesConstants());
@@ -247,19 +247,19 @@ final class IncrementalState {
     static String contextFingerprint(int release, Path classpathJars,
                                     List<Path> classpathDirs,
                                     List<Path> plateforme) {
-        StringBuilder canonique = new StringBuilder(512);
-        canonique.append("release ").append(release).append('\n');
-        canonique.append("jars ").append(fileFingerprint(classpathJars))
+        StringBuilder canonical = new StringBuilder(512);
+        canonical.append("release ").append(release).append('\n');
+        canonical.append("jars ").append(fileFingerprint(classpathJars))
                 .append('\n');
         for (Path directory : classpathDirs) {
-            canonique.append("dir ").append(directory).append(' ')
+            canonical.append("dir ").append(directory).append(' ')
                     .append(directoryFingerprint(directory)).append('\n');
         }
         for (Path jar : plateforme) {
-            canonique.append("platform ").append(jar).append(' ')
+            canonical.append("platform ").append(jar).append(' ')
                     .append(fileFingerprint(jar)).append('\n');
         }
-        return hash(canonique.toString());
+        return hash(canonical.toString());
     }
 
     /** L'empreinte rapide d'un fichier (chemin, taille, date — pas son contenu). */
@@ -307,11 +307,11 @@ final class IncrementalState {
     }
 
     /** L'empreinte SHA-256 d'un texte. */
-    static String hash(String canonique) {
+    static String hash(String canonical) {
         try {
-            MessageDigest condensat = MessageDigest.getInstance("SHA-256");
-            byte[] sum = condensat.digest(
-                    canonique.getBytes(StandardCharsets.UTF_8));
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] sum = digest.digest(
+                    canonical.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder(64);
             for (byte b : sum) {
                 hex.append(Character.forDigit((b >> 4) & 0xf, 16))
@@ -326,8 +326,8 @@ final class IncrementalState {
     /** L'empreinte SHA-256 d'un contenu binaire. */
     static String hash(byte[] content) {
         try {
-            MessageDigest condensat = MessageDigest.getInstance("SHA-256");
-            byte[] sum = condensat.digest(content);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] sum = digest.digest(content);
             StringBuilder hex = new StringBuilder(64);
             for (byte b : sum) {
                 hex.append(Character.forDigit((b >> 4) & 0xf, 16))

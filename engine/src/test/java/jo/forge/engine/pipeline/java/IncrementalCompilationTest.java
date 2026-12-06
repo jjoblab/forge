@@ -279,18 +279,18 @@ class IncrementalCompilationTest {
         // L'ÉQUIVALENCE : mêmes fichiers, mêmes octets.
         Map<String, byte[]> incremental = readClasses(
                 project.resolve("lib/build/classes/java/main"));
-        Map<String, byte[]> complet = readClasses(
+        Map<String, byte[]> full = readClasses(
                 reference.resolve("lib/build/classes/java/main"));
-        if (!complet.keySet().equals(incremental.keySet())) {
-            dumperEvidence(number, state, complet, incremental, project,
+        if (!full.keySet().equals(incremental.keySet())) {
+            dumperEvidence(number, state, full, incremental, project,
                     reference);
         }
-        assertEquals(complet.keySet(), incremental.keySet(),
+        assertEquals(full.keySet(), incremental.keySet(),
                 "séquence " + number + " : les MÊMES classes (une orpheline ou"
                         + " une manquante est un résultat FAUX)"
-                        + " — complet=" + complet.keySet()
+                        + " — complet=" + full.keySet()
                         + " increment=" + incremental.keySet());
-        for (Map.Entry<String, byte[]> className : complet.entrySet()) {
+        for (Map.Entry<String, byte[]> className : full.entrySet()) {
             if (!Arrays.equals(className.getValue(), incremental.get(className.getKey()))) {
                 try {
                     Path evidence = Path.of("/tmp/equiv-echec");
@@ -323,7 +323,7 @@ class IncrementalCompilationTest {
      * aléatoire se rejoue avec ses données).
      */
     private static void dumperEvidence(int number, SourcesState state,
-                                       Map<String, byte[]> complet,
+                                       Map<String, byte[]> full,
                                        Map<String, byte[]> incremental,
                                        Path project, Path reference)
             throws IOException {
@@ -334,7 +334,7 @@ class IncrementalCompilationTest {
                     + source.getKey() + ".java"), source.getValue());
         }
         Files.writeString(evidence.resolve("seq-" + number + "-classes.txt"),
-                "complet=" + complet.keySet() + "\nincrement="
+                "complet=" + full.keySet() + "\nincrement="
                         + incremental.keySet() + "\nprojet=" + project
                         + "\nreference=" + reference);
     }
@@ -411,13 +411,13 @@ class IncrementalCompilationTest {
         private void operation(Random hasard, Path project) throws IOException {
             switch (hasard.nextInt(8)) {
                 case 0 -> body();
-                case 1 -> constante();
+                case 1 -> constant();
                 case 2 -> signature();
                 case 3 -> annotation();
                 case 4 -> defautInterface();
                 case 5 -> interne();
                 case 6 -> renommage(project);
-                default -> ajoutSuppression(project);
+                default -> addRemoval(project);
             }
             writeAll(project);
         }
@@ -480,7 +480,7 @@ class IncrementalCompilationTest {
                     """.formatted(hasard.nextInt(50)));
         }
 
-        private void constante() {
+        private void constant() {
             sources.put("Constante", """
                     package demo;
 
@@ -576,7 +576,7 @@ class IncrementalCompilationTest {
             }
         }
 
-        private void ajoutSuppression(Path project) throws IOException {
+        private void addRemoval(Path project) throws IOException {
             if (hasard.nextBoolean()) {
                 int suffix = hasard.nextInt(100);
                 sources.put("Passagere" + suffix, """

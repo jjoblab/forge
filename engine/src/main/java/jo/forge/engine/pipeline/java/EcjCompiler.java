@@ -375,7 +375,7 @@ public final class EcjCompiler {
         }
         for (Path className : produites) {
             try {
-                BytecodeAnalysis.Analyse analysis = BytecodeAnalysis.read(className);
+                BytecodeAnalysis.Analysis analysis = BytecodeAnalysis.read(className);
                 if (analysis.fichierSource() == null
                         || analysis.fichierSource().isEmpty()) {
                     continue;
@@ -384,8 +384,8 @@ public final class EcjCompiler {
                 int dollar = internalName.indexOf('$');
                 String topLevel = dollar > 0
                         ? internalName.substring(0, dollar) : internalName;
-                int barre = topLevel.lastIndexOf('/');
-                String pkg = barre > 0 ? topLevel.substring(0, barre)
+                int slash = topLevel.lastIndexOf('/');
+                String pkg = slash > 0 ? topLevel.substring(0, slash)
                         : "";
                 String relativeKey = (pkg.isEmpty() ? ""
                         : pkg + "/") + analysis.fichierSource();
