@@ -44,12 +44,15 @@ public final class ExplodedAar {
     /**
      * Version du FORMAT d'explosion (constat C3) : ce que le moteur y extrait
      * (classes.jar, libs, res, assets, manifeste, métadonnées…). Une version
-     * future qui en extrait davantage (jni/, R.txt…) incrémente — les
-     * explosions existantes se refont, jamais une périmée réutilisée en silence.
+     * future qui en extrait davantage (jni/…) incrémente — les explosions
+     * existantes se refont, jamais une périmée réutilisée en silence.
      * Chantier 7 : v3 — le {@code proguard.txt} CONSOMMATEUR y est extrait
      * (les règles R8 des AAR rejoignent la minification release).
+     * Chantier 8 : v4 — le {@code R.txt} y est extrait (le contrat de
+     * l'espace de travail le sert à l'éditeur : les R TRANSITIFS des AAR,
+     * le {@code --aar} de lspxml).
      */
-    static final int FORMAT_EXPLOSION = 3;
+    static final int FORMAT_EXPLOSION = 4;
 
     /** Chemin de l'API AAR dans le zip. */
     private static final String PATH_CLASSES = "classes.jar";
@@ -66,6 +69,9 @@ public final class ExplodedAar {
 
     /** Les règles ProGuard CONSOMMATEUR de l'AAR (chantier 7). */
     private static final String PATH_PROGUARD = "proguard.txt";
+
+    /** La table des ressources de l'AAR (chantier 8) : {@code R.txt}. */
+    private static final String PATH_R_TXT = "R.txt";
 
     /** Attribut {@code package} du manifeste (texte binaire compressé, mais lisible). */
     private static final Pattern PACKAGE_MANIFEST = Pattern.compile(
@@ -175,8 +181,14 @@ public final class ExplodedAar {
                     // minification release les fusionne (le geste d'AGP).
                     Files.createDirectories(target.getParent());
                     copy(zip, entered, target);
+                } else if (name.equals(PATH_R_TXT)) {
+                    // Chantier 8 : la table des ressources de l'AAR — le
+                    // contrat de l'espace de travail la sert à l'éditeur (les
+                    // R transitifs, le --aar de lspxml).
+                    Files.createDirectories(target.getParent());
+                    copy(zip, entered, target);
                 }
-                // Le reste (lint.jar, inspector.jar, baseline-prof, R.txt…)
+                // Le reste (lint.jar, inspector.jar, baseline-prof…)
                 // n'est pas consommé — écart consigné.
             }
         }

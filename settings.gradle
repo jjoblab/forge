@@ -16,6 +16,10 @@ dependencyResolutionManagement {
     repositories {
         mavenCentral()
         google()
+        // Chantier 8.3 — un seul ECJ pour les deux dépôts : l'ECJ 3.40 patché
+        // ART de code-lsp (socle/ecj-art) vit sur JitPack — EPL-2.0 préservée,
+        // jar à part, jamais fusionné (ADR 0017 côté code-lsp).
+        maven { url 'https://jitpack.io' }
     }
 }
 

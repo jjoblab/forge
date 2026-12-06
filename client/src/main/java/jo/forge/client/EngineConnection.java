@@ -64,6 +64,16 @@ public final class EngineConnection {
     private final AtomicBoolean dead = new AtomicBoolean();
 
     /**
+     * Consommateur spontané SECONDAIRE (protocole 15, chantier 8) : les
+     * notifications de l'espace de travail ({@code WORKSPACE_CHANGED},
+     * {@code WORKSPACE_DIAGNOSTICS}) arrivent APRÈS la poignée de main — le
+     * consommateur principal est déjà pris par elle. Posé par le client une
+     * fois la négociation finie ; les trames qu'il ne connaît pas ne le
+     * rejoignent pas.
+     */
+    private volatile java.util.function.Consumer<Frame> spontaneousExtra;
+
+    /**
      * Crée la connexion au-dessus d'un processus moteur déjà lancé.
      *
      * @param process           processus du moteur (ses stdio portent le canal).
@@ -121,6 +131,19 @@ public final class EngineConnection {
         stderrThread.start();
         sentinelThread.start();
         return this;
+    }
+
+    /**
+     * Pose le consommateur spontané SECONDAIRE (protocole 15) : les trames
+     * spontanées HORS poignée de main lui passent — le client y abonne ses
+     * écoutes de l'espace de travail (notifications de changement,
+     * diagnostics de build).
+     *
+     * @param consumer le consommateur (null retire l'écoute) ; appelé depuis
+     *                 le thread lecteur : rapide, jamais bloquant.
+     */
+    public void spontaneousSecondary(java.util.function.Consumer<Frame> consumer) {
+        this.spontaneousExtra = consumer;
     }
 
     /**
@@ -286,7 +309,22 @@ public final class EngineConnection {
             future.complete(frame);
             return;
         }
-        // Trame spontanée hors requête : poignée de main, erreur interne non corrélatée.
+        // Trame spontanée hors requête. Le PRIMAIRE est celui de la poignée
+        // de main (la trame HELLO, une seule fois) ; les AUTRES trames
+        // spontanées — les notifications de l'espace de travail (protocole
+        // 15) — vont au SECONDAIRE s'il est posé, au primaire sinon (les
+        // coquilles d'avant le protocole 15 gardent leur comportement).
+        if (frame.type() != FrameType.HELLO && spontaneousExtra != null) {
+            try {
+                spontaneousExtra.accept(frame);
+            } catch (RuntimeException errorListener) {
+                // Même règle que le primaire (constat M-3) : une faute de
+                // l'écoute n'est JAMAIS une coupure du canal.
+                logErrors.add("Rappel spontané secondaire en échec (canal intact) : "
+                        + description(errorListener));
+            }
+            return;
+        }
         if (spontaneousHandler != null) {
             try {
                 spontaneousHandler.accept(frame);

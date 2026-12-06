@@ -70,7 +70,86 @@ public enum FrameType {
      *  trame. Charge utile : un booléen « critique » (arrêt franc du travailleur
      *  de compilation) ou non (vidage des caches). SANS réponse : le moteur
      *  n'accuse jamais réception, la coquille n'attend rien. */
-    MEMORY_PRESSURE(18);
+    MEMORY_PRESSURE(18),
+
+    /** Demande d'OUVERTURE de l'espace de travail d'un projet (protocole 15,
+     *  chantier 8) : le modèle VU PAR L'ÉDITEUR — modules, langages, racines de
+     *  sources (générées comprises), niveau Java, Kotlin (Compose, plugins),
+     *  écarts d'import. Charge utile : {@code WorkspaceOpen} (racine seule).
+     *  Réponse en une trame {@link #WORKSPACE_MODEL} : une LECTURE, jamais un
+     *  build — le pont {@code :forge-bridge} de code-lsp s'en nourrit. */
+    WORKSPACE_OPEN(19),
+
+    /** Réponse du moteur à {@link #WORKSPACE_OPEN} : {@code WorkspaceModel} —
+     *  modules (racines sources/générées, dépendances entre modules), langage,
+     *  niveau Java, Kotlin (Compose actif, plugins compilateur), écarts d'import
+     *  du rapport (constructions Gradle non comprises). */
+    WORKSPACE_MODEL(20),
+
+    /** Demande du CLASSPATH ordonné d'un module pour une portée (protocole 15) —
+     *  {@code compile}, {@code test}, {@code ksp} ou {@code processors}. Charge
+     *  utile : {@code WorkspaceClasspathRequest}. Réponse en une trame
+     *  {@link #WORKSPACE_CLASSPATHS} : entrées ordonnées, sha256 par entrée,
+     *  répertoire d'explosion pour les AAR. */
+    WORKSPACE_CLASSPATH(21),
+
+    /** Réponse du moteur à {@link #WORKSPACE_CLASSPATH} :
+     *  {@code WorkspaceClasspaths} — la table du lot 1 du plan code-lsp :
+     *  {@code --jar} / {@code replaceContextModule(jars)} et l'empreinte de
+     *  contenu du résolveur Kotlin. */
+    WORKSPACE_CLASSPATHS(22),
+
+    /** Demande des données ANDROID d'un module (protocole 15) — champ pour
+     *  champ celles de {@code ContractAndroidEngine} de lspjava. Charge utile :
+     *  {@code WorkspaceAndroidRequest}. Réponse en une trame
+     *  {@link #WORKSPACE_ANDROID_DATA}. */
+    WORKSPACE_ANDROID(23),
+
+    /** Réponse du moteur à {@link #WORKSPACE_ANDROID} :
+     *  {@code WorkspaceAndroidData} — namespace, applicationId,
+     *  min/target/compileSdk, dossiers res, manifeste, viewBinding, dataBinding,
+     *  buildConfig, nonTransitiveRClass, nonFinalResIds, resValues,
+     *  buildConfigFields ; s'y ajoutent {@code android.jar} et, pour chaque
+     *  AAR, son répertoire explosé, son manifeste, son {@code res/} et son
+     *  {@code R.txt}. */
+    WORKSPACE_ANDROID_DATA(24),
+
+    /** Demande de PRÉPARATION de l'espace de travail (protocole 15) : exécuter
+     *  UNIQUEMENT les générations utiles à l'éditeur — résolution (AAR explosés,
+     *  R.txt compris), BuildConfig, ViewBinding, KSP, Hilt — SANS compilation ni
+     *  dex. Charge utile : {@code WorkspacePrepareRequest}. Réponse en une trame
+     *  {@link #WORKSPACE_PREPARED} : les racines générées, par module. */
+    WORKSPACE_PREPARE(25),
+
+    /** Réponse du moteur à {@link #WORKSPACE_PREPARE} : {@code WorkspacePrepared}
+     *  — par module, les racines générées existantes (BuildConfig, ViewBinding,
+     *  KSP, Hilt) : l'éditeur ouvre ses sessions avec TOUT déjà résolu. */
+    WORKSPACE_PREPARED(26),
+
+    /** Notification moteur → coquille (protocole 15, SANS réponse) : ce qui a
+     *  CHANGÉ dans un module à l'issue d'un build — classpath, sources générées,
+     *  modèle, données android. Le pont reconfigure À CHAUD le seul module
+     *  touché, sans réinitialiser sa session. */
+    WORKSPACE_CHANGED(27),
+
+    /** Notification moteur → coquille (protocole 15, SANS réponse) : les
+     *  diagnostics de build GROUPÉS PAR FICHIER ({@code WorkspaceDiagnosticsBuild})
+     *  — le pont les relaie aux serveurs LSP comme diagnostics de build. */
+    WORKSPACE_DIAGNOSTICS(28),
+
+    /** Demande d'ANALYSE KOTLIN faisant autorité (protocole 15, chantier 8.4) :
+     *  la compilation K2 incrémentale SANS écriture de sortie, exécutée dans le
+     *  travailleur chaud — fichiers modifiés et CONTENUS NON ENREGISTRÉS
+     *  compris. Charge utile : {@code WorkspaceAnalyzeKotlin}. Réponse en une
+     *  trame {@link #WORKSPACE_KOTLIN_ANALYSIS} : les diagnostics K2 avec la
+     *  version du document (un document qui a bougé entre-temps est PÉRIMÉ — le
+     *  pont jette la réponse, lot 6 du plan code-lsp). */
+    WORKSPACE_ANALYZE_KOTLIN(29),
+
+    /** Réponse du moteur à {@link #WORKSPACE_ANALYZE_KOTLIN} :
+     *  {@code WorkspaceKotlinAnalysis} — diagnostics, version du document,
+     *  durée, fichiers réellement recompilés, voie (travailleur chaud ou repli). */
+    WORKSPACE_KOTLIN_ANALYSIS(30);
 
     private final int wireCode;
 

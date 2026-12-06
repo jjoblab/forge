@@ -284,6 +284,19 @@ public final class ModelCodec {
                     }
                     a.put("release", r);
                 }
+                // Chantier 8 : le niveau de compilation (champ pour champ le
+                // contrat de l'espace de travail) et les drapeaux R — écrits
+                // SEULEMENT s'ils s'écartent du défaut (targetSdk / AGP 8),
+                // un modèle existant ne change pas de forme sans raison.
+                if (facet.compileSdk() != facet.targetSdk()) {
+                    a.put("compileSdk", facet.compileSdk());
+                }
+                if (!facet.nonTransitiveRClass()) {
+                    a.put("nonTransitiveRClass", false);
+                }
+                if (!facet.nonFinalResIds()) {
+                    a.put("nonFinalResIds", false);
+                }
                 m.put("android", a);
             });
             modules.add(m);
@@ -501,7 +514,15 @@ public final class ModelCodec {
                 fields,
                 markers,
                 readResValues(raw, path),
-                readReleaseType(raw, path));
+                readReleaseType(raw, path),
+                // Chantier 8 : clés optionnelles — un modèle d'avant les
+                // ignore et les défauts suivent (targetSdk, AGP 8).
+                asInt(raw.get("compileSdk"), path + ".compileSdk",
+                        asInt(raw.get("targetSdk"), path + ".targetSdk")),
+                asBoolean(raw.get("nonTransitiveRClass"),
+                        path + ".nonTransitiveRClass", true),
+                asBoolean(raw.get("nonFinalResIds"),
+                        path + ".nonFinalResIds", true));
         checkRelativePaths(path, res, "res");
         checkRelativePaths(path, assets, "assets");
         return facet;

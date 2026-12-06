@@ -14,6 +14,18 @@ import jo.forge.api.ProtocolVersions;
 import jo.forge.api.Status;
 import jo.forge.api.TasksRequest;
 import jo.forge.api.TasksResponse;
+import jo.forge.api.WorkspaceAnalyzeKotlin;
+import jo.forge.api.WorkspaceAndroidData;
+import jo.forge.api.WorkspaceAndroidRequest;
+import jo.forge.api.WorkspaceChanged;
+import jo.forge.api.WorkspaceClasspathRequest;
+import jo.forge.api.WorkspaceClasspaths;
+import jo.forge.api.WorkspaceDiagnosticsBuild;
+import jo.forge.api.WorkspaceKotlinAnalysis;
+import jo.forge.api.WorkspaceModel;
+import jo.forge.api.WorkspaceOpen;
+import jo.forge.api.WorkspacePrepared;
+import jo.forge.api.WorkspacePrepareRequest;
 
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -365,6 +377,240 @@ public final class EngineClient {
     public void memoryPressure(boolean critical) throws IOException {
         connection.send(FrameType.MEMORY_PRESSURE,
                 out -> MessageIO.writeMemoryPressure(out, critical));
+    }
+
+    // ---- Espace de travail (protocole 15, chantier 8) -----------------------
+    // La bibliothèque cliente du pont :forge-bridge de code-lsp VIT ICI — le
+    // module :client (pur Java, dépendant de :api seul) se publie avec
+    // forge-api (./gradlew publishToMavenLocal) : « un petit jar, sans
+    // dépendance lourde » (feuille de route, 8.2).
+
+    /** Délai des demandes de l'espace de travail (lectures + analyse), en secondes. */
+    private static final long TIMEOUT_WORKSPACE_S = 60;
+
+    /** Délai de la PRÉPARATION (résolution, générations — peut télécharger), en secondes. */
+    private static final long TIMEOUT_PREPARE_S = 600;
+
+    /** Les écoutes des notifications de l'espace de travail (posées à la volée). */
+    private final java.util.List<java.util.function.Consumer<WorkspaceChanged>>
+            listenersChanged = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final java.util.List<java.util.function.Consumer<WorkspaceDiagnosticsBuild>>
+            listenersDiagnostics = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * Le protocole « espace de travail » est-il disponible sur CE moteur ?
+     *
+     * @return vrai si le moteur installé connaît le protocole 15.
+     */
+    public boolean workspaceAvailable() {
+        return hello.protocolMax() >= 15;
+    }
+
+    /**
+     * Abonne une écoute aux notifications de CHANGEMENT de l'espace de travail
+     * ({@code workspace/changed}) : ce qui a changé dans un module à l'issue
+     * d'un build — le pont reconfigure À CHAUD le module touché.
+     *
+     * @param listener l'écoute (appelée depuis le thread lecteur : rapide,
+     *                 jamais bloquante).
+     */
+    public void onWorkspaceChanged(java.util.function.Consumer<WorkspaceChanged> listener) {
+        ensureWorkspaceListening();
+        listenersChanged.add(listener);
+    }
+
+    /**
+     * Abonne une écoute aux diagnostics de build groupés par fichier
+     * ({@code workspace/diagnosticsBuild}) — le pont les relaie aux serveurs
+     * LSP.
+     *
+     * @param listener l'écoute (appelée depuis le thread lecteur : rapide,
+     *                 jamais bloquante).
+     */
+    public void onWorkspaceDiagnostics(
+            java.util.function.Consumer<WorkspaceDiagnosticsBuild> listener) {
+        ensureWorkspaceListening();
+        listenersDiagnostics.add(listener);
+    }
+
+    /** Pose l'écoute spontanée du canal si elle ne l'est pas déjà (une fois). */
+    private void ensureWorkspaceListening() {
+        if (workspaceListening.compareAndSet(false, true)) {
+            connection.spontaneousSecondary(frame -> {
+                if (frame.type() == FrameType.WORKSPACE_CHANGED) {
+                    WorkspaceChanged changed = decode(frame,
+                            MessageIO::readWorkspaceChanged);
+                    for (java.util.function.Consumer<WorkspaceChanged> listener
+                            : listenersChanged) {
+                        listener.accept(changed);
+                    }
+                } else if (frame.type() == FrameType.WORKSPACE_DIAGNOSTICS) {
+                    WorkspaceDiagnosticsBuild diagnostics = decode(frame,
+                            MessageIO::readWorkspaceDiagnosticsBuild);
+                    for (java.util.function.Consumer<WorkspaceDiagnosticsBuild> listener
+                            : listenersDiagnostics) {
+                        listener.accept(diagnostics);
+                    }
+                }
+            });
+        }
+    }
+
+    /** L'écoute spontanée de l'espace de travail est-elle déjà posée. */
+    private final java.util.concurrent.atomic.AtomicBoolean workspaceListening =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * Ouvre l'espace de travail d'un projet (protocole 15) : le modèle VU PAR
+     * L'ÉDITEUR — modules, racines de sources (générées comprises), niveau
+     * Java, Kotlin (Compose, plugins), écarts d'import. Une LECTURE, jamais un
+     * build.
+     *
+     * @param projectRoot la racine du projet.
+     * @return le futur du modèle de l'espace de travail.
+     */
+    public CompletableFuture<WorkspaceModel> workspaceOpen(String projectRoot) {
+        CompletableFuture<WorkspaceModel> refusal = refuseIfWorkspaceAbsent();
+        if (refusal != null) {
+            return refusal;
+        }
+        return bounded(connection.request(FrameType.WORKSPACE_OPEN,
+                        out -> MessageIO.writeWorkspaceOpen(out,
+                                new WorkspaceOpen(projectRoot)))
+                        .thenApply(frame -> workspace(frame, FrameType.WORKSPACE_MODEL,
+                                MessageIO::readWorkspaceModel, "l'ouverture")),
+                TIMEOUT_WORKSPACE_S, "l'ouverture de l'espace de travail");
+    }
+
+    /**
+     * Demande le classpath ordonné d'un module pour une portée (protocole 15)
+     * — compile, test, ksp ou processors : entrées ordonnées, sha256 par
+     * entrée, répertoire d'explosion des AAR.
+     *
+     * @param projectRoot la racine du projet.
+     * @param module      le module.
+     * @param scope       la portée ({@code compile}, {@code test}, {@code ksp},
+     *                    {@code processors}).
+     * @return le futur du classpath.
+     */
+    public CompletableFuture<WorkspaceClasspaths> workspaceClasspath(String projectRoot,
+                                                                     String module,
+                                                                     String scope) {
+        CompletableFuture<WorkspaceClasspaths> refusal = refuseIfWorkspaceAbsent();
+        if (refusal != null) {
+            return refusal;
+        }
+        return bounded(connection.request(FrameType.WORKSPACE_CLASSPATH,
+                        out -> MessageIO.writeWorkspaceClasspathRequest(out,
+                                new WorkspaceClasspathRequest(projectRoot, module,
+                                        scope)))
+                        .thenApply(frame -> workspace(frame,
+                                FrameType.WORKSPACE_CLASSPATHS,
+                                MessageIO::readWorkspaceClasspaths, "le classpath")),
+                TIMEOUT_WORKSPACE_S, "le classpath de l'espace de travail");
+    }
+
+    /**
+     * Demande les données Android d'un module (protocole 15) : champ pour
+     * champ celles de {@code ContractAndroidEngine} de lspjava, plus
+     * {@code android.jar} et les AAR explosés (manifeste, res, R.txt).
+     *
+     * @param projectRoot la racine du projet.
+     * @param module      le module (doit porter une facette Android).
+     * @return le futur des données Android.
+     */
+    public CompletableFuture<WorkspaceAndroidData> workspaceAndroid(String projectRoot,
+                                                                    String module) {
+        CompletableFuture<WorkspaceAndroidData> refusal = refuseIfWorkspaceAbsent();
+        if (refusal != null) {
+            return refusal;
+        }
+        return bounded(connection.request(FrameType.WORKSPACE_ANDROID,
+                        out -> MessageIO.writeWorkspaceAndroidRequest(out,
+                                new WorkspaceAndroidRequest(projectRoot, module)))
+                        .thenApply(frame -> workspace(frame,
+                                FrameType.WORKSPACE_ANDROID_DATA,
+                                MessageIO::readWorkspaceAndroidData, "les données android")),
+                TIMEOUT_WORKSPACE_S, "les données android de l'espace de travail");
+    }
+
+    /**
+     * Prépare l'espace de travail (protocole 15) : exécute UNIQUEMENT les
+     * générations utiles à l'éditeur — résolution (AAR explosés, R.txt),
+     * BuildConfig, ViewBinding, KSP — sans dex ni empaquetage. L'ouverture
+     * d'un projet côté éditeur : tout existe avant la première complétion.
+     *
+     * @param projectRoot la racine du projet.
+     * @param module      le SEUL module à préparer ; vide ou null : TOUS.
+     * @return le futur des racines générées.
+     */
+    public CompletableFuture<WorkspacePrepared> workspacePrepare(String projectRoot,
+                                                                 String module) {
+        CompletableFuture<WorkspacePrepared> refusal = refuseIfWorkspaceAbsent();
+        if (refusal != null) {
+            return refusal;
+        }
+        return bounded(connection.request(FrameType.WORKSPACE_PREPARE,
+                        out -> MessageIO.writeWorkspacePrepareRequest(out,
+                                new WorkspacePrepareRequest(projectRoot, module)))
+                        .thenApply(frame -> workspace(frame,
+                                FrameType.WORKSPACE_PREPARED,
+                                MessageIO::readWorkspacePrepared, "la préparation")),
+                TIMEOUT_PREPARE_S, "la préparation de l'espace de travail");
+    }
+
+    /**
+     * Demande l'analyse Kotlin faisant autorité (protocole 15) : la
+     * compilation K2 incrémentale sans écriture de sortie, contenus non
+     * enregistrés compris — le second niveau de diagnostics du plan code-lsp.
+     *
+     * @param request la requête (module, fichiers modifiés, contenus non
+     *                enregistrés, version du document).
+     * @return le futur de l'analyse (diagnostics K2, voie, durée).
+     */
+    public CompletableFuture<WorkspaceKotlinAnalysis> workspaceAnalyzeKotlin(
+            WorkspaceAnalyzeKotlin request) {
+        CompletableFuture<WorkspaceKotlinAnalysis> refusal = refuseIfWorkspaceAbsent();
+        if (refusal != null) {
+            return refusal;
+        }
+        return bounded(connection.request(FrameType.WORKSPACE_ANALYZE_KOTLIN,
+                        out -> MessageIO.writeWorkspaceAnalyzeKotlin(out, request))
+                        .thenApply(frame -> workspace(frame,
+                                FrameType.WORKSPACE_KOTLIN_ANALYSIS,
+                                MessageIO::readWorkspaceKotlinAnalysis, "l'analyse Kotlin")),
+                TIMEOUT_WORKSPACE_S, "l'analyse Kotlin de l'espace de travail");
+    }
+
+    /** Le refus franc d'un moteur sans le protocole 15 (avant toute trame). */
+    private <T> CompletableFuture<T> refuseIfWorkspaceAbsent() {
+        if (workspaceAvailable()) {
+            return null;
+        }
+        CompletableFuture<T> refusal = new CompletableFuture<>();
+        refusal.completeExceptionally(new EngineConnection.EngineConnectionException(
+                "Espace de travail non supporté : le moteur installé est trop "
+                        + "ancien (protocole " + hello.protocolMax() + " < 15) — "
+                        + "mettez le moteur à jour"));
+        return refusal;
+    }
+
+    /** Décode une réponse de l'espace de travail (ou l'erreur franche du moteur). */
+    private <T> T workspace(Frame frame, FrameType expected, Decoder<T> decoder,
+                            String request) {
+        if (frame.type() == FrameType.PROTOCOL_ERROR) {
+            throw new EngineConnection.EngineConnectionException(
+                    "Espace de travail refusé par le moteur : " + decodeError(frame));
+        }
+        if (frame.type() == FrameType.INTERNAL_ERROR) {
+            throw new EngineConnection.EngineConnectionException(
+                    request + " échoué : " + decodeError(frame));
+        }
+        if (frame.type() != expected) {
+            throw new EngineConnection.EngineConnectionException(
+                    "Réponse inattendue à " + request + " : " + frame.type());
+        }
+        return decode(frame, decoder);
     }
 
     /**

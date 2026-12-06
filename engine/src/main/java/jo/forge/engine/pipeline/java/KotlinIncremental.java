@@ -312,6 +312,24 @@ final class KotlinIncremental {
                           String moduleName, DiagnosticSink sink, Texts texts)
             throws IOException, ReflectiveOperationException {
         Files.createDirectories(cachesDir);
+        // Chantier 8.4 (mesuré) : le runner lit le rétrécissement PRÉCÉDENT du
+        // classpath (shrunk-classpath-snapshot.bin) SANS garde d'existence —
+        // un premier passage sur des caches neufs mourait d'un
+        // FileNotFoundException dans performWorkAfterCompilation quand la
+        // compilation avait AJOUTÉ des symboles de recherche (le mode
+        // incrémental du calculateur). La sémantique d'un premier passage est
+        // un rétrécissement VIDE : le fichier est posé comme une liste vide
+        // (CollectionExternalizerV2 : la taille puis les éléments — ici 0),
+        // le passage le réécrit avec le vrai contenu.
+        Path shrunk = cachesDir.resolve("shrunk-classpath-snapshot.bin");
+        if (!Files.isRegularFile(shrunk)) {
+            try (java.io.DataOutputStream out = new java.io.DataOutputStream(
+                    new java.io.BufferedOutputStream(Files.newOutputStream(shrunk)))) {
+                out.writeInt(0);
+            } catch (IOException unwritable) {
+                // Indivisible : le runner en dira plus s'il le faut.
+            }
+        }
         // Le runner parle java.io.File (contrat public de KGP) — les chemins
         // du moteur convertis à la frontière, jamais au-dedans.
         List<java.io.File> everything = new ArrayList<>();

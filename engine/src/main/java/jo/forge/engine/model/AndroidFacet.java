@@ -56,6 +56,16 @@ import java.util.Map;
  *                      script n'en déclare pas — la chaîne release prend alors
  *                      les défauts d'AGP (pas de minification, clé de débogage
  *                      avec AVERTISSEMENT).
+ * @param compileSdk    niveau d'API de COMPILATION du bloc {@code compileSdk}
+ *                      (chantier 8) : c'est lui que le contrat de l'espace de
+ *                      travail rapporte champ pour champ à
+ *                      {@code ContractAndroidEngine} de lspjava ; 0 : inconnu
+ *                      (le défaut historique vaut targetSdk).
+ * @param nonTransitiveRClass classe R NON TRANSITIVE (chantier 8,
+ *                      {@code android.nonTransitiveRClass} de
+ *                      gradle.properties — défaut AGP 8 : vrai).
+ * @param nonFinalResIds identifiants R NON FINAUX (chantier 8,
+ *                      {@code android.nonFinalResIds} — défaut AGP 8 : vrai).
  */
 public record AndroidFacet(String manifest, List<String> resourceDirs,
                            List<String> assetDirs, int minSdk, int targetSdk,
@@ -65,7 +75,9 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
                            List<BuildConfigField> buildConfigFields,
                            Map<String, String> manifestPlaceholders,
                            List<ResValue> resValues,
-                           ReleaseBuildType release) {
+                           ReleaseBuildType release,
+                           int compileSdk, boolean nonTransitiveRClass,
+                           boolean nonFinalResIds) {
 
     /**
      * Génération de code AGP demandée pour ce module (les opt-in, désactivés
@@ -286,6 +298,39 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
     }
 
     /**
+     * Constructeur historique à quatorze champs (avant le chantier 8) : sans
+     * niveau de compilation ni drapeaux R — compileSdk vaut targetSdk (le
+     * défaut historique du moteur), les drapeaux R suivent AGP 8.
+     *
+     * @param manifest      chemin du manifeste Android du module.
+     * @param resourceDirs  répertoires de ressources.
+     * @param assetDirs     répertoires d'assets.
+     * @param minSdk        niveau d'API minimal.
+     * @param targetSdk     niveau d'API cible.
+     * @param applicationId identifiant d'application (ou null).
+     * @param namespace     espace de noms Java.
+     * @param versionCode   code de version.
+     * @param versionName   nom de version.
+     * @param buildFeatures génération de code demandée.
+     * @param buildConfigFields champs personnalisés de BuildConfig.
+     * @param manifestPlaceholders substitutions ${clef} du manifeste.
+     * @param resValues     ressources générées resValue.
+     * @param release       la variante release (NONE si absente).
+     */
+    public AndroidFacet(String manifest, List<String> resourceDirs,
+                        List<String> assetDirs, int minSdk, int targetSdk,
+                        String applicationId, String namespace, int versionCode,
+                        String versionName, BuildFeatures buildFeatures,
+                        List<BuildConfigField> buildConfigFields,
+                        Map<String, String> manifestPlaceholders,
+                        List<ResValue> resValues, ReleaseBuildType release) {
+        this(manifest, resourceDirs, assetDirs, minSdk, targetSdk, applicationId,
+                namespace, versionCode, versionName, buildFeatures,
+                buildConfigFields, manifestPlaceholders, resValues, release,
+                targetSdk, true, true);
+    }
+
+    /**
      * Valide et fige la facette.
      */
     public AndroidFacet {
@@ -313,6 +358,11 @@ public record AndroidFacet(String manifest, List<String> resourceDirs,
                 ? Map.of() : Map.copyOf(manifestPlaceholders);
         resValues = resValues == null ? List.of() : List.copyOf(resValues);
         release = release == null ? ReleaseBuildType.NONE : release;
+        // Chantier 8 : compileSdk inconnu (0 ou négatif) → le défaut
+        // historique du moteur — le niveau cible.
+        if (compileSdk <= 0) {
+            compileSdk = targetSdk;
+        }
     }
 
     /**
