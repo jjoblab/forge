@@ -311,7 +311,7 @@ public final class KotlinCompiler {
         if (prepared.failure() != null) {
             return prepared.failure();
         }
-        Collector collector = new Collector(sink);
+        Collector collector = new Collector(sink, texts, EcjCompiler.onArt());
         try {
             Class<?> collectorClazz = Class.forName(CLAZZ_COLLECTOR);
             Class<?> services = Class.forName(CLAZZ_SERVICES);
@@ -511,6 +511,32 @@ public final class KotlinCompiler {
     }
 
     /**
+     * L'incrémental Kotlin est-il possible dans CE processus ? Le runner
+     * officiel ({@code IncrementalFirJvmCompilerRunner}) localise les
+     * RESSOURCES du compilateur ({@code PathUtil.getResourcePathForClass})
+     * pour construire son environnement — sur ART le compilateur vit DEXÉ
+     * dans le moteur : aucune ressource {@code .class} n'est localisable,
+     * la sonde meurt à CHAQUE exécution (rapport appareil v0.4.9 :
+     * {@code Resource not found: …/CompilerSystemProperties.class} sur
+     * l'exemple kotlin-simple, exception EXCEPTION en console puis repli
+     * complet). Sur la JVM (tests, CI, bureau) le compilateur vit en jar :
+     * l'incrémental y est la voie normale.
+     *
+     * @return {@code true} hors ART, {@code false} sur appareil.
+     */
+    public static boolean incrementalAvailable() {
+        return incrementalAvailable(System.getProperty("java.vm.name"),
+                System.getProperty("java.vendor"));
+    }
+
+    /**
+     * Forme testable de {@link #incrementalAvailable()} (chaînes injectées).
+     */
+    static boolean incrementalAvailable(String nameVm, String editor) {
+        return !EcjCompiler.onArt(nameVm, editor);
+    }
+
+    /**
      * Compile par le runner INCRÉMENTAL officiel (chantier 2.B) : mêmes gardes
      * et mêmes arguments que la compilation complète (le prologue partagé),
      * exécution par {@link KotlinIncremental} — le pont vers
@@ -523,8 +549,11 @@ public final class KotlinCompiler {
      * @param buildDir    le répertoire de build du module.
      * @return le résultat et le nombre de fichiers recompilés.
      * @throws ReflectiveOperationException si le chemin incrémental est
-     *                                      indisponible — l'appelant décide du
-     *                                      repli (vidage des caches, complet).
+     *                                      indisponible (ART compris — le
+     *                                      compilateur y vit dexé, ses
+     *                                      ressources sont introuvables) —
+     *                                      l'appelant décide du repli (vidage
+     *                                      des caches, complet).
      */
     public static KotlinIncremental.Result compileIncremental(
             List<Path> sources, List<Path> sourcesJava, List<Path> classpath,
@@ -538,6 +567,15 @@ public final class KotlinCompiler {
         if (sources.isEmpty()) {
             return new KotlinIncremental.Result(
                     new CompileResult(true, List.of(texts.noKotlinSources()), 0), 0);
+        }
+        if (!incrementalAvailable()) {
+            // Le filet de sécurité (v0.4.9) : les appelants sérieux ne passent
+            // JAMAIS par ici sur ART (cachesDir nul au travailleur, compilateur
+            // complet en local) — un appelant oublieux reçoit l'indisponibilité
+            // FRANCHE du chemin, pas l'exception du runner en pleine figure.
+            throw new ReflectiveOperationException(
+                    "ART — le compilateur vit dexé, le runner incrémental ne"
+                            + " peut pas localiser ses ressources");
         }
         keepEnvironmentAlive();
         Prepared prepared = prepare(sources, sourcesJava, classpath, platform,
@@ -869,14 +907,24 @@ public final class KotlinCompiler {
      * Collecteur de messages proxyfié : chaque rapport devient un diagnostic Forge
      * (sévérité, fichier, ligne, colonne — lus par réflexion sur l'emplacement
      * réel du compilateur), la console texte reste en secours.
+     *
+     * <p><b>Sur APPAREIL (v0.4.9, rapport appareil)</b> : deux messages du
+     * compilateur y sont STRUCTURELS et sans conséquence — le moteur vit
+     * dexé, aucun JDK n'y a de disposition de classes. Ils étaient servis en
+     * ERREUR/AVERTISSEMENT dans la console de builds pourtant RÉUSSIS ; ils
+     * sont rétrogradés en INFO avec l'explication (jamais muets, règle 0.3).
      */
     static final class Collector implements InvocationHandler {
 
         private final DiagnosticSink sink;
+        private final Texts texts;
+        private final boolean onDevice;
         private int errors;
 
-        Collector(DiagnosticSink sink) {
+        Collector(DiagnosticSink sink, Texts texts, boolean onDevice) {
             this.sink = sink;
+            this.texts = texts;
+            this.onDevice = onDevice;
         }
 
         @Override
@@ -893,12 +941,35 @@ public final class KotlinCompiler {
             Position position = position(
                     arguments.length > 2 ? arguments[2] : null);
             if (severity.startsWith("ERROR")) {
+                if (onDevice
+                        && text.startsWith("No class roots are found in the JDK path")) {
+                    // Attendu sur appareil (v0.4.9) : la plate-forme
+                    // (android.jar) porte java.*, la compilation suit son
+                    // cours — ce n'est pas une erreur du projet.
+                    sink.report(new Diagnostic(
+                            jo.forge.api.BuildEvent.Severity.INFO,
+                            position.file(), position.line(), position.column(),
+                            "kotlinc", texts.kotlincNoJdkRootsOnDevice(text),
+                            TOOL));
+                    return null;
+                }
                 errors++;
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.ERROR,
                         position.file(), position.line(), position.column(),
                         "kotlinc", text, TOOL));
             } else if (severity.startsWith("WARNING")
                     || severity.startsWith("STRONG_WARNING")) {
+                if (onDevice && text.startsWith(
+                        "Your JDK doesn't seem to support mapped buffer unmapping")) {
+                    // Attendu sur appareil (v0.4.9) : la version ancienne du
+                    // système de fichiers JAR y sert, sans effet sur le
+                    // résultat.
+                    sink.report(new Diagnostic(
+                            jo.forge.api.BuildEvent.Severity.INFO,
+                            position.file(), position.line(), position.column(),
+                            "kotlinc", texts.kotlincJarFsOnDevice(), TOOL));
+                    return null;
+                }
                 sink.report(new Diagnostic(jo.forge.api.BuildEvent.Severity.WARNING,
                         position.file(), position.line(), position.column(),
                         "kotlinc", text, TOOL));

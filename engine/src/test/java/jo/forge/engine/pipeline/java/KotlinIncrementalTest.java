@@ -244,4 +244,25 @@ class KotlinIncrementalTest {
         assertFalse(autre.equals(state.contextFingerprint()),
                 "un contexte différent a une empreinte différente");
     }
+
+    /**
+     * La disponibilité de l'incrémental (v0.4.9, rapport appareil) : le
+     * runner officiel exige de localiser les RESSOURCES du compilateur — sur
+     * ART il vit dexé, la sonde meurt à chaque exécution ; sur la JVM des
+     * tests et de la CI il vit en jar, l'incrémental y est la voie normale.
+     */
+    @Test
+    void incrementalAvailabilityFollowsTheRuntime() {
+        assertTrue(KotlinCompiler.incrementalAvailable(
+                "OpenJDK 64-Bit Server VM", "Temurin"),
+                "la JVM des tests porte l'incrémental");
+        assertFalse(KotlinCompiler.incrementalAvailable(
+                "Dalvik", "The Android Project"),
+                "ART ne peut pas porter l'incrémental (compilateur dexé)");
+        assertFalse(KotlinCompiler.incrementalAvailable(
+                "OpenJDK 64-Bit Server VM", "The Android Project"),
+                "l'éditeur Android dit ART même en VM nominale OpenJDK");
+        assertTrue(KotlinCompiler.incrementalAvailable(null, null),
+                "l'absence d'information ne refuse pas l'incrémental");
+    }
 }

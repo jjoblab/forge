@@ -197,15 +197,36 @@ public final class KotlinAnalysis {
 
             KotlinIncremental.Result result;
             boolean warm;
+            // v0.4.9 (rapport appareil) : sur ART le runner incrémental ne
+            // peut pas tourner (compilateur dexé, ressources introuvables).
+            // L'ÉTAT et le DIFF restent — ils vivent côté moteur et servent la
+            // réponse immédiate « rien n'a bougé » — mais le passage qui
+            // COMPILE est complet : cachesDir NUL au travailleur (compilation
+            // complète), compilateur complet en local. Dit une fois par
+            // processus (le service d'analyse tourne à chaque saisie — le
+            // bruit répété cacherait les vrais diagnostics).
+            boolean incremental = KotlinCompiler.incrementalAvailable();
+            if (!incremental) {
+                saidIncrementalOffDevice(sink, texts);
+            }
             KotlinIncremental.Result byWorker = CompilerWorker.compilerKotlin(
                     sources, sourcesJava, classpath, wiring.viewPlatform(),
                     wiring.viewJarCompiler(), plugins, outputDir,
-                    module.javaRelease(), cachesDir, modified, removed,
+                    module.javaRelease(), incremental ? cachesDir : null,
+                    modified, removed,
                     layout.root(), layout.buildDir(module.name()),
                     module.name(), sink, texts);
             if (byWorker != null) {
                 result = byWorker;
                 warm = true;
+            } else if (!incremental) {
+                warm = false;
+                result = new KotlinIncremental.Result(
+                        KotlinCompiler.compiler(sources, sourcesJava, classpath,
+                                wiring.viewPlatform(), wiring.viewJarCompiler(),
+                                plugins, outputDir, module.javaRelease(),
+                                module.name(), sink, texts),
+                        sources.size());
             } else {
                 warm = false;
                 try {
@@ -272,6 +293,24 @@ public final class KotlinAnalysis {
         return new WorkspaceKotlinAnalysis(root.toString(), request.module(),
                 request.documentVersion(), List.of(diagnostic),
                 System.currentTimeMillis() - start, 0, false, false);
+    }
+
+    /**
+     * L'incrémental indisponible sur appareil : dit UNE fois par processus
+     * (v0.4.9) — le service d'analyse tourne à chaque saisie, la répétition
+     * cacherait les vrais diagnostics sous le bruit.
+     */
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            SAID_INCREMENTAL_OFF_DEVICE = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Le message d'incrémental indisponible, une fois par processus. */
+    private static void saidIncrementalOffDevice(DiagnosticSink sink,
+                                                 Texts texts) {
+        if (SAID_INCREMENTAL_OFF_DEVICE.compareAndSet(false, true)) {
+            sink.report(new Diagnostic(BuildEvent.Severity.INFO, "", 0, 0,
+                    null, texts.kotlinIncrementalOffDevice(),
+                    KotlinCompiler.TOOL));
+        }
     }
 
     /**

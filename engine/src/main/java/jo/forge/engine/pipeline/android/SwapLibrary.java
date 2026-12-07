@@ -100,8 +100,12 @@ final class SwapLibrary {
         }
         Files.createDirectories(cacheDirectory);
         // Le jar en fichier temporaire (d8 lit des chemins), le dex en sortie
-        // indexée — la bibliothèque est minuscule, un seul classes.dex.
-        Path staging = Files.createTempDirectory("forge-swap-");
+        // indexée — la bibliothèque est minuscule, un seul classes.dex. Le
+        // provisoire vit DANS le cache du module : le java.io.tmpdir par
+        // défaut (/tmp) n'existe pas pour un processus applicatif Android
+        // (rapport appareil v0.4.9 : NoSuchFileException /tmp/forge-swap-…
+        // à packageApk sur l'exemple application-android).
+        Path staging = Files.createTempDirectory(cacheDirectory, "forge-swap-");
         try {
             Path jarFile = staging.resolve("swap.jar");
             Files.write(jarFile, jar);
@@ -151,7 +155,8 @@ final class SwapLibrary {
                             }
                         });
             } catch (IOException ignored) {
-                // Le répertoire temporaire vit dans java.io.tmpdir.
+                // Le répertoire temporaire vit dans le cache du module : il
+                // part avec les intermédiaires du build.
             }
         }
     }

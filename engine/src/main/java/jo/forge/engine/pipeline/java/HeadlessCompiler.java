@@ -169,16 +169,23 @@ final class HeadlessCompiler {
     }
 
     /**
-     * La compilation dans LE processus du moteur (le passage historique,
+     * La compilation dans LE processus de l'appelant (le passage historique,
      * devenu le repli de v0.4.7/v0.4.8).
+     *
+     * <p><b>Sans garde OutOfMemoryError</b> (v0.4.9, rapport appareil) : la
+     * garde vit dans {@link #compiler} pour protéger le MOTEUR ; l'enfant du
+     * fourche appelle CE passage directement — jetable, il doit laisser une
+     * exhaustion de mémoire MONTER (stderr + processus mort) pour que le
+     * parent la reconnaisse comme une mort de mémoire à cette marche de
+     * l'échelle et descende, au lieu d'un échec de compilation franc.</p>
      */
-    private static EcjCompiler.CompileResult compileInProcess(List<Path> sources,
-                                                               List<Path> libraries,
-                                                               Path exited, int release,
-                                                               DiagnosticSink sink,
-                                                               Texts texts,
-                                                               List<Path> processorPath,
-                                                               Path generatedDir)
+    static EcjCompiler.CompileResult compileInProcess(List<Path> sources,
+                                                       List<Path> libraries,
+                                                       Path exited, int release,
+                                                       DiagnosticSink sink,
+                                                       Texts texts,
+                                                       List<Path> processorPath,
+                                                       Path generatedDir)
             throws IOException {
         java.util.Map<String, java.util.List<String>> classesBySource =
                 new java.util.LinkedHashMap<>();

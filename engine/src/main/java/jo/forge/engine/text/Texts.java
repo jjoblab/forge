@@ -1122,6 +1122,59 @@ public enum Texts {
     }
 
     /**
+     * L'incrémental Kotlin STRUCTURELLEMENT impossible sur appareil (v0.4.9,
+     * rapport appareil) : le runner officiel localise les ressources du
+     * compilateur, qui y vit dexé — l'incrémental n'est jamais tenté, la
+     * compilation complète sert, dite en INFO.
+     */
+    public String kotlinIncrementalOffDevice() {
+        return this == FRENCH
+                ? "compilation Kotlin complète — l'incrémental est impossible"
+                        + " sur appareil : le compilateur y vit dexé, le"
+                        + " runner officiel ne peut pas localiser ses"
+                        + " ressources"
+                : "full Kotlin compilation — incremental is impossible on"
+                        + " device: the compiler lives dexed there, the"
+                        + " official runner cannot locate its resources";
+    }
+
+    /**
+     * Le message « No class roots are found in the JDK path » du compilateur
+     * Kotlin, RÉTROGRADÉ en INFO sur appareil (v0.4.9) : le moteur y vit
+     * dexé, aucun JDK n'y a de disposition de classes — la plate-forme
+     * (android.jar) porte java.*, la compilation suit son cours. Le message
+     * brut restait une ERREUR sans conséquence dans la console appareil.
+     *
+     * @param detail le chemin JDK du message original.
+     */
+    public String kotlincNoJdkRootsOnDevice(String detail) {
+        return this == FRENCH
+                ? "aucune racine de classes dans le chemin JDK (" + detail
+                        + ") — attendu sur appareil : le moteur y vit dexé,"
+                        + " la plate-forme (android.jar) porte java.*"
+                : "no class roots in the JDK path (" + detail
+                        + ") — expected on device: the engine lives dexed"
+                        + " there, the platform (android.jar) carries java.*";
+    }
+
+    /**
+     * Le message « Your JDK doesn't seem to support mapped buffer unmapping
+     * » du compilateur Kotlin, RÉTROGRADÉ en INFO sur appareil (v0.4.9) : la
+     * version ancienne (plus lente) du système de fichiers JAR y sert — sans
+     * effet sur le résultat, le bruit de console en moins.
+     */
+    public String kotlincJarFsOnDevice() {
+        return this == FRENCH
+                ? "le JDK de l'appareil ne supporte pas l'unmapping des"
+                        + " tampons projetés — la version ancienne (plus"
+                        + " lente) du système de fichiers JAR sert, sans"
+                        + " effet sur le résultat"
+                : "the device JDK does not support mapped buffer unmapping"
+                        + " — the older (slower) JAR file system is used,"
+                        + " with no effect on the result";
+    }
+
+    /**
      * L'avertissement de repli de la génération KSP incrémentale (chantier
      * 2.C) : le chemin incrémental ne tient pas — caches vidés, génération
      * complète servie, jamais un résultat faux.

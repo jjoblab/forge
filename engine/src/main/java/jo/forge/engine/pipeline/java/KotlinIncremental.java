@@ -468,7 +468,7 @@ final class KotlinIncremental {
                 KotlinIncremental.class.getClassLoader(),
                 new Class<?>[] {Class.forName(
                         "org.jetbrains.kotlin.cli.common.messages.MessageCollector")},
-                new KotlinCompiler.Collector(sink));
+                new KotlinCompiler.Collector(sink, texts, EcjCompiler.onArt()));
 
         Method compile = Class.forName(
                 "org.jetbrains.kotlin.incremental.IncrementalCompilerRunner")

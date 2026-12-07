@@ -301,10 +301,23 @@ public final class KotlinCompilerTask implements Task {
                 abiBrothers.isEmpty() ? classpathDirs : List.of(),
                 abiBrothers, platform, plugins,
                 KotlinCompiler.compilerVersion());
-        KotlinIncremental.State state = KotlinIncremental.load(stateFile);
+        // v0.4.9 (rapport appareil) : sur ART le compilateur vit DEXÉ — le
+        // runner incrémental officiel ne peut pas localiser ses ressources
+        // (PathUtil.getResourcePathForClass échoue à CHAQUE exécution) :
+        // l'incrémental n'y est jamais tenté, la compilation complète sert,
+        // dite en INFO. L'état n'est ni lu ni écrit (le diff ne servirait
+        // jamais à rien sur cette voie).
+        boolean incremental = KotlinCompiler.incrementalAvailable();
+        KotlinIncremental.State state = incremental
+                ? KotlinIncremental.load(stateFile) : null;
         List<Path> modified;
         List<Path> removed = List.of();
-        if (state == null
+        if (!incremental) {
+            KotlinIncremental.wipe(cachesDir);
+            deleteContent(outputDir);
+            modified = sources;
+            context.logger().info(context.texts().kotlinIncrementalOffDevice());
+        } else if (state == null
                 || !state.contextFingerprint().equals(contextFingerprint)) {
             // Premier build du module ou contexte changé : caches VIDÉS (un
             // état que le contexte ne couvre plus est un état qui ment),
@@ -336,12 +349,23 @@ public final class KotlinCompilerTask implements Task {
         try {
             KotlinIncremental.Result warm = CompilerWorker.compilerKotlin(
                     sources, sourcesJava, classpath, platform, jarCompiler,
-                    plugins, outputDir, module.javaRelease(), cachesDir,
+                    plugins, outputDir, module.javaRelease(),
+                    incremental ? cachesDir : null,
                     modified, removed, layout.root(),
                     layout.buildDir(module.name()), module.name(),
                     context.diagnostics(), context.texts());
             if (warm != null) {
                 compiled = warm;
+            } else if (!incremental) {
+                // ART sans travailleur : le compilateur complet historique,
+                // directement — le runner incrémental n'y peut rien (la garde
+                // en tête de tâche dit l'histoire).
+                compiled = new KotlinIncremental.Result(
+                        KotlinCompiler.compiler(sources, sourcesJava,
+                                classpath, platform, jarCompiler, plugins,
+                                outputDir, module.javaRelease(), module.name(),
+                                context.diagnostics(), context.texts()),
+                        sources.size());
             } else {
                 try {
                     compiled = KotlinCompiler.compileIncremental(sources,
@@ -407,8 +431,11 @@ public final class KotlinCompilerTask implements Task {
         }
         // L'état du build suivant : écrit après le succès SEULEMENT — un
         // build échoué repart complet (honnête, jamais un état qui ment).
-        KotlinIncremental.write(stateFile, contextFingerprint, sources,
-                sourcesJava, layout.root());
+        // Sur ART la voie incrémentale n'existe pas : pas d'état à écrire.
+        if (incremental) {
+            KotlinIncremental.write(stateFile, contextFingerprint, sources,
+                    sourcesJava, layout.root());
+        }
         // Chantier 3 : l'empreinte d'ABI du module — le pacte des
         // consommateurs (les répertoires java ET kotlin du module), écrite
         // SI ELLE CHANGE seulement (la date du fichier est l'entrée de leurs
