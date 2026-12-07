@@ -6,6 +6,12 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
 
 - Artefacts servis : `jo.forge:{api,json,client,setup}` — la face hôte du
   moteur (contrat, supervision VM, installateur signé), purs JVM Java 17.
+- **0.4.9 (07/12/2026)** : le client du protocole « espace de travail »
+  (chantier 8 — Forge fournisseur de l'espace de travail pour `code-lsp`,
+  protocole 15 : open/prepare/classpath/android/changed/analyzeKotlin).
+  Le pont `:forge-bridge` de `jjoblab/code-lsp` consomme `client:0.4.9`
+  depuis CE dépôt — la CI de code-lsp résout la dépendance ici, sans
+  mavenLocal.
 - Mise à jour : à chaque version, reconstruire et pousser (voir ci-dessous),
   ou passer par JitPack (`jitpack.yml` à la racine de `main`).
 - Le moteur lui-même (APK signé + composants d'outils) reste distribué par les
@@ -21,9 +27,9 @@ repositories {
     }
 }
 dependencies {
-    implementation("jo.forge:api:0.4.5")
-    implementation("jo.forge:client:0.4.5")
-    implementation("jo.forge:setup:0.4.5")   // tire json transitivement
+    implementation("jo.forge:api:0.4.9")
+    implementation("jo.forge:client:0.4.9")
+    implementation("jo.forge:setup:0.4.9")   // tire json transitivement
 }
 ```
 
