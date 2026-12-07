@@ -282,6 +282,47 @@ vers le SDK comme d'habitude.
   [`docs/performances.md`](docs/performances.md) (durées égales sur la
   machine de développement où la compilation était déjà en processus ;
   le gain de durée vise l'appareil).
+- [x] **Compilation incrémentale Java, Kotlin et KSP** (chantier 2, D-33) — l'état
+  incrémental d'ECJ (sélection des unités, fermeture transitive des dépendances,
+  équivalence prouvée au bit près), le runner du compilateur Kotlin officiel en
+  incrémental, la génération KSP incrémentale par le frontal officiel.
+- [x] **L'évitement de compilation entre modules, le pacte d'ABI** (chantier 3) — un
+  frère dont l'ABI (signatures publiques) ne change pas ne recompile PAS ses
+  consommateurs : S3 (une modification de corps dans l'application) mesuré à
+  ~185 ms de tâches exécutées.
+- [x] **Le dex et l'APK incrémentaux** (chantier 4, D-34) — le dexage PAR CLASSE du
+  programme (seules les classes modifiées repassent par d8), la MISE À JOUR SUR
+  PLACE de l'APK (une entrée de même contenu est RECOPIÉE BRUTE — octets
+  compressés d'origine, sans décompression) : l'index d'entrées
+  (`unsigned.apk.index`) mémorise empreinte, méthode et position.
+- [x] **Le cache distant de bibliothèques précompilées** (chantier 6, D-36) — les dex
+  des bibliothèques Maven (clé de contenu, minSdk ≥ 26) servis par un dépôt HTTP
+  SIGNÉ Ed25519, vérifiés de bout en bout (source + contenu, 404 gratuit) ;
+  S1 application-compose à caches froids mesuré **3,53× plus vite** (426 → 121 s).
+- [x] **Le chemin de publication** (chantier 7, D-37) — la variante RELEASE complète :
+  `buildTypes.release` lu au modèle (minifyEnabled, proguardFiles,
+  signingConfig — les mots de passe par l'ENVIRONNEMENT, jamais dans le
+  modèle), la minification R8 avec les règles du manifeste + les défauts AGP
+  embarqués + les règles CONSOMMATEUR des AAR, le trio
+  `outputs/mapping/release/` (mapping, seeds, usage), l'empaquetage et la
+  signature release, le bundle AAB (`assembleRelease`, `bundleRelease` dans le
+  champ *Tâches demandées* de la coquille).
+- [x] **Forge, fournisseur de l'espace de travail pour code-lsp** (chantier 8, D-38,
+  protocole 15) — les demandes `workspace/open` (le modèle vu par l'éditeur),
+  `workspace/classpath`, `workspace/android`, `workspace/prepare`,
+  `workspace/analyzeKotlin` (< 1 s en état stable, le compilateur K2 en
+  travailleur chaud) : un IDE (code-lsp, JoIDE) consomme Forge comme
+  bibliothèque versionnée pour l'analyse, sans recompiler.
+- [x] **Le déploiement sans réinstallation** (chantier 9, D-39/D-40) — le PLAN
+  D'INSTALLATION (à jour → rien à faire ; dex seuls changés → la voie rapide ;
+  structurel → complet), la RÉINSTALLATION SILENCIEUSE (Android 12+ : le système
+  arbitre, la coquille installeur d'enregistrement), et L'ÉCHANGE DE CODE À
+  CHAUD : une bibliothèque injectée aux APK debug seuls (fournisseur du
+  manifeste fusionné + agent JVMTI `libforgeswap.so` en quatre ABI) reçoit les
+  dex changés et redéfinit les classes par `RedefineClasses` — un corps de
+  méthode modifié devient visible SANS réinstaller, SANS relancer l'activité
+  (les limites d'Apply Changes restent : corps de méthode seulement).
+
 - [ ] Vérification sur appareil réel (ART) — reste : installation PackageInstaller de
   l'APK produit, validation appareil du `compileKotlin` corrigé (`kotlin-simple`,
   puis `application-kotlin`) ; procédure dans `docs/limites-et-suite.md`.
@@ -313,7 +354,17 @@ Depuis la publication [`v0.2.14`](https://github.com/jjoblab/forge/releases/late
    en `v0.2.14` : rapport attendu), puis `application-kotlin`
    (Android+Kotlin, admis depuis la `v0.2.11`, validé sur JVM jusqu'à l'APK signé
    avec résolution Maven réelle de la stdlib).
-5. **En cas de problème** : bouton *Copier les journaux* (presse-papiers) ou
+5. **La variante release** (chantier 7) : tapez `assembleRelease` (ou
+   `bundleRelease`) dans le champ *Tâches demandées* avant de construire —
+   minification R8, signature release et bundle AAB suivent le modèle
+   `buildTypes.release` de l'exemple `application-moderne`.
+6. **L'installation et l'échange à chaud** (chantier 9) : après un build, le
+   bouton *Installer* suit le PLAN — rien à faire quand l'installé est le
+   build courant, réinstallation SANS dialogue quand seuls des dex ont changé
+   (Android 12+), et pour un corps de méthode modifié : ÉCHANGE À CHAUD — le
+   changement vit dans l'application lancée, rien à réinstaller (l'application
+   doit être lancée et débogable — les APK debug de Forge le sont).
+7. **En cas de problème** : bouton *Copier les journaux* (presse-papiers) ou
    *Partager* — le rapport contient le journal du build, le journal du moteur
    (stderr capturé, la trace qui survit à une mort du processus), les écroulements
    de la coquille (piles d'appels écrites avant un « force close », depuis `v0.2.3`)
