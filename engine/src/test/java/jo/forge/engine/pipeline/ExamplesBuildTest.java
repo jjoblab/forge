@@ -316,7 +316,8 @@ class ExamplesBuildTest {
 
         assertTrue(result.success(), "l'exemple application-serialization"
                 + " construit jusqu'à l'APK : " + result.failedTask()
-                + " journal=" + events.allLines + " PILE=" + events.stacks);
+                + " journal=" + events.allLines + " DIAGNOSTICS="
+                + events.diagnostics + " PILE=" + events.stacks);
         // Le plugin compilateur DÉCLARÉ est appliqué, et dit.
         assertTrue(events.allLines.stream().anyMatch(line ->
                         line.contains("plugin compilateur")
@@ -362,7 +363,8 @@ class ExamplesBuildTest {
 
         assertTrue(result.success(), "l'exemple application-parcelize"
                 + " construit jusqu'à l'APK : " + result.failedTask()
-                + " journal=" + events.allLines + " PILE=" + events.stacks);
+                + " journal=" + events.allLines + " DIAGNOSTICS="
+                + events.diagnostics + " PILE=" + events.stacks);
         // Le plugin compilateur DÉCLARÉ (alias court normalisé) est appliqué,
         // et le runtime compileOnly est ajouté — les deux dits.
         assertTrue(events.allLines.stream().anyMatch(line ->

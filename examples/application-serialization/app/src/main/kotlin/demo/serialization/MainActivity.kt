@@ -21,11 +21,14 @@ class MainActivity : Activity() {
             level = 10,
             tags = listOf("kotlin", "serialization"),
         )
-        val text = Json.encodeToString(profile)
-        val back = Json.decodeFromString<Profile>(text)
+        // La locale ne s'appelle pas « text » : dans le apply { } ci-dessous,
+        // une locale « text » MASQUERAIT la propriété du récepteur TextView
+        // (« val cannot be reassigned ») — le piège classique de apply.
+        val encoded = Json.encodeToString(profile)
+        val back = Json.decodeFromString<Profile>(encoded)
         setContentView(
             TextView(this).apply {
-                text = "$text\n\u2192 $back\n\u00e9gaux : ${profile == back}"
+                text = "$encoded\n\u2192 $back\n\u00e9gaux : ${profile == back}"
             },
         )
     }
