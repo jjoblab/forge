@@ -1,0 +1,20 @@
+# Catalogue de versions de l'exemple : les alias libs.* servent plugins et
+# dépendances — module et version au même endroit (le banc de fidélité
+# construit la référence Gradle avec ces versions EXACTES).
+[versions]
+agp = "8.7.3"
+kotlin = "2.2.10"
+serializationJson = "1.7.3"
+junit = "5.11.4"
+platform = "1.11.4"
+
+[libraries]
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serializationJson" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "platform" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

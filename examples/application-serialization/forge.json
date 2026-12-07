@@ -1,0 +1,73 @@
+{
+  "modelVersion": 1,
+  "repositories": [
+    "https://dl.google.com/dl/android/maven2",
+    "https://repo.maven.apache.org/maven2"
+  ],
+  "modules": [
+    {
+      "name": "core",
+      "type": "java-library",
+      "language": "kotlin",
+      "sources": [
+        "src/main/kotlin",
+        "src/main/java"
+      ],
+      "resources": [
+        "src/main/resources"
+      ],
+      "dependencies": [
+        {
+          "maven": "org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3"
+        }
+      ],
+      "testDependencies": [
+        {
+          "maven": "org.junit.jupiter:junit-jupiter:5.11.4"
+        },
+        {
+          "maven": "org.junit.platform:junit-platform-launcher:1.11.4",
+          "scope": "runtimeOnly"
+        }
+      ],
+      "kotlinCompilerPlugins": [
+        "org.jetbrains.kotlin.plugin.serialization"
+      ]
+    },
+    {
+      "name": "app",
+      "type": "application",
+      "language": "kotlin",
+      "sources": [
+        "src/main/kotlin",
+        "src/main/java"
+      ],
+      "resources": [
+        "src/main/resources"
+      ],
+      "dependencies": [
+        {
+          "project": "core"
+        },
+        {
+          "maven": "org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3"
+        }
+      ],
+      "kotlinCompilerPlugins": [
+        "org.jetbrains.kotlin.plugin.serialization"
+      ],
+      "android": {
+        "manifest": "src/main/AndroidManifest.xml",
+        "res": [
+          "src/main/res"
+        ],
+        "assets": [
+          "src/main/assets"
+        ],
+        "minSdk": 28,
+        "targetSdk": 34,
+        "namespace": "demo.serialization"
+      }
+    }
+  ]
+}

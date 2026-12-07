@@ -235,6 +235,49 @@ public final class ComponentsPackager {
             + "restent disponibles sur Maven Central.\n";
 
     /**
+     * Notice du plugin compilateur kotlinx.serialization embarqué (chantier 10,
+     * distribution.md §7) : même règle que le plugin Compose — Apache-2.0,
+     * version VERROUILLÉE sur celle du compilateur embarqué, vérifiée à
+     * l'assemblage (le manifeste des deux jars doit coïncider).
+     */
+    private static final String NOTICE_SERIALIZATION_COMPILER = ""
+            + "Ce fichier contient le plugin compilateur kotlinx.serialization\n"
+            + "(org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable,\n"
+            + "Apache-2.0), dexé (converti en bytecode ART) par Forge : il génère les\n"
+            + "sérialiseurs des classes @Serializable à la compilation. Sa version est\n"
+            + "celle du compilateur Kotlin embarqué dans ce composant — elle est\n"
+            + "vérifiée à l'assemblage. Le jar d'origine et ses sources restent\n"
+            + "disponibles sur Maven Central.\n";
+
+    /**
+     * Notice du plugin compilateur parcelize embarqué (chantier 10,
+     * distribution.md §7) : même règle que le plugin Compose — Apache-2.0,
+     * version VERROUILLÉE sur celle du compilateur embarqué, vérifiée à
+     * l'assemblage.
+     */
+    private static final String NOTICE_PARCELIZE_COMPILER = ""
+            + "Ce fichier contient le plugin compilateur parcelize\n"
+            + "(org.jetbrains.kotlin:kotlin-parcelize-compiler, Apache-2.0), dexé\n"
+            + "(converti en bytecode ART) par Forge : il génère writeToParcel et\n"
+            + "CREATOR des classes @Parcelize à la compilation. Sa version est celle\n"
+            + "du compilateur Kotlin embarqué dans ce composant — elle est vérifiée\n"
+            + "à l'assemblage. Le jar d'origine et ses sources restent disponibles\n"
+            + "sur Maven Central.\n";
+
+    /**
+     * Notice du runtime parcelize embarqué (chantier 10, distribution.md §7) :
+     * le jar reste BRUT (une entrée de classpath de COMPILATION, jamais un
+     * dex) — ajouté au classpath en compileOnly quand le plugin est déclaré.
+     */
+    private static final String NOTICE_PARCELIZE_RUNTIME = ""
+            + "Ce fichier contient le runtime parcelize\n"
+            + "(org.jetbrains.kotlin:kotlin-parcelize-runtime, Apache-2.0), tel quel :\n"
+            + "il rejoint le classpath de COMPILATION des modules qui déclarent le\n"
+            + "plugin parcelize (en compileOnly, comme le fait le plugin Gradle —\n"
+            + "l'annotation @Parcelize y vit). Le jar d'origine et ses sources\n"
+            + "restent disponibles sur Maven Central.\n";
+
+    /**
      * Notice KSP embarquée dans le jar du composant ksp (la redistribution
      * l'exige, distribution.md §7 — Apache-2.0).
      */
@@ -392,7 +435,9 @@ public final class ComponentsPackager {
             // cache au contenu périmé (même empreinte — le bouton Réparer avec) et
             // le plugin n'atteignait JAMAIS l'appareil ; une installation fraîche,
             // elle, échouait sur la somme de l'archive publiée.
-            Map<String, Path> filesAdditional = Map.of();
+            Map<String, Path> filesAdditional = new LinkedHashMap<>();
+            String versionCompiler = versionImplementation(jarsKotlin,
+                    "kotlin-compiler-embeddable");
             if (options.containsKey("compose-plugin")) {
                 if (androidJar == null || !Files.isRegularFile(androidJar)) {
                     throw new IOException("--compose-plugin exige --android-jar "
@@ -400,6 +445,8 @@ public final class ComponentsPackager {
                 }
                 Path jarPlugin = Path.of(mandatory(options, "compose-plugin"));
                 verifyPluginComposed(jarPlugin);
+                verifyAlignmentCompiler(jarPlugin, versionCompiler,
+                        "plugin Compose");
                 Path work = Files.createTempDirectory("forge-dex-compose");
                 List<Path> dexed = dexer(of8, androidJar, List.of(jarPlugin), work,
                         "compose-compiler");
@@ -407,10 +454,83 @@ public final class ComponentsPackager {
                 writeJarDexed(dexed, List.of(jarPlugin), Map.of(
                         "META-INF/notice-compose-compiler.txt",
                         NOTICE_COMPOSED_COMPILER), jarDexed);
-                filesAdditional = Map.of("lib/compose-compiler.jar", jarDexed);
+                filesAdditional.put("lib/compose-compiler.jar", jarDexed);
                 System.out.println("[composant kotlin-compiler] plugin Compose dexé "
                         + "-> lib/compose-compiler.jar (" + Files.size(jarDexed)
                         + " octets, " + dexed.size() + " dex)");
+            }
+            // Chantier 10 : les plugins compilateur serialization et parcelize,
+            // même mécanisme que Compose (jar dexé dans lib/, descripteurs de
+            // services conservés) — et le RUNTIME parcelize, BRUT (une entrée
+            // de classpath de compilation, jamais un dex). Les versions sont
+            // VERROUILLÉES sur celle du compilateur embarqué : un manifeste qui
+            // diverge échoue l'assemblage (critère du chantier 10 — jamais un
+            // plugin chargé silencieusement désaligné).
+            if (options.containsKey("serialization-plugin")) {
+                if (androidJar == null || !Files.isRegularFile(androidJar)) {
+                    throw new IOException("--serialization-plugin exige --android-jar "
+                            + "(dexage du plugin)");
+                }
+                Path jarPlugin = Path.of(
+                        mandatory(options, "serialization-plugin"));
+                verifyCompilerPlugin(jarPlugin,
+                        "org/jetbrains/kotlinx/serialization/compiler/extensions/"
+                                + "SerializationComponentRegistrar.class",
+                        "plugin serialization");
+                verifyAlignmentCompiler(jarPlugin, versionCompiler,
+                        "plugin serialization");
+                Path work = Files.createTempDirectory("forge-dex-serialization");
+                List<Path> dexed = dexer(of8, androidJar, List.of(jarPlugin), work,
+                        "kotlinx-serialization-compiler-plugin");
+                Path jarDexed = Files.createTempFile("forge-serialization-dexe",
+                        ".jar");
+                writeJarDexed(dexed, List.of(jarPlugin), Map.of(
+                        "META-INF/notice-serialization-compiler.txt",
+                        NOTICE_SERIALIZATION_COMPILER), jarDexed);
+                filesAdditional.put("lib/kotlinx-serialization-compiler-plugin.jar",
+                        jarDexed);
+                System.out.println("[composant kotlin-compiler] plugin serialization"
+                        + " dexé -> lib/kotlinx-serialization-compiler-plugin.jar ("
+                        + Files.size(jarDexed) + " octets, " + dexed.size()
+                        + " dex)");
+            }
+            if (options.containsKey("parcelize-plugin")) {
+                if (androidJar == null || !Files.isRegularFile(androidJar)) {
+                    throw new IOException("--parcelize-plugin exige --android-jar "
+                            + "(dexage du plugin)");
+                }
+                Path jarPlugin = Path.of(mandatory(options, "parcelize-plugin"));
+                verifyCompilerPlugin(jarPlugin,
+                        "org/jetbrains/kotlin/parcelize/ParcelizeComponentRegistrar"
+                                + ".class",
+                        "plugin parcelize");
+                verifyAlignmentCompiler(jarPlugin, versionCompiler,
+                        "plugin parcelize");
+                Path work = Files.createTempDirectory("forge-dex-parcelize");
+                List<Path> dexed = dexer(of8, androidJar, List.of(jarPlugin), work,
+                        "parcelize-compiler");
+                Path jarDexed = Files.createTempFile("forge-parcelize-dexe", ".jar");
+                writeJarDexed(dexed, List.of(jarPlugin), Map.of(
+                        "META-INF/notice-parcelize-compiler.txt",
+                        NOTICE_PARCELIZE_COMPILER), jarDexed);
+                filesAdditional.put("lib/parcelize-compiler.jar", jarDexed);
+                System.out.println("[composant kotlin-compiler] plugin parcelize"
+                        + " dexé -> lib/parcelize-compiler.jar ("
+                        + Files.size(jarDexed) + " octets, " + dexed.size()
+                        + " dex)");
+                if (options.containsKey("parcelize-runtime")) {
+                    // Le runtime reste BRUT : une entrée de classpath de
+                    // COMPILATION (les compilateurs lisent ses entrées .class),
+                    // jamais un dex.
+                    Path jarRuntime = Path.of(
+                            mandatory(options, "parcelize-runtime"));
+                    verifyParcelizeRuntime(jarRuntime);
+                    filesAdditional.put("lib/kotlin-parcelize-runtime.jar",
+                            jarRuntime);
+                    System.out.println("[composant kotlin-compiler] runtime parcelize"
+                            + " embarqué brut -> lib/kotlin-parcelize-runtime.jar ("
+                            + Files.size(jarRuntime) + " octets)");
+                }
             }
             components.add(componentDexed(output, version, "kotlin-compiler",
                     "compilateur Kotlin embarqué (kotlin-compiler-embeddable, StAX "
@@ -882,6 +1002,142 @@ public final class ComponentsPackager {
                         + " absent ou muet — les options -P plugin:… du Compose "
                         + "ne seraient pas lues (le couple du registrar depuis "
                         + "Kotlin 2.0)");
+            }
+        }
+    }
+
+    /**
+     * Vérifie un plugin compilateur Kotlin LIVRÉ (chantier 10) : le registrar
+     * cité dans le descripteur de services MODERNE
+     * ({@code CompilerPluginRegistrar}) et le processeur de ligne de commande
+     * ({@code CommandLineProcessor}) — kotlinc lit les deux par
+     * {@code -Xplugin} (le couple du registrar depuis Kotlin 2.0).
+     *
+     * @param jarPlugin        le jar du plugin, à vérifier.
+     * @param classeRegistrar  le registrar attendu (chemin interne du jar).
+     * @param nomPlugin        le nom lisible du plugin (messages d'erreur).
+     * @throws IOException si le jar ne porte pas le couple attendu.
+     */
+    static void verifyCompilerPlugin(Path jarPlugin, String classeRegistrar,
+                                     String nomPlugin) throws IOException {
+        String registrarModern =
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
+                        + ".CompilerPluginRegistrar";
+        String processor =
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
+                        + ".CommandLineProcessor";
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(
+                jarPlugin.toFile())) {
+            String registrar = descriptorCited(zip, registrarModern,
+                    classeRegistrar);
+            if (registrar == null) {
+                registrar = descriptorCited(zip,
+                        "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
+                                + ".ComponentRegistrar", classeRegistrar);
+            }
+            if (registrar == null) {
+                throw new IOException(nomPlugin + " : aucun descripteur de"
+                        + " services ne cite " + classeRegistrar
+                        + " dans le jar — kotlinc ne pourrait pas découvrir le"
+                        + " plugin par -Xplugin (la version doit être celle du"
+                        + " compilateur embarqué)");
+            }
+            if (zip.getEntry(processor) == null) {
+                throw new IOException(nomPlugin + " : descripteur " + processor
+                        + " absent du jar — les options -P plugin:… du plugin"
+                        + " ne seraient pas lues");
+            }
+        }
+    }
+
+    /**
+     * L'alignement des versions (critère du chantier 10) : le manifeste du
+     * plugin doit porter la MÊME version d'implémentation que celle du
+     * compilateur embarqué (lue de son jar, ex. {@code 2.2.10-release-430}).
+     * Une version divergente est REFUSÉE ici — jamais un plugin chargé
+     * silencieusement désaligné (le runner incrémental et les extensions FIR
+     * du compilateur exigent la ligne exacte).
+     *
+     * @param jarPlugin       le jar du plugin.
+     * @param versionCompiler la version d'implémentation du compilateur.
+     * @param nomPlugin       le nom lisible du plugin (messages d'erreur).
+     * @throws IOException si les manifestes divergent ou sont illisibles.
+     */
+    static void verifyAlignmentCompiler(Path jarPlugin, String versionCompiler,
+                                        String nomPlugin) throws IOException {
+        String versionPlugin = versionImplementation(List.of(jarPlugin), null);
+        if (versionCompiler == null || versionPlugin == null) {
+            throw new IOException(nomPlugin + " : manifeste illisible — la"
+                    + " version d'implémentation du jar (ou celle du compilateur"
+                    + " embarqué) ne peut pas être lue, l'alignement ne peut pas"
+                    + " être prouvé");
+        }
+        if (!versionCompiler.equals(versionPlugin)) {
+            throw new IOException(nomPlugin + " : version " + versionPlugin
+                    + " DÉSALIGNÉE sur le compilateur embarqué ("
+                    + versionCompiler + ") — l'assemblage refuse (critère du"
+                    + " chantier 10 : les plugins compilateur sont livrés à la"
+                    + " version EXACTE du compilateur)");
+        }
+    }
+
+    /**
+     * La version d'implémentation d'un jar du paquet (manifeste
+     * {@code Implementation-Version}), ou celle du PREMIER jar lisible qui en
+     * porte une — {@code null} si aucun n'en porte.
+     *
+     * @param jars          les jars candidats (le compilateur, un plugin).
+     * @param nomAttendu    le préfixe du titre attendu ({@code Implementation-
+     *                      Title}) pour choisir LE bon jar, ou null pour
+     *                      prendre le premier lisible.
+     * @return la version lue, ou null.
+     */
+    static String versionImplementation(List<Path> jars, String nomAttendu)
+            throws IOException {
+        for (Path jar : jars) {
+            if (jar == null || !Files.isRegularFile(jar)) {
+                continue;
+            }
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(
+                    jar.toFile())) {
+                java.util.zip.ZipEntry manifest =
+                        zip.getEntry("META-INF/MANIFEST.MF");
+                if (manifest == null) {
+                    continue;
+                }
+                java.util.jar.Manifest lu = new java.util.jar.Manifest(
+                        zip.getInputStream(manifest));
+                String title = lu.getMainAttributes().getValue(
+                        "Implementation-Title");
+                if (nomAttendu != null
+                        && (title == null || !title.contains(nomAttendu))) {
+                    continue;
+                }
+                String version = lu.getMainAttributes().getValue(
+                        "Implementation-Version");
+                if (version != null && !version.isBlank()) {
+                    return version;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Vérifie le RUNTIME parcelize (chantier 10) : l'annotation
+     * {@code @Parcelize} doit y vivre (le classpath de compilation des modules
+     * qui déclarent le plugin la demande).
+     *
+     * @param jarRuntime le jar du runtime, à vérifier.
+     * @throws IOException si l'annotation est absente du jar.
+     */
+    static void verifyParcelizeRuntime(Path jarRuntime) throws IOException {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(
+                jarRuntime.toFile())) {
+            if (zip.getEntry("kotlinx/parcelize/Parcelize.class") == null) {
+                throw new IOException("runtime parcelize :"
+                        + " kotlinx/parcelize/Parcelize.class absent du jar —"
+                        + " version inattendue de kotlin-parcelize-runtime");
             }
         }
     }

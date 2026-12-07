@@ -322,6 +322,16 @@ vers le SDK comme d'habitude.
   dex changés et redéfinit les classes par `RedefineClasses` — un corps de
   méthode modifié devient visible SANS réinstaller, SANS relancer l'activité
   (les limites d'Apply Changes restent : corps de méthode seulement).
+- [x] **Les plugins compilateur Kotlin `serialization` et `parcelize`** (chantier 10,
+  D-41) — les jars compilateur `kotlin-serialization-compiler-plugin-embeddable` et
+  `kotlin-parcelize-compiler` sont LIVRÉS avec le moteur (dexés comme le plugin
+  Compose, versions VERROUILLÉES sur le compilateur — vérifiées à l'assemblage et
+  par la CI), activés par DÉCLARATION dans `plugins { … }` (le comportement du
+  plugin Gradle, les deux identifiants de parcelize menant au même plugin) ; le
+  runtime `kotlin-parcelize-runtime` est ajouté automatiquement en `compileOnly`,
+  comme le fait le plugin Gradle. Les exemples `application-serialization` et
+  `application-parcelize` (avec l'aller-retour JSON en vrai test Jupiter et le
+  `@Parcelize` jusqu'à l'APK signé) rejoignent le corpus du banc de fidélité.
 
 - [ ] Vérification sur appareil réel (ART) — reste : installation PackageInstaller de
   l'APK produit, validation appareil du `compileKotlin` corrigé (`kotlin-simple`,

@@ -238,7 +238,8 @@ public final class AndroidPipeline {
                 tasks.add(new KotlinCompilerTask(module, layout,
                         depsKotlin, classesDependencies, abiBrothers,
                         List.of(androidJar), resolve.pathClasspath(),
-                        generated, jarKotlinCompiler, jarPluginComposed, rootsKsp));
+                        generated, jarKotlinCompiler, jarPluginComposed,
+                        rootsKsp, engineHome));
                 depsJava.add(module.kotlinCompileTaskName());
             }
             List<Path> sourcesJava = new ArrayList<>(generated);
@@ -329,7 +330,7 @@ public final class AndroidPipeline {
                     classesDependencies, abiBrothers, List.of(androidJar),
                     resolve.pathClasspath(),
                     sourcesGenerated, jarKotlinCompiler,
-                    jarPluginComposed, rootsKsp));
+                    jarPluginComposed, rootsKsp, engineHome));
             depsCompilation.add(module.kotlinCompileTaskName());
         }
         List<Path> sourcesCompiled = new ArrayList<>(sourcesGenerated);

@@ -1,0 +1,14 @@
+# Catalogue de versions de l'exemple : les alias libs.* servent plugins et
+# dépendances — module et version au même endroit (le banc de fidélité
+# construit la référence Gradle avec ces versions EXACTES).
+[versions]
+agp = "8.7.3"
+kotlin = "2.2.10"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+# L'ALIAS COURT de parcelize (l'identifiant complet
+# org.jetbrains.kotlin.plugin.parcelize mène au même plugin) : l'exemple
+# couvre la NORMALISATION des deux identifiants.
+kotlin-parcelize = { id = "kotlin-parcelize", version.ref = "kotlin" }

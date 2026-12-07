@@ -1286,3 +1286,70 @@ relaye de la coquille.
   - Compose Live Edit (recomposition) reste l'étape ULTÉRIEURE assumée (le
     dessin D-40 l'écarte : la recomposition exige la stabilité des deux
     premières étapes).
+
+## Feuille de route d'amélioration — chantier 10 : les plugins compilateur Kotlin `serialization` et `parcelize` livrés (2026-12-08)
+
+- **Livré** (décision D-41 de `conception.md`, phase F) : les jars
+  compilateur `kotlin-serialization-compiler-plugin-embeddable` et
+  `kotlin-parcelize-compiler` (version EXACTE du compilateur embarqué,
+  2.2.10) sont DEXÉS dans le composant kotlin-compiler
+  (`lib/kotlinx-serialization-compiler-plugin.jar`,
+  `lib/parcelize-compiler.jar` — le mécanisme du plugin Compose :
+  descripteurs `META-INF/services` conservés, classes servies par le
+  classpath moteur, délégation parente du chargeur de plugins sur ART), et
+  le runtime `kotlin-parcelize-runtime` embarqué BRUT
+  (`lib/kotlin-parcelize-runtime.jar` — une entrée de classpath de
+  COMPILATION, jamais un dex). L'ACTIVATION est par DÉCLARATION dans
+  `plugins { … }` (le comportement du plugin Gradle — Compose garde sa
+  sonde du classpath) : l'import normalise les identifiants (les DEUX
+  identifiants de parcelize mènent au même plugin), la déclaration voyage
+  dans le modèle (`ForgeModule.kotlinCompilerPlugins`, round-trip
+  `forge.json`), la tâche `compileKotlin` applique le jar localisé par
+  `-Xplugin` et le DIT en INFO ; un jar déclaré introuvable est un refus
+  FRANC (réinstaller les composants). Le runtime parcelize est ajouté
+  AUTOMATIQUEMENT en compileOnly (comme le fait le plugin Gradle, dit en
+  INFO) ; `kotlinx-serialization-json` reste une dépendance NORMALE du
+  projet. L'ALIGNEMENT des versions est vérifié DEUX fois :
+  `verifyAlignmentCompiler` à l'assemblage (manifeste du plugin ==
+  manifeste du compilateur, une divergence CASSE la publication) et
+  `KotlinCompilerPluginsTest` dans la CI (le classpath de test rejoue
+  l'alignement). L'import gagne au passage : les ALIAS de catalogue
+  portant un plugin Kotlin sont résolus par la présomption de langage
+  (`alias(libs.plugins.kotlin.jvm)` — `src/main/kotlin` restait invisible
+  sinon), et `id('x') version 'y'` est toléré silencieusement.
+- **Tests** : `KotlinCompilerPluginsTest` (résolution des identifiants et
+  alias, localisation par registrar sur le classpath, ALIGNEMENT des
+  manifestes avec le compilateur) ; `PluginClassificationTest` réécrit
+  (serialization/parcelize PRIS EN CHARGE et dits en INFO, la déclaration
+  dans le modèle, les deux identifiants de parcelize normalisés) ;
+  `ExamplesBuildTest` (les deux exemples jusqu'à l'APK signé : le
+  sérialiseur `Profile$$serializer` GÉNÉRÉ, l'aller-retour JSON exécuté par
+  le VRAI test Jupiter `core:test`, `writeToParcel` et `CREATOR` GÉNÉRÉS
+  audités dans le bytecode de `Score`, le runtime compileOnly annoncé) ;
+  `ExamplesParityTest` (les deux nouveaux exemples, import == forge.json,
+  zéro avertissement) ; `ImportGradleTest` (les configurations propres du
+  moteur — serializationCompilerPlugin, parcelizeCompilerPlugin,
+  parcelizeRuntime — dans la liste blanche du dépôt lui-même).
+- **Corpus** : les exemples `application-serialization` et
+  `application-parcelize` entrent au banc de fidélité (référence Gradle par
+  le wrapper du dépôt, catégories `serialization` et `parcelize`) — et les
+  trois projets du corpus REFUSÉS jusqu'ici pour ces plugins
+  (compose-jetchat, compose-jetnews, libretube) redeviennent mesurables.
+- **Limites assumées** :
+  - le critère « surcoût de démarrage du compilateur avec un plugin chargé
+    < 10 % » est une mesure du BANC (chantier 0) sur le corpus étendu —
+    un projet sans déclaration ne charge JAMAIS les jars (ils n'entrent
+    dans les arguments que par la sonde Compose ou la déclaration) ;
+  - la validation « Parcel écrit puis relu dans un test instrumenté » de la
+    feuille de route reste une mesure APPAREIL (l'activité de l'exemple
+    l'écrit à l'écran au lancement) — tout ce qui est testable sur JVM
+    l'est (membres générés audités dans le bytecode, APK signé) ;
+  - KSP2 ne voit pas les membres générés par le plugin compilateur — le
+    comportement de Gradle, documenté (un processeur qui voudrait lire un
+    sérialiseur synthétique doit passer par la réflexion, comme sous
+    Gradle) ;
+  - les versions des plugins sont VERROUILLÉES sur le compilateur : toute
+    montée de version du compilateur embarqué monte les deux plugins dans
+    le même mouvement (les configurations `serializationCompilerPlugin` et
+    `parcelizeCompilerPlugin` d'`engine/build.gradle` portent la même
+    version, et l'assemblage le vérifie).

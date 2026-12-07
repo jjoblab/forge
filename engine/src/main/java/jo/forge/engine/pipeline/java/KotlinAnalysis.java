@@ -160,6 +160,27 @@ public final class KotlinAnalysis {
                             texts.composePluginMissing(false)));
                 }
             }
+            // Chantier 10 : les plugins compilateur DÉCLARÉS (serialization,
+            // parcelize) — le câblage EXACT de la compilation les porte ; un
+            // jar déclaré introuvable rend l'analyse INDISPONIBLE (des
+            // diagnostics sans le plugin seraient un mensonge : le build, lui,
+            // refuse francement).
+            List<Path> pluginsDeclared = new ArrayList<>(plugins);
+            if (wiring.viewJarsDeclaredPlugins().size()
+                    != module.kotlinCompilerPlugins().size()) {
+                return unavailable(request, root, start,
+                        "plugin compilateur déclaré introuvable (le build le"
+                                + " refusera nommément — réinstallez les"
+                                + " composants du moteur)");
+            }
+            pluginsDeclared.addAll(wiring.viewJarsDeclaredPlugins());
+            plugins = List.copyOf(pluginsDeclared);
+            Path runtimeParcelize = wiring.viewJarParcelizeRuntime();
+            if (runtimeParcelize != null && Files.isRegularFile(runtimeParcelize)) {
+                // Le runtime parcelize en compileOnly — le câblage de la
+                // compilation, exactement (l'annotation @Parcelize y vit).
+                classpath.add(runtimeParcelize);
+            }
 
             // Le contexte incrémental de l'ANALYSE : son empreinte propre (ses
             // répertoires, son état) — un contexte changé vide ses caches, un

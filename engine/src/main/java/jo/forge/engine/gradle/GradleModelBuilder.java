@@ -119,34 +119,29 @@ public final class GradleModelBuilder {
     /**
      * Plugins PRIS EN CHARGE (constat F3 du rapport d'analyse) : appliqués ou
      * lus avec effet sous Forge. Tout autre plugin est signalé — jamais accepté
-     * en silence.
+     * en silence. Les plugins compilateur serialization et parcelize y
+     * entrent au chantier 10 (activation par DÉCLARATION, jars livrés).
      */
     private static final Set<String> PLUGINS_SUPPORTED = Set.of(
             "com.android.application", "com.android.library",
             "org.jetbrains.kotlin.android", "org.jetbrains.kotlin.jvm",
             "org.jetbrains.kotlin.plugin.compose",
+            "org.jetbrains.kotlin.plugin.serialization",
+            "org.jetbrains.kotlin.plugin.parcelize",
+            "kotlin-parcelize",
             "com.google.devtools.ksp",
             "com.google.dagger.hilt.android",
             "java", "java-library", "application");
 
     /**
      * Plugins qui GÉNÈRENT DU CODE (constat F3) : sans eux, la compilation ou
-     * l'exécution ÉCHOUE (un {@code @Serializable} compile puis lève à
-     * l'exécution, un {@code @Parcelable} ne compile pas) — l'import REFUSE
-     * plutôt que de promettre un build qui ne peut pas tenir.
+     * l'exécution ÉCHOUE — l'import REFUSE plutôt que de promettre un build
+     * qui ne peut pas tenir. Les plugins serialization et parcelize en sont
+     * SORTIS au chantier 10 : leurs jars compilateurs sont LIVRÉS (registre
+     * KotlinCompilerPlugins, activation par déclaration).
      */
     private static final java.util.Map<String, String> PLUGINS_GENERATING_CODE =
             java.util.Map.of(
-                    "org.jetbrains.kotlin.plugin.serialization",
-                            "les classes @Serializable n'auront pas de sérialiseur généré"
-                                    + " — X.serializer() échouera à la compilation et"
-                                    + " Json.encodeToString lèvera à l'exécution",
-                    "org.jetbrains.kotlin.plugin.parcelize",
-                            "les classes @Parcelable n'auront ni writeToParcel ni CREATOR"
-                                    + " générés — la compilation échouera",
-                    "kotlin-parcelize",
-                            "les classes @Parcelable n'auront ni writeToParcel ni CREATOR"
-                                    + " générés — la compilation échouera",
                     "androidx.navigation.safeargs",
                             "les classes Directions/Args de la navigation ne seront pas"
                                     + " générées — la compilation échouera sur ces symboles",
@@ -515,7 +510,8 @@ public final class GradleModelBuilder {
             return androidModule(name, plugins.contains("com.android.application"),
                     language, javaRelease, dependencies, android, script, fileName,
                     sourcesOfTest, testDependencies, annotationProcessors,
-                    kaptProcessors, kspProcessors, kspOptions);
+                    kaptProcessors, kspProcessors, kspOptions,
+                    declaredCompilerPlugins(plugins));
         }
         return new ForgeModule(name, ModuleType.JAVA_LIBRARY, javaRelease,
                 List.copyOf(mainSources), List.of("src/main/resources"),
@@ -523,7 +519,7 @@ public final class GradleModelBuilder {
                 List.copyOf(sourcesOfTest), List.of("src/test/resources"),
                 testDependencies, List.copyOf(annotationProcessors),
                 List.copyOf(kaptProcessors), List.copyOf(kspProcessors),
-                Map.copyOf(kspOptions));
+                Map.copyOf(kspOptions), declaredCompilerPlugins(plugins));
     }
 
     /**
@@ -563,7 +559,7 @@ public final class GradleModelBuilder {
     }
 
     /** Le langage présumé du module (pré-analyse des plugins, pour les conventions). */
-    private static String languagePresumed(List<GradleScriptParser.Node> nodes) {
+    private String languagePresumed(List<GradleScriptParser.Node> nodes) {
         for (GradleScriptParser.Node node : nodes) {
             if (node instanceof GradleScriptParser.Block block
                     && block.name().equals("plugins")) {
@@ -578,6 +574,24 @@ public final class GradleModelBuilder {
                             && call.name().equals("kotlin") && !call.args().isEmpty()
                             && call.args().get(0) instanceof GradleScriptParser.StringArg target) {
                         return ForgeModule.LANGUAGE_KOTLIN;
+                    }
+                    // Chantier 10 : l'ALIAS du catalogue peut porter le plugin
+                    // Kotlin (alias(libs.plugins.kotlin.jvm) — le style du
+                    // catalogue, maintenant que serialization et parcelize
+                    // s'y déclarent aussi) : le résoudre, sinon la
+                    // présomption verrait Java et les sources src/main/kotlin
+                    // resteraient invisibles.
+                    if (child instanceof GradleScriptParser.Call call
+                            && call.name().equals("alias") && !call.args().isEmpty()
+                            && call.args().get(0) instanceof GradleScriptParser.IdentArg ident
+                            && ident.name().startsWith("libs.plugins.")
+                            && catalog != null) {
+                        String plugin = catalog.plugin(
+                                ident.name().substring("libs.plugins.".length()))
+                                .map(VersionCatalog.Plugin::id).orElse("");
+                        if (plugin.startsWith("org.jetbrains.kotlin.")) {
+                            return ForgeModule.LANGUAGE_KOTLIN;
+                        }
                     }
                 }
             }
@@ -594,6 +608,15 @@ public final class GradleModelBuilder {
                         && call.args().get(0) instanceof GradleScriptParser.StringArg id) {
                     classifyPlugin(id.value(), fileName, call.line(), call.column());
                     plugins.add(id.value());
+                    continue;
+                }
+                // id('x') version 'y' : la VERSION suit l'identifiant lu — le
+                // numéro est l'affaire de Gradle (Forge lit l'identifiant),
+                // rien à signaler. Sans cette tolérance, chaque déclaration
+                // versionnée des projets réels criait au plugin méconnu (vu
+                // au chantier 10 : serialization et parcelize s'y déclarent
+                // avec leur version verrouillée sur le compilateur).
+                if (call.name().equals("version")) {
                     continue;
                 }
                 // kotlin("android") ≡ id("org.jetbrains.kotlin.android").
@@ -634,6 +657,17 @@ public final class GradleModelBuilder {
      * avec le choix du langage).
      */
     private void classifyPlugin(String id, String fileName, int line, int column) {
+        jo.forge.engine.pipeline.java.KotlinCompilerPlugins livré =
+                jo.forge.engine.pipeline.java.KotlinCompilerPlugins.ofDeclared(id);
+        if (livré != null && livré != jo.forge.engine.pipeline.java.KotlinCompilerPlugins.COMPOSE) {
+            // Chantier 10 : plugin compilateur LIVRÉ, activation par
+            // DÉCLARATION — dit en INFO, jamais muet (règle 0.3).
+            report.info(fileName, line, column,
+                    "plugin " + id + " pris en charge : le plugin compilateur "
+                            + livré.idGradle() + " est livré avec le moteur"
+                            + " (chantier 10)");
+            return;
+        }
         if (PLUGINS_SUPPORTED.contains(id)
                 || id.startsWith("org.jetbrains.kotlin.multiplatform")) {
             return;
@@ -1780,7 +1814,8 @@ public final class GradleModelBuilder {
                                       List<String> annotationProcessors,
                                       List<String> kaptProcessors,
                                       List<String> kspProcessors,
-                                      Map<String, String> kspOptions) {
+                                      Map<String, String> kspOptions,
+                                      List<String> pluginsCompiler) {
         if (android == null) {
             throw new ModelException("module " + name + " : ni namespace ni "
                     + "applicationId dans le bloc android — précisez-en un pour "
@@ -1804,7 +1839,29 @@ public final class GradleModelBuilder {
                 List.copyOf(testSources), List.of("src/test/resources"),
                 testDependencies, List.copyOf(annotationProcessors),
                 List.copyOf(kaptProcessors), List.copyOf(kspProcessors),
-                kspOptions == null ? Map.of() : Map.copyOf(kspOptions));
+                kspOptions == null ? Map.of() : Map.copyOf(kspOptions),
+                pluginsCompiler == null ? List.of() : List.copyOf(pluginsCompiler));
+    }
+
+    /**
+     * Les plugins compilateur Kotlin DÉCLARÉS du module (chantier 10) : les
+     * identifiants Gradle lus dans {@code plugins { … }} normalisés en
+     * identifiants CANONIQUES du registre (les deux alias de parcelize mènent
+     * au même plugin) — vide sans déclaration. Compose n'y vit pas : son
+     * activation reste la SONDE du classpath (v0.2.15).
+     */
+    private static List<String> declaredCompilerPlugins(Set<String> plugins) {
+        List<String> declared = new ArrayList<>();
+        for (String id : plugins) {
+            jo.forge.engine.pipeline.java.KotlinCompilerPlugins entered =
+                    jo.forge.engine.pipeline.java.KotlinCompilerPlugins.ofDeclared(id);
+            if (entered != null
+                    && entered != jo.forge.engine.pipeline.java.KotlinCompilerPlugins.COMPOSE
+                    && !declared.contains(entered.idGradle())) {
+                declared.add(entered.idGradle());
+            }
+        }
+        return declared;
     }
 
     // ---- Tri des statements hors périmètre ------------------------------------

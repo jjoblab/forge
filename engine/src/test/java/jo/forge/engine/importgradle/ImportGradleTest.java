@@ -569,6 +569,13 @@ class ImportGradleTest {
                         .allMatch(a -> a.contains("test") || a.contains("kotlinCompiler")
                                 || a.contains("composeCompiler")
                                 || a.contains("kspFrontend")
+                                // Chantier 10 : les configurations des plugins
+                                // compilateur serialization/parcelize et du
+                                // runtime parcelize — mêmes termes que
+                                // kotlinCompiler/composeCompiler ci-dessus.
+                                || a.contains("serializationCompilerPlugin")
+                                || a.contains("parcelizeCompilerPlugin")
+                                || a.contains("parcelizeRuntime")
                                 // La garde de publication JVM de la coquille
                                 // (if (providers.gradleProperty('forge.jvmOnly')…) { return })
                                 // : jamais évaluée par l'import statique — la
@@ -598,7 +605,10 @@ class ImportGradleTest {
                                 // de plate-forme n'est pas une coordonnée
                                 // Maven) — compileOnly(files(androidJarPath)).
                                 || a.contains("androidJar")),
-                "seuls test*, les configurations propres, la garde D-24, les "
+                "seuls test*, les configurations propres (kotlinCompiler, "
+                        + "composeCompiler, kspFrontend, serializationCompilerPlugin, "
+                        + "parcelizeCompilerPlugin, parcelizeRuntime), la garde D-24,"
+                        + " les "
                         + "constructions changeant les sorties (F1) et les plugins "
                         + "non pris en charge (F3) sont signalés : "
                         + result.warnings());

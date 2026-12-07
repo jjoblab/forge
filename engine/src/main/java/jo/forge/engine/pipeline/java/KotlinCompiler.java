@@ -111,13 +111,6 @@ public final class KotlinCompiler {
     /** Conteneur de services (l'instance vide suffit à une compilation par lots). */
     private static final String CLAZZ_SERVICES = "org.jetbrains.kotlin.config.Services";
 
-    /**
-     * Classe du registrar du plugin compilateur Compose (sonde de localisation
-     * du jar sur le classpath du moteur, JVM de développement).
-     */
-    private static final String CLAZZ_REGISTRAR_COMPOSED =
-            "androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar";
-
     /** Classe marquant une dépendance Compose au classpath (l'activation du plugin). */
     private static final String ENTERED_COMPOSABLE =
             "androidx/compose/runtime/Composable.class";
@@ -185,25 +178,16 @@ public final class KotlinCompiler {
     }
 
     /**
-     * Localise le jar du plugin compilateur Compose : sur l'appareil, le jar
-     * DEXÉ du composant kotlin-compiler ({@code lib/compose-compiler.jar} — ses
-     * entrées {@code META-INF/services} sont conservées par le packaging, c'est
-     * le descripteur que kotlinc lit ; ses classes sont servies par le chargeur
-     * du moteur, la délégation parente du chargeur de plugins fait le reste) ;
-     * sur la JVM de développement, le jar du classpath de test (localisé par la
-     * classe de son registrar).
+     * Localise le jar du plugin compilateur Compose : le registre des plugins
+     * compilateur livrés (chantier 10) porte la localisation — cette méthode
+     * reste le point d'entrée historique des appelants d'avant le chantier 10.
      *
      * @param engineHome racine du moteur installé (peut être null).
      * @return le chemin du jar, ou null si le plugin est absent.
+     * @see KotlinCompilerPlugins#jar(Path)
      */
     public static Path jarComposedPlugin(Path engineHome) {
-        if (engineHome != null) {
-            Path jar = engineHome.resolve("lib").resolve("compose-compiler.jar");
-            if (Files.isRegularFile(jar)) {
-                return jar;
-            }
-        }
-        return jarOfClazz(CLAZZ_REGISTRAR_COMPOSED);
+        return KotlinCompilerPlugins.COMPOSE.jar(engineHome);
     }
 
     /**

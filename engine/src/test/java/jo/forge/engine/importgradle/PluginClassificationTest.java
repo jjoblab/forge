@@ -13,9 +13,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Liste explicite des plugins (constat F3 du rapport d'analyse) : un plugin
  * inconnu n'est plus accepté en silence. Les plugins pris en charge ne disent
- * rien ; les générateurs de code (serialization, parcelize, safeargs,
- * google-services) REFUSENT l'import — un build promis ne peut pas échouer à
- * l'exécution sans prévenir ; les autres (maven-publish…) sont signalés WARN.
+ * rien ; serialization et parcelize sont PRIS EN CHARGE depuis le chantier 10
+ * (jars compilateur LIVRÉS, activation par déclaration — dit en INFO) ; les
+ * générateurs de code restants (safeargs, google-services) REFUSENT l'import
+ * — un build promis ne peut pas échouer à l'exécution sans prévenir ; les
+ * autres (maven-publish…) sont signalés WARN.
  */
 class PluginClassificationTest {
 
@@ -49,30 +51,50 @@ class PluginClassificationTest {
                 "les plugins pris en charge ne crient pas : " + result.warnings());
     }
 
-    /** kotlin(\"plugin.serialization\") : REFUS — le code généré manque (F3). */
+    /**
+     * kotlin("plugin.serialization") : PRIS EN CHARGE (chantier 10) — le jar
+     * compilateur est LIVRÉ avec le moteur, l'activation est par DÉCLARATION,
+     * dite en INFO, et la déclaration voyage dans le modèle.
+     */
     @Test
-    void serializationPluginRefusesImport() throws IOException {
-        ModelException refusal = assertThrows(ModelException.class, () -> importOf("""
+    void serializationPluginIsSupportedAndDeclared() throws IOException {
+        ImportGradle.ResultImport result = importOf("""
                 plugins {
-                    id 'org.jetbrains.kotlin.plugin.serialization' version '1.9.24'
+                    id 'org.jetbrains.kotlin.plugin.serialization' version '2.2.10'
                 }
-                """));
-        assertTrue(refusal.getMessage().contains("serialization"),
-                "le message cite le plugin : " + refusal.getMessage());
-        assertTrue(refusal.getMessage().contains("@Serializable"),
-                "le message dit la casse : " + refusal.getMessage());
+                """);
+        assertTrue(result.warnings().isEmpty(),
+                "le plugin livré ne crie pas : " + result.warnings());
+        assertTrue(result.infos().stream()
+                        .anyMatch(i -> i.contains("serialization")
+                                && i.contains("pris en charge")),
+                "la prise en charge est dite en INFO : " + result.infos());
+        assertTrue(result.model().modules().get(0)
+                        .kotlinCompilerPlugins()
+                        .contains("org.jetbrains.kotlin.plugin.serialization"),
+                "la déclaration voyage dans le modèle");
     }
 
-    /** kotlin-parcelize : REFUS — writeToParcel/CREATOR manquants (F3). */
+    /**
+     * kotlin-parcelize (l'ALIAS COURT) et l'identifiant complet : le MÊME
+     * plugin, NORMALISÉ à l'identifiant canonique dans le modèle (chantier 10).
+     */
     @Test
-    void parcelizePluginRefusesImport() throws IOException {
-        ModelException refusal = assertThrows(ModelException.class, () -> importOf("""
-                plugins {
-                    id 'kotlin-parcelize'
-                }
-                """));
-        assertTrue(refusal.getMessage().contains("parcelize"),
-                "le message cite le plugin : " + refusal.getMessage());
+    void parcelizePluginIsSupportedUnderBothIds() throws IOException {
+        for (String id : new String[]{"kotlin-parcelize",
+                "org.jetbrains.kotlin.plugin.parcelize"}) {
+            ImportGradle.ResultImport result = importOf("""
+                    plugins {
+                        id '%s'
+                    }
+                    """.formatted(id));
+            assertTrue(result.warnings().isEmpty(),
+                    id + " : le plugin livré ne crie pas : " + result.warnings());
+            assertTrue(result.model().modules().get(0)
+                            .kotlinCompilerPlugins().contains(
+                                    "org.jetbrains.kotlin.plugin.parcelize"),
+                    id + " : la déclaration est NORMALISÉE au canonique");
+        }
     }
 
     /** safeargs : REFUS — les Directions/Args manquent (F3). */

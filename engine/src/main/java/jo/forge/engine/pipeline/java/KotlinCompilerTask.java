@@ -67,6 +67,7 @@ public final class KotlinCompilerTask implements Task {
     private final Path jarCompiler;
     private final Path jarComposedPlugin;
     private final List<Path> rootsKsp;
+    private final Path engineHome;
 
     /**
      * Crée la tâche.
@@ -119,7 +120,7 @@ public final class KotlinCompilerTask implements Task {
                               List<Path> racinesKsp) {
         this(module, layout, compileDependencies, classpathDirs, List.of(),
                 platform, classpathFile, rootsJavaAdditional, jarCompiler,
-                jarComposedPlugin, racinesKsp);
+                jarComposedPlugin, racinesKsp, null);
     }
 
     /**
@@ -129,6 +130,10 @@ public final class KotlinCompilerTask implements Task {
      * module.
      *
      * @param abiBrothers fichiers d'ABI des frères (le pacte du chantier 3).
+     * @param engineHome  racine du moteur installé (chantier 10 : localisation
+     *                   des jars des plugins compilateur DÉCLARÉS —
+     *                   serialization, parcelize — et du runtime parcelize),
+     *                   null sur la JVM de développement (classpath de test).
      */
     public KotlinCompilerTask(ForgeModule module, ProjectLayout layout,
                               List<String> compileDependencies,
@@ -136,7 +141,7 @@ public final class KotlinCompilerTask implements Task {
                               List<Path> platform, Path classpathFile,
                               List<Path> rootsJavaAdditional,
                               Path jarCompiler, Path jarComposedPlugin,
-                              List<Path> racinesKsp) {
+                              List<Path> racinesKsp, Path engineHome) {
         this.module = module;
         this.layout = layout;
         this.compileDependencies = List.copyOf(compileDependencies);
@@ -148,6 +153,7 @@ public final class KotlinCompilerTask implements Task {
         this.jarCompiler = jarCompiler;
         this.jarComposedPlugin = jarComposedPlugin;
         this.rootsKsp = List.copyOf(racinesKsp);
+        this.engineHome = engineHome;
     }
 
     @Override
@@ -192,6 +198,21 @@ public final class KotlinCompilerTask implements Task {
             // Le plugin rejoint l'oracle : un composant mis à jour doit
             // recompiler les composables qui en dépendent.
             files.add(jarComposedPlugin);
+        }
+        for (Path jar : jarsDeclaredPlugins()) {
+            // Chantier 10 : les jars des plugins DÉCLARÉS rejoignent l'oracle
+            // — un composant mis à jour doit recompiler les classes
+            // @Serializable / @Parcelize qui en dépendent.
+            files.add(jar);
+        }
+        if (jarParcelizeRuntime() != null) {
+            files.add(jarParcelizeRuntime());
+        }
+        if (!module.kotlinCompilerPlugins().isEmpty()) {
+            // La DÉCLARATION participe à l'empreinte : ajouter ou retirer le
+            // plugin recompile le module (le bytecode généré change).
+            properties.put("pluginsDeclares",
+                    String.join(",", module.kotlinCompilerPlugins()));
         }
         try {
             properties.put("compose", Boolean.toString(moduleComposed()));
@@ -280,6 +301,54 @@ public final class KotlinCompilerTask implements Task {
             context.logger().info(context.texts().composePluginApplied(
                     jarComposedPlugin.getFileName().toString(),
                     versionRuntimeCompose()));
+        }
+        // Chantier 10 : les plugins compilateur DÉCLARÉS (serialization,
+        // parcelize) — activation par DÉCLARATION dans plugins { … }, le
+        // comportement du plugin Gradle ; les jars sont LIVRÉS avec le moteur
+        // (registre KotlinCompilerPlugins). Un jar introuvable est un échec
+        // FRANC : le build ne peut pas tenir sans le code généré.
+        List<Path> pluginsDeclared = new ArrayList<>(plugins);
+        for (String id : module.kotlinCompilerPlugins()) {
+            KotlinCompilerPlugins plugin = KotlinCompilerPlugins.ofDeclared(id);
+            if (plugin == null) {
+                continue;
+            }
+            Path jar = plugin.jar(engineHome);
+            if (jar == null || !Files.isRegularFile(jar)) {
+                String message = context.texts().kotlinPluginDeclaredMissing(
+                        plugin.idGradle());
+                context.diagnostics().report(
+                        jo.forge.engine.diag.Diagnostic.error(KotlinCompiler.TOOL,
+                                message));
+                throw new IllegalStateException(context.texts()
+                        .kotlinCompileFailedWith(module.name(), message));
+            }
+            pluginsDeclared.add(jar);
+            context.logger().info(context.texts().kotlinPluginDeclaredApplied(
+                    plugin.idGradle(), jar.getFileName().toString()));
+        }
+        plugins = List.copyOf(pluginsDeclared);
+        // Le RUNTIME parcelize rejoint le classpath de compilation en
+        // COMPILE ONLY (comme le fait le plugin Gradle) : l'annotation
+        // @Parcelize y vit — jamais le dex (le bytecode généré n'y référence
+        // rien pour un @Parcelize simple).
+        boolean parcelize = module.kotlinCompilerPlugins().stream().anyMatch(
+                id -> KotlinCompilerPlugins.ofDeclared(id)
+                        == KotlinCompilerPlugins.PARCELIZE);
+        if (parcelize) {
+            Path runtime = KotlinCompilerPlugins.jarParcelizeRuntime(engineHome);
+            if (runtime == null || !Files.isRegularFile(runtime)) {
+                String message = context.texts().kotlinPluginDeclaredMissing(
+                        "kotlin-parcelize-runtime");
+                context.diagnostics().report(
+                        jo.forge.engine.diag.Diagnostic.error(KotlinCompiler.TOOL,
+                                message));
+                throw new IllegalStateException(context.texts()
+                        .kotlinCompileFailedWith(module.name(), message));
+            }
+            classpath.add(runtime);
+            context.logger().info(context.texts().parcelizeRuntimeAdded(
+                    runtime.getFileName().toString()));
         }
         // Chantier 2.B : le PLAN incrémental d'abord — l'état (empreinte de
         // chaque source, .kt ET .java de la résolution jointe) et le CONTEXTE
@@ -554,6 +623,22 @@ public final class KotlinCompilerTask implements Task {
         return jarComposedPlugin;
     }
 
+    /**
+     * Les jars des plugins compilateur DÉCLARÉS par le module (chantier 10 :
+     * serialization, parcelize), localisés par le registre — l'ordre suit la
+     * déclaration, les introuvables sont OMIS (la compilation les dira).
+     */
+    public List<Path> viewJarsDeclaredPlugins() {
+        return jarsDeclaredPlugins();
+    }
+
+    /**
+     * Le jar du runtime parcelize (null si non localisé ou non déclaré).
+     */
+    public Path viewJarParcelizeRuntime() {
+        return jarParcelizeRuntime();
+    }
+
     /** Les racines des sources générées KSP. */
     public List<Path> viewRootsKsp() {
         return rootsKsp;
@@ -562,5 +647,41 @@ public final class KotlinCompilerTask implements Task {
     /** Les racines Java additionnelles (ex. R.java généré). */
     public List<Path> viewRootsJavaAdditional() {
         return rootsJavaAdditional;
+    }
+
+    // ---- Localisation des plugins déclarés (chantier 10) --------------------
+
+    /**
+     * Les jars localisés des plugins compilateur DÉCLARÉS du module — les
+     * présents seulement (l'oracle ne retient que ce qui existe, l'exécution
+     * refuse francement un jar déclaré introuvable).
+     */
+    private List<Path> jarsDeclaredPlugins() {
+        List<Path> jars = new ArrayList<>();
+        for (String id : module.kotlinCompilerPlugins()) {
+            KotlinCompilerPlugins plugin = KotlinCompilerPlugins.ofDeclared(id);
+            if (plugin == null) {
+                continue;
+            }
+            Path jar = plugin.jar(engineHome);
+            if (jar != null && Files.isRegularFile(jar)) {
+                jars.add(jar);
+            }
+        }
+        return jars;
+    }
+
+    /**
+     * Le jar du runtime parcelize localisé — null si le module ne déclare pas
+     * parcelize ou si le jar est introuvable.
+     */
+    private Path jarParcelizeRuntime() {
+        boolean declared = module.kotlinCompilerPlugins().stream().anyMatch(
+                id -> KotlinCompilerPlugins.ofDeclared(id)
+                        == KotlinCompilerPlugins.PARCELIZE);
+        if (!declared) {
+            return null;
+        }
+        return KotlinCompilerPlugins.jarParcelizeRuntime(engineHome);
     }
 }

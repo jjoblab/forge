@@ -1139,6 +1139,59 @@ public enum Texts {
     }
 
     /**
+     * Le plugin compilateur DÉCLARÉ appliqué (chantier 10, INFO) :
+     * serialization, parcelize — le jar livré avec le moteur, activé par la
+     * déclaration du module (le comportement du plugin Gradle).
+     *
+     * @param id  l'identifiant Gradle canonique du plugin.
+     * @param jar le nom du jar livré appliqué.
+     */
+    public String kotlinPluginDeclaredApplied(String id, String jar) {
+        return this == FRENCH
+                ? "plugin compilateur " + id + " appliqué (" + jar
+                        + ") — livré avec le moteur, activé par la"
+                        + " déclaration du module"
+                : "compiler plugin " + id + " applied (" + jar
+                        + ") — shipped with the engine, activated by the"
+                        + " module's declaration";
+    }
+
+    /**
+     * Le plugin compilateur DÉCLARÉ introuvable (chantier 10) : le jar livré
+     * avec le moteur est absent — échec franc, jamais un build qui ne peut
+     * pas tenir (le code généré manque).
+     *
+     * @param id l'identifiant Gradle canonique du plugin (ou du runtime).
+     */
+    public String kotlinPluginDeclaredMissing(String id) {
+        return this == FRENCH
+                ? "le plugin compilateur " + id + " est déclaré mais son jar"
+                        + " est introuvable — réinstallez les composants du"
+                        + " moteur (un build sans le code généré ne peut pas"
+                        + " tenir)"
+                : "compiler plugin " + id + " is declared but its jar cannot"
+                        + " be found — reinstall the engine components (a"
+                        + " build without the generated code cannot hold)";
+    }
+
+    /**
+     * Le runtime parcelize ajouté en compileOnly (chantier 10, INFO) : comme
+     * le fait le plugin Gradle — l'annotation {@code @Parcelize} et les API
+     * de parcelage personnalisé y vivent.
+     *
+     * @param jar le nom du jar du runtime.
+     */
+    public String parcelizeRuntimeAdded(String jar) {
+        return this == FRENCH
+                ? "le runtime parcelize (" + jar + ") est ajouté au classpath"
+                        + " de compilation en compileOnly — comme le fait le"
+                        + " plugin Gradle"
+                : "the parcelize runtime (" + jar + ") is added to the"
+                        + " compilation classpath as compileOnly — as the"
+                        + " Gradle plugin does";
+    }
+
+    /**
      * Le message « No class roots are found in the JDK path » du compilateur
      * Kotlin, RÉTROGRADÉ en INFO sur appareil (v0.4.9) : le moteur y vit
      * dexé, aucun JDK n'y a de disposition de classes — la plate-forme
