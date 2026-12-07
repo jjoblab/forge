@@ -277,10 +277,15 @@ class ComponentsPackagerTest {
 
     /** Un jar de plugin façon compose-compiler : registrar + descripteurs de services. */
     private Path jarPluginComposed() throws IOException {
+        // La disposition du plugin 2.2.10 (celle du compilateur embarqué) :
+        // découverte -Xplugin par le couple de SPI MODERNES — l'hérité
+        // ComponentRegistrar a été retiré du jar (correctif v0.4.9 : la
+        // publication du 2026-12-07 est morte sur la garde qui l'exigeait
+        // encore).
         return jarOf(Map.of(
                 "androidx/compose/compiler/plugins/kotlin/ComposePluginRegistrar.class",
                 "CAFE BABE",
-                "META-INF/services/org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar",
                 "androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar",
                 "META-INF/services/org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor",
                 "androidx.compose.compiler.plugins.kotlin.ComposeCommandLineProcessor",
@@ -288,14 +293,33 @@ class ComponentsPackagerTest {
                 "METADATA"));
     }
 
+    /**
+     * La disposition d'avant la montée 2.2 (v0.4.8 : plugin 2.0.21) — le SPI
+     * hérité portait seul la découverte. La garde l'accepte encore : rouler
+     * le compilateur embarqué en arrière ne casse pas la publication.
+     */
+    private Path jarPluginComposedLegacy() throws IOException {
+        return jarOf(Map.of(
+                "androidx/compose/compiler/plugins/kotlin/ComposePluginRegistrar.class",
+                "CAFE BABE",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar",
+                "androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor",
+                "androidx.compose.compiler.plugins.kotlin.ComposeCommandLineProcessor"));
+    }
+
     @Test
     void guardCrazyOfPluginComposed() throws IOException {
-        // Bien formé : passe.
+        // Bien formé (SPI moderne, plugin 2.2.10) : passe.
         ComponentsPackager.verifyPluginComposed(jarPluginComposed());
+
+        // Bien formé aussi à l'ANCIENNE (plugin 2.0.x, v0.4.8) : la garde
+        // accepte les deux générations de descripteurs.
+        ComponentsPackager.verifyPluginComposed(jarPluginComposedLegacy());
 
         // Sans registrar : la chaîne de publication casse ICI, pas sur l'appareil.
         Path withoutRegistrar = jarOf(Map.of(
-                "META-INF/services/org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar",
                 "androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar"));
         IOException refusal1 = assertThrows(IOException.class,
                 () -> ComponentsPackager.verifyPluginComposed(withoutRegistrar));
@@ -311,6 +335,30 @@ class ComponentsPackagerTest {
                 () -> ComponentsPackager.verifyPluginComposed(withoutDescriptor));
         assertTrue(refusal2.getMessage().contains("META-INF/services"),
                 "le message nomme le descripteur manquant : " + refusal2.getMessage());
+
+        // Sans processeur de ligne de commande (couple du registrar depuis
+        // Kotlin 2.0) : les options -P plugin:… ne seraient pas lues.
+        Path withoutProcessor = jarOf(Map.of(
+                "androidx/compose/compiler/plugins/kotlin/ComposePluginRegistrar.class",
+                "CAFE BABE",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar",
+                "androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar"));
+        IOException refusal3 = assertThrows(IOException.class,
+                () -> ComponentsPackager.verifyPluginComposed(withoutProcessor));
+        assertTrue(refusal3.getMessage().contains("CommandLineProcessor"),
+                "le message nomme le processeur manquant : " + refusal3.getMessage());
+
+        // Descripteur MODERNE muet (présent mais citant autre chose) : la
+        // garde ne doit pas s'en contenter — ni lui, ni l'hérité, ne citent.
+        Path descriptorMuet = jarOf(Map.of(
+                "androidx/compose/compiler/plugins/kotlin/ComposePluginRegistrar.class",
+                "CAFE BABE",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar",
+                "autre.Chose"));
+        IOException refusal4 = assertThrows(IOException.class,
+                () -> ComponentsPackager.verifyPluginComposed(descriptorMuet));
+        assertTrue(refusal4.getMessage().contains("CompilerPluginRegistrar"),
+                "le message nomme les descripteurs muets : " + refusal4.getMessage());
     }
 
     @Test
@@ -334,7 +382,7 @@ class ComponentsPackagerTest {
             assertEquals("androidx.compose.compiler.plugins.kotlin"
                             + ".ComposePluginRegistrar",
                     text(jar, "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
-                            + ".ComponentRegistrar"),
+                            + ".CompilerPluginRegistrar"),
                     "le descripteur du registrar traverse le dexage");
             assertNotNull(jar.getEntry("META-INF/services/org.jetbrains.kotlin.compiler"
                     + ".plugin.CommandLineProcessor"),
@@ -507,13 +555,18 @@ class ComponentsPackagerTest {
     void sourceVersionRewrittenIsArtSafe() throws Exception {
         // Assemblage COMPLET du jar API avec le vrai ECJ et un vrai android.jar
         // (chemin d'amorçage de la compilation) : ignoré si l'un manque — la CI
-        // les a tous deux.
-        Path jarEcj = jarEcjOfClasspath();
+        // les a tous deux. Correctif v0.4.9 : le binôme ECJ + stdlib accomplice,
+        // exactement comme la tâche « composants » du moteur — depuis le chantier
+        // 8.3 l'artefact ne s'appelle plus « ecj-… » mais
+        // « jo-codeide-lsp-java-ecj-art-… », et ce test restait IGNORÉ en
+        // silence pendant que la publication v0.4.9 mourait du
+        // NoClassDefFoundError que ce binôme corrige.
+        List<Path> jarsEcj = jarsEcjOfClasspath();
         Path androidJar = androidJarOfTest();
-        assumeTrue(jarEcj != null && androidJar != null,
-                "ECJ (class de test) et android.jar (SDK ou copie locale) requis");
+        assumeTrue(!jarsEcj.isEmpty() && androidJar != null,
+                "ECJ + stdlib (class de test) et android.jar (SDK ou copie locale) requis");
 
-        Path jarApi = ComponentsPackager.assembleApiCompiler(jarEcj, androidJar,
+        Path jarApi = ComponentsPackager.assembleApiCompiler(jarsEcj, androidJar,
                 Path.of("src", "compatArt", "java"));
 
         try (ZipFile jar = new ZipFile(jarApi.toFile())) {
@@ -562,17 +615,38 @@ class ComponentsPackagerTest {
         return jar;
     }
 
-    /** Localise le jar ECJ du classpath de test (dépendance de test). */
-    private static Path jarEcjOfClasspath() {
+    /**
+     * Le binôme compilateur du chemin de classe de test : le jar ECJ (pur
+     * {@code ecj-…} historique OU l'ecj-art du chantier 8.3) ET sa stdlib
+     * accomplice — le MÊME binôme que la tâche « composants » du moteur
+     * passe à l'assembleur. Correctif v0.4.9 : la recherche par le seul préfixe
+     * {@code ecj-} laissait ce test ignoré silencieusement depuis le renommage
+     * ecj-art.
+     *
+     * @return la paire [jar ECJ, stdlib], vide si l'un manque.
+     */
+    private static List<Path> jarsEcjOfClasspath() {
+        Path jarEcj = null;
+        Path jarStdlib = null;
         for (String entered : System.getProperty("java.class.path")
                 .split(java.io.File.pathSeparator)) {
             Path jar = Path.of(entered);
-            if (Files.isRegularFile(jar)
-                    && jar.getFileName().toString().startsWith("ecj-")) {
-                return jar;
+            if (!Files.isRegularFile(jar)) {
+                continue;
+            }
+            String name = jar.getFileName().toString();
+            if (jarEcj == null && (name.startsWith("ecj-")
+                    || name.startsWith("jo-codeide-lsp-java-ecj-art-"))) {
+                jarEcj = jar;
+            }
+            if (jarStdlib == null && name.startsWith("kotlin-stdlib-")) {
+                jarStdlib = jar;
             }
         }
-        return null;
+        if (jarEcj == null || jarStdlib == null) {
+            return List.of();
+        }
+        return List.of(jarEcj, jarStdlib);
     }
 
     /** Localise un android.jar réel (même convention que les tests du moteur). */

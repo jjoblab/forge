@@ -6,6 +6,7 @@ import jo.forge.setup.manifest.ContentFingerprint;
 import jo.forge.setup.manifest.ManifestCodec;
 import jo.forge.setup.util.Files2;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -197,7 +198,11 @@ public final class ComponentsPackager {
             + "fichier provient du module java.compiler de l'OpenJDK (GPLv2 avec\n"
             + "exception de classpath), extraite à l'assemblage par Forge.\n"
             + "javax.lang.model.SourceVersion est une réécriture ART-sûre de Forge\n"
-            + "(Apache-2.0) : l'original appelle Runtime.version(), absent d'ART.\n";
+            + "(Apache-2.0) : l'original appelle Runtime.version(), absent d'ART.\n"
+            + "javax.lang.model.util.Elements$DocCommentKind (née au JDK 23) est\n"
+            + "une addition écrite à la main par Forge (Apache-2.0) : la JVM\n"
+            + "d'assemblage épinglée (JDK 17) ne la porte pas, l'ECJ 3.40 la\n"
+            + "référence (correctif v0.4.9).\n";
 
     /**
      * Notice trove4j embarquée dans le jar du composant kotlin-compiler
@@ -331,7 +336,7 @@ public final class ComponentsPackager {
                             + "(chemin d'amorçage de la compilation des sources de "
                             + "compatibilité)");
                 }
-                jarsCompiler.add(assembleApiCompiler(jarsCompiler.get(0),
+                jarsCompiler.add(assembleApiCompiler(jarsCompiler,
                         androidJar, dirCompatArt));
             }
             components.add(componentDexed(output, version, "java-compiler",
@@ -365,7 +370,7 @@ public final class ComponentsPackager {
                             + "(ECJ compile les shims headless)");
                 }
                 jarsKotlin.add(assembleSurfaceJavaxKotlin(
-                        jars(options, "compiler").get(0), androidJar,
+                        jars(options, "compiler"), androidJar,
                         dirCompatKotlin));
             }
             verifyReferencesStax(jarsKotlin);
@@ -426,7 +431,8 @@ public final class ComponentsPackager {
             // ont disparu au dexage).
             components.add(componentDexed(output, version, "ksp",
                     "frontal autonome KSP2 (symbol-processing-aa-embeddable"
-                            + " 2.1.10-1.0.31, API d'analyse relocalisée) — la"
+                            + " 2.2.10-2.0.2, la version du compilateur embarqué"
+                            + " — montée v0.4.9, API d'analyse relocalisée) — la"
                             + " génération de code Kotlin/Java d'avant compilation",
                     List.of("engine-core", "kotlin-compiler"),
                     of8, androidJar, jars(options, "ksp"),
@@ -657,19 +663,21 @@ public final class ComponentsPackager {
      * l'assemblage (un ECJ futur qui référencerait une classe de plus casse la
      * chaîne de publication proprement, pas le build sur l'appareil).</p>
      *
-     * @param jarCompilateur jar ECJ (compilateur ET source des références à couvrir).
+     * @param jarsCompiler l'ensemble compilateur : le jar ECJ (compilateur ET
+     *                      source des références à couvrir) et sa stdlib
+     *                      accomplice — les cales d'ecj-art sont Kotlin.
      * @param androidJar     plate-forme Android (chemin d'amorçage de la compilation).
      * @param dirSources     sources de compatibilité ({@code --compat-art}).
      * @return le jar assemblé (fichier temporaire, à dexer avec ECJ).
      * @throws IOException          en cas d'échec de lecture, compilation ou vérification.
      * @throws InterruptedException si la compilation ECJ est interrompue.
      */
-    static Path assembleApiCompiler(Path jarCompiler, Path androidJar,
+    static Path assembleApiCompiler(List<Path> jarsCompiler, Path androidJar,
                                      Path dirSources)
             throws IOException, InterruptedException {
         Path classesCompat = Files.createTempDirectory("forge-compat-art");
         Path jarExited = Files.createTempFile("forge-api-java-compiler", ".jar");
-        compilerPerEcj(jarCompiler, androidJar, dirSources, classesCompat);
+        compilerPerEcj(jarsCompiler, androidJar, dirSources, classesCompat);
         if (!Files.isRegularFile(classesCompat.resolve(
                 SOURCE_VERSION_REWRITTEN + ".class"))) {
             throw new IOException("la compilation n'a pas produit "
@@ -678,7 +686,9 @@ public final class ComponentsPackager {
         SortedMap<String, byte[]> classes = classesApiSinceJrt();
         // La compat REMPLACE les classes du JDK : seul SourceVersion a ce droit.
         addClassesCompiled(classes, classesCompat);
-        verifyReferencesApi(jarCompiler, classes.keySet());
+        // Le garde-fou lit le jar ECJ SEUL : c'est lui qui référence l'API
+        // java.compiler — la stdlib accomplice ne le référence pas.
+        verifyReferencesApi(jarsCompiler.get(0), classes.keySet());
         writeJarApi(jarExited, classes);
         System.out.println("[composant java-compiler] API java.compiler pour ART : "
                 + classes.size() + " classes (" + SOURCE_VERSION_REWRITTEN
@@ -702,19 +712,20 @@ public final class ComponentsPackager {
      * autre — contrairement au jar API java.compiler, qui remplace
      * précisément SourceVersion).</p>
      *
-     * @param jarEcj     jar ECJ (compilateur des shims).
+     * @param jarsEcj    l'ensemble compilateur (jar ECJ + stdlib accomplice —
+     *                   les cales d'ecj-art sont Kotlin).
      * @param androidJar plate-forme Android (chemin d'amorçage).
      * @param dirSources sources de compatibilité ({@code --compat-art-kotlin}).
      * @return le jar assemblé (fichier temporaire, à dexer avec le compilateur).
      * @throws IOException          en cas d'échec de lecture, compilation ou conflit.
      * @throws InterruptedException si la compilation ECJ est interrompue.
      */
-    static Path assembleSurfaceJavaxKotlin(Path jarEcj, Path androidJar,
+    static Path assembleSurfaceJavaxKotlin(List<Path> jarsEcj, Path androidJar,
                                              Path dirSources)
             throws IOException, InterruptedException {
         Path classesShims = Files.createTempDirectory("forge-compat-art-kotlin");
         Path jarExited = Files.createTempFile("forge-surface-javax-kotlin", ".jar");
-        compilerPerEcj(jarEcj, androidJar, dirSources, classesShims);
+        compilerPerEcj(jarsEcj, androidJar, dirSources, classesShims);
         SortedMap<String, byte[]> classes = classesJavaxSinceJrt();
         addClassesShims(classes, classesShims);
         writeJarSurface(jarExited, classes);
@@ -820,13 +831,21 @@ public final class ComponentsPackager {
      * Garde-fou du plugin compilateur Compose (v0.2.15) : le jar passé à
      * {@code --compose-plugin} doit porter le registrar
      * ({@code androidx/compose/compiler/plugins/kotlin/ComposePluginRegistrar.class})
-     * ET son descripteur de services
-     * ({@code META-INF/services/org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar})
-     * — c'est ce descripteur que kotlinc lit dans le fichier passé à
-     * {@code -Xplugin}, et ce sont ces classes que la délégation parente sert
-     * depuis le classpath du moteur sur ART. Un futur plugin qui déplacerait son
-     * registrar doit casser la chaîne de PUBLICATION ici, pas le build sur
-     * l'appareil de l'utilisateur.
+     * ET son descripteur de services — c'est ce descripteur que kotlinc lit
+     * dans le fichier passé à {@code -Xplugin}, et ce sont ces classes que la
+     * délégation parente sert depuis le classpath du moteur sur ART. Un futur
+     * plugin qui déplacerait son registrar doit casser la chaîne de
+     * PUBLICATION ici, pas le build sur l'appareil de l'utilisateur.
+     *
+     * <p>Correctif v0.4.9 (publication du 2026-12-07 prise en faute) : le
+     * plugin 2.2.10 (montée du compilateur embarqué) a retiré le SPI HÉRITÉ
+     * {@code …plugin.ComponentRegistrar} — la découverte {@code -Xplugin}
+     * passe par le couple MODERNE
+     * {@code …plugin.CompilerPluginRegistrar} +
+     * {@code …plugin.CommandLineProcessor} (les deux existaient dès 2.0 ; le
+     * hérité seul existait avant). La garde accepte les deux générations et
+     * exige le processeur de ligne de commande, qui porte les options
+     * {@code -P plugin:…} du Compose.</p>
      *
      * @param jarPlugin le jar du plugin (kotlin-compose-compiler-plugin-embeddable,
      *                  version du compilateur embarqué).
@@ -834,7 +853,9 @@ public final class ComponentsPackager {
      */
     static void verifyPluginComposed(Path jarPlugin) throws IOException {
         String clazz = "androidx/compose/compiler/plugins/kotlin/ComposePluginRegistrar.class";
-        String descriptor = "META-INF/services/org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar";
+        String registrarModern = "META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar";
+        String registrarLegacy = "META-INF/services/org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar";
+        String processor = "META-INF/services/org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor";
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(
                 jarPlugin.toFile())) {
             if (zip.getEntry(clazz) == null) {
@@ -843,20 +864,50 @@ public final class ComponentsPackager {
                         + "kotlin-compose-compiler-plugin-embeddable (la version doit "
                         + "être celle du compilateur embarqué)");
             }
-            java.util.zip.ZipEntry entered = zip.getEntry(descriptor);
-            if (entered == null) {
-                throw new IOException("plugin Compose : descripteur " + descriptor
-                        + " absent du jar — kotlinc ne pourrait pas découvrir le "
-                        + "plugin par -Xplugin");
+            String registrar = descriptorCited(zip, registrarModern, clazz);
+            if (registrar == null) {
+                // Génération 2.0 et avant : le SPI hérité portait la découverte.
+                registrar = descriptorCited(zip, registrarLegacy, clazz);
             }
-            String content = new String(zip.getInputStream(entered).readAllBytes(),
-                    java.nio.charset.StandardCharsets.UTF_8);
-            if (!content.contains("androidx.compose.compiler.plugins.kotlin"
-                    + ".ComposePluginRegistrar")) {
-                throw new IOException("plugin Compose : le descripteur " + descriptor
-                        + " ne cite pas le registrar attendu — version inattendue");
+            if (registrar == null) {
+                throw new IOException("plugin Compose : ni " + registrarModern
+                        + " ni " + registrarLegacy + " ne cite le registrar dans "
+                        + "le jar — kotlinc ne pourrait pas découvrir le plugin "
+                        + "par -Xplugin (le plugin 2.2.10 a retiré le SPI hérité)");
+            }
+            if (descriptorCited(zip, processor,
+                    "androidx/compose/compiler/plugins/kotlin/ComposeCommandLineProcessor.class")
+                    == null) {
+                throw new IOException("plugin Compose : descripteur " + processor
+                        + " absent ou muet — les options -P plugin:… du Compose "
+                        + "ne seraient pas lues (le couple du registrar depuis "
+                        + "Kotlin 2.0)");
             }
         }
+    }
+
+    /**
+     * Lit un descripteur de services du jar et exige qu'il cite la classe
+     * donnée — un descripteur présent mais vide est aussi bon qu'absent.
+     *
+     * @param zip    le jar du plugin, ouvert.
+     * @param name   le chemin du descripteur
+     *               ({@code META-INF/services/…}).
+     * @param classe la classe (chemin interne) que le descripteur doit citer.
+     * @return le nom du descripteur lisible et citant, {@code null} sinon.
+     * @throws IOException si le jar est illisible.
+     */
+    private static String descriptorCited(java.util.zip.ZipFile zip, String name,
+                                          String classe) throws IOException {
+        java.util.zip.ZipEntry entered = zip.getEntry(name);
+        if (entered == null) {
+            return null;
+        }
+        String content = new String(zip.getInputStream(entered).readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        String cited = classe.substring(0, classe.length() - ".class".length())
+                .replace('/', '.');
+        return content.contains(cited) ? name : null;
     }
 
     /**
@@ -918,9 +969,17 @@ public final class ComponentsPackager {
      * seule façon de définir un type dans un paquet possédé par la plateforme
      * ({@code javax.lang.model}) sans conflit avec le module {@code java.compiler}
      * de la JVM qui compile.
+     *
+     * <p>Correctif v0.4.9 (publication du 2026-12-07 prise en faute) : la stdlib
+     * accomplice ({@code kotlin-stdlib}) rejoint le chemin de classe du
+     * processus-fils — l'ECJ d'ecj-art (chantier 8.3) lit les manifestes des
+     * jars par ses cales KOTLIN ({@code LectureFlux}, {@code VersionJava}) :
+     * sans elle, le fils mourait de {@code NoClassDefFoundError
+     * kotlin/jvm/internal/Intrinsics} dès le premier manifeste lu. La tâche
+     * « tranches lambda » du moteur l'avait appris ; ce fork-ci l'avait manqué.</p>
      */
-    private static void compilerPerEcj(Path jarEcj, Path androidJar, Path dirSources,
-                                       Path exitedClasses)
+    private static void compilerPerEcj(List<Path> jarsEcj, Path androidJar,
+                                       Path dirSources, Path exitedClasses)
             throws IOException, InterruptedException {
         List<Path> sources;
         try (java.util.stream.Stream<Path> walk = Files.walk(dirSources)) {
@@ -933,8 +992,10 @@ public final class ComponentsPackager {
             throw new IOException("aucune source de compatibilité ART dans "
                     + dirSources);
         }
+        String classpathEcj = String.join(File.pathSeparator,
+                jarsEcj.stream().map(Path::toString).toList());
         List<String> command = new ArrayList<>(List.of(
-                java(), "-cp", jarEcj.toString(),
+                java(), "-cp", classpathEcj,
                 "org.eclipse.jdt.internal.compiler.batch.Main",
                 "-1.8", "-nowarn", "-encoding", "UTF-8",
                 "-bootclasspath", androidJar.toString(),

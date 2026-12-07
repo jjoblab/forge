@@ -38,6 +38,13 @@ dependencies {
     // le MÊME que le moteur (chantier 8.3 : ECJ 3.40 patché ART de code-lsp).
     testImplementation 'com.github.jjoblab.code-lsp:jo-codeide-lsp-java-ecj-art:2.1.0'
 
+    // La stdlib accomplice d'ecj-art (cales Kotlin LectureFlux, VersionJava) :
+    // le test d'assemblage lance ECJ en processus-fils avec le MÊME binôme que
+    // la tâche « composants » du moteur (correctif v0.4.9 : la publication
+    // v0.4.9 du 2026-12-07 est morte d'un NoClassDefFoundError Intrinsics —
+    // et le test restait ignoré, l'artefact ne s'appelant plus « ecj-… »).
+    testImplementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
+
     // StAX pour le test « StAX sur ART simulé » (correctif v0.2.14) : le test
     // charge ces jars dans un classloader qui CACHE javax.xml.stream du JDK —
     // c'est le maillon que la simulation ART du moteur (qui ne feinte que
