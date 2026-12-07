@@ -9,4 +9,32 @@
 # constatés sont d'abord des ÉCARTS (non expliqués), le mainteneur les
 # qualifie ici un par un — c'est la porte « zéro échec silencieux » de la
 # feuille de route : un APK différent sans raison écrite est un bug bloquant.
-accepted-deviations: []
+#
+# Chantier 9, étape 2 (D-40) : la bibliothèque d'échange à chaud injectée aux
+# APK DEBUG seuls — ses classes, son fournisseur au manifeste et ses quatre
+# natives AGP-alignées sont des AJOUTS de Forge assumés (jamais présents dans
+# l'APK Gradle de référence, jamais dans les variantes release).
+accepted-deviations:
+  - axis: classes
+    pattern: "jo\\.forge\\.swap\\."
+    reason: >-
+      la bibliothèque d'échange à chaud (chantier 9, étape 2, D-40), injectée
+      aux APK debug seuls — le fournisseur qui démarre l'écoute, le protocole
+      et la passerelle JVMTI
+  - axis: manifeste
+    pattern: "ForgeSwapProvider|forgeswap"
+    reason: >-
+      le fournisseur d'échange à chaud déclaré au manifeste debug (autorité
+      <paquet>.forgeswap), le geste d'AGP pour démarrer du code dans le
+      processus — jamais en release
+  - axis: manifeste
+    pattern: "debuggable"
+    reason: >-
+      la variante debug est DÉBOGABLE (le geste d'AGP, posé par le fusionneur
+      quand le manifeste ne dit rien) — l'exigence même de l'échange à chaud
+      JVMTI
+  - axis: natif
+    pattern: "libforgeswap\\.so"
+    reason: >-
+      l'agent JVMTI de l'échange à chaud (quatre ABI, non compressées et
+      alignées 16 KiB), injecté aux APK debug seuls

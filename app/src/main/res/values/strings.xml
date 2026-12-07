@@ -126,6 +126,11 @@
         build courant — rien à installer.</string>
     <string name="install_done">Installation réussie : %1$s</string>
     <string name="install_failed">Échec de l\'installation : %1$s</string>
+    <string name="install_hot_swap_applied">Échange à chaud appliqué : %1$d classe(s)
+        redéfinie(s) dans l\'application lancée — rien à réinstaller (l\'APK installé
+        suivra à la prochaine installation).</string>
+    <string name="install_hot_swap_refused">Échange à chaud refusé (%1$s) —
+        réinstallation proposée.</string>
     <string name="install_error_no_apk">Aucun APK construit à installer — construisez
         d\'abord un projet avec un module application.</string>
     <string name="install_error">Installation impossible : %1$s</string>

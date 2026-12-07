@@ -1,6 +1,7 @@
 // Réglages du build multi-modules de Forge.
 // Modules : api (contrat), json (lecture/écriture JSON), client (supervision du moteur),
-// setup (installateur), engine (moteur de build), app (coquille Android),
+// setup (installateur), engine (moteur de build), swap (bibliothèque d'échange à chaud,
+// chantier 9 étape 2 — ressource du moteur, jamais publiée), app (coquille Android),
 // bench (banc de performances, chantier 0 — JVM et CI ; pur Java, ART-compatible).
 
 pluginManagement {
@@ -30,6 +31,7 @@ include ':json'
 include ':client'
 include ':setup'
 include ':engine'
+include ':swap'
 include ':bench'
 include ':fidelity'
 include ':app'

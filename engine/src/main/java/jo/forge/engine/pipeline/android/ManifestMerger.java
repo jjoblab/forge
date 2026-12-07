@@ -122,6 +122,13 @@ public final class ManifestMerger {
             "activity", "activity-alias", "service", "receiver", "provider",
             "meta-data", "uses-library");
 
+    /** Le fournisseur d'échange à chaud injecté en debug (chantier 9, D-40). */
+    private static final String SWAP_PROVIDER_NAME =
+            "jo.forge.swap.ForgeSwapProvider";
+
+    /** Le suffixe d'autorité du fournisseur d'échange (après le paquet). */
+    private static final String SWAP_AUTHORITY_SUFFIX = ".forgeswap";
+
     private ManifestMerger() {
     }
 
@@ -233,6 +240,64 @@ public final class ManifestMerger {
         Files.createDirectories(outputs.toAbsolutePath().getParent());
         write(merge, outputs);
         return additions;
+    }
+
+    /**
+     * Chantier 9, étape 2 (décision D-40) : les DÉCORATIONS DEBUG du
+     * manifeste fusionné — le geste d'AGP pour une variante de débogage :
+     * <ul>
+     *   <li>{@code android:debuggable="true"} sur {@code <application>},
+     *       posé SEULEMENT si le manifeste ne dit rien (une valeur explicite
+     *       de l'application gagne — jamais de surcharge) ;</li>
+     *   <li>le FOURNISSEUR d'échange à chaud
+     *       ({@code jo.forge.swap.ForgeSwapProvider}) quand la bibliothèque
+     *       d'échange est embarquée dans le moteur — la seule façon de
+     *       DÉMARRER du code dans un processus qui ne connaît pas Forge.</li>
+     * </ul>
+     *
+     * @param manifestMerged le manifeste fusionné (décoré SUR PLACE).
+     * @param packageEffectif l'identifiant effectif (l'autorité du
+     *                        fournisseur en dérive : {@code <paquet>.forgeswap}).
+     * @param echangeDisponible la bibliothèque d'échange est-elle embarquée ?
+     * @throws IOException si le manifeste ne se relit pas.
+     */
+    public static void decorateDebug(Path manifestMerged, String packageEffectif,
+                                     boolean echangeDisponible) throws IOException {
+        Document document = analyze(Files.readAllBytes(manifestMerged));
+        Element root = document.getDocumentElement();
+        Element application = firstChild(root, "application");
+        if (application == null) {
+            application = document.createElement("application");
+            root.appendChild(application);
+        }
+        // Le repli préfixé de attribute() rend une CHAÎNE VIDE pour un
+        // attribut absent (pas null) : absent = null OU blanc.
+        String debogable = attribute(application, "debuggable");
+        if (debogable == null || debogable.isBlank()) {
+            application.setAttributeNS(ANDROID_NS, "android:debuggable",
+                    "true");
+        }
+        if (echangeDisponible) {
+            boolean known = false;
+            for (Element provider : children(application, "provider")) {
+                if (SWAP_PROVIDER_NAME.equals(attribute(provider, "name"))) {
+                    known = true; // Déjà déclaré : jamais deux fois le même.
+                }
+            }
+            if (!known) {
+                Element provider = document.createElement("provider");
+                provider.setAttributeNS(ANDROID_NS, "android:name",
+                        SWAP_PROVIDER_NAME);
+                provider.setAttributeNS(ANDROID_NS, "android:authorities",
+                        (packageEffectif == null || packageEffectif.isBlank()
+                                ? "app" : packageEffectif)
+                                + SWAP_AUTHORITY_SUFFIX);
+                provider.setAttributeNS(ANDROID_NS, "android:exported",
+                        "false");
+                application.appendChild(provider);
+            }
+        }
+        write(document, manifestMerged);
     }
 
     /**

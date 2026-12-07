@@ -40,6 +40,7 @@ import jo.forge.client.DeviceVmLauncher;
 import jo.forge.client.EngineClient;
 import jo.forge.client.EngineLog;
 import jo.forge.setup.download.CancellationToken;
+import jo.forge.client.install.InstallPlan;
 import jo.forge.setup.download.InstallCancelledException;
 import jo.forge.setup.install.ArchiveExtractor;
 import jo.forge.setup.install.ComponentSource;
@@ -1116,7 +1117,9 @@ public class MainActivity extends Activity {
     /**
      * Installe le dernier APK produit par un build réussi — par le PLAN
      * d'installation (chantier 9, étape 1) : à jour → rien à faire ; dex seuls
-     * changés → la voie rapide (réinstallation silencieuse quand le système
+     * changés → l'ÉCHANGE À CHAUD d'abord (chantier 9, étape 2 : le
+     * changement vit dans l'application lancée, sans rien réinstaller), puis
+     * la voie rapide en repli (réinstallation silencieuse quand le système
      * l'accorde) ; changement structurel → réinstallation complète.
      */
     private void installerLastApk() {
@@ -1137,6 +1140,30 @@ public class MainActivity extends Activity {
                 return;
             }
             boolean fast = plan.kind() == InstallPlan.Kind.DEX_ONLY;
+            // Chantier 9, étape 2 (D-40) : l'échange à chaud AVANT toute
+            // réinstallation — quand l'application lancée accepte le lot,
+            // le changement y vit déjà (sémantique Apply Changes : l'APK
+            // installé ne bouge pas, l'instantané non plus — le prochain
+            // plan le redira honnêtement). Tout autre verdict retombe sur
+            // la réinstallation : l'échange est une optimisation, jamais
+            // une obligation.
+            if (fast) {
+                jo.forge.client.swap.HotSwapClient.Result swap =
+                        HotSwap.essayer(apk, plan.changedDex());
+                if (swap.outcome()
+                        == jo.forge.client.swap.HotSwapClient.Outcome.APPLIED) {
+                    runOnUiThread(() -> displaySummary(getString(
+                            R.string.install_hot_swap_applied,
+                            swap.redefined())));
+                    return;
+                }
+                if (swap.outcome()
+                        != jo.forge.client.swap.HotSwapClient.Outcome.NOT_RUNNING) {
+                    runOnUiThread(() -> displaySummary(getString(
+                            R.string.install_hot_swap_refused,
+                            swap.message())));
+                }
+            }
             try {
                 ApkInstaller.installer(this, apk, (success, message) -> {
                     if (success) {

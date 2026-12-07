@@ -1,4 +1,4 @@
-package jo.forge.app;
+package jo.forge.client.install;
 
 import jo.forge.json.Json;
 
@@ -16,6 +16,10 @@ import java.util.TreeMap;
  * que la coquille a INSTALLÉ (l'instantané d'index couché à l'installation) et
  * le build COURANT (l'index que le moteur écrit à côté de chaque APK,
  * {@code unsigned.apk.index}).
+ *
+ * <p>Vit dans le module client depuis l'étape 2 (publié pour les coquilles —
+ * l'application officielle consomme Forge comme bibliothèque versionnée et
+ * partage le même plan que la coquille de référence).</p>
  *
  * <p>Les verdicts :</p>
  * <ul>

@@ -2505,4 +2505,46 @@ public enum Texts {
     public String severeErrorRaisedAt(String frame) {
         return this == FRENCH ? " — levée à " + frame : " — raised at " + frame;
     }
+
+    /** Le manifeste debug armé de l'échange (chantier 9, étape 2). */
+    public String swapManifestArmed() {
+        return this == FRENCH
+                ? "manifeste debug : débogable, fournisseur d'échange à chaud"
+                        + " (jo.forge.swap) injecté"
+                : "debug manifest: debuggable, hot-swap provider"
+                        + " (jo.forge.swap) injected";
+    }
+
+    /** La bibliothèque d'échange injectée à l'empaquetage debug. */
+    public String swapInjected(String dexName, int abis) {
+        return this == FRENCH
+                ? "échange à chaud armé : " + dexName + " + " + abis
+                        + " bibliothèques natives (debug seul, sans"
+                        + " réinstallation quand seuls les corps de méthodes"
+                        + " changent)"
+                : "hot swap armed: " + dexName + " + " + abis
+                        + " native libraries (debug only, no reinstall when"
+                        + " method bodies alone change)";
+    }
+
+    /** La bibliothèque d'échange absente du moteur (publication jvmOnly). */
+    public String swapAbsent() {
+        return this == FRENCH
+                ? "échange à chaud absent de ce moteur (publication JVM"
+                        + " seule) : debug sans injection, la réinstallation"
+                        + " silencieuse reste"
+                : "hot swap absent from this engine (JVM-only build): debug"
+                        + " without injection, silent reinstall remains";
+    }
+
+    /** La bibliothèque d'échange écartée : minSdk trop bas. */
+    public String swapMinSdkTooLow(int minSdk) {
+        return this == FRENCH
+                ? "échange à chaud écarté : minSdk " + minSdk
+                        + " < 21 (le dex de la bibliothèque exige le multidex"
+                        + " natif) — la réinstallation silencieuse reste"
+                : "hot swap skipped: minSdk " + minSdk
+                        + " < 21 (the library dex requires native multidex)"
+                        + " — silent reinstall remains";
+    }
 }

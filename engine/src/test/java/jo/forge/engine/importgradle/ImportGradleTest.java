@@ -555,8 +555,8 @@ class ImportGradleTest {
         Path rootRepository = Path.of("..").toAbsolutePath().normalize();
         ImportGradle.ResultImport result =
                 ImportGradle.importWarned(rootRepository);
-        assertEquals(8, result.model().modules().size(),
-                "api, json, client, setup, engine, bench, fidelity, app : "
+        assertEquals(9, result.model().modules().size(),
+                "api, json, client, setup, engine, swap, bench, fidelity, app : "
                         + result.model().modules().stream()
                         .map(ForgeModule::name).toList());
         assertTrue(!result.model().repositories().isEmpty(),
@@ -592,7 +592,12 @@ class ImportGradleTest {
                                 // CONFIGURATION (project(path:…, configuration:…)
                                 // — les ensembles réflexés du moteur) ne sont
                                 // pas du périmètre de l'import — dit tel quel.
-                                || a.contains("construction non comprise")),
+                                || a.contains("construction non comprise")
+                                // Chantier 9, étape 2 : le module :swap compile
+                                // contre android.jar PAR FICHIER (la référence
+                                // de plate-forme n'est pas une coordonnée
+                                // Maven) — compileOnly(files(androidJarPath)).
+                                || a.contains("androidJar")),
                 "seuls test*, les configurations propres, la garde D-24, les "
                         + "constructions changeant les sorties (F1) et les plugins "
                         + "non pris en charge (F3) sont signalés : "

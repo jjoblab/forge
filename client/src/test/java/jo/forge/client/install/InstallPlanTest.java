@@ -1,4 +1,4 @@
-package jo.forge.app;
+package jo.forge.client.install;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
