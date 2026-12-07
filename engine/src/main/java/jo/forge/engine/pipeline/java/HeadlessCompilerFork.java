@@ -49,9 +49,12 @@ import java.util.concurrent.TimeUnit;
  *       peut pas obtenir son tas meurt là, en une seconde, et non au bout de
  *       trente secondes de compilation ;</li>
  *   <li>les tas que la mémoire vive DISPONIBLE ne peut pas porter sont écartés
- *       d'avance (une VM ART réserve environ deux fois son {@code -Xmx} au
- *       démarrage : la réservation doit tenir dans la moitié de la mémoire
- *       disponible, le reste du système doit vivre) ;</li>
+ *       d'avance : le TAS de l'enfant — la mémoire vive qu'il peut commiter
+ *       au plus haut — doit tenir dans la moitié de la mémoire disponible,
+ *       le reste du système doit vivre avec l'autre. (La réservation
+ *       d'ADRESSE — environ deux fois le {@code -Xmx} — est VIRTUELLE sur
+ *       arm64 : c'est la SONDE qui arbitre si la VM démarre, pas le budget
+ *       de mémoire vive.) ;</li>
  *   <li>un enfant mort de mémoire à un tas est RELANCÉ au tas inférieur —
  *       moins de réservation demandée au système ;</li>
  *   <li>à l'épuisement de l'échelle, si le tas DU MOTEUR (déjà réservé) est
@@ -98,16 +101,13 @@ public final class HeadlessCompilerFork {
     static final int HEAP_CAP_MB = 768;
 
     /**
-     * Une VM ART réserve environ DEUX FOIS son {@code -Xmx} d'espace
-     * d'adressage pour son espace de régions au démarrage : c'est cette
-     * réservation, pas le {@code -Xmx} lui-même, qui échoue sur un appareil.
-     */
-    static final int HEAP_RESERVATION_FACTOR = 2;
-
-    /**
-     * La part de la mémoire vive DISPONIBLE que la réservation de l'enfant
-     * peut revendiquer : la moitié — le moteur, l'atelier hôte et le reste du
-     * système doivent vivre avec l'autre.
+     * La part de la mémoire vive DISPONIBLE que le tas de l'enfant peut
+     * revendiquer : la moitié — le moteur, l'atelier hôte et le reste du
+     * système doivent vivre avec l'autre. Le tas est le PLAFOND de mémoire
+     * vive que la VM enfant peut commiter ; la réservation d'adresse
+     * (~2× le tas) est virtuelle sur arm64, la SONDE arbitrera son
+     * obtention, et une exhaustion réelle en cours de route est une mort de
+     * mémoire détectée (descente d'échelle).
      */
     static final double BUDGET_FRACTION = 0.5;
 
@@ -259,17 +259,22 @@ public final class HeadlessCompilerFork {
     }
 
     /**
-     * Un tas est-il abordable ? La réservation de la VM enfant (environ deux
-     * fois le {@code -Xmx}) doit tenir dans la MOITIÉ de la mémoire vive
-     * disponible. Information absente (0) : l'appareil reste l'autorité — le
-     * tas n'est pas écarté, la sonde décidera.
+     * Un tas est-il abordable ? Le TAS de l'enfant — la mémoire vive qu'il
+     * peut commiter au plus haut — doit tenir dans la MOITIÉ de la mémoire
+     * vive disponible. La réservation d'ADRESSE (environ deux fois le
+     * {@code -Xmx} sur ART) est virtuelle sur arm64 : la SONDE décide si la
+     * VM l'obtient, et une exhaustion réelle en cours de compilation est une
+     * mort de mémoire DÉTECTÉE, qui descend l'échelle (v0.4.9, rapport
+     * appareil : 799 Mo disponibles écartaient 384 ET 512 — un projet de 47
+     * sources et 62 bibliothèques mourrait à l'étroit au plancher de 256).
+     * Information absente (0) : l'appareil reste l'autorité — le tas n'est
+     * pas écarté, la sonde décidera.
      */
     static boolean affordable(int heapMb, long availableMb) {
         if (availableMb <= 0) {
             return true;
         }
-        return (long) heapMb * HEAP_RESERVATION_FACTOR
-                <= (long) (availableMb * BUDGET_FRACTION);
+        return (long) heapMb <= (long) (availableMb * BUDGET_FRACTION);
     }
 
     /**
@@ -453,7 +458,16 @@ public final class HeadlessCompilerFork {
             }
             ForkArgs parsed = readArgs(Path.of(args[0]));
             List<Diagnostic> diagnostics = new ArrayList<>();
-            EcjCompiler.CompileResult result = HeadlessCompiler.compiler(
+            // L'enfant compile par le passage INTERNE DIRECT (rapport appareil
+            // v0.4.9 : la garde OutOfMemoryError de HeadlessCompiler.compiler
+            // convertissait l'épuisement du tas enfant en ÉCHEC DE COMPILATION
+            // franc — le parent rendait la panne à l'utilisateur au lieu de
+            // descendre l'échelle puis de retomber dans le tas plus grand du
+            // moteur). L'enfant est JETABLE : une exhaustion de mémoire doit
+            // monter jusqu'ici, partir sur stderr et tuer le processus — le
+            // parent la reconnaît (saysOutOfMemory) comme une mort de mémoire
+            // à CETTE marche de l'échelle.
+            EcjCompiler.CompileResult result = HeadlessCompiler.compileInProcess(
                     parsed.sources, parsed.libraries, parsed.exited, parsed.release,
                     diagnostics::add, parsed.texts,
                     parsed.processorPath, parsed.generatedDir);

@@ -1122,6 +1122,112 @@ public enum Texts {
     }
 
     /**
+     * L'incrémental Kotlin STRUCTURELLEMENT impossible sur appareil (v0.4.9,
+     * rapport appareil) : le runner officiel localise les ressources du
+     * compilateur, qui y vit dexé — l'incrémental n'est jamais tenté, la
+     * compilation complète sert, dite en INFO.
+     */
+    public String kotlinIncrementalOffDevice() {
+        return this == FRENCH
+                ? "compilation Kotlin complète — l'incrémental est impossible"
+                        + " sur appareil : le compilateur y vit dexé, le"
+                        + " runner officiel ne peut pas localiser ses"
+                        + " ressources"
+                : "full Kotlin compilation — incremental is impossible on"
+                        + " device: the compiler lives dexed there, the"
+                        + " official runner cannot locate its resources";
+    }
+
+    /**
+     * Le plugin compilateur DÉCLARÉ appliqué (chantier 10, INFO) :
+     * serialization, parcelize — le jar livré avec le moteur, activé par la
+     * déclaration du module (le comportement du plugin Gradle).
+     *
+     * @param id  l'identifiant Gradle canonique du plugin.
+     * @param jar le nom du jar livré appliqué.
+     */
+    public String kotlinPluginDeclaredApplied(String id, String jar) {
+        return this == FRENCH
+                ? "plugin compilateur " + id + " appliqué (" + jar
+                        + ") — livré avec le moteur, activé par la"
+                        + " déclaration du module"
+                : "compiler plugin " + id + " applied (" + jar
+                        + ") — shipped with the engine, activated by the"
+                        + " module's declaration";
+    }
+
+    /**
+     * Le plugin compilateur DÉCLARÉ introuvable (chantier 10) : le jar livré
+     * avec le moteur est absent — échec franc, jamais un build qui ne peut
+     * pas tenir (le code généré manque).
+     *
+     * @param id l'identifiant Gradle canonique du plugin (ou du runtime).
+     */
+    public String kotlinPluginDeclaredMissing(String id) {
+        return this == FRENCH
+                ? "le plugin compilateur " + id + " est déclaré mais son jar"
+                        + " est introuvable — réinstallez les composants du"
+                        + " moteur (un build sans le code généré ne peut pas"
+                        + " tenir)"
+                : "compiler plugin " + id + " is declared but its jar cannot"
+                        + " be found — reinstall the engine components (a"
+                        + " build without the generated code cannot hold)";
+    }
+
+    /**
+     * Le runtime parcelize ajouté en compileOnly (chantier 10, INFO) : comme
+     * le fait le plugin Gradle — l'annotation {@code @Parcelize} et les API
+     * de parcelage personnalisé y vivent.
+     *
+     * @param jar le nom du jar du runtime.
+     */
+    public String parcelizeRuntimeAdded(String jar) {
+        return this == FRENCH
+                ? "le runtime parcelize (" + jar + ") est ajouté au classpath"
+                        + " de compilation en compileOnly — comme le fait le"
+                        + " plugin Gradle"
+                : "the parcelize runtime (" + jar + ") is added to the"
+                        + " compilation classpath as compileOnly — as the"
+                        + " Gradle plugin does";
+    }
+
+    /**
+     * Le message « No class roots are found in the JDK path » du compilateur
+     * Kotlin, RÉTROGRADÉ en INFO sur appareil (v0.4.9) : le moteur y vit
+     * dexé, aucun JDK n'y a de disposition de classes — la plate-forme
+     * (android.jar) porte java.*, la compilation suit son cours. Le message
+     * brut restait une ERREUR sans conséquence dans la console appareil.
+     *
+     * @param detail le chemin JDK du message original.
+     */
+    public String kotlincNoJdkRootsOnDevice(String detail) {
+        return this == FRENCH
+                ? "aucune racine de classes dans le chemin JDK (" + detail
+                        + ") — attendu sur appareil : le moteur y vit dexé,"
+                        + " la plate-forme (android.jar) porte java.*"
+                : "no class roots in the JDK path (" + detail
+                        + ") — expected on device: the engine lives dexed"
+                        + " there, the platform (android.jar) carries java.*";
+    }
+
+    /**
+     * Le message « Your JDK doesn't seem to support mapped buffer unmapping
+     * » du compilateur Kotlin, RÉTROGRADÉ en INFO sur appareil (v0.4.9) : la
+     * version ancienne (plus lente) du système de fichiers JAR y sert — sans
+     * effet sur le résultat, le bruit de console en moins.
+     */
+    public String kotlincJarFsOnDevice() {
+        return this == FRENCH
+                ? "le JDK de l'appareil ne supporte pas l'unmapping des"
+                        + " tampons projetés — la version ancienne (plus"
+                        + " lente) du système de fichiers JAR sert, sans"
+                        + " effet sur le résultat"
+                : "the device JDK does not support mapped buffer unmapping"
+                        + " — the older (slower) JAR file system is used,"
+                        + " with no effect on the result";
+    }
+
+    /**
      * L'avertissement de repli de la génération KSP incrémentale (chantier
      * 2.C) : le chemin incrémental ne tient pas — caches vidés, génération
      * complète servie, jamais un résultat faux.

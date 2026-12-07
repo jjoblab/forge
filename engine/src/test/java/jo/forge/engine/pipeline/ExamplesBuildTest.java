@@ -298,6 +298,108 @@ class ExamplesBuildTest {
     }
 
     /**
+     * application-serialization (chantier 10) : le plugin compilateur
+     * kotlinx.serialization est DÉCLARÉ dans plugins { … } (le comportement du
+     * plugin Gradle) — le jar LIVRÉ s'applique par -Xplugin, les sérialiseurs
+     * des @Serializable sont GÉNÉRÉS, le VRAI test Jupiter de core prouve
+     * l'aller-retour JSON (tâche core:test), et l'application consomme le
+     * profil jusqu'à l'APK signé. Le runtime kotlinx-serialization-json reste
+     * une dépendance NORMALE du projet, résolue comme les autres.
+     */
+    @Test
+    @Timeout(600)
+    void applicationSerializationBuildsGeneratedSerializersUpToTheApk()
+            throws Exception {
+        assumeAndroidTools();
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = build("application-serialization", events);
+
+        assertTrue(result.success(), "l'exemple application-serialization"
+                + " construit jusqu'à l'APK : " + result.failedTask()
+                + " journal=" + events.allLines + " DIAGNOSTICS="
+                + events.diagnostics + " PILE=" + events.stacks);
+        // Le plugin compilateur DÉCLARÉ est appliqué, et dit.
+        assertTrue(events.allLines.stream().anyMatch(line ->
+                        line.contains("plugin compilateur")
+                                && line.contains("serialization")
+                                && line.contains("appliqué")),
+                "la tâche app:compileKotlin (ou core:compileKotlin) annonce le"
+                        + " plugin déclaré : " + events.allLines);
+        // Le sérialiseur GÉNÉRÉ par le plugin existe dans les classes de core.
+        assertTrue(Files.isRegularFile(root("application-serialization")
+                        .resolve("core/build/classes/kotlin/main/demo/core/"
+                                + "Profile$$serializer.class")),
+                "le plugin compilateur a généré Profile$$serializer");
+        // L'aller-retour JSON du chantier 10 : le VRAI test de core l'exécute.
+        assertTrue(events.succeeded("core:test"),
+                "la tâche core:test exécute l'aller-retour JSON : "
+                        + events.states + " PILE=" + events.stacks);
+        // L'application compile le profil et son activité jusqu'à l'APK signé.
+        Path apk = root("application-serialization")
+                .resolve("app/build/outputs/apk/debug/app-debug.apk");
+        assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
+        assertTrue(dexContains(apk, "demo/core/Profile"),
+                "le profil sérialisable rejoint le DEX de l'application");
+        assertTrue(dexContains(apk, "demo/serialization/MainActivity"),
+                "l'activité qui encode puis décode rejoint le DEX");
+    }
+
+    /**
+     * application-parcelize (chantier 10) : le plugin compilateur parcelize
+     * est DÉCLARÉ par son ALIAS COURT kotlin-parcelize (l'identifiant complet
+     * mène au même plugin, normalisé à l'import) — le jar LIVRÉ s'applique,
+     * writeToParcel et CREATOR sont GÉNÉRÉS dans la classe @Parcelize, et le
+     * runtime kotlin-parcelize-runtime est ajouté AUTOMATIQUEMENT au classpath
+     * de compilation en compileOnly, comme le fait le plugin Gradle (dit en
+     * INFO), jusqu'à l'APK signé.
+     */
+    @Test
+    @Timeout(600)
+    void applicationParcelizeBuildsGeneratedParcelableUpToTheApk()
+            throws Exception {
+        assumeAndroidTools();
+        Recorder events = new Recorder();
+        TaskExecutor.BuildResult result = build("application-parcelize", events);
+
+        assertTrue(result.success(), "l'exemple application-parcelize"
+                + " construit jusqu'à l'APK : " + result.failedTask()
+                + " journal=" + events.allLines + " DIAGNOSTICS="
+                + events.diagnostics + " PILE=" + events.stacks);
+        // Le plugin compilateur DÉCLARÉ (alias court normalisé) est appliqué,
+        // et le runtime compileOnly est ajouté — les deux dits.
+        assertTrue(events.allLines.stream().anyMatch(line ->
+                        line.contains("plugin compilateur")
+                                && line.contains("parcelize")
+                                && line.contains("appliqué")),
+                "la tâche app:compileKotlin annonce le plugin déclaré : "
+                        + events.allLines);
+        assertTrue(events.allLines.stream().anyMatch(line ->
+                        line.contains("runtime parcelize")
+                                && line.contains("compileOnly")),
+                "le runtime parcelize compileOnly est annoncé : "
+                        + events.allLines);
+        // Les membres GÉNÉRÉS vivent dans la classe : writeToParcel (la
+        // méthode) et CREATOR (le champ) sont dans le pool de constantes.
+        Path score = root("application-parcelize")
+                .resolve("app/build/classes/kotlin/main/demo/parcelize/Score.class");
+        assertTrue(Files.isRegularFile(score),
+                "la classe @Parcelize est compilée : " + score);
+        byte[] bytes = Files.readAllBytes(score);
+        assertTrue(new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+                        .contains("writeToParcel"),
+                "le plugin compilateur a généré writeToParcel");
+        assertTrue(new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+                        .contains("CREATOR"),
+                "le plugin compilateur a généré CREATOR");
+        // L'application parcelable jusqu'à l'APK signé.
+        Path apk = root("application-parcelize")
+                .resolve("app/build/outputs/apk/debug/app-debug.apk");
+        assertTrue(Files.isRegularFile(apk), "l'APK signé de l'exemple existe");
+        assertTrue(dexContains(apk, "demo/parcelize/Score"),
+                "le score parcellable rejoint le DEX de l'application");
+    }
+
+    /**
      * kotlin-ksp : LA génération de code KOTLIN (v0.4.4) — la base Room 2.7 en
      * Kotlin vit dans sa bibliothèque Android, sa génération par KSP s'exécute
      * à la tâche db:kspKotlin (frontal autonome KSP2, chargé par réflexion) :

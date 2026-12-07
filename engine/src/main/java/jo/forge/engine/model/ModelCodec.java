@@ -177,6 +177,11 @@ public final class ModelCodec {
             if (!module.kspOptions().isEmpty()) {
                 m.put("kspOptions", module.kspOptions());
             }
+            // Chantier 10 : les plugins compilateur Kotlin DÉCLARÉS
+            // (serialization, parcelize — identifiants canoniques).
+            if (!module.kotlinCompilerPlugins().isEmpty()) {
+                m.put("kotlinCompilerPlugins", module.kotlinCompilerPlugins());
+            }
             module.android().ifPresent(facet -> {
                 Map<String, Object> a = new java.util.LinkedHashMap<>();
                 a.put("manifest", facet.manifest());
@@ -384,6 +389,22 @@ public final class ModelCodec {
             }
             kspOptions.put(entered.getKey(), value);
         }
+        // Chantier 10 : les plugins compilateur Kotlin DÉCLARÉS — chaque
+        // identifiant doit être connu du registre (un identifiant inconnu
+        // serait activé par personne, le refus ici est le plus proche du
+        // fichier fautif).
+        List<String> kotlinCompilerPlugins = asStringList(
+                raw.get("kotlinCompilerPlugins"),
+                path + ".kotlinCompilerPlugins", List.of());
+        for (String id : kotlinCompilerPlugins) {
+            if (jo.forge.engine.pipeline.java.KotlinCompilerPlugins.ofDeclared(id)
+                    == null) {
+                throw new ModelException(path + ".kotlinCompilerPlugins : "
+                        + "identifiant Gradle inconnu « " + id + " » (attendu : "
+                        + "org.jetbrains.kotlin.plugin.serialization ou"
+                        + " org.jetbrains.kotlin.plugin.parcelize)");
+            }
+        }
         Optional<AndroidFacet> android = raw.containsKey("android")
                 ? Optional.of(readAndroidFacet(
                         asObject(raw.get("android"), path + ".android"), path + ".android"))
@@ -394,7 +415,8 @@ public final class ModelCodec {
         checkRelativePaths(name, testResources, "testResources");
         return new ForgeModule(name, type, javaRelease, sources, resources, dependencies,
                 android, language, testSources, testResources, testDependencies,
-                annotationProcessors, kaptProcessors, kspProcessors, kspOptions);
+                annotationProcessors, kaptProcessors, kspProcessors, kspOptions,
+                kotlinCompilerPlugins);
     }
 
     /**

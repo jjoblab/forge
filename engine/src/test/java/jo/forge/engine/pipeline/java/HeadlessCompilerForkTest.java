@@ -73,25 +73,32 @@ class HeadlessCompilerForkTest {
     }
 
     /**
-     * L'abordabilité (v0.4.8) : la réservation de la VM enfant (2× le tas)
-     * doit tenir dans la MOITIÉ de la mémoire vive disponible — le reste du
-     * système doit vivre. Information absente (0) : l'appareil reste
-     * l'autorité.
+     * L'abordabilité (v0.4.9, rapport appareil) : le TAS de l'enfant — la
+     * mémoire vive qu'il peut commiter au plus haut — doit tenir dans la
+     * MOITIÉ de la mémoire vive disponible ; la réservation d'ADRESSE (~2× le
+     * tas) est virtuelle sur arm64, la SONDE en arbitre l'obtention et une
+     * exhaustion réelle en cours de route est une mort de mémoire détectée.
+     * (L'ancienne règle — la réservation ENTIÈRE dans la moitié — écartait
+     * 384 ET 512 sur un appareil à 799 Mo disponibles : le projet de 47
+     * sources mourait à l'étroit au plancher de 256.)
      */
     @Test
     void affordableNeedsHalfOfAvailable() {
-        // 512 Mo de tas = 1024 Mo de réservation : la moitié de 2100 (1050)
-        // porte, la moitié de 2000 (1000) ne porte pas.
+        // Le tas dans la moitié de la disponible : 512 tient dans 1024.
         assertTrue(HeadlessCompilerFork.affordable(512, 2100));
-        assertTrue(!HeadlessCompilerFork.affordable(512, 2000));
-        // 768 → 1536 Mo de réservation : il faut 3072 Mo disponibles.
-        assertTrue(!HeadlessCompilerFork.affordable(768, 2000));
+        assertTrue(HeadlessCompilerFork.affordable(512, 2000));
+        assertTrue(!HeadlessCompilerFork.affordable(512, 999));
+        // Le plafond 768 exige 1536 Mo disponibles.
+        assertTrue(!HeadlessCompilerFork.affordable(768, 1500));
         assertTrue(HeadlessCompilerFork.affordable(768, 3072));
-        // Un appareil à l'étroit (600 Mo disponibles) ne porte même pas le
-        // plancher — la boucle du fourche le tente quand même (dernier
-        // recours), la sonde décide.
+        // LE CAS DU RAPPORT APPAREIL v0.4.9 : 799 Mo disponibles portent 384
+        // (l'ancienne règle l'écartait — le build mourait au plancher).
+        assertTrue(HeadlessCompilerFork.affordable(384, 799));
+        assertTrue(!HeadlessCompilerFork.affordable(512, 799));
+        // Un appareil à l'étroit (600 Mo disponibles) porte le plancher…
+        assertTrue(HeadlessCompilerFork.affordable(256, 600));
+        // …mais pas la marche au-dessus.
         assertTrue(!HeadlessCompilerFork.affordable(384, 600));
-        assertTrue(!HeadlessCompilerFork.affordable(256, 600));
         assertTrue(HeadlessCompilerFork.affordable(256, 1100));
         // Mémoire disponible inconnue : rien n'est écarté d'avance.
         assertTrue(HeadlessCompilerFork.affordable(768, 0));

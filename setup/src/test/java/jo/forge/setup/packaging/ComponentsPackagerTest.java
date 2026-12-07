@@ -361,6 +361,158 @@ class ComponentsPackagerTest {
                 "le message nomme les descripteurs muets : " + refusal4.getMessage());
     }
 
+    // --- Plugins compilateur serialization et parcelize (chantier 10) ------------------
+
+    /**
+     * Un jar de plugin façon serialization/parcelize : registrar + les DEUX
+     * descripteurs de services (couple moderne du compilateur embarqué).
+     */
+    private Path jarPluginLivre(String classeRegistrar) throws IOException {
+        return jarOf(java.util.Map.of(
+                classeRegistrar + ".class", "CAFE BABE",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
+                        + ".CompilerPluginRegistrar",
+                classeRegistrar.replace('/', '.'),
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
+                        + ".CommandLineProcessor",
+                "org.exemple.Processeur"));
+    }
+
+    /** Un jar PORTANT UN MANIFESTE (version d'implémentation). */
+    private Path jarWithManifest(String version) throws IOException {
+        Path jar = temporary.resolve("manifeste-" + counter++ + ".jar");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(jar))) {
+            zip.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zip.write(("Manifest-Version: 1.0\n"
+                    + "Implementation-Title: plugin-de-test\n"
+                    + "Implementation-Version: " + version + "\n").getBytes(
+                    StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        return jar;
+    }
+
+    /**
+     * Les gardes des plugins LIVRÉS (chantier 10) : le registrar cité par le
+     * descripteur moderne (l'hérité accepté en repli), le processeur exigé —
+     * et les refus nommés.
+     */
+    @Test
+    void guardCompilerPluginsChantier10() throws IOException {
+        // Serialization : registrar + couple de SPI — passe.
+        ComponentsPackager.verifyCompilerPlugin(jarPluginLivre(
+                        "org/jetbrains/kotlinx/serialization/compiler/extensions/"
+                                + "SerializationComponentRegistrar"),
+                "org/jetbrains/kotlinx/serialization/compiler/extensions/"
+                        + "SerializationComponentRegistrar",
+                "plugin serialization");
+        // Parcelize : idem — passe.
+        ComponentsPackager.verifyCompilerPlugin(jarPluginLivre(
+                        "org/jetbrains/kotlin/parcelize/ParcelizeComponentRegistrar"),
+                "org/jetbrains/kotlin/parcelize/ParcelizeComponentRegistrar",
+                "plugin parcelize");
+
+        // Sans registrar : la chaîne de publication casse ICI (le message
+        // nomme la classe ET le plugin).
+        Path sansRegistrar = jarOf(java.util.Map.of(
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
+                        + ".CompilerPluginRegistrar",
+                "autre.Chose",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
+                        + ".CommandLineProcessor",
+                "org.exemple.Processeur"));
+        IOException refusal1 = assertThrows(IOException.class,
+                () -> ComponentsPackager.verifyCompilerPlugin(sansRegistrar,
+                        "org/jetbrains/kotlinx/serialization/compiler/extensions/"
+                                + "SerializationComponentRegistrar",
+                        "plugin serialization"));
+        assertTrue(refusal1.getMessage().contains("SerializationComponentRegistrar")
+                        && refusal1.getMessage().contains("serialization"),
+                "le message nomme le plugin et sa classe : "
+                        + refusal1.getMessage());
+
+        // Sans descripteur de processeur : refus nommé.
+        Path sansProcesseur = jarOf(java.util.Map.of(
+                "org/jetbrains/kotlin/parcelize/ParcelizeComponentRegistrar.class",
+                "CAFE BABE",
+                "META-INF/services/org.jetbrains.kotlin.compiler.plugin"
+                        + ".CompilerPluginRegistrar",
+                "org.jetbrains.kotlin.parcelize.ParcelizeComponentRegistrar"));
+        IOException refusal2 = assertThrows(IOException.class,
+                () -> ComponentsPackager.verifyCompilerPlugin(sansProcesseur,
+                        "org/jetbrains/kotlin/parcelize/ParcelizeComponentRegistrar",
+                        "plugin parcelize"));
+        assertTrue(refusal2.getMessage().contains("CommandLineProcessor"),
+                "le message nomme le processeur manquant : "
+                        + refusal2.getMessage());
+    }
+
+    /**
+     * L'ALIGNEMENT des versions (critère du chantier 10) : le manifeste du
+     * plugin doit coïncider EXACTEMENT avec celui du compilateur embarqué —
+     * une divergence casse l'assemblage, jamais un plugin chargé
+     * silencieusement désaligné.
+     */
+    @Test
+    void guardAlignmentOfCompilerPlugins() throws IOException {
+        // Aligné : passe.
+        ComponentsPackager.verifyAlignmentCompiler(
+                jarWithManifest("2.2.10-release-430"),
+                "2.2.10-release-430", "plugin serialization");
+
+        // Désaligné : refus nommé, les DEUX versions citées.
+        IOException refusal = assertThrows(IOException.class,
+                () -> ComponentsPackager.verifyAlignmentCompiler(
+                        jarWithManifest("2.1.0-release-9"),
+                        "2.2.10-release-430", "plugin parcelize"));
+        assertTrue(refusal.getMessage().contains("2.1.0-release-9")
+                        && refusal.getMessage().contains("2.2.10-release-430"),
+                "le message cite les deux versions : " + refusal.getMessage());
+
+        // Manifeste absent : l'alignement ne peut pas être PROUVÉ — refus
+        // (jamais un silence).
+        IOException unprouvable = assertThrows(IOException.class,
+                () -> ComponentsPackager.verifyAlignmentCompiler(
+                        jarOf(java.util.Map.of("une/classe.class", "CAFE BABE")),
+                        "2.2.10-release-430", "plugin serialization"));
+        assertTrue(unprouvable.getMessage().contains("manifeste"),
+                "le message dit le manifeste illisible : "
+                        + unprouvable.getMessage());
+    }
+
+    /**
+     * Le RUNTIME parcelize : l'annotation {@code @Parcelize} doit y vivre —
+     * un jar inattendu casse l'assemblage.
+     */
+    @Test
+    void guardParcelizeRuntimeCarriesTheAnnotation() throws IOException {
+        ComponentsPackager.verifyParcelizeRuntime(jarOf(java.util.Map.of(
+                "kotlinx/parcelize/Parcelize.class", "CAFE BABE")));
+        IOException refusal = assertThrows(IOException.class,
+                () -> ComponentsPackager.verifyParcelizeRuntime(
+                        jarOf(java.util.Map.of("autre/Chose.class", "CAFE BABE"))));
+        assertTrue(refusal.getMessage().contains("Parcelize"),
+                "le message nomme l'annotation attendue : "
+                        + refusal.getMessage());
+    }
+
+    /** La lecture de version d'implémentation : par titre, ou premier lisible. */
+    @Test
+    void implementationVersionReadByTitle() throws IOException {
+        assertEquals("2.2.10-release-430",
+                ComponentsPackager.versionImplementation(
+                        java.util.List.of(jarWithManifest("2.2.10-release-430")),
+                        "plugin-de-test"));
+        assertNull(ComponentsPackager.versionImplementation(
+                        java.util.List.of(jarWithManifest("2.2.10-release-430")),
+                        "autre-titre"),
+                "un titre qui ne correspond pas n'est pas lu");
+        assertEquals("1.2.3",
+                ComponentsPackager.versionImplementation(
+                        java.util.List.of(jarWithManifest("1.2.3")), null),
+                "sans titre attendu : le premier jar lisible");
+    }
+
     @Test
     void jarDexedOfPluginComposedGuardDescriptorsOfServices() throws IOException {
         // Le jar dexé passé à -Xplugin doit porter les descripteurs : c'est EUX

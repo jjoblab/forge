@@ -1987,3 +1987,96 @@ validation sur appareil.
 > moins de 2 s ») reste à faire — tout ce qui est testable sur JVM l'est
 > (protocole croisé client/bibliothèque, session, injection complète sur
 > chaîne réelle, plan DEX SEULS préservé, intégrité des prébuilts).
+
+---
+
+### D-41 — La porte de la phase F et les plugins compilateur `serialization` et `parcelize` (chantier 10, LIVRÉ)
+
+La feuille de route conditionne la phase F (chantiers 10-11) à une porte
+d'entrée : phases A-D terminées, banc de fidélité à ≥ 90 % `IDENTIQUE` +
+`ÉQUIVALENT` sur trois exécutions consécutives, aucun défaut bloquant sur
+l'import, CI verte deux semaines. **L'état au moment de la décision** (le
+mainteneur ordonne l'entrée en phase F le 2026-12-08, après ses premiers tests
+réels sur appareil) : phases A-D terminées et CI verte sur le corpus complet,
+mais le banc n'a produit qu'une exécution PARTIELLE (huit projets : trois
+références Gradle en échec sur le matériel CI, deux échecs Forge, trois
+refus francs) et les deux semaines de vert sont matériellement impossibles —
+le dépôt a trois jours. La décision du mainteneur prévaut (la porte dit
+elle-même « constatées par le mainteneur »), et un fait la rend défendable au
+fond : **les trois refus du banc sont précisément le défaut d'import que ce
+chantier retire** (compose-jetchat, compose-jetnews refusés pour
+`serialization`, libretube pour `parcelize` — l'import repoussait des projets
+réels). Le reste des conditions de la porte reste OUVERT et suivi : le banc
+complet doit passer, les échecs reference/Forge doivent se fermer, et le
+chantier 11 (kapt binaire) reste GARDÉ — la porte ne s'ouvre que de la largeur
+du chantier 10.
+
+**As built** (le mécanisme du plugin Compose, v0.2.15, généralisé) :
+
+1. **Le registre** (`KotlinCompilerPlugins`, moteur) : une entrée par plugin
+   livré — l'identifiant Gradle canonique, la classe du registrar (la sonde
+   de localisation sur la JVM de test), le jar dans `lib/` du moteur
+   installé, et les ALIAS (les DEUX identifiants de parcelize,
+   `kotlin-parcelize` et `org.jetbrains.kotlin.plugin.parcelize`, mènent au
+   même plugin). `jarComposedPlugin` devient un délégué du registre.
+2. **L'activation par DÉCLARATION** (la différence avec Compose, qui reste à
+   la sonde du classpath) : `plugins { … }` est lu à l'import, les
+   identifiants normalisés au canonique voyagent dans le modèle
+   (`ForgeModule.kotlinCompilerPlugins`, round-trip forge.json compris), et
+   la tâche `compileKotlin` applique le jar localisé (`-Xplugin`), le DIT en
+   INFO, et refuse FRANCHEMENT un jar déclaré introuvable (un build sans le
+   code généré ne peut pas tenir — le message dit la réinstallation des
+   composants). La DÉCLARATION participe à l'empreinte de l'oracle
+   (ajouter/retirer le plugin recompile le module).
+3. **L'empaquetage** (`ComponentsPackager`, chantier 10) : les artefacts
+   embarqués `kotlin-serialization-compiler-plugin-embeddable` et
+   `kotlin-parcelize-compiler` (version EXACTE du compilateur livré —
+   `verifyAlignmentCompiler` compare les manifestes à l'assemblage : une
+   version divergente CASSE la publication, jamais un plugin chargé
+   silencieusement désaligné), dexés comme le plugin Compose avec leurs
+   descripteurs `META-INF/services` conservés (c'est eux que kotlinc lit),
+   posés en `lib/kotlinx-serialization-compiler-plugin.jar` et
+   `lib/parcelize-compiler.jar` du composant kotlin-compiler ; le RUNTIME
+   `kotlin-parcelize-runtime` embarqué BRUT en
+   `lib/kotlin-parcelize-runtime.jar` — une entrée de classpath de
+   COMPILATION (les compilateurs lisent ses entrées `.class`), jamais un
+   dex. Le test de la CI rejoue l'alignement sur le classpath
+   (`KotlinCompilerPluginsTest` : manifeste du plugin == version du
+   compilateur embarqué).
+4. **Le runtime parcelize en compileOnly** : ajouté automatiquement au
+   classpath de compilation quand le plugin est déclaré — comme le fait le
+   plugin Gradle (`parcelizeRuntimeAdded`, INFO) ; l'annotation
+   `@Parcelize` et les API de parcelage personnalisé y vivent. Le runtime
+   `kotlinx-serialization-json` reste une dépendance NORMALE du projet,
+   résolue comme les autres (le plugin compilateur ne la remplace pas).
+5. **L'analyse Kotlin** (chantier 8) suit le câblage : plugins déclarés +
+   runtime parcelize par les vues de la tâche porteuse ; un jar déclaré
+   introuvable rend l'analyse INDISPONIBLE (des diagnostics sans le plugin
+   seraient un mensonge — le build, lui, refuse nommément).
+6. **L'import des alias de catalogue** : `languagePresumed` résout
+   désormais `alias(libs.plugins.kotlin.jvm)` (le style catalogue — sans
+   cela, la présomption voyait Java et `src/main/kotlin` restait invisible) ;
+   `id('x') version 'y'` est toléré silencieusement (le numéro est
+   l'affaire de Gradle — chaque déclaration versionnée des projets réels
+   criait au plugin méconnu).
+7. **La compatibilité KSP** (le comportement de Gradle, vérifié) : KSP2 ne
+   voit pas les membres générés par le plugin compilateur — un module qui
+   déclare KSP ET serialization construit, ses processeurs ne lisent pas les
+   sérialiseurs synthétiques (même limite que sous Gradle, documentée).
+
+**Les exemples** (`examples/application-serialization`,
+`examples/application-parcelize`) : constructibles par le moteur ET par
+Gradle (catalogue de versions portant les versions EXACTES — le Kotlin 2.2.10
+du catalogue est celui du compilateur embarqué) ; l'aller-retour
+`Json.encodeToString`/`decodeFromString` est un VRAI test Jupiter exécuté
+par `core:test`, le `@Parcelize` va jusqu'à l'APK signé (les membres générés
+— `writeToParcel`, `CREATOR` — audités dans le bytecode, le sérialiseur
+`Profile$$serializer` dans les classes). Les deux exemples rejoignent le
+CORPUS du banc de fidélité (la référence Gradle construite par le wrapper du
+dépôt, `../gradlew assembleDebug`) — les catégories `serialization` et
+`parcelize` entrent au tableau de bord.
+
+**Critère de surcoût** (le chantier 0 le mesure) : un projet SANS déclaration
+ne charge JAMAIS les jars (ils n'entrent dans les arguments que par la sonde
+Compose ou la déclaration — rien d'autre), et le surcoût d'un plugin chargé
+reste à surveiller au banc (objectif < 10 % de démarrage compilateur).

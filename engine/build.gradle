@@ -47,6 +47,17 @@ configurations {
     // du module porte le runtime Compose). Version VERROUILLÉE sur celle du
     // compilateur : la distribution Kotlin les livre ensemble.
     composeCompiler
+    // Plugins compilateur serialization et parcelize (chantier 10) : jars
+    // SÉPARÉS, dexés comme le plugin Compose (lib/kotlinx-serialization-
+    // compiler-plugin.jar, lib/parcelize-compiler.jar — activation par
+    // DÉCLARATION dans plugins { … }, le comportement du plugin Gradle) ;
+    // le RUNTIME parcelize reste BRUT (une entrée de classpath de COMPILATION,
+    // lib/kotlin-parcelize-runtime.jar). Versions VERROUILLÉES sur celle du
+    // compilateur — l'assemblage le VÉRIFIE (manifestes) et un test de la CI
+    // le rejoue sur le classpath de test.
+    serializationCompilerPlugin
+    parcelizeCompilerPlugin
+    parcelizeRuntime
     // Frontal KSP2 (v0.4.5, D-29) : les TROIS jars du frontal autonome —
     // l'embarquable de l'API d'analyse (~59 Mo, relocalisé sous ksp/), l'API
     // fine, la configuration — résolus À L'EXÉCUTION de la tâche « composants »
@@ -139,11 +150,24 @@ dependencies {
     // compilateur ci-dessus, jamais une autre : le plugin compile les
     // @Composable et le compilateur le charge en processus.
     composeCompiler 'org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.10'
+    // Chantier 10 : les artefacts EMBARQUÉS, alignés EXACTEMENT sur le
+    // compilateur (2.2.10) — l'assemblage vérifie les manifestes, un test de
+    // la CI rejoue l'alignement.
+    serializationCompilerPlugin 'org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.2.10'
+    parcelizeCompilerPlugin 'org.jetbrains.kotlin:kotlin-parcelize-compiler:2.2.10'
+    parcelizeRuntime 'org.jetbrains.kotlin:kotlin-parcelize-runtime:2.2.10'
     testImplementation 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.10'
     testImplementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
     // Le plugin Compose au classpath des TESTS : la sonde de compileKotlin le
     // localise là (jarDeLaClasse), et le test dédié l'applique pour de vrai.
     testImplementation 'org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.2.10'
+    // Chantier 10 : les plugins serialization/parcelize et le runtime parcelize
+    // au classpath des TESTS — le registre les localise là (jarDeLaClasse), les
+    // exemples application-serialization et application-parcelize les appliquent
+    // pour de vrai, et le test d'alignement y lit les manifestes.
+    testImplementation 'org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.2.10'
+    testImplementation 'org.jetbrains.kotlin:kotlin-parcelize-compiler:2.2.10'
+    testImplementation 'org.jetbrains.kotlin:kotlin-parcelize-runtime:2.2.10'
     // Le frontal KSP2 (v0.4.4 aux tests, composant APPAREIL depuis v0.4.5) :
     // KspRunnerTest l'invoque par la réflexion de production, le test
     // d'exemple kotlin-ksp exécute le VRAI processeur Room, kotlin-hilt le
@@ -495,6 +519,34 @@ tasks.register('assembleComponents', JavaExec) {
             throw new GradleException("configuration composeCompiler vide — "
                     + "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable "
                     + "inrésolvable")
+        }
+        // Chantier 10 : les plugins serialization et parcelize + le runtime
+        // parcelize, résolus ICI (même économie que le plugin Compose).
+        def serializationJars = configurations.serializationCompilerPlugin.files
+                .findAll { it.isFile() }.sort { a, b -> a.name <=> b.name }
+        if (!serializationJars.isEmpty()) {
+            args('--serialization-plugin', serializationJars[0].absolutePath)
+        } else {
+            throw new GradleException("configuration serializationCompilerPlugin "
+                    + "vide — org.jetbrains.kotlin:kotlin-serialization-compiler-"
+                    + "plugin-embeddable inrésolvable")
+        }
+        def parcelizeJars = configurations.parcelizeCompilerPlugin.files
+                .findAll { it.isFile() }.sort { a, b -> a.name <=> b.name }
+        if (!parcelizeJars.isEmpty()) {
+            args('--parcelize-plugin', parcelizeJars[0].absolutePath)
+        } else {
+            throw new GradleException("configuration parcelizeCompilerPlugin "
+                    + "vide — org.jetbrains.kotlin:kotlin-parcelize-compiler "
+                    + "inrésolvable")
+        }
+        def parcelizeRuntimeJars = configurations.parcelizeRuntime.files
+                .findAll { it.isFile() }.sort { a, b -> a.name <=> b.name }
+        if (!parcelizeRuntimeJars.isEmpty()) {
+            args('--parcelize-runtime', parcelizeRuntimeJars[0].absolutePath)
+        } else {
+            throw new GradleException("configuration parcelizeRuntime vide — "
+                    + "org.jetbrains.kotlin:kotlin-parcelize-runtime inrésolvable")
         }
         // Frontal KSP (v0.4.5, D-29) : les trois jars du frontal autonome,
         // résolus ICI, à l'exécution — même économie que l'ensemble Kotlin.

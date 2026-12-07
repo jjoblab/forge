@@ -71,7 +71,8 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                           List<String> annotationProcessors,
                           List<String> kaptProcessors,
                           List<String> kspProcessors,
-                          Map<String, String> kspOptions) {
+                          Map<String, String> kspOptions,
+                          List<String> kotlinCompilerPlugins) {
 
     /** Langage par défaut quand le modèle ne le précise pas. */
     public static final String LANGUAGE_JAVA = "java";
@@ -150,7 +151,8 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
                        List<String> kaptProcessors) {
         this(name, type, javaRelease, sources, resources, dependencies, android,
                 language, testSources, testResources, testDependencies,
-                annotationProcessors, kaptProcessors, List.of(), Map.of());
+                annotationProcessors, kaptProcessors, List.of(), Map.of(),
+                List.of());
     }
 
     /**
@@ -215,6 +217,10 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
         kspProcessors = kspProcessors == null
                 ? List.of() : List.copyOf(kspProcessors);
         kspOptions = kspOptions == null ? Map.of() : Map.copyOf(kspOptions);
+        // Chantier 10 : les plugins compilateur Kotlin DÉCLARÉS (identifiants
+        // Gradle canoniques — les alias de parcelize y sont normalisés).
+        kotlinCompilerPlugins = kotlinCompilerPlugins == null
+                ? List.of() : List.copyOf(kotlinCompilerPlugins);
         boolean androidType = type == ModuleType.APPLICATION
                 || type == ModuleType.ANDROID_LIBRARY;
         if (!LANGUAGE_JAVA.equals(language) && !LANGUAGE_KOTLIN.equals(language)) {

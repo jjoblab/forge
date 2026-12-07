@@ -309,7 +309,7 @@ public final class JavaPipeline {
                 tasks.add(new KotlinCompilerTask(module, layout, dependenciesKotlin,
                         new ArrayList<>(classpath), abiBrothers, platformJava,
                         resolve.pathClasspath(), List.of(), jarKotlinCompiler,
-                        jarPluginComposed, rootsKsp));
+                        jarPluginComposed, rootsKsp, engineHome));
                 List<String> dependenciesJava = new ArrayList<>(dependencies);
                 dependenciesJava.add(module.kotlinCompileTaskName());
                 // Chantier 3 : le Java du module compile contre les classes
