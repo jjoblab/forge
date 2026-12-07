@@ -36,11 +36,11 @@
         {
           "name": "setup-0.4.9.jar",
           "url": "setup-0.4.9.jar",
-          "size": 85226,
-          "sha512": "5572a400df84f061bf57a65aa96d4799daf4c1bbeb33e45ab2002cd633557528694641af66739c59cd20534f8ba7997abb9731ecf152b294429c2689e58a413d",
-          "sha256": "17bdb761565e89ab9949f5bd25e6ce2b2a989dfe36cd432f215e29627059f5b7",
-          "sha1": "0d9ab37208b0bcf4d6fbcbd4b8e7695674f10479",
-          "md5": "b090182bc93e2dc510778432ad73f108"
+          "size": 85238,
+          "sha512": "5f64d8948c438e21f9572cd77c4035fefff943e39ed4071bf9a31bff5ef12ae485826a1f3ddbb1ac46a23945e5262e5a7ad61332a6875081fc259a1505679f7a",
+          "sha256": "3d124d9c75154d619df7504d464bfcae9f82bcf9505705b10d2b8183442e76f9",
+          "sha1": "9e64587481578802fdbf144022e1b151ac290a60",
+          "md5": "b81d614bad0fb953710489ad9beb079c"
         }
       ]
     },
@@ -66,11 +66,11 @@
         {
           "name": "setup-0.4.9.jar",
           "url": "setup-0.4.9.jar",
-          "size": 85226,
-          "sha512": "5572a400df84f061bf57a65aa96d4799daf4c1bbeb33e45ab2002cd633557528694641af66739c59cd20534f8ba7997abb9731ecf152b294429c2689e58a413d",
-          "sha256": "17bdb761565e89ab9949f5bd25e6ce2b2a989dfe36cd432f215e29627059f5b7",
-          "sha1": "0d9ab37208b0bcf4d6fbcbd4b8e7695674f10479",
-          "md5": "b090182bc93e2dc510778432ad73f108"
+          "size": 85238,
+          "sha512": "5f64d8948c438e21f9572cd77c4035fefff943e39ed4071bf9a31bff5ef12ae485826a1f3ddbb1ac46a23945e5262e5a7ad61332a6875081fc259a1505679f7a",
+          "sha256": "3d124d9c75154d619df7504d464bfcae9f82bcf9505705b10d2b8183442e76f9",
+          "sha1": "9e64587481578802fdbf144022e1b151ac290a60",
+          "md5": "b81d614bad0fb953710489ad9beb079c"
         }
       ]
     }

@@ -27,11 +27,11 @@
         {
           "name": "json-0.4.9.jar",
           "url": "json-0.4.9.jar",
-          "size": 6210,
-          "sha512": "7328cf5a9a857bb2b68350aef67f8cfead0a2190c81928ca828470b51bd62b21d6aab7dadd43cc0ab424a6d6bb20eada3a5419f2228b0ac4a175caec8b19f238",
-          "sha256": "197b359d79dbf9b09a52e82ab2208ed2aa0a808da6588161377afb7dc0e868b3",
-          "sha1": "1a1ce0b0050a1fd99871703980ea6074cd0f58a3",
-          "md5": "ab46422122c7f1e9d42f91b6527b53d9"
+          "size": 6214,
+          "sha512": "1742100ff31a17fd7a1a8f4346ddf9d3e8c137ba36b549e52d963a0d6116cf560ded732fa8c07e64d1d054233d723bfc89b7f38cba62e7cf56e822011e80aba3",
+          "sha256": "2b672a2ac5371e300977b4a5b514a5321b9746c6acedc10a7b17298e1ed9d71f",
+          "sha1": "c63d94095aba9ca1d37e469ca61459623070fbcf",
+          "md5": "7bf8ed606fc3cf683e9d2d91338f74e5"
         }
       ]
     },
@@ -48,11 +48,11 @@
         {
           "name": "json-0.4.9.jar",
           "url": "json-0.4.9.jar",
-          "size": 6210,
-          "sha512": "7328cf5a9a857bb2b68350aef67f8cfead0a2190c81928ca828470b51bd62b21d6aab7dadd43cc0ab424a6d6bb20eada3a5419f2228b0ac4a175caec8b19f238",
-          "sha256": "197b359d79dbf9b09a52e82ab2208ed2aa0a808da6588161377afb7dc0e868b3",
-          "sha1": "1a1ce0b0050a1fd99871703980ea6074cd0f58a3",
-          "md5": "ab46422122c7f1e9d42f91b6527b53d9"
+          "size": 6214,
+          "sha512": "1742100ff31a17fd7a1a8f4346ddf9d3e8c137ba36b549e52d963a0d6116cf560ded732fa8c07e64d1d054233d723bfc89b7f38cba62e7cf56e822011e80aba3",
+          "sha256": "2b672a2ac5371e300977b4a5b514a5321b9746c6acedc10a7b17298e1ed9d71f",
+          "sha1": "c63d94095aba9ca1d37e469ca61459623070fbcf",
+          "md5": "7bf8ed606fc3cf683e9d2d91338f74e5"
         }
       ]
     }

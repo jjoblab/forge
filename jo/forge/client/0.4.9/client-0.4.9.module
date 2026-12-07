@@ -30,17 +30,24 @@
           "version": {
             "requires": "0.4.9"
           }
+        },
+        {
+          "group": "jo.forge",
+          "module": "json",
+          "version": {
+            "requires": "0.4.9"
+          }
         }
       ],
       "files": [
         {
           "name": "client-0.4.9.jar",
           "url": "client-0.4.9.jar",
-          "size": 25732,
-          "sha512": "176bcda853d78fbe122cb20dc8e1ddccfee3bde0fbcf0ecd3c95bbb597fe0286af60c9edab63040b252486a62438214e58f40d9d07f7527da4f56bb887f17d6a",
-          "sha256": "f20b19907f932c089aa6fd98cf70df91551c40a00986743cda1f9e868b34e6ec",
-          "sha1": "57f95d5cfc241ce664b7fac9a36ea4470af066ef",
-          "md5": "15d929cf93cedce8a2c9f97e88156c2d"
+          "size": 47198,
+          "sha512": "a9e702a9256e11dc5378ce12701eac9b71676dea73d3dd00a040dbede34e63d52e0da82989daf9d7d0df270460641115ee1970a3058ada01ddfd719ecc35e677",
+          "sha256": "b2e76108efd8bbae18bf2caae2f0bcf5e700f2f25b860d16fa3f4fa8fd843559",
+          "sha1": "f754b1cc322d7de132bddf78935bb88242858a8e",
+          "md5": "9b0a6bd3c1832e079678a5d3b6140187"
         }
       ]
     },
@@ -60,17 +67,24 @@
           "version": {
             "requires": "0.4.9"
           }
+        },
+        {
+          "group": "jo.forge",
+          "module": "json",
+          "version": {
+            "requires": "0.4.9"
+          }
         }
       ],
       "files": [
         {
           "name": "client-0.4.9.jar",
           "url": "client-0.4.9.jar",
-          "size": 25732,
-          "sha512": "176bcda853d78fbe122cb20dc8e1ddccfee3bde0fbcf0ecd3c95bbb597fe0286af60c9edab63040b252486a62438214e58f40d9d07f7527da4f56bb887f17d6a",
-          "sha256": "f20b19907f932c089aa6fd98cf70df91551c40a00986743cda1f9e868b34e6ec",
-          "sha1": "57f95d5cfc241ce664b7fac9a36ea4470af066ef",
-          "md5": "15d929cf93cedce8a2c9f97e88156c2d"
+          "size": 47198,
+          "sha512": "a9e702a9256e11dc5378ce12701eac9b71676dea73d3dd00a040dbede34e63d52e0da82989daf9d7d0df270460641115ee1970a3058ada01ddfd719ecc35e677",
+          "sha256": "b2e76108efd8bbae18bf2caae2f0bcf5e700f2f25b860d16fa3f4fa8fd843559",
+          "sha1": "f754b1cc322d7de132bddf78935bb88242858a8e",
+          "md5": "9b0a6bd3c1832e079678a5d3b6140187"
         }
       ]
     }
