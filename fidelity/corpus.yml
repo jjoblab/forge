@@ -1,6 +1,6 @@
 # Corpus du banc de fidélité (chantier 5 de la feuille de route).
 #
-# 34 projets Android open source représentatifs, FIGÉS au commit indiqué
+# 36 projets Android représentatifs, FIGÉS au commit indiqué
 # (épinglés le 2026-12-05 par git ls-remote HEAD) : le banc construit chaque
 # projet avec GRADLE (assembleDebug — la référence) et avec FORGE (le moteur
 # sur JVM), compare les APK (fidelity/compare) et classe :
@@ -239,3 +239,20 @@ corpus:
     directory: .
     module: app
     categories: [kotlin, natif]
+
+  # --- Chantier 10 : les plugins compilateur livrés (les exemples du dépôt,
+  # figés au commit qui les porte — la référence Gradle construite par le
+  # wrapper du dépôt, ../gradlew assembleDebug) ---
+  - name: application-serialization
+    url: https://github.com/jjoblab/forge
+    commit: bd6c3323a0edfc42f213ab28b07bab8c93e9e69b
+    directory: examples/application-serialization
+    module: app
+    categories: [kotlin, serialization]
+
+  - name: application-parcelize
+    url: https://github.com/jjoblab/forge
+    commit: bd6c3323a0edfc42f213ab28b07bab8c93e9e69b
+    directory: examples/application-parcelize
+    module: app
+    categories: [kotlin, parcelize]
