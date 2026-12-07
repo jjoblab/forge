@@ -1,0 +1,234 @@
+Rapport de diagnostic Forge
+Généré le 2026-12-07 17:07:30
+Coquille : 0.4.9 (versionCode 55)
+Moteur : 0.4.10 — code de sortie : 0 (arrêt propre)
+Appareil : Android 14 (SDK 34), arm64-v8a, 3589 Mo, SM-A235M
+Projet : /data/user/0/jo.forge.app/files/projets/application-android
+Résumé : 13 actionable tasks: 12 executed, 1 from cache
+
+--- Journal du build ---
+building /data/user/0/jo.forge.app/files/projets/application-android
+model import: settings.gradle:3:1 — construction hors périmètre (documentée), ignorée : rootProject.name
+> Task app:generateBuildConfig
+  Reason: first run
+  BuildConfig generated -> demo.app.BuildConfig (6 fields)
+> Task app:generateViewBinding
+  Reason: first run
+  1 binding class(es) generated -> demo.app.databinding
+> Task app:resolveDependencies — FROM-CACHE
+  Reason: first run
+  2 dependency(ies) read back from the resolution cache — no network request
+  2 dependency(ies) on the compile classpath, 2 at runtime (1 AAR), cache complete
+> Task core:resolveDependencies
+  Reason: first run
+  no Maven dependencies to resolve
+> Task app:processResources
+  Reason: first run
+  resources compiled: res
+  debug manifest: debuggable, hot-swap provider (jo.forge.swap) injected
+  1 resource directory linked -> base.apk (+1 library package)
+info: compiler: warm worker (cache: 2 libraries, 470 ms wait, 1 ms compile)
+> Task core:compileJava
+  Reason: first run
+  Compiling Java with ECJ 0.0: 1 file, classpath 1 entries
+  full compilation: no incremental state — first build of the module, a non-isolating annotation processor, or an invalidated state
+> Task app:compileJava
+  Reason: first run
+  Compiling Java with ECJ 0.0: 5 files, classpath 4 entries
+  full compilation: no incremental state — first build of the module, a non-isolating annotation processor, or an invalidated state
+> Task core:compileTestJava
+  Reason: first run
+  no Java test sources — nothing to compile
+> Task core:jar
+  Reason: first run
+  1 entries (0.6 KB) -> core.jar
+> Task app:dex
+  Reason: first run
+  incremental dexing: 2 class program(s) — 0 class(es) re-dexed, 12 resumed from cache
+  2 libraries to assemble (2 resumes from the dex cache)
+  dex produced: /data/user/0/jo.forge.app/files/projets/application-android/app/build/intermediates/dex/debug
+> Task core:test
+  Reason: first run
+  no tests — nothing to run
+> Task app:packageApk
+  Reason: first run
+  no previous APK index — full rebuild
+  hot swap armed: classes6.dex + 4 native libraries (debug only, no reinstall when method bodies alone change)
+  Java resources packaged: 2 entries
+  unsigned APK assembled: unsigned.apk (101.3 KB)
+> Task app:signApk
+  Reason: first run
+  APK signed (v1+v2): app-debug.apk
+BUILD SUCCESSFUL in 9 s — 13 actionable tasks: 12 executed, 1 from cache
+
+--- Journal du moteur (stderr) ---
+(vide)
+
+--- Écroulements de la coquille ---
+(vide)
+
+--- Dernière trace (app-1796681237454.json) ---
+{
+  "version": 2,
+  "buildId": "app-1796681237454",
+  "projet": "/data/user/0/jo.forge.app/files/projets/application-android",
+  "moteur": "0.4.10",
+  "succès": true,
+  "duréeMs": 9524,
+  "tâches": [
+    {
+      "nom": "app:compileJava",
+      "état": "SUCCEEDED",
+      "duréeMs": 590,
+      "compteurs": {
+        "fichiersModule": 5,
+        "recompiledFiles": 5
+      }
+    },
+    {
+      "nom": "app:dex",
+      "état": "SUCCEEDED",
+      "duréeMs": 1148,
+      "compteurs": {
+        "moduleClassesCached": 12,
+        "seauxRepris": 2
+      }
+    },
+    {
+      "nom": "app:generateBuildConfig",
+      "état": "SUCCEEDED",
+      "duréeMs": 12
+    },
+    {
+      "nom": "app:generateViewBinding",
+      "état": "SUCCEEDED",
+      "duréeMs": 34
+    },
+    {
+      "nom": "app:packageApk",
+      "état": "SUCCEEDED",
+      "duréeMs": 1337,
+      "compteurs": {
+        "apkEntriesWritten": 14
+      }
+    },
+    {
+      "nom": "app:processResources",
+      "état": "SUCCEEDED",
+      "duréeMs": 973
+    },
+    {
+      "nom": "app:resolveDependencies",
+      "état": "FROM_CACHE",
+      "duréeMs": 52
+    },
+    {
+      "nom": "app:signApk",
+      "état": "SUCCEEDED",
+      "duréeMs": 607,
+      "compteurs": {
+        "signDurationMs": 164
+      }
+    },
+    {
+      "nom": "core:compileJava",
+      "état": "SUCCEEDED",
+      "duréeMs": 4368,
+      "compteurs": {
+        "fichiersModule": 1,
+        "recompiledFiles": 1
+      }
+    },
+    {
+      "nom": "core:compileTestJava",
+      "état": "SUCCEEDED",
+      "duréeMs": 65
+    },
+    {
+      "nom": "core:jar",
+      "état": "SUCCEEDED",
+      "duréeMs": 262
+    },
+    {
+      "nom": "core:resolveDependencies",
+      "état": "SUCCEEDED",
+      "duréeMs": 9
+    },
+    {
+      "nom": "core:test",
+      "état": "SUCCEEDED",
+      "duréeMs": 9
+    }
+  ],
+  "diagnostics": {
+    "INFO": 1
+  },
+  "journal": [
+    "INFO building /data/user/0/jo.forge.app/files/projets/application-android",
+    "INFO model import: settings.gradle:3:1 — construction hors périmètre (documentée), ignorée : rootProject.name",
+    "INFO > Task app:generateBuildConfig",
+    "LIFECYCLE > Task app:generateBuildConfig",
+    "INFO [app:generateBuildConfig] Reason: first run",
+    "INFO [app:generateBuildConfig] BuildConfig generated -> demo.app.BuildConfig (6 fields)",
+    "INFO > Task app:generateViewBinding",
+    "LIFECYCLE > Task app:generateViewBinding",
+    "INFO [app:generateViewBinding] Reason: first run",
+    "INFO [app:generateViewBinding] 1 binding class(es) generated -> demo.app.databinding",
+    "INFO > Task app:resolveDependencies",
+    "LIFECYCLE > Task app:resolveDependencies — FROM-CACHE",
+    "INFO [app:resolveDependencies] Reason: first run",
+    "INFO [app:resolveDependencies] 2 dependency(ies) read back from the resolution cache — no network request",
+    "INFO [app:resolveDependencies] 2 dependency(ies) on the compile classpath, 2 at runtime (1 AAR), cache complete",
+    "INFO > Task core:resolveDependencies",
+    "LIFECYCLE > Task core:resolveDependencies",
+    "INFO [core:resolveDependencies] Reason: first run",
+    "INFO [core:resolveDependencies] no Maven dependencies to resolve",
+    "INFO > Task app:processResources",
+    "LIFECYCLE > Task app:processResources",
+    "INFO [app:processResources] Reason: first run",
+    "DEBUG [app:processResources] resources compiled: res",
+    "INFO [app:processResources] debug manifest: debuggable, hot-swap provider (jo.forge.swap) injected",
+    "INFO [app:processResources] 1 resource directory linked -> base.apk (+1 library package)",
+    "INFO > Task core:compileJava",
+    "INFO info: compiler: warm worker (cache: 2 libraries, 470 ms wait, 1 ms compile)",
+    "LIFECYCLE > Task core:compileJava",
+    "INFO [core:compileJava] Reason: first run",
+    "INFO [core:compileJava] Compiling Java with ECJ 0.0: 1 file, classpath 1 entries",
+    "INFO [core:compileJava] full compilation: no incremental state — first build of the module, a non-isolating annotation processor, or an invalidated state",
+    "INFO > Task app:compileJava",
+    "LIFECYCLE > Task app:compileJava",
+    "INFO [app:compileJava] Reason: first run",
+    "INFO [app:compileJava] Compiling Java with ECJ 0.0: 5 files, classpath 4 entries",
+    "INFO [app:compileJava] full compilation: no incremental state — first build of the module, a non-isolating annotation processor, or an invalidated state",
+    "INFO > Task core:compileTestJava",
+    "LIFECYCLE > Task core:compileTestJava",
+    "INFO [core:compileTestJava] Reason: first run",
+    "INFO [core:compileTestJava] no Java test sources — nothing to compile",
+    "INFO > Task core:jar",
+    "LIFECYCLE > Task core:jar",
+    "INFO [core:jar] Reason: first run",
+    "INFO [core:jar] 1 entries (0.6 KB) -> core.jar",
+    "INFO > Task app:dex",
+    "LIFECYCLE > Task app:dex",
+    "INFO [app:dex] Reason: first run",
+    "INFO [app:dex] incremental dexing: 2 class program(s) — 0 class(es) re-dexed, 12 resumed from cache",
+    "INFO [app:dex] 2 libraries to assemble (2 resumes from the dex cache)",
+    "INFO [app:dex] dex produced: /data/user/0/jo.forge.app/files/projets/application-android/app/build/intermediates/dex/debug",
+    "INFO > Task core:test",
+    "LIFECYCLE > Task core:test",
+    "INFO [core:test] Reason: first run",
+    "INFO [core:test] no tests — nothing to run",
+    "INFO > Task app:packageApk",
+    "LIFECYCLE > Task app:packageApk",
+    "INFO [app:packageApk] Reason: first run",
+    "DEBUG [app:packageApk] no previous APK index — full rebuild",
+    "INFO [app:packageApk] hot swap armed: classes6.dex + 4 native libraries (debug only, no reinstall when method bodies alone change)",
+    "INFO [app:packageApk] Java resources packaged: 2 entries",
+    "INFO [app:packageApk] unsigned APK assembled: unsigned.apk (101.3 KB)",
+    "INFO > Task app:signApk",
+    "LIFECYCLE > Task app:signApk",
+    "INFO [app:signApk] Reason: first run",
+    "LIFECYCLE [app:signApk] APK signed (v1+v2): app-debug.apk",
+    "LIFECYCLE BUILD SUCCESSFUL in 9 s — 13 actionable tasks: 12 executed, 1 from cache"
+  ]
+}
