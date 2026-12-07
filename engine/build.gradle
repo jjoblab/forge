@@ -46,7 +46,7 @@ configurations {
     // (lib/compose-compiler.jar, passé à kotlinc par -Xplugin quand le classpath
     // du module porte le runtime Compose). Version VERROUILLÉE sur celle du
     // compilateur : la distribution Kotlin les livre ensemble.
-    composeCompiler
+    composeCompiler { transitive = false }
     // Plugins compilateur serialization et parcelize (chantier 10) : jars
     // SÉPARÉS, dexés comme le plugin Compose (lib/kotlinx-serialization-
     // compiler-plugin.jar, lib/parcelize-compiler.jar — activation par
@@ -55,9 +55,21 @@ configurations {
     // lib/kotlin-parcelize-runtime.jar). Versions VERROUILLÉES sur celle du
     // compilateur — l'assemblage le VÉRIFIE (manifestes) et un test de la CI
     // le rejoue sur le classpath de test.
-    serializationCompilerPlugin
-    parcelizeCompilerPlugin
-    parcelizeRuntime
+    // NON TRANSITIVES (correctif v0.4.10, pris par la garde du packager) : le
+    // POM de kotlin-parcelize-compiler porte kotlin-compiler-embeddable en
+    // DÉPENDANCE RUNTIME — résolue transitive, la configuration ramenait DEUX
+    // jars et le tri par nom (le sélecteur [0] de la tâche « composants »)
+    // désignait le jar du COMPILATEUR comme « plugin parcelize »
+    // (kotlin-compiler-… < kotlin-parcelize-… à l'ordonnancement) ;
+    // verifyCompilerPlugin l'a REFUSÉ à l'assemblage — la garde a fait son
+    // travail. Chaque configuration porte désormais EXACTEMENT le jar de son
+    // artefact : la dépendance runtime du plugin (le compilateur lui-même)
+    // est satisfaite sur l'appareil par le composant kotlin-compiler. Compose
+    // et serialization sont embarquables (zéro dépendance aujourd'hui) — non
+    // transitives par la même prévoyance.
+    serializationCompilerPlugin { transitive = false }
+    parcelizeCompilerPlugin { transitive = false }
+    parcelizeRuntime { transitive = false }
     // Frontal KSP2 (v0.4.5, D-29) : les TROIS jars du frontal autonome —
     // l'embarquable de l'API d'analyse (~59 Mo, relocalisé sous ksp/), l'API
     // fine, la configuration — résolus À L'EXÉCUTION de la tâche « composants »
