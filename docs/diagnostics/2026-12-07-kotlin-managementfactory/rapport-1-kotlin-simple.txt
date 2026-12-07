@@ -1,0 +1,152 @@
+Rapport de diagnostic Forge
+Généré le 2026-12-07 17:04:39
+Coquille : 0.4.9 (versionCode 55)
+Moteur : 0.4.10 — code de sortie : 0 (arrêt propre)
+Appareil : Android 14 (SDK 34), arm64-v8a, 3589 Mo, SM-A235M
+Projet : /data/user/0/jo.forge.app/files/projets/kotlin-simple
+Résumé : 2 actionable tasks: 1 from cache, 1 failed, 5 skipped (non-actionable)
+
+--- Journal du build ---
+building /data/user/0/jo.forge.app/files/projets/kotlin-simple
+model import: settings.gradle:3:1 — construction hors périmètre (documentée), ignorée : rootProject.name
+> Task kalc:resolveDependencies — FROM-CACHE
+  Reason: first run
+  2 dependency(ies) read back from the resolution cache — no network request
+  2 dependency(ies) on the compile classpath, 2 at runtime, cache complete
+error: le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory;
+java.lang.IllegalStateException : kalc Kotlin compilation failed: 1 error — see the diagnostics
+    at jo.forge.engine.pipeline.java.KotlinCompilerTask.execute(KotlinCompilerTask.java:499)
+    at jo.forge.engine.exec.TaskExecutor.execute(TaskExecutor.java:516)
+    at jo.forge.engine.exec.TaskExecutor.lambda$submit$5(TaskExecutor.java:397)
+    at jo.forge.engine.exec.TaskExecutor.$r8$lambda$hL0SWnBBLFD7pa3xxFocRSN9i2E(TaskExecutor.java:0)
+    at jo.forge.engine.exec.TaskExecutor$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+    at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:520)
+    at java.util.concurrent.FutureTask.run(FutureTask.java:328)
+    at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
+    at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
+    at java.lang.Thread.run(Thread.java:1571)
+> Task kalc:compileKotlin — FAILED
+kalc:compileKotlin failed: kalc Kotlin compilation failed: 1 error — see the diagnostics
+  Reason: first run
+  Compiling Kotlin with kotlinc 0.0: 1 Kotlin file + 1 Java (joint resolution)
+  full Kotlin compilation — incremental is impossible on device: the compiler lives dexed there, the official runner cannot locate its resources
+  erreur : le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory;
+> Task kalc:compileJava — SKIPPED
+> Task kalc:compileTestJava — SKIPPED
+> Task kalc:test — SKIPPED
+> Task kalc:jar — SKIPPED
+> Task kalc:compileTestKotlin — SKIPPED
+FAILURE: Build failed with task kalc:compileKotlin.
+* What went wrong: le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory; — task kalc:compileKotlin, 1 error, 0 warning
+* Try: rerun with the verbose (INFO) console level for context, the full (DEBUG) level for the stack — the complete trace stays in .forge/traces/
+BUILD FAILED at task kalc:compileKotlin in 3 s — 2 actionable tasks: 1 from cache, 1 failed, 5 skipped (non-actionable)
+
+--- Journal du moteur (stderr) ---
+(vide)
+
+--- Écroulements de la coquille ---
+(vide)
+
+--- Dernière trace (app-1796681052510.json) ---
+{
+  "version": 2,
+  "buildId": "app-1796681052510",
+  "projet": "/data/user/0/jo.forge.app/files/projets/kotlin-simple",
+  "moteur": "0.4.10",
+  "succès": false,
+  "duréeMs": 3945,
+  "tâches": [
+    {
+      "nom": "kalc:compileJava",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "kalc:compileKotlin",
+      "état": "FAILED",
+      "duréeMs": 3878,
+      "pile": [
+        "java.lang.IllegalStateException : kalc Kotlin compilation failed: 1 error — see the diagnostics",
+        "    at jo.forge.engine.pipeline.java.KotlinCompilerTask.execute(KotlinCompilerTask.java:499)",
+        "    at jo.forge.engine.exec.TaskExecutor.execute(TaskExecutor.java:516)",
+        "    at jo.forge.engine.exec.TaskExecutor.lambda$submit$5(TaskExecutor.java:397)",
+        "    at jo.forge.engine.exec.TaskExecutor.$r8$lambda$hL0SWnBBLFD7pa3xxFocRSN9i2E(TaskExecutor.java:0)",
+        "    at jo.forge.engine.exec.TaskExecutor$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)",
+        "    at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:520)",
+        "    at java.util.concurrent.FutureTask.run(FutureTask.java:328)",
+        "    at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)",
+        "    at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)",
+        "    at java.lang.Thread.run(Thread.java:1571)"
+      ],
+      "compteurs": {
+        "recompiledFiles": 1,
+        "jointJavaFiles": 1
+      }
+    },
+    {
+      "nom": "kalc:compileTestJava",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "kalc:compileTestKotlin",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "kalc:jar",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "kalc:resolveDependencies",
+      "état": "FROM_CACHE",
+      "duréeMs": 47
+    },
+    {
+      "nom": "kalc:test",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    }
+  ],
+  "diagnostics": {
+    "ERROR": 1
+  },
+  "journal": [
+    "INFO building /data/user/0/jo.forge.app/files/projets/kotlin-simple",
+    "INFO model import: settings.gradle:3:1 — construction hors périmètre (documentée), ignorée : rootProject.name",
+    "INFO > Task kalc:resolveDependencies",
+    "LIFECYCLE > Task kalc:resolveDependencies — FROM-CACHE",
+    "INFO [kalc:resolveDependencies] Reason: first run",
+    "INFO [kalc:resolveDependencies] 2 dependency(ies) read back from the resolution cache — no network request",
+    "INFO [kalc:resolveDependencies] 2 dependency(ies) on the compile classpath, 2 at runtime, cache complete",
+    "INFO > Task kalc:compileKotlin",
+    "ERROR error: le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory;",
+    "DEBUG java.lang.IllegalStateException : kalc Kotlin compilation failed: 1 error — see the diagnostics",
+    "DEBUG     at jo.forge.engine.pipeline.java.KotlinCompilerTask.execute(KotlinCompilerTask.java:499)",
+    "DEBUG     at jo.forge.engine.exec.TaskExecutor.execute(TaskExecutor.java:516)",
+    "DEBUG     at jo.forge.engine.exec.TaskExecutor.lambda$submit$5(TaskExecutor.java:397)",
+    "DEBUG     at jo.forge.engine.exec.TaskExecutor.$r8$lambda$hL0SWnBBLFD7pa3xxFocRSN9i2E(TaskExecutor.java:0)",
+    "DEBUG     at jo.forge.engine.exec.TaskExecutor$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)",
+    "DEBUG     at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:520)",
+    "DEBUG     at java.util.concurrent.FutureTask.run(FutureTask.java:328)",
+    "DEBUG     at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)",
+    "DEBUG     at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)",
+    "DEBUG     at java.lang.Thread.run(Thread.java:1571)",
+    "LIFECYCLE > Task kalc:compileKotlin — FAILED",
+    "ERROR kalc:compileKotlin failed: kalc Kotlin compilation failed: 1 error — see the diagnostics",
+    "INFO [kalc:compileKotlin] Reason: first run",
+    "INFO [kalc:compileKotlin] Compiling Kotlin with kotlinc 0.0: 1 Kotlin file + 1 Java (joint resolution)",
+    "INFO [kalc:compileKotlin] full Kotlin compilation — incremental is impossible on device: the compiler lives dexed there, the official runner cannot locate its resources",
+    "DEBUG [kalc:compileKotlin] erreur : le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory;",
+    "LIFECYCLE > Task kalc:compileJava — SKIPPED",
+    "LIFECYCLE > Task kalc:compileTestJava — SKIPPED",
+    "LIFECYCLE > Task kalc:test — SKIPPED",
+    "LIFECYCLE > Task kalc:jar — SKIPPED",
+    "LIFECYCLE > Task kalc:compileTestKotlin — SKIPPED",
+    "ERROR FAILURE: Build failed with task kalc:compileKotlin.",
+    "ERROR * What went wrong: le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory; — task kalc:compileKotlin, 1 error, 0 warning",
+    "ERROR * Try: rerun with the verbose (INFO) console level for context, the full (DEBUG) level for the stack — the complete trace stays in .forge/traces/",
+    "ERROR BUILD FAILED at task kalc:compileKotlin in 3 s — 2 actionable tasks: 1 from cache, 1 failed, 5 skipped (non-actionable)"
+  ]
+}

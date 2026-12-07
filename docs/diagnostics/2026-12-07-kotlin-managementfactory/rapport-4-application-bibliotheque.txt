@@ -1,0 +1,197 @@
+Rapport de diagnostic Forge
+Généré le 2026-12-07 17:09:52
+Coquille : 0.4.9 (versionCode 55)
+Moteur : 0.4.10 — code de sortie : 0 (arrêt propre)
+Appareil : Android 14 (SDK 34), arm64-v8a, 3589 Mo, SM-A235M
+Projet : /data/user/0/jo.forge.app/files/projets/application-bibliotheque
+Résumé : 5 actionable tasks: 4 executed, 1 failed, 6 skipped (non-actionable)
+
+--- Journal du build ---
+building /data/user/0/jo.forge.app/files/projets/application-bibliotheque
+model import: settings.gradle:3:1 — construction hors périmètre (documentée), ignorée : rootProject.name
+> Task app:resolveDependencies
+  Reason: first run
+  0 dependency(ies) on the compile classpath, 2 at runtime, cache complete
+> Task ui:generateBuildConfig
+  Reason: first run
+  BuildConfig generated -> demo.ui.BuildConfig (4 fields)
+> Task ui:resolveDependencies
+  Reason: first run
+  2 dependency(ies) on the compile classpath, 2 at runtime, cache complete
+> Task app:processResources
+  Reason: first run
+  resources compiled: res
+  debug manifest: debuggable, hot-swap provider (jo.forge.swap) injected
+  1 resource directory linked -> base.apk
+error: le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory;
+java.lang.IllegalStateException : ui Kotlin compilation failed: 1 error — see the diagnostics
+    at jo.forge.engine.pipeline.java.KotlinCompilerTask.execute(KotlinCompilerTask.java:499)
+    at jo.forge.engine.exec.TaskExecutor.execute(TaskExecutor.java:516)
+    at jo.forge.engine.exec.TaskExecutor.lambda$submit$5(TaskExecutor.java:397)
+    at jo.forge.engine.exec.TaskExecutor.$r8$lambda$hL0SWnBBLFD7pa3xxFocRSN9i2E(TaskExecutor.java:0)
+    at jo.forge.engine.exec.TaskExecutor$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+    at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:520)
+    at java.util.concurrent.FutureTask.run(FutureTask.java:328)
+    at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
+    at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
+    at java.lang.Thread.run(Thread.java:1571)
+> Task ui:compileKotlin — FAILED
+ui:compileKotlin failed: ui Kotlin compilation failed: 1 error — see the diagnostics
+  Reason: first run
+  Compiling Kotlin with kotlinc 0.0: 1 Kotlin file + 1 Java (joint resolution)
+  full Kotlin compilation — incremental is impossible on device: the compiler lives dexed there, the official runner cannot locate its resources
+  erreur : le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory;
+> Task ui:compileJava — SKIPPED
+> Task app:compileJava — SKIPPED
+> Task app:dex — SKIPPED
+> Task app:packageApk — SKIPPED
+> Task app:signApk — SKIPPED
+> Task ui:jar — SKIPPED
+FAILURE: Build failed with task ui:compileKotlin.
+* What went wrong: le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory; — task ui:compileKotlin, 1 error, 0 warning
+* Try: rerun with the verbose (INFO) console level for context, the full (DEBUG) level for the stack — the complete trace stays in .forge/traces/
+BUILD FAILED at task ui:compileKotlin in 8 s — 5 actionable tasks: 4 executed, 1 failed, 6 skipped (non-actionable)
+
+--- Journal du moteur (stderr) ---
+(vide)
+
+--- Écroulements de la coquille ---
+(vide)
+
+--- Dernière trace (app-1796681350323.json) ---
+{
+  "version": 2,
+  "buildId": "app-1796681350323",
+  "projet": "/data/user/0/jo.forge.app/files/projets/application-bibliotheque",
+  "moteur": "0.4.10",
+  "succès": false,
+  "duréeMs": 8642,
+  "tâches": [
+    {
+      "nom": "app:compileJava",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "app:dex",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "app:packageApk",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "app:processResources",
+      "état": "SUCCEEDED",
+      "duréeMs": 451
+    },
+    {
+      "nom": "app:resolveDependencies",
+      "état": "SUCCEEDED",
+      "duréeMs": 3995
+    },
+    {
+      "nom": "app:signApk",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "ui:compileJava",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "ui:compileKotlin",
+      "état": "FAILED",
+      "duréeMs": 4091,
+      "pile": [
+        "java.lang.IllegalStateException : ui Kotlin compilation failed: 1 error — see the diagnostics",
+        "    at jo.forge.engine.pipeline.java.KotlinCompilerTask.execute(KotlinCompilerTask.java:499)",
+        "    at jo.forge.engine.exec.TaskExecutor.execute(TaskExecutor.java:516)",
+        "    at jo.forge.engine.exec.TaskExecutor.lambda$submit$5(TaskExecutor.java:397)",
+        "    at jo.forge.engine.exec.TaskExecutor.$r8$lambda$hL0SWnBBLFD7pa3xxFocRSN9i2E(TaskExecutor.java:0)",
+        "    at jo.forge.engine.exec.TaskExecutor$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)",
+        "    at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:520)",
+        "    at java.util.concurrent.FutureTask.run(FutureTask.java:328)",
+        "    at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)",
+        "    at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)",
+        "    at java.lang.Thread.run(Thread.java:1571)"
+      ],
+      "compteurs": {
+        "recompiledFiles": 1,
+        "jointJavaFiles": 1
+      }
+    },
+    {
+      "nom": "ui:generateBuildConfig",
+      "état": "SUCCEEDED",
+      "duréeMs": 5
+    },
+    {
+      "nom": "ui:jar",
+      "état": "SKIPPED",
+      "duréeMs": 0
+    },
+    {
+      "nom": "ui:resolveDependencies",
+      "état": "SUCCEEDED",
+      "duréeMs": 59
+    }
+  ],
+  "diagnostics": {
+    "ERROR": 1
+  },
+  "journal": [
+    "INFO building /data/user/0/jo.forge.app/files/projets/application-bibliotheque",
+    "INFO model import: settings.gradle:3:1 — construction hors périmètre (documentée), ignorée : rootProject.name",
+    "INFO > Task app:resolveDependencies",
+    "LIFECYCLE > Task app:resolveDependencies",
+    "INFO [app:resolveDependencies] Reason: first run",
+    "INFO [app:resolveDependencies] 0 dependency(ies) on the compile classpath, 2 at runtime, cache complete",
+    "INFO > Task ui:generateBuildConfig",
+    "LIFECYCLE > Task ui:generateBuildConfig",
+    "INFO [ui:generateBuildConfig] Reason: first run",
+    "INFO [ui:generateBuildConfig] BuildConfig generated -> demo.ui.BuildConfig (4 fields)",
+    "INFO > Task ui:resolveDependencies",
+    "LIFECYCLE > Task ui:resolveDependencies",
+    "INFO [ui:resolveDependencies] Reason: first run",
+    "INFO [ui:resolveDependencies] 2 dependency(ies) on the compile classpath, 2 at runtime, cache complete",
+    "INFO > Task app:processResources",
+    "LIFECYCLE > Task app:processResources",
+    "INFO [app:processResources] Reason: first run",
+    "DEBUG [app:processResources] resources compiled: res",
+    "INFO [app:processResources] debug manifest: debuggable, hot-swap provider (jo.forge.swap) injected",
+    "INFO [app:processResources] 1 resource directory linked -> base.apk",
+    "INFO > Task ui:compileKotlin",
+    "ERROR error: le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory;",
+    "DEBUG java.lang.IllegalStateException : ui Kotlin compilation failed: 1 error — see the diagnostics",
+    "DEBUG     at jo.forge.engine.pipeline.java.KotlinCompilerTask.execute(KotlinCompilerTask.java:499)",
+    "DEBUG     at jo.forge.engine.exec.TaskExecutor.execute(TaskExecutor.java:516)",
+    "DEBUG     at jo.forge.engine.exec.TaskExecutor.lambda$submit$5(TaskExecutor.java:397)",
+    "DEBUG     at jo.forge.engine.exec.TaskExecutor.$r8$lambda$hL0SWnBBLFD7pa3xxFocRSN9i2E(TaskExecutor.java:0)",
+    "DEBUG     at jo.forge.engine.exec.TaskExecutor$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)",
+    "DEBUG     at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:520)",
+    "DEBUG     at java.util.concurrent.FutureTask.run(FutureTask.java:328)",
+    "DEBUG     at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)",
+    "DEBUG     at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)",
+    "DEBUG     at java.lang.Thread.run(Thread.java:1571)",
+    "LIFECYCLE > Task ui:compileKotlin — FAILED",
+    "ERROR ui:compileKotlin failed: ui Kotlin compilation failed: 1 error — see the diagnostics",
+    "INFO [ui:compileKotlin] Reason: first run",
+    "INFO [ui:compileKotlin] Compiling Kotlin with kotlinc 0.0: 1 Kotlin file + 1 Java (joint resolution)",
+    "INFO [ui:compileKotlin] full Kotlin compilation — incremental is impossible on device: the compiler lives dexed there, the official runner cannot locate its resources",
+    "DEBUG [ui:compileKotlin] erreur : le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory;",
+    "LIFECYCLE > Task ui:compileJava — SKIPPED",
+    "LIFECYCLE > Task app:compileJava — SKIPPED",
+    "LIFECYCLE > Task app:dex — SKIPPED",
+    "LIFECYCLE > Task app:packageApk — SKIPPED",
+    "LIFECYCLE > Task app:signApk — SKIPPED",
+    "LIFECYCLE > Task ui:jar — SKIPPED",
+    "ERROR FAILURE: Build failed with task ui:compileKotlin.",
+    "ERROR * What went wrong: le compilateur Kotlin a échoué : Failed resolution of: Ljava/lang/management/ManagementFactory; — task ui:compileKotlin, 1 error, 0 warning",
+    "ERROR * Try: rerun with the verbose (INFO) console level for context, the full (DEBUG) level for the stack — the complete trace stays in .forge/traces/",
+    "ERROR BUILD FAILED at task ui:compileKotlin in 8 s — 5 actionable tasks: 4 executed, 1 failed, 6 skipped (non-actionable)"
+  ]
+}
