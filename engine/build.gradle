@@ -575,4 +575,10 @@ tasks.register('publishRemoteCache', JavaExec) {
     mainClass = 'jo.forge.engine.deps.RemoteCachePublisher'
 
     // Les arguments viennent de --args (JavaExec les passe tels quels).
+    // Le répertoire de travail est la RACINE du dépôt (correctif 2026-12-08 :
+    // le CWD par défaut d'un JavaExec est le répertoire du MODULE —
+    // l'argument « --list cache/bibliotheques.txt » de la CI se résolvait
+    // contre engine/ et mourait de NoSuchFileException dès le chantier 6 ;
+    // les DEUX exécutions du workflow cache-precompile ont échoué ainsi).
+    workingDir = rootProject.projectDir
 }
