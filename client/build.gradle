@@ -32,6 +32,11 @@ tasks.withType(JavaCompile).configureEach {
 
 dependencies {
     api project(':api')
+    // Chantier 9 : le plan d'installation (déménagé de la coquille pour
+    // l'application officielle) lit l'index du moteur — le format JSON du
+    // module json, déjà transitif par :api (la dépendance est EXPLICITE
+    // ici : le plan le nomme, le module le déclare).
+    api project(':json')
 
     // Le test d'intégration lance le moteur factice (module engine) dans un vrai
     // processus séparé : ses classes doivent être sur le classpath de test.
@@ -40,6 +45,21 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Chantier 9, étape 2 : le TEST CROISÉ du protocole d'échange — la moitié
+// serveur (module :swap, ressource du moteur jamais publiée) relit ce que
+// la moitié cliente écrit, et réciproquement. Le module :swap n'est
+// compilable qu'avec le SDK (android.jar) : hors jvmOnly (JitPack n'exécute
+// PAS les tests), les tests croisés sont exclus. La garde vit au NIVEAU RACINE
+// (la convention du dépôt : l'import statique D-24 signale « jamais évaluée »,
+// jamais « sous-bloc non importé »).
+if (!providers.gradleProperty('forge.jvmOnly').isPresent()) {
+    dependencies {
+        testImplementation project(':swap')
+    }
+} else {
+    sourceSets.test.java.exclude 'jo/forge/client/swap/**'
 }
 
 tasks.named('test') {

@@ -222,6 +222,18 @@ public final class ProcessResourcesTask implements Task {
             context.logger().info(context.texts().manifestAdditions(additions,
                     manifestsLibraries.size()));
         }
+        // Chantier 9, étape 2 (D-40) : les DÉCORATIONS DEBUG — débogable (le
+        // geste d'AGP) et le fournisseur d'échange à chaud quand la
+        // bibliothèque est embarquée dans le moteur. La RELEASE n'est JAMAIS
+        // décorée : une application non débogable n'a rien à y gagner.
+        if (ProjectLayout.VARIANT_DEBUG.equals(variant)) {
+            boolean echange = SwapLibrary.available();
+            ManifestMerger.decorateDebug(manifestMerged,
+                    facet.applicationIdEffective(), echange);
+            if (echange) {
+                context.logger().info(context.texts().swapManifestArmed());
+            }
+        }
         // 4. Les assets : ceux des AAR, puis ceux du module.
         List<Path> assets = new ArrayList<>();
         for (ClasspathFile.Entered aar : aars) {

@@ -584,6 +584,14 @@ public final class DexTask implements Task {
     }
 
     /**
+     * La bibliothèque de référence (android.jar) — l'empaquetage debug s'en
+     * sert pour dexer la bibliothèque d'échange (chantier 9, étape 2).
+     */
+    Path androidJar() {
+        return androidJar;
+    }
+
+    /**
      * La garde du silence d'injection (v0.4.5, D-29) : des classes
      * {@code @AndroidEntryPoint}/{@code @HiltAndroidApp} sans processeur hilt
      * sur le chemin ksp compilerait une application où l'injection n'arrive

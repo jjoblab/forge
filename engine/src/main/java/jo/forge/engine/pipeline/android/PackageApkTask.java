@@ -47,8 +47,8 @@ import java.util.zip.ZipInputStream;
  */
 public final class PackageApkTask implements Task {
 
-    /** Version du code de cette tâche (v4 : mise à jour sur place, C4/4.B). */
-    static final String TASK_VERSION = "4";
+    /** Version du code de cette tâche (v5 : 4.B sur place + échange à chaud 9.2). */
+    static final String TASK_VERSION = "5";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -63,6 +63,12 @@ public final class PackageApkTask implements Task {
     private final String taskName;
     /** Les dépendances dures (surcharge de la release — chantier 7). */
     private final List<String> dependenciesHard;
+    /**
+     * La bibliothèque d'échange à chaud injectée (chantier 9, étape 2,
+     * D-40) : VARIANTE DEBUG SEULE, et seulement quand la ressource est au
+     * classpath du moteur (publication jvmOnly : dégradation honnête).
+     */
+    private final boolean swapInjected;
 
     /**
      * Crée la tâche.
@@ -120,6 +126,34 @@ public final class PackageApkTask implements Task {
                           List<Path> javaResourceDirs, String variant,
                           Path dexDirectory, String taskName,
                           List<String> dependencies) {
+        this(module, layout, resources, dex, javaResourceDirs, variant,
+                dexDirectory, taskName, dependencies,
+                ProjectLayout.VARIANT_DEBUG.equals(variant));
+    }
+
+    /**
+     * Crée la tâche complète avec l'injection d'échange explicite (chantier
+     * 9, étape 2) : la debug l'arme par défaut, la release JAMAIS (une
+     * application non débogable n'aurait rien à y gagner — le JVMTI y est
+     * refusé de toute façon).
+     *
+     * @param module    module Android.
+     * @param layout    disposition du projet.
+     * @param ressources tâche de ressources DE LA VARIANTE (APK de base).
+     * @param dex       tâche de dex DEBUG (le fichier de classpath y vit).
+     * @param répertoiresRessourcesJava répertoires de ressources Java.
+     * @param variante  la variante ({@code debug} ou {@code release}).
+     * @param répertoireDex le répertoire des dex à embarquer (null : celui du dex debug).
+     * @param nomTâche  le nom de la tâche (sans préfixe module).
+     * @param dépendances les dépendances dures (null : ressources + dex,
+     *                    la forme historique).
+     * @param swapInjected injecter la bibliothèque d'échange à chaud.
+     */
+    public PackageApkTask(ForgeModule module, ProjectLayout layout,
+                          ProcessResourcesTask resources, DexTask dex,
+                          List<Path> javaResourceDirs, String variant,
+                          Path dexDirectory, String taskName,
+                          List<String> dependencies, boolean swapInjected) {
         this.module = module;
         this.layout = layout;
         this.resources = resources;
@@ -130,6 +164,7 @@ public final class PackageApkTask implements Task {
                 : dex.directoryDex();
         this.taskName = taskName;
         this.dependenciesHard = dependencies;
+        this.swapInjected = swapInjected;
     }
 
     @Override
@@ -163,11 +198,18 @@ public final class PackageApkTask implements Task {
             // re-résolution (le fichier de classpath change avec eux).
             entered.add(dex.classpathFile());
         }
+        Map<String, String> properties = new java.util.LinkedHashMap<>();
+        properties.put("module", module.name());
+        properties.put("variante", variant);
+        if (swapInjected) {
+            // Chantier 9 : l'empreinte de la bibliothèque d'échange AUX
+            // PROPRIÉTÉS — un moteur dont la bibliothèque change (nouvelle
+            // version) invalide l'empaquetage, jamais un APK périmé.
+            properties.put("échange", SwapLibrary.fingerprint());
+        }
         return new TaskIO(List.of(resources.apkBase()),
                 entered,
-                java.util.Map.ofEntries(
-                        java.util.Map.entry("module", module.name()),
-                        java.util.Map.entry("variante", variant)),
+                java.util.Map.copyOf(properties),
                 List.of(apkNoSigned()), TASK_VERSION);
     }
 
@@ -276,6 +318,41 @@ public final class PackageApkTask implements Task {
             byte[] content = Files.readAllBytes(fileDex);
             copied += planFresh(plan, groups, shas, name, content, "d",
                     previous, exited, context);
+        }
+        // Chantier 9, étape 2 (D-40) : la bibliothèque d'échange à chaud —
+        // VARIANTE DEBUG SEULE, ressource au classpath du moteur, et
+        // minSdk 21 AU MOINS (le dex de la bibliothèque rejoint la séquence
+        // multidex NATIVE ; sous 21, l'application n'en chargerait qu'un).
+        if (swapInjected) {
+            if (!SwapLibrary.available()) {
+                context.logger().info(context.texts().swapAbsent());
+            } else {
+                jo.forge.engine.model.AndroidFacet facetSwap =
+                        module.android().orElse(null);
+                if (facetSwap == null || facetSwap.minSdk() < 21) {
+                    context.logger().info(context.texts().swapMinSdkTooLow(
+                            facetSwap == null ? -1 : facetSwap.minSdk()));
+                } else {
+                    int next = filesDex.stream()
+                            .mapToInt(PackageApkTask::indexDex)
+                            .max().orElse(0) + 1;
+                    String name = "classes" + (next + 1) + ".dex";
+                    byte[] dexSwap = SwapLibrary.dexCached(
+                            layout.intermediatesDir(module.name())
+                                    .resolve("swap"),
+                            dex.androidJar(), context);
+                    copied += planFresh(plan, groups, shas, name, dexSwap,
+                            "d", previous, exited, context);
+                    for (String abi : SwapLibrary.ABIS) {
+                        copied += planFresh(plan, groups, shas,
+                                "lib/" + abi + "/libforgeswap.so",
+                                SwapLibrary.nativeOf(abi), "n", previous,
+                                exited, context);
+                    }
+                    context.logger().info(context.texts().swapInjected(name,
+                            SwapLibrary.ABIS.size()));
+                }
+            }
         }
         // Les ressources Java du module et des frères.
         for (Map.Entry<String, byte[]> resource : javaResources.entrySet()) {
@@ -453,8 +530,15 @@ public final class PackageApkTask implements Task {
     /**
      * Compression : l'arsc et les ressources natives restent non compressées comme
      * aapt2 les a produites — v1 : tout le reste déflaté, l'arsc STORED pour l'alignement.
+     * Les bibliothèques natives ({@code lib/<abi>/*.so}) restent NON COMPRESSÉES
+     * et alignées 16 KiB (AlignedZipWriter) : le geste d'AGP — l'entrée se charge
+     * directement de l'APK quand l'application déclare {@code extractNativeLibs="false"},
+     * et s'extrait sinon (les deux chemins marchent).
      */
     private static boolean deflate(String name) {
+        if (name.startsWith("lib/") && name.endsWith(".so")) {
+            return false;
+        }
         return !name.endsWith(".arsc") && !name.endsWith(".dex");
     }
 }

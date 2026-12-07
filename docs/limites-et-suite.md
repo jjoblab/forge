@@ -1186,3 +1186,103 @@ relaye de la coquille.
   - l'instantané d'index vit à côté de l'APK construit (le répertoire de
     sortie du projet) : effacer `build/` rede la première installation
     complète — honnête, jamais un verdict déduit du néant.
+
+## Feuille de route d'amélioration — chantier 9 : le déploiement sans réinstallation complète, étape 2 — l'échange de code à chaud (2026-12-07)
+
+- **Livré** : l'agent JVMTI `libforgeswap.so` (décision D-40, as built dans
+  `conception.md`) — ~150 lignes de C SANS dépendance libc (les lots sont
+  alloués par JVMTI, le .so est lié sans bibliothèque : zéro DT_NEEDED),
+  préconstruit pour quatre ABI (`swap/src/main/resources/native/`, segments
+  LOAD alignés 16 KiB — la leçon du prébuilt aapt2), reconstruit par
+  `swap/native/build.sh` (NDK + jvmti.h du JDK), embarqué en RESSOURCE du
+  jar du moteur (`/swap/classes.jar` + `/swap/native/<abi>.so`, le motif de
+  `/apt-runner.jar`) avec CONTRAT D'EMPREINTES (`swap/native/sha256.txt`,
+  audité par `SwapNativeTest` : magie ELF, machine attendue de chaque ABI,
+  alignement, empreintes). Le module `:swap` (jamais publié, désactivé en
+  `forge.jvmOnly` comme la coquille) porte la bibliothèque injectée :
+  `ForgeSwapProvider` (le point d'entrée du manifeste fusionné, garde
+  non-débogable honnête), `ForgeSwapServer` (socket locale ABSTRAITE
+  `forgeswap-<paquet>`, séquentielle assumée, l'attache JVMTI PARESSEUSE au
+  premier échange — jamais au démarrage : ajouter les capacités fait
+  renoncer ART à des optimisations), `ForgeSwapAgent` (System.load PUIS
+  `Debug.attachJvmtiAgent` sur le MÊME .so — publique depuis l'API 28,
+  vérifié dans les tables publiques : l'amorce JDWP du dessin initial n'est
+  plus nécessaire), `SwapSession`/`SwapWire` (protocole « FSW1 » pur Java,
+  borné). L'EMPAQUETAGE DEBUG injecte : le dex de la bibliothèque en FIN de
+  séquence multidex (`classes{N+1}.dex`, groupe « d » — le verdict DEX
+  SEULS de l'étape 1 en tient compte), les quatre natives
+  `lib/<abi>/libforgeswap.so` NON COMPRESSÉES et alignées 16 KiB (groupe
+  « n », jamais changées d'un build à l'autre — recoPIÉES brutes), et les
+  DÉCORATIONS du manifeste fusionné (débogable — le geste d'AGP, posé
+  seulement si le manifeste ne dit rien — et le fournisseur, autorité
+  `<paquet>.forgeswap` ; idempotents). La RELEASE n'en porte RIEN. Le
+  CLIENT vit dans le module `client` PUBLIÉ (l'application officielle qui
+  consomme Forge l'emporte tel quel) : la moitié cliente du protocole, la
+  lecture des classes définies par un dex (`DexClassList`, le jumeau client
+  de l'analyseur D-19), et `HotSwapClient` (connecteur abstrait : la
+  coquille branche `LocalSocket`, les tests une socket TCP). Le plan
+  d'installation a déménagé de la coquille vers le client pour la même
+  raison (`jo.forge.client.install.InstallPlan`). La COQUILLE tente
+  l'échange AVANT la réinstallation sur un verdict DEX SEULS : appliqué →
+  rien à réinstaller (sémantique Apply Changes : l'APK installé et son
+  instantané ne bougent PAS, le prochain plan le redira honnêtement) ;
+  application absente ou refus → la réinstallation (silencieuse quand le
+  système l'accorde) — l'échange est une optimisation, jamais une
+  obligation.
+- **Tests** : `SwapWireTest`/`SwapSessionTest` (module :swap, JVM : le
+  format borné, les trois statuts, l'atomicité du lot, les classes
+  ABSENTES) ; `SwapWireCrossTest` (module client : la moitié cliente relue
+  par la moitié serveur et réciproquement, À L'OCTET — c'est lui qui tient
+  les deux moitiés ensemble) ; `HotSwapClientTest` (bout en bout contre la
+  SESSION RÉELLE du module :swap branchée sur une socket TCP — le
+  connecteur seul change entre le test et l'appareil) ; `DexClassListTest`
+  (un dex RÉEL de 11 classes, les contenus pastichés refusés nommément) ;
+  `ManifestDecorationTest` (débogable posé/gardé, fournisseur armé/jamais
+  deux fois/sans ressource, `<application>` créé au besoin) ;
+  `SwapNativeTest` (magie ELF, machine par ABI, alignement 16 KiB,
+  empreintes vs contrat, source et script au dépôt) ; `SwapInjectionTest`
+  (la chaîne RÉELLE : l'APK debug porte le dex de la bibliothèque et les
+  quatre natives non compressées, le manifeste est débogable et armé, la
+  signature reste vérifiable, un corps de méthode seul rend DEX SEULS au
+  plan avec la bibliothèque RECOPIÉE brute, la release ne porte RIEN) ;
+  `ImportGradleTest` étendu (le neuvième module, la dépendance android.jar
+  par fichier qualifiée) ; le banc de fidélité qualifie les AJOUTS debug
+  (`accepted-deviations.yml` : classes `jo.forge.swap.*`, fournisseur,
+  débogable, natives — raisons écrites).
+- **Limites assumées** :
+  - le critère « changement visible en moins de 2 s » est une mesure
+    APPAREIL (application débogable lancée, Android 9+ — `attachJvmtiAgent`
+    y est publique) : tout ce qui est testable sur JVM l'est, le geste
+    appareil reste (am start, modification, échange, logcat — le même
+    protocole que le test de fumée du chantier 7) ;
+  - les limites d'ART restent celles d'Apply Changes : CORPS DE MÉTHODE
+    seulement — méthode ajoutée ou retirée, schéma ou hiérarchie changés :
+    réponse d'erreur NOMMÉE (le code JVMTI traduit), la coquille retombe
+    sur la réinstallation ; une classe AJOUTÉE au dex changé n'est pas
+    chargeable : verdict PARTIEL, même repli ;
+  - l'échange exige l'appareil Android 9+ (API 28) : en dessous le client
+    décline et la réinstallation silencieuse de l'étape 1 reste ; le minSdk
+    21 du PROJET construit n'y change rien (le dex de la bibliothèque
+    rejoint le multidex natif — sous 21 l'injection est ÉCARTÉE, message
+    dit) ;
+  - l'attache fait renoncer ART à des optimisations (le prix d'Apply
+    Changes) : elle ne se fait qu'au PREMIER échange demandé, jamais au
+    démarrage du processus — une session sans échange ne paie rien ;
+  - un échange réussi ne PERSISTE pas (sémantique Apply Changes : le code
+    changé vit dans le processus lancé, l'APK installé reste le précédent —
+    l'instantané d'index ne bouge pas, le prochain plan le redit
+    honnêtement) ; la persistance reste la réinstallation, la boucle
+    « modifier, voir » n'attend plus qu'elle ;
+  - la socket est séquentielle (UNE connexion à la fois — la coquille est
+    l'unique cliente, elle se connecte, envoie, lit, ferme) et connectable
+    par toute application de l'appareil : le protocole est borné (64 dex,
+    128 Mo, 100 000 classes) et les comptes délirants sont refusés
+    nommément — un garde-fou de délai de lecture suivra la mesure
+    appareil ;
+  - la bibliothèque d'échange embarque les QUATRE ABI (~12 Ko au total)
+    dans chaque APK debug : la coquille ne connaît pas l'ABI de l'appareil
+    cible au moment du build — le tri par ABI viendrait du filtre
+    `abiFilters` du modèle (évolution consignée) ;
+  - Compose Live Edit (recomposition) reste l'étape ULTÉRIEURE assumée (le
+    dessin D-40 l'écarte : la recomposition exige la stabilité des deux
+    premières étapes).

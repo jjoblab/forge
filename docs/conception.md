@@ -1900,7 +1900,7 @@ de fumée du chantier 7 attend le même. Le verdict DEX SEULS est AUSSI le
 candidat de l'échange à chaud (étape 2, décision D-40) : c'est lui qui dira
 « corps de méthode seulement → rien à réinstaller du tout ».
 
-### D-40 — L'échange de code à chaud : l'agent JVMTI (chantier 9 étape 2, dessin livré — l'implémentation suit)
+### D-40 — L'échange de code à chaud : l'agent JVMTI (chantier 9 étape 2, LIVRÉ)
 
 Le modèle d'*Apply Changes* : pour une application DÉBOGABLE, voir le
 changement d'un corps de méthode SANS réinstaller, SANS relancer l'activité.
@@ -1941,3 +1941,49 @@ DEX SEULS du plan (D-39), la connaissance classe-par-unité du moteur
 (chantier 4), le NDK sur la machine de développement. Ce qui SUIT : l'agent
 C, la bibliothèque d'amorce, l'injection au packaging debug, le client, la
 validation sur appareil.
+
+> **As built (livré, étape 2)** — trois amendements au dessin, tous pris sur
+> le fait et mesurés :
+>
+> 1. **`Debug.attachJvmtiAgent` est publique depuis l'API 28** (vérifié dans
+>    les tables de différences publiques, pas de mémoire — la leçon javap du
+>    chantier 9 étape 1) : l'amorce JDWP des débogables plus anciens n'est
+>    plus nécessaire. L'échange exige Android 9+ (l'appareil, pas le minSdk
+>    du projet) ; en dessous le client décline honnêtement et la
+>    réinstallation silencieuse de l'étape 1 reste.
+> 2. **La socket vit dans la bibliothèque Java, pas dans l'agent C.** La
+>    résolution des classes DOIT déjà vivre en Java (le dessin le disait
+>    lui-même : `Class.forName` par le chargeur de l'application) ; le
+>    protocole et l'écoute l'y rejoignent : maintenables, débogables,
+>    testables sur JVM. L'agent C garde le SEUL morceau qui exige le natif :
+>    l'attache (capacité `can_redefine_classes`) et la passerelle
+>    `RedefineClasses` — ~150 lignes de C sans AUCUNE dépendance libc (les
+>    lots sont alloués par JVMTI, le .so est lié sans bibliothèque : zéro
+>    DT_NEEDED), préconstruit pour quatre ABI (segments LOAD alignés 16 KiB,
+>    la leçon du prébuilt aapt2), embarqué en ressource du moteur avec
+>    contrat d'empreintes (swap/native/sha256.txt, audité par
+>    SwapNativeTest).
+> 3. **L'ordre System.load PUIS attachJvmtiAgent** sur le MÊME .so :
+>    `JNI_OnLoad` enregistre la méthode native avec le chargeur de
+>    l'APPELANT (celui de l'application) — sur un fil attaché par l'agent,
+>    la résolution passerait par le chargeur système et échouerait. Et
+>    l'attache est PARESSEUSE : elle ne se fait qu'au PREMIER échange
+>    demandé (ajouter les capacités JVMTI fait renoncer ART à des
+>    optimisations — le prix d'Apply Changes, payé par la boucle de
+>    développement, jamais par chaque lancement).
+>
+> L'empaquetage debug injecte : le dex de la bibliothèque en FIN de séquence
+> multidex (classes{N+1}.dex, groupe « d » de l'index — le verdict DEX
+> SEULS de l'étape 1 en tient compte), les quatre natives
+> `lib/<abi>/libforgeswap.so` NON COMPRESSÉES et alignées (groupe « n »,
+> jamais changées d'un build à l'autre), et les décorations du manifeste
+> fusionné (débogable + fournisseur) — la release n'en porte RIEN. La
+> sémantique Apply Changes est assumée côté coquille : un échange réussi ne
+> touche NI l'APK installé NI son instantané d'index (le prochain plan le
+> redira honnêtement) ; la persistance reste la réinstallation. Les limites
+> d'ART restent celles d'Apply Changes (corps de méthode seulement — méthode
+> ajoutée, schéma changé : réponse d'erreur NOMMÉE, la coquille retombe sur
+> la réinstallation). La validation sur APPAREIL (le critère « visible en
+> moins de 2 s ») reste à faire — tout ce qui est testable sur JVM l'est
+> (protocole croisé client/bibliothèque, session, injection complète sur
+> chaîne réelle, plan DEX SEULS préservé, intégrité des prébuilts).

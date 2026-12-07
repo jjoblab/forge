@@ -1,0 +1,97 @@
+// Module swap : la bibliothèque injectée par le moteur dans les APK DEBUG des
+// projets construits (chantier 9, étape 2, décision D-40) — l'amorce de
+// l'échange à chaud : le fournisseur qui démarre le serveur, la résolution des
+// classes par le chargeur de l'application, la passerelle vers
+// RedefineClasses de l'agent natif (libforgeswap.so).
+//
+// Elle vit en RESSOURCE du jar du moteur (le motif de /apt-runner.jar) : les
+// classes de l'application hôte ne doivent RIEN connaître de Forge, et la
+// bibliothèque n'est publiée nulle part. Le moteur la dexé à l'empaquetage
+// debug (PackageApkTask) et embarque l'agent natif en lib/<abi>/.
+//
+// Compilation contre android.jar UNIQUEMENT (compileOnly — les stubs suffisent
+// au javac ; le dexage d8 du moteur fait le reste). Pur Java testable sur JVM :
+// la session, le protocole et les modèles n'ont AUCUNE dépendance Android.
+
+plugins {
+    id 'java-library'
+}
+
+// PUBLICATION JVM SEULE (-Pforge.jvmOnly=true) : sans SDK Android (JitPack,
+// publication de la face hôte), ce module se désactive ENTIÈREMENT comme la
+// coquille — aucune source à compiler (le jar vide ne casse personne), le
+// moteur construit alors SANS la ressource d'échange et dégrade honnêtement
+// à l'empaquetage debug (message dit, aucun échange, jamais un APK cassé).
+// Les composants publiés par la CI (avec SDK) l'emportent toujours.
+if (providers.gradleProperty('forge.jvmOnly').isPresent()) {
+    sourceSets.main.java.setSrcDirs([])
+    return
+}
+
+group = 'jo.forge'
+version = forgeVersion // source unique : gradle.properties (constat B-7)
+
+// Localisation d'android.jar (la même résolution que :engine:assembleComponents) :
+// variable de force, local.properties du clone, puis l'environnement SDK.
+def androidJarPath = {
+    def force = System.getenv('FORGE_ANDROID_JAR')
+    if (force) return force
+    def local = new File(rootDir, 'local.properties')
+    if (local.isFile()) {
+        def props = new Properties()
+        local.withInputStream { props.load(it) }
+        def dir = props.getProperty('sdk.dir')
+        if (dir) {
+            def candidate = new File(dir, 'platforms/android-34/android.jar')
+            if (candidate.isFile()) return candidate.absolutePath
+        }
+    }
+    def sdk = System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+    if (sdk) {
+        def candidate = new File(sdk, 'platforms/android-34/android.jar')
+        if (candidate.isFile()) return candidate.absolutePath
+    }
+    return null
+}()
+
+if (androidJarPath == null) {
+    throw new GradleException(
+        'android.jar introuvable pour :swap (chantier 9 étape 2) — posez ' +
+        'local.properties (sdk.dir), ANDROID_HOME, ou FORGE_ANDROID_JAR. ' +
+        'Le module compile contre la bibliothèque de référence de la plate-forme.')
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+dependencies {
+    compileOnly files(androidJarPath)
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+// ---------------------------------------------------------------------------
+// Agent natif libforgeswap.so — les PRÉBUILTS committés (swap/src/main/
+// resources/native/<abi>.so) rejoignent le jar du moteur comme ressource
+// (/swap/native/<abi>.so). Ils sont reconstruits par swap/native/build.sh
+// (NDK requis, quatre ABI) ; leur contenu est vérifié par le test du moteur
+// (magie ELF + sha256 vs swap/native/sha256.txt) — un prébuilt remplacé ou
+// corrompu fait rougir la CI, jamais un appareil.
+// ---------------------------------------------------------------------------

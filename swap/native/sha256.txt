@@ -1,0 +1,4 @@
+4320fefd2df2d3a3b9ccb55243c8af3285a23b1841b9c907d100f0b8d763838e  ../src/main/resources/native/arm64-v8a.so
+c0c78531c6c9cf948279808d4265a9b9dc03e9673c0ab6977b036f63c766416f  ../src/main/resources/native/armeabi-v7a.so
+62fc187b3cd49d3781cd21ea08d0be1447b08665f220c529b165565a18594112  ../src/main/resources/native/x86.so
+d59d6d7933b6b6caa0b0cba0110c2db3227e1af42820fc1dd489505de9d49e85  ../src/main/resources/native/x86_64.so

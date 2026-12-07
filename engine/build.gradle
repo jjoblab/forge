@@ -303,6 +303,57 @@ sourceSets.main.resources.srcDir aptRunnerResource
 tasks.named('processResources') { dependsOn 'aptRunnerJar' }
 
 // ---------------------------------------------------------------------------
+// Bibliothèque d'échange à chaud (chantier 9, étape 2, D-40) : le module :swap
+// rejoint le jar du moteur en RESSOURCE — /swap/classes.jar (les classes que
+// PackageApkTask dexé en fin de séquence multidex des APK DEBUG) et
+// /swap/native/<abi>.so (l'agent libforgeswap, embarqué en lib/<abi>/).
+// Le motif de /apt-runner.jar : les APK des projets construits ne dépendent
+// de RIEN de Forge, la bibliothèque n'est publiée nulle part.
+//
+// En mode forge.jvmOnly (JitPack, sans SDK), :swap est désactivé : la tâche
+// ne produit RIEN et le moteur dégrade honnêtement à l'empaquetage debug
+// (message dit, aucun échange injecté, jamais un APK cassé). Les composants
+// publiés par la CI (avec SDK) portent toujours la ressource.
+// ---------------------------------------------------------------------------
+
+def swapResource = layout.buildDirectory.dir('swap/resource')
+
+tasks.register('swapResources', Copy) {
+    group = 'build'
+    description = "Embarque la bibliothèque d'échange à chaud (module :swap) en ressource du jar du moteur."
+    destinationDir = swapResource.get().asFile
+    // En mode forge.jvmOnly (JitPack, sans SDK), la tâche saute : le jar du
+    // moteur est alors construit SANS la ressource d'échange et l'empaquetage
+    // debug dégrade honnêtement (message dit, aucun échange injecté, jamais
+    // un APK cassé). Les composants publiés par la CI (avec SDK) portent
+    // toujours la ressource.
+    onlyIf { !providers.gradleProperty('forge.jvmOnly').isPresent() }
+    // Les natives du module :swap (prébuilts committés, empreintes vérifiées
+    // par le test SwapNativeTest) — déjà nommées <abi>.so.
+    from(project(':swap').file('src/main/resources/native')) {
+        into 'swap/native'
+    }
+    // Le jar des classes de :swap (après compilation) : la copie en doLast,
+    // APRÈS le dependsOn conditionnel ci-dessous.
+    doLast {
+        def source = project(':swap').tasks.jar.archiveFile.get().asFile
+        def target = file("${swapResource.get().asFile}/swap/classes.jar")
+        target.parentFile.mkdirs()
+        java.nio.file.Files.copy(source.toPath(), target.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+// La dépendance au jar de :swap n'existe qu'hors jvmOnly (le module y est
+// désactivé — son jar vide n'a rien à faire ici).
+if (!providers.gradleProperty('forge.jvmOnly').isPresent()) {
+    tasks.named('swapResources') { dependsOn ':swap:jar' }
+}
+
+sourceSets.main.resources.srcDir swapResource
+tasks.named('processResources') { dependsOn 'swapResources' }
+
+// ---------------------------------------------------------------------------
 // Publication (étape 12) : assemblage des composants du moteur et du manifeste.
 // ---------------------------------------------------------------------------
 
