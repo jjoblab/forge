@@ -6,6 +6,10 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
 
 - Artefacts servis : `jo.forge:{api,json,client,setup}` — la face hôte du
   moteur (contrat, supervision VM, installateur signé), purs JVM Java 17.
+- **0.4.10 (08/12/2026)** : le setup porte l'empaquetage des plugins
+  compilateur serialization et parcelize (chantier 10 — jars dexés du
+  composant kotlin-compiler, versions verrouillées sur le compilateur,
+  runtime parcelize embarqué brut) ; api/json/client inchangés.
 - **0.4.9 (07/12/2026)** : le client du protocole « espace de travail »
   (chantier 8 — Forge fournisseur de l'espace de travail pour `code-lsp`,
   protocole 15 : open/prepare/classpath/android/changed/analyzeKotlin).
@@ -27,9 +31,9 @@ repositories {
     }
 }
 dependencies {
-    implementation("jo.forge:api:0.4.9")
-    implementation("jo.forge:client:0.4.9")
-    implementation("jo.forge:setup:0.4.9")   // tire json transitivement
+    implementation("jo.forge:api:0.4.10")
+    implementation("jo.forge:client:0.4.10")
+    implementation("jo.forge:setup:0.4.10")   // tire json transitivement
 }
 ```
 
