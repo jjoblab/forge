@@ -676,6 +676,13 @@ public enum Texts {
                 : "model import: " + warning;
     }
 
+    /** L'émission du modèle d'espace de travail (INFO, partie I-B). */
+    public String workspaceModelEmitted() {
+        return this == FRENCH
+                ? "modèle d'espace de travail émis : .forge/workspace.json"
+                : "workspace model emitted: .forge/workspace.json";
+    }
+
     /** L'annonce du nombre de modules d'un sync (INFO). */
     public String syncModules(int count) {
         return this == FRENCH
