@@ -110,13 +110,15 @@ dependencies {
     testRuntimeOnly 'com.google.protobuf:protobuf-java:3.25.5'
     testRuntimeOnly 'com.android.tools.build:aapt2-proto:7.3.0-alpha07-8248216'
 
-    // Compilateur Java embarqué — le MÊME ECJ que code-lsp (chantier 8.3, un
-    // seul ECJ pour les deux dépôts) : ECJ 3.40.0 patché ART par ASM (socle
-    // ecj-art de code-lsp, publiable JitPack) — renommages Runtime.Version /
-    // StackWalker / readAllBytes vers les cales jo.codeide.lsp.ecjart.compat,
-    // registre des modifications embarqué. Pur Java, EPL-2.0 — voir
-    // docs/distribution.md §7 : jar à part, jamais fusionné.
-    implementation 'com.github.jjoblab.code-lsp:jo-codeide-lsp-java-ecj-art:2.1.0'
+    // Compilateur Java embarqué — ECJ 3.40.0 patché ART par le module :ecj-art
+    // DE CE DÉPÔT (décision D-42) : renommages Runtime.Version /
+    // readAllBytes/readNBytes vers les cales jo.forge.ecjart.compat,
+    // registre des modifications embarqué. Pur Java + cales Kotlin,
+    // EPL-2.0 — voir docs/distribution.md §7 : jar à part, jamais fusionné.
+    implementation project(path: ':ecj-art', configuration: 'sortieEcjArt')
+    // Les CLASSES du patcheur (pas le jar ecj) : le packager de :setup les
+    // invoque à l'assemblage pour le correctif compilateur Kotlin (issue #2).
+    implementation project(':ecj-art')
 
     // Les cales d'ecj-art sont compilées KOTLIN (LectureFlux, VersionJava) :
     // la stdlib doit vivre PARTOUT où ECJ tourne — sur la JVM elle rejoint le
@@ -256,11 +258,13 @@ def stubsResource = layout.buildDirectory.dir('lambdaStubs/resource')
 tasks.register('compileLambdaStubs', JavaExec) {
     group = 'build'
     description = 'Compile les tranches lambda java.lang.invoke (ECJ --release 8).'
+    // Le jar ecj patché est la sortie d'une TÂCHE de ce build (:ecj-art:patcherEcj)
+    // — la détection par nom de fichier dans le classpath casse la traçabilité
+    // Gradle, la dépendance est donc déclarée explicitement (décision D-42).
+    dependsOn ':ecj-art:patcherEcj'
     inputs.files(stubsSources)
     outputs.dir(stubsClasses)
-    def jarEcj = configurations.runtimeClasspath.find {
-        it.name.startsWith('ecj-') || it.name.startsWith('jo-codeide-lsp-java-ecj-art-')
-    }
+    def jarEcj = configurations.runtimeClasspath.find { it.name ==~ /ecj-[0-9].*/ }
     // La stdlib accomplice : les cales d'ecj-art (Kotlin) l'exigent au moindre
     // ECJ lancé — la tranches aussi.
     def jarStdlib = configurations.runtimeClasspath.find {
@@ -398,7 +402,7 @@ def componentsVersion = forgeVersion // source unique : gradle.properties (const
 tasks.register('assembleComponents', JavaExec) {
     group = 'publication'
     description = 'Assemble les composants dexés du moteur et le manifeste (signé si FORGE_PRIVATE_KEY pointe la clé privée).'
-    dependsOn ':api:jar', ':json:jar', ':client:jar', ':engine:jar'
+    dependsOn ':api:jar', ':json:jar', ':client:jar', ':engine:jar', ':ecj-art:patcherEcj'
 
     def androidJarPath = {
         def force = System.getenv('FORGE_ANDROID_JAR')
@@ -422,9 +426,9 @@ tasks.register('assembleComponents', JavaExec) {
     }()
 
     def r8Jar = configurations.runtimeClasspath.find { it.name.startsWith('r8-') }
-    def ecjJar = configurations.runtimeClasspath.find {
-        it.name.startsWith('ecj-') || it.name.startsWith('jo-codeide-lsp-java-ecj-art-')
-    }
+    // ecj-<chiffre> : le jar du MODULE ecj-art s'appelle ecj-art-<version>.jar —
+    // ne jamais le confondre avec le jar ecj patché (ecj-3.40.0-art.jar).
+    def ecjJar = configurations.runtimeClasspath.find { it.name ==~ /ecj-[0-9].*/ }
     // La stdlib accomplice du composant java-compiler (chantier 8.3) : les
     // cales d'ecj-art sont compilées Kotlin — sur l'appareil, la stdlib doit
     // être DEXÉE DANS LE MÊME composant qu'ECJ (la leçon du composant

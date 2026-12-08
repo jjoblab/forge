@@ -79,8 +79,17 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
-      - name: Tests JVM (api, json, client, setup, engine, fidelity)
-        run: ./gradlew --no-daemon :api:test :json:test :client:test :setup:test :engine:test :fidelity:test --stacktrace
+      - name: Tests JVM (api, json, client, setup, engine, fidelity, ecj-art)
+        run: ./gradlew --no-daemon :api:test :json:test :client:test :setup:test :engine:test :fidelity:test :ecj-art:test --stacktrace
+
+      - name: Fumée ecj-art (l'artefact est consommable depuis un projet Gradle vide)
+        # Critère I-A de la mission forge-lsp : publication locale de
+        # jo.forge:ecj-art puis consommation réelle (contenu du jar patché +
+        # compilation de fumée) par un projet Gradle SANS AUCUN LIEN avec le
+        # dépôt — exactement ce que fera engine-java de forge-lsp via JitPack.
+        run: |
+          ./gradlew --no-daemon :ecj-art:publishToMavenLocal --stacktrace
+          ./gradlew --no-daemon -p tools/fumee-ecj-art fumee --stacktrace
 
       - name: Résumé des tests échoués (visible sans accès aux journaux)
         # Les journaux bruts exigent d'être connecté : ce résumé court (noms des

@@ -34,8 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Le CONTRAT de données de l'espace de travail (chantier 8, lot 1 du plan
- * code-lsp) : les fichiers JSON d'exemple VERSIONNÉS sous
- * {@code src/test/resources/contract/workspace/} — le dépôt code-lsp les
+ * d'espace de travail, code-lsp historique) : les fichiers JSON d'exemple VERSIONNÉS sous
+ * {@code src/test/resources/contract/workspace/} — le dépôt IDE consommateur (code-lsp historique) les
  * rejoue de son côté (désérialisation), et ce test régénère et compare :
  * une dérive du contrat (un champ renommé, une sémantique changée) fait
  * ÉCHOUER les deux côtés, jamais un pont silencieusement cassé.
@@ -267,7 +267,7 @@ class WorkspaceContractTest {
         }
         assertEquals(Files.readString(golden), json,
                 "le contrat a dérivé : " + name + " — relire le diff, le " +
-                        "dépôt code-lsp rejoue ce fichier");
+                        "dépôt IDE consommateur rejoue ce fichier");
     }
 
     /** Copie un exemple du dépôt vers le temporaire, retourne sa racine. */

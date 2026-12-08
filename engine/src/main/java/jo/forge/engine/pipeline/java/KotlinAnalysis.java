@@ -26,7 +26,7 @@ import java.util.stream.Stream;
 /**
  * L'analyse Kotlin faisant AUTORITÉ (chantier 8.4) : la compilation K2
  * incrémentale <em>sans écriture de sortie</em> — le second niveau de
- * diagnostics du plan code-lsp (lot 6), au-dessus du résolveur instantané de
+ * diagnostics du plan d'espace de travail (code-lsp historique) (lot 6), au-dessus du résolveur instantané de
  * lspkotlin.
  *
  * <p><b>Le câblage est celui de la compilation, EXACTEMENT</b> : le graphe du

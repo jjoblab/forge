@@ -708,11 +708,11 @@ class ComponentsPackagerTest {
         // Assemblage COMPLET du jar API avec le vrai ECJ et un vrai android.jar
         // (chemin d'amorçage de la compilation) : ignoré si l'un manque — la CI
         // les a tous deux. Correctif v0.4.9 : le binôme ECJ + stdlib accomplice,
-        // exactement comme la tâche « composants » du moteur — depuis le chantier
-        // 8.3 l'artefact ne s'appelle plus « ecj-… » mais
-        // « jo-codeide-lsp-java-ecj-art-… », et ce test restait IGNORÉ en
+        // exactement comme la tâche « composants » du moteur — à l'époque
+        // l'artefact avait changé de nom de jar et ce test restait IGNORÉ en
         // silence pendant que la publication v0.4.9 mourait du
-        // NoClassDefFoundError que ce binôme corrige.
+        // NoClassDefFoundError que ce binôme corrige (décision D-42 : depuis,
+        // le jar patché est produit par :ecj-art et s'appelle « ecj-… »).
         List<Path> jarsEcj = jarsEcjOfClasspath();
         Path androidJar = androidJarOfTest();
         assumeTrue(!jarsEcj.isEmpty() && androidJar != null,
@@ -787,8 +787,9 @@ class ComponentsPackagerTest {
                 continue;
             }
             String name = jar.getFileName().toString();
-            if (jarEcj == null && (name.startsWith("ecj-")
-                    || name.startsWith("jo-codeide-lsp-java-ecj-art-"))) {
+            // ecj-<chiffre> : jamais confondre avec le jar du MODULE ecj-art
+            // (ecj-art-<version>.jar, les classes du patcheur — décision D-42).
+            if (jarEcj == null && name.matches("ecj-[0-9].*")) {
                 jarEcj = jar;
             }
             if (jarStdlib == null && name.startsWith("kotlin-stdlib-")) {

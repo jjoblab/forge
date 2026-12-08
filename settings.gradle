@@ -1,6 +1,8 @@
 // Réglages du build multi-modules de Forge.
 // Modules : api (contrat), json (lecture/écriture JSON), client (supervision du moteur),
-// setup (installateur), engine (moteur de build), swap (bibliothèque d'échange à chaud,
+// setup (installateur), engine (moteur de build), ecj-art (patcheur build-time
+// d'ECJ pour ART, décision D-42 — module AUTONOME, publié comme artefact
+// indépendant jo.forge:ecj-art), swap (bibliothèque d'échange à chaud,
 // chantier 9 étape 2 — ressource du moteur, jamais publiée), app (coquille Android),
 // bench (banc de performances, chantier 0 — JVM et CI ; pur Java, ART-compatible).
 
@@ -17,10 +19,9 @@ dependencyResolutionManagement {
     repositories {
         mavenCentral()
         google()
-        // Chantier 8.3 — un seul ECJ pour les deux dépôts : l'ECJ 3.40 patché
-        // ART de code-lsp (socle/ecj-art) vit sur JitPack — EPL-2.0 préservée,
-        // jar à part, jamais fusionné (ADR 0017 côté code-lsp).
-        maven { url 'https://jitpack.io' }
+        // Décision D-42 : l'ECJ 3.40 patché ART est construit PAR CE DÉPÔT
+        // (module :ecj-art) — plus aucune coordonnée externe, le build ne
+        // contacte plus JitPack.
     }
 }
 
@@ -31,6 +32,7 @@ include ':json'
 include ':client'
 include ':setup'
 include ':engine'
+include ':ecj-art'
 include ':swap'
 include ':bench'
 include ':fidelity'

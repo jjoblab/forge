@@ -7,7 +7,7 @@ package jo.forge.api;
  * BuildConfig, ViewBinding, KSP, réécriture Hilt — SANS compilation ni dex.
  *
  * <p>C'est la demande d'OUVERTURE d'un projet côté éditeur (lot 2 du plan
- * code-lsp : « demander workspace/prepare pour que R, BuildConfig, ViewBinding
+ * d'espace de travail — code-lsp historique : « demander workspace/prepare pour que R, BuildConfig, ViewBinding
  * et les sources KSP existent dès l'ouverture »). La réponse liste les racines
  * générées, par module.</p>
  *
