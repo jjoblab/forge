@@ -1759,6 +1759,14 @@ limites-et-suite, il attend le chantier 9 (l'installation y est le geste).
 
 ### D-38 — Forge, fournisseur de l'espace de travail de `code-lsp` (chantier 8, feuille de route)
 
+> **Historique** (2026-12-08) : la partie ECJ de cette décision (§ « UN SEUL
+> ECJ (8.3) » — l'artefact JitPack du dépôt d'IDE) est REMPLACÉE par la
+> décision **D-42** : Forge construit et publie son propre patch
+> `ecj-art`. L'émission du modèle d'espace de travail au format neutre
+> `workspace.json` (schéma de `forge-lsp`) est la partie I-B de la mission
+> forge-lsp (lot L10) — le protocole 15 ci-dessous reste le contrat actif
+> jusqu'à sa livraison.
+
 Les serveurs LSP de `code-lsp` (`lspjava`, `lspkotlin`, `lspxml`) sont
 matures mais ORPHELINS sur l'appareil : leur ligne de commande attend des
 jars du cache Gradle (inexistant sur un téléphone) et leur régime vivant
@@ -2080,3 +2088,81 @@ dépôt, `../gradlew assembleDebug`) — les catégories `serialization` et
 ne charge JAMAIS les jars (ils n'entrent dans les arguments que par la sonde
 Compose ou la déclaration — rien d'autre), et le surcoût d'un plugin chargé
 reste à surveiller au banc (objectif < 10 % de démarrage compilateur).
+
+### D-42 — Le module `ecj-art` : Forge possède et publie son propre patch ECJ pour ART (mission forge-lsp, partie I-A)
+
+Jusqu'à la v0.4.10, le compilateur Java du moteur était l'artefact externe
+`com.github.jjoblab.code-lsp:jo-codeide-lsp-java-ecj-art` — l'ECJ 3.40.0
+patché pour ART par le dépôt code-lsp, résolu depuis JitPack (l'ancienne
+D-38 § « UN SEUL ECJ (8.3) »). La mission forge-lsp (prompt
+`prompt-agent-forge-lsp.md`, partie I-A, lot L3) inverse le rapport : **Forge
+construit et publie lui-même l'ECJ patché**, comme module Gradle autonome, et
+cesse toute dépendance de build vers code-lsp — qui devient purement une
+référence de comportement en lecture seule.
+
+**Le module `:ecj-art`** vit à la racine du dépôt, sans aucune dépendance
+vers `engine`, `api`, `client` ni `setup` :
+
+- le **patcheur build-time** (Kotlin, ASM 9.7 : `ClassReader`, `ClassWriter`,
+  `ClassRemapper` + visiteur de redirection) lit `org.eclipse.jdt:ecj:3.40.0`
+  et remplace les API JVM absentes d'ART par des **shims** (paquet
+  `jo.forge.ecjart.compat`, seules classes embarquées qui s'exécutent sur
+  ART) ;
+- la **liste de shims versionnée** (`liste-shims-3.40.0.txt`) est le point de
+  vérité : le patcheur REFUSE tout motif sensible constaté au scan du jar
+  entrant qui ne serait pas couvert par la liste, et **re-scanne le jar
+  sortant** (aucune référence résiduelle tolérée) — toute montée de version
+  d'ECJ exige un nouveau scan et une révision de la liste ;
+- le **registre EPL-2.0** (`META-INF/ECJ-ART-MODIFICATIONS.txt`) est rédigé à
+  chaque patchage : ECJ reste un jar à part, jamais fusionné (les
+  obligations EPL sont détaillées dans `docs/distribution.md` §7) ;
+- la **publication** est indépendante du moteur : `jo.forge:ecj-art:3.40.0-1`
+  (mavenLocal) et, via le tag `3.40.0-1` du dépôt,
+  `com.github.jjoblab.forge:ecj-art:3.40.0-1` sur JitPack — c'est cette
+  coordonnée binaire versionnée que consomme `engine-java` du dépôt
+  forge-lsp. La numérotation `<version ecj>-<révision du patch>` est
+  découplée de `forgeVersion` : le tag d'un moteur n'entraîne PAS de
+  re-publication d'ecj-art sous une version de moteur.
+
+**Le patcheur reste en KOTLIN** (seul module du dépôt) : continuité avec
+l'existant — les cales du jar patché déjà consommé par le moteur sont
+compilées Kotlin (kotlin-stdlib reste une dépendance runtime du composant
+`java-compiler`), et porter 1 570 lignes testées n'apporterait que du risque.
+La reprise est fidèle (même propriétaire, Apache-2.0) : seul le paquet change
+(`jo.codeide.lsp.ecjart` → `jo.forge.ecjart`), registre dans
+`docs/PROVENANCE.md`.
+
+**L'adoption dans le moteur** est immédiate : `:engine` et `:setup`
+consomment la configuration sortante `sortieEcjArt` du module local (le jar
+s'appelle `ecj-3.40.0-art.jar`, le préfixe `ecj-` des détections existantes
+fonctionne sans changement) ; le dépôt JitPack est retiré de
+`settings.gradle` — le build ne contacte plus du tout code-lsp. Les tâches
+qui lisent le jar par nom (`compileLambdaStubs`, `assembleComponents`)
+déclarent maintenant une dépendance explicite sur `:ecj-art:patcherEcj`
+(Gradle exige la traçabilité quand le fichier devient la sortie d'une tâche
+du build).
+
+**Tests** : les 5 suites du patcheur sont reprises et vertes (patch réel du
+jar ecj + re-scan + compilation de fumée, différentiel du shim Runtime.Version
+contre l'oracle JVM) ; un test d'**équivalence** est ajouté : un projet de
+référence compile avec le jar patché ET avec l'ECJ amont — bytecode octet
+pour octet identique, mêmes diagnostics ; un mini-projet Gradle vide
+(`tools/fumee-ecj-art/`) prouve en CI que l'artefact publié dans mavenLocal
+est consommable tel quel. L'inventaire complet des points touchés est dans
+`docs/inventaire-ecj-art.md`.
+
+*Options écartées :* continuer à consommer l'artefact de code-lsp (contredit
+la mission : le savoir-faire « bibliothèques compilateur patchées pour ART »
+doit vivre dans Forge) ; porter le patcheur en Java (risque de régression
+sans bénéfice — le bytecode des shims est identique, seule la chaîne de
+build diffère) ; publier ecj-art sous `forgeVersion` (coupler la version du
+compilateur à celle du moteur contredirait l'exigence d'indépendance et
+forcerait des re-publications vides).
+
+*Conséquences :* le dépôt code-lsp peut évoluer ou disparaître sans casser le
+build de Forge ; toute montée d'ECJ se pilote ICI (re-scan + liste + test
+d'équivalence) ; forge-lsp dépend d'un binaire versionné publié par ce dépôt
+(décision D2 du prompt de mission), jamais de son code source ; le protocole
+« espace de travail » (chantier 8) reste en place tant que la partie I-B
+(émission du modèle workspace.json, lot L10) n'est pas livrée — les javadocs
+qui citent le consommateur d'IDE sont marquées « code-lsp historique ».

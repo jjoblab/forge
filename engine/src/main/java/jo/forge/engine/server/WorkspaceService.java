@@ -42,7 +42,7 @@ import java.util.Set;
 
 /**
  * Le service de l'ESPACE DE TRAVAIL (chantier 8.1) : les lectures et les
- * générations que le pont {@code :forge-bridge} de code-lsp consomme — le
+ * générations que le consommateur d'espace de travail (pont :forge-bridge, code-lsp historique) consomme — le
  * moteur est la SOURCE DE VÉRITÉ du projet (modules, classpath, AAR,
  * générations), les serveurs LSP ne relisent plus Gradle quand il est là.
  *
@@ -246,7 +246,7 @@ final class WorkspaceService {
             for (ClasspathFile.Entered entered
                     : ClasspathFile.readEntriesCompilation(file)) {
                 // Le contrat promet un sha256 PAR ENTRÉE (l'empreinte de
-                // contenu du résolveur Kotlin, lot 1 du plan code-lsp) ; la
+                // contenu du résolveur Kotlin, lot 1 du plan d'espace de travail (code-lsp historique)) ; la
                 // résolution ne l'enregistre pas toujours (artefacts venus du
                 // cache sans re-téléchargement) — le service le CALCULE alors
                 // (flux, jamais tout en mémoire).

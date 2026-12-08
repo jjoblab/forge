@@ -10,7 +10,7 @@ import java.util.List;
  *
  * <p>Le pont {@code :forge-bridge} recopie ces champs sans adaptation — tout
  * écart de nom ou de sémantique serait un bug du contrat (lot 1 du plan
- * code-lsp). {@code dataBinding} est TOUJOURS faux : non pris en charge des
+ * d'espace de travail, code-lsp historique). {@code dataBinding} est TOUJOURS faux : non pris en charge des
  * deux côtés, le signaler est le contrat (lot 4).</p>
  *
  * @param projectRoot       la racine demandée (renvoyée telle quelle).

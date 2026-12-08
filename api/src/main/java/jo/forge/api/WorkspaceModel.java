@@ -9,7 +9,7 @@ import java.util.List;
  * <p>Les écarts d'import ({@code importGaps}) sont les constructions Gradle non
  * comprises signalées par le rapport d'import — le pont les relaie comme
  * diagnostics d'information sur {@code build.gradle(.kts)} (lot 1 du plan
- * code-lsp : « Écarts d'import (constructions ignorées) »). Les entrées INFO
+ * d'espace de travail — code-lsp historique : « Écarts d'import (constructions ignorées) »). Les entrées INFO
  * du chargeur ne sont pas des écarts : elles ne listent pas.</p>
  *
  * @param projectRoot            la racine demandée (renvoyée telle quelle).

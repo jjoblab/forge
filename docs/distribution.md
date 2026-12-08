@@ -146,7 +146,10 @@ moteur figé entre deux mises à jour de l'application, perte de l'installation 
   dépendances du moteur, maximise les contributions et la redistribution par F-Droid.
 - **Dépendances embarquées dans le moteur** (toutes FLOSS, à mentionner dans les notices) :
   - ECJ (compilateur Java) : **EPL-2.0** — redistribution dans notre artefact acceptée ;
-    compatible avec Apache-2.0 pour la redistribution (mention de licence requise) ;
+    compatible avec Apache-2.0 pour la redistribution (mention de licence requise).
+    Le jar est **construit par le dépôt lui-même** (module `:ecj-art`, décision D-42 :
+    patcheur ASM + shims, liste de shims versionnée, registre
+    `META-INF/ECJ-ART-MODIFICATIONS.txt` embarqué — voir `docs/inventaire-ecj-art.md`) ;
   - API `java.compiler` (`javax.lang.model`, `javax.annotation.processing`,
     `javax.tools`, correctif v0.2.6) : classes extraites du module de l'**OpenJDK**
     de la JVM d'assemblage — **GPLv2 avec exception de classpath** ; l'exception
