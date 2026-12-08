@@ -2166,3 +2166,67 @@ d'équivalence) ; forge-lsp dépend d'un binaire versionné publié par ce dép�
 « espace de travail » (chantier 8) reste en place tant que la partie I-B
 (émission du modèle workspace.json, lot L10) n'est pas livrée — les javadocs
 qui citent le consommateur d'IDE sont marquées « code-lsp historique ».
+
+### D-43 — Forge émet le modèle d'espace de travail : le fichier remplace le protocole (mission forge-lsp, partie I-B, LIVRÉ)
+
+**Contexte.** La mission forge-lsp (décision D9 de son prompt) remplace le
+chantier 8 de la feuille de route et `plan-refonte-code-lsp.md` : le
+protocole 15 et son pont `:forge-bridge` font place à un CONTRAT NEUTRE —
+`workspace-model` 1.0.0, un schéma JSON versionné possédé par le dépôt
+`jjoblab/forge-lsp` (sa décision D4 : Forge en vendore une copie).
+
+**Options.** (1) Garder le protocole 15 et traduire côté forge-lsp :
+rejeté — le pont vit dans le processus du consommateur, chaque évolution
+du contrat est une synchronisation de dépôts. (2) Un générateur qui
+relance une résolution pour le fichier : rejeté — le prompt I-B l'interdit
+(« aucune nouvelle résolution : réutiliser l'état du moteur »).
+(3) L'émetteur statique `WorkspaceModelFile` : relit le modèle chargé,
+les fichiers de classpath que la résolution a écrits, les racines générées
+qui existent — écrit `.forge/workspace.json` de façon atomique.
+
+**Choix.** L'option 3, avec trois engagements :
+
+- **le déclenchement** : à l'IMPORT (l'événement INFO l'annonce quand le
+  contenu change) et après le build (la résolution et les tâches qui
+  changent les racines générées ont écrit — ré-émission SANS événement :
+  le `BuildFinished` reste le dernier événement du build, le fait publié
+  est le fichier) ; l'échec d'émission n'échoue JAMAIS le build (un fait
+  publié, pas une étape) ;
+- **l'honnêteté du modèle partiel** : un module qui DÉCLARE des
+  dépendances Maven non résolues ({@code classpath.json} absent) porte un
+  DIAGNOSTIC du contrat (« dépendances déclarées non résolues ») — le
+  champ dependencies vide est un état PARTIEL annoncé, jamais un module
+  « sans dépendances » (la même règle que le script Gradle du lot L7 de
+  forge-lsp) ;
+- **aucune classe de forge-lsp référencée** : le contrat est le FICHIER
+  de schéma (vendoré sous `engine/src/main/resources`, empreinte
+  SHA-256 testée par `SchemaVendoreTest` — la mise à jour est un acte
+  délibéré consigné dans `VENDOR.md`) ; la validation JSON-Schema
+  (networknt, en TEST seulement) prouve la conformité sur la fixture et
+  quatre exemples (`application-android`, `application-compose`,
+  `multi-modules-java`, `kotlin-ksp`).
+
+**Détails tranchés.**
+
+- La séparation java/kotlin des racines suit la CONVENTION des
+  répertoires (un répertoire terminal `java` est une racine Java) — la
+  compilation Forge est jointe, le contrat la rapporte comme Gradle la
+  verrait.
+- `resourceRoots` porte les `res/` de la facette pour un module Android
+  (le miroir du script Gradle), les ressources Java sinon.
+- Les processeurs du contrat sont des JARS (chemins absolus relus des
+  fichiers `classpath-processors.json` / `classpath-ksp.json` — le
+  miroir du script qui prend tous les fichiers de la configuration) ;
+  sans résolution : listes vides.
+- La fixture d'extrémité (`-Dfixture.forge.modele=<cible>`, test
+  générateur du dépôt) : le modèle d'`application-compose` sous horloge
+  fixe, consommé par `ModeleForgeTest` de forge-lsp — le serveur sert le
+  fichier ÉMIS PAR FORGE, la garde du classpath vide y est éprouvée.
+
+**Conséquences.** Le protocole 15 reste pour l'existant (la coquille
+l'utilise) ; le fichier est la voie des serveurs LSP de forge-lsp. La
+ré-émission identique est silencieuse (comparaison au fichier existant —
+le silence honnête d'un état stable). L'`jdk.home` et les chemins
+machine voyagent dans le fichier (contrat d'état, pas artefact
+reproductible — `generatedAt` et horloge injectée documentent la
+génération).

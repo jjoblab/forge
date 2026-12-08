@@ -1363,3 +1363,25 @@ relaye de la coquille.
     le même mouvement (les configurations `serializationCompilerPlugin` et
     `parcelizeCompilerPlugin` d'`engine/build.gradle` portent la même
     version, et l'assemblage le vérifie).
+
+## L'émission du modèle d'espace de travail (mission forge-lsp, partie I-B)
+
+- **L'état PARTIEL annoncé** : l'émission d'import (avant toute
+  résolution) écrit un modèle dont les `dependencies` sont vides — le
+  diagnostic du contrat le dit (« N dépendance(s) Maven déclarée(s) non
+  résolue(s) ») et la ré-émission d'après-build les remplit. Un
+  consommateur qui lit entre les deux voit un modèle PARTIEL, jamais un
+  modèle menteur.
+- **La plateforme `android.jar` n'entre dans le modèle que si elle est
+  TROUVÉE** (`AndroidToolsLocator`, les mêmes règles que le moteur) :
+  absent du fichier sur une machine sans SDK — le consommateur dégrade
+  honnêtement de son côté.
+- **Le protocole 15 reste** (workspace/open, classpath, android,
+  prepare) pour la coquille qui l'utilise ; le fichier
+  `.forge/workspace.json` est la voie des serveurs LSP de forge-lsp —
+  le jour où la coquille migre, le service pourra être retiré (suite
+  possible, pas planifiée).
+- **La fraîcheur** : le fichier ne porte pas d'empreinte de fichiers de
+  build (champs `freshness` du contrat laissés au consommateur, qui les
+  calcule de son côté — le fournisseur « file » de forge-lsp
+  fingerprint les fichiers de build lui-même).
