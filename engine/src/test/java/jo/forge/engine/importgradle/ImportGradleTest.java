@@ -555,8 +555,8 @@ class ImportGradleTest {
         Path rootRepository = Path.of("..").toAbsolutePath().normalize();
         ImportGradle.ResultImport result =
                 ImportGradle.importWarned(rootRepository);
-        assertEquals(9, result.model().modules().size(),
-                "api, json, client, setup, engine, swap, bench, fidelity, app : "
+        assertEquals(10, result.model().modules().size(),
+                "api, json, client, setup, engine, ecj-art, swap, bench, fidelity, app : "
                         + result.model().modules().stream()
                         .map(ForgeModule::name).toList());
         assertTrue(!result.model().repositories().isEmpty(),

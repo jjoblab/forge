@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * La bibliothèque cliente de l'espace de travail (chantier 8.2) : le pont
- * {@code :forge-bridge} de code-lsp consomme {@link EngineClient} — ce test
+ * le consommateur d'espace de travail (pont :forge-bridge, code-lsp historique) consomme {@link EngineClient} — ce test
  * le vérifie de bout en bout contre un moteur factice qui parle le protocole
  * 15 (les cinq demandes, les notifications, le refus franc d'un moteur trop
  * ancien).

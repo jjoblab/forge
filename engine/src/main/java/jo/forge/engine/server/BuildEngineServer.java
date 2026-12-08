@@ -271,7 +271,7 @@ public final class BuildEngineServer {
                  WORKSPACE_PREPARE, WORKSPACE_ANALYZE_KOTLIN -> {
                 // Protocole 15 (chantier 8) : le protocole « espace de
                 // travail » — les lectures et générations que le pont
-                // :forge-bridge de code-lsp consomme. Une coquille qui n'a pas
+                // du consommateur d'espace de travail (pont :forge-bridge, code-lsp historique). Une coquille qui n'a pas
                 // négocié 15 ne peut pas envoyer ces trames ; si elle le fait
                 // quand même, le canal est réputé désordonné (motif
                 // TASKS_REQUEST) : refus, le canal se ferme.

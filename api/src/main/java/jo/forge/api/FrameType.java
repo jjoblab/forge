@@ -77,7 +77,7 @@ public enum FrameType {
      *  sources (générées comprises), niveau Java, Kotlin (Compose, plugins),
      *  écarts d'import. Charge utile : {@code WorkspaceOpen} (racine seule).
      *  Réponse en une trame {@link #WORKSPACE_MODEL} : une LECTURE, jamais un
-     *  build — le pont {@code :forge-bridge} de code-lsp s'en nourrit. */
+     *  build — le consommateur d'espace de travail (pont :forge-bridge, code-lsp historique) s'en nourrit. */
     WORKSPACE_OPEN(19),
 
     /** Réponse du moteur à {@link #WORKSPACE_OPEN} : {@code WorkspaceModel} —
@@ -94,7 +94,7 @@ public enum FrameType {
     WORKSPACE_CLASSPATH(21),
 
     /** Réponse du moteur à {@link #WORKSPACE_CLASSPATH} :
-     *  {@code WorkspaceClasspaths} — la table du lot 1 du plan code-lsp :
+     *  {@code WorkspaceClasspaths} — la table du lot 1 du plan d'espace de travail (code-lsp historique) :
      *  {@code --jar} / {@code replaceContextModule(jars)} et l'empreinte de
      *  contenu du résolveur Kotlin. */
     WORKSPACE_CLASSPATHS(22),
@@ -143,7 +143,7 @@ public enum FrameType {
      *  compris. Charge utile : {@code WorkspaceAnalyzeKotlin}. Réponse en une
      *  trame {@link #WORKSPACE_KOTLIN_ANALYSIS} : les diagnostics K2 avec la
      *  version du document (un document qui a bougé entre-temps est PÉRIMÉ — le
-     *  pont jette la réponse, lot 6 du plan code-lsp). */
+     *  pont jette la réponse, lot 6 du plan d'espace de travail (code-lsp historique)). */
     WORKSPACE_ANALYZE_KOTLIN(29),
 
     /** Réponse du moteur à {@link #WORKSPACE_ANALYZE_KOTLIN} :

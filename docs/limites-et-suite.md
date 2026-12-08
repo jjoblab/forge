@@ -1080,7 +1080,17 @@ relaye de la coquille.
   - la signature v3 (rotation de clé) n'est pas posée (v1+v2, comme la
     debug) : le Play accepte v2, la rotation viendra avec la demande.
 
-## Feuille de route d'amélioration — chantier 8 : le fournisseur de l'espace de travail code-lsp (2026-12-07)
+## Feuille de route d'amélioration — chantier 8 : le fournisseur de l'espace de travail (2026-12-07 — REMPLACÉ PAR LA MISSION forge-lsp)
+
+> **Remplacé** (décision du mainteneur, 2026-12-08) : Forge émet le modèle
+> d'espace de travail (`workspace.json`, partie I-B de la mission forge-lsp,
+> lot L10) et **publie `ecj-art`** (partie I-A, décision D-42 — LIVRÉE) ; les
+> serveurs LSP vivent désormais dans le dépôt `jjoblab/forge-lsp`, indépendants
+> du moteur de build. Le protocole 15 ci-dessous reste EN PLACE et consommé
+> tant que la partie I-B n'est pas livrée ; le pont `:forge-bridge` de code-lsp
+> (code-lsp historique — le dépôt est en lecture seule) en est le consommateur
+> d'origine. Le plan de refonte de l'IDE est remplacé par le prompt de mission
+> `forge-lsp`.
 
 - **Livré** : le protocole 15 — les demandes `workspace/open` (le modèle
   vu par l'éditeur), `workspace/classpath` (entrées ordonnées sha256

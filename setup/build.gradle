@@ -33,10 +33,15 @@ tasks.withType(JavaCompile).configureEach {
 dependencies {
     api project(':json')
 
+    // Classes du patcheur ecj-art (décision D-42) : le packager patche le jar
+    // du compilateur Kotlin à l'assemblage (issue forge #2).
+    implementation project(':ecj-art')
+
     // ECJ pour le test d'assemblage du jar API java.compiler (compat ART) :
     // la compilation de secours d'ECJ elle-même est testée avec le vrai jar —
-    // le MÊME que le moteur (chantier 8.3 : ECJ 3.40 patché ART de code-lsp).
-    testImplementation 'com.github.jjoblab.code-lsp:jo-codeide-lsp-java-ecj-art:2.1.0'
+    // le MÊME que le moteur (décision D-42 : ECJ 3.40 patché ART par le
+    // module :ecj-art de ce dépôt).
+    testImplementation project(path: ':ecj-art', configuration: 'sortieEcjArt')
 
     // La stdlib accomplice d'ecj-art (cales Kotlin LectureFlux, VersionJava) :
     // le test d'assemblage lance ECJ en processus-fils avec le MÊME binôme que

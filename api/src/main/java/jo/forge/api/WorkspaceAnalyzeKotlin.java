@@ -13,7 +13,7 @@ import java.util.List;
  * ce qu'il AFFICHE, pas ce qui est sur disque. La version du document
  * ({@code documentVersion}) revient avec les diagnostics : un document qui a
  * bougé entre-temps rend la réponse PÉRIMÉE — le pont la jette (lot 6 du plan
- * code-lsp).</p>
+ * d'espace de travail, code-lsp historique).</p>
  *
  * @param projectRoot     la racine du projet.
  * @param module          le module Kotlin à analyser.

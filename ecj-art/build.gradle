@@ -1,0 +1,179 @@
+// Module :ecj-art — le patcheur build-time d'ecj pour ART (décision D-42,
+// mission forge-lsp partie I-A). Module AUTONOME : aucune dépendance vers
+// engine, api, client ni setup ; publié comme artefact indépendant
+// (jo.forge:ecj-art:3.40.0-<n>, version FIXE indépendante de forgeVersion —
+// toute montée d'ecj exige un re-scan du jar et la révision de la liste de
+// shims versionnée).
+//
+// REPRISE (docs/PROVENANCE.md) : réécriture intégrale vague 1c réalisée dans
+// le dépôt frère d'IDE (même propriétaire, Apache-2.0 — origine et empreinte
+// au registre), reprise ici en changeant uniquement le paquet et les
+// références documentaires. Les shims du paquet jo.forge.ecjart.compat
+// sont les seules classes embarquées dans le jar patché qui s'exécutent sur
+// ART ; le patcheur lui-même tourne sur la machine de build (JVM).
+//
+// Le patcheur est en KOTLIN (décision D-42) : continuité avec l'existant —
+// les cales du jar ecj patché consommé aujourd'hui par le moteur sont déjà
+// compilées Kotlin (kotlin-stdlib reste une dépendance runtime du composant
+// java-compiler) ; porter 1 500 lignes testées en Java n'apporterait que du
+// risque. Le plugin Kotlin est appliqué à CE MODULE UNIQUEMENT.
+
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+    id 'maven-publish'
+}
+
+group = 'jo.forge'
+// Version indépendante du moteur : <version ecj>-<révision du patch>.
+version = '3.40.0-1'
+
+kotlin {
+    jvmToolchain(17)
+    explicitApi()
+}
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+// Jar ecj à patcher (EPL-2.0 — obligations de modification consignées dans
+// le jar sortant via META-INF/ECJ-ART-MODIFICATIONS.txt + docs/distribution.md).
+def confEcj = configurations.create('configurationEcj')
+
+dependencies {
+    // Transformation bytecode build-time (BSD-3-Clause, build uniquement).
+    implementation 'org.ow2.asm:asm:9.7'
+    implementation 'org.ow2.asm:asm-commons:9.7'
+
+    // Jar ecj 3.40.0 — cible du patchage ET oracle des tests d'intégration
+    // (patch réel + re-scan + compilation de fumée avec le jar patché).
+    configurationEcj 'org.eclipse.jdt:ecj:3.40.0'
+    testImplementation 'org.eclipse.jdt:ecj:3.40.0'
+    // Oracle du test d'intégration du correctif compilateur Kotlin (issue #2)
+    // — déjà sur le classpath du moteur, aucune dépendance nouvelle au runtime.
+    testImplementation 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.10'
+    // Dépendance runtime du compilateur (résolue par le POM embeddable, la
+    // même que la configuration kotlinCompiler du moteur) : la fumée K2 du
+    // test la charge dans le classloader isolé, comme le composant dexé.
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.test {
+    useJUnit()
+    maxHeapSize = '640m'
+}
+
+// Tâche de production du jar patché : build/ecj-patche/ecj-3.40.0-art.jar
+// (classes ecj patchées + shims embarqués + registre des modifications,
+// signatures amont retirées). Entrées : jar ecj, classes compilées
+// (patcheur + shims), liste versionnée. La racine des classes shims n'est
+// PAS passée en argument : le main() du patcheur la localise via son propre
+// code source (classpath).
+tasks.register('patcherEcj', JavaExec) {
+    group = 'build'
+    description = 'Produit build/ecj-patche/ecj-3.40.0-art.jar (ecj patché pour ART + shims embarqués).'
+    def jarEcj = confEcj.incoming.artifacts.resolvedArtifacts.map { it.find().file }
+    def liste = new File(sourceSets.main.resources.srcDirs.first(),
+        'jo/forge/ecjart/liste-shims-3.40.0.txt')
+    def sortie = layout.buildDirectory.file('ecj-patche/ecj-3.40.0-art.jar')
+
+    dependsOn tasks.compileKotlin, tasks.processResources
+    inputs.file(jarEcj)
+    // ClassesDirs (kotlin/main + java/main) : couvre patcheur ET shims — le
+    // .singleFile est proscrit (le plugin Kotlin crée plusieurs répertoires).
+    inputs.files(sourceSets.main.output.classesDirs)
+    inputs.file(liste)
+    outputs.file(sortie)
+
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'jo.forge.ecjart.PatcheurJarKt'
+    // Arguments résolus à l'EXÉCUTION (résolution paresseuse de l'artefact
+    // ecj, aucune résolution réseau pendant la configuration du build).
+    argumentProviders.add({ ->
+        [
+            jarEcj.get().absolutePath,
+            sortie.get().asFile.absolutePath,
+            liste.absolutePath,
+        ]
+    } as org.gradle.process.CommandLineArgumentProvider)
+}
+
+// Sortie consommable : le jar ecj patché (classes ecj + shims embarqués)
+// mis à disposition du moteur (:engine, :setup) via une configuration
+// sortante — le moteur pilote ecj PATCHÉ, plus AUCUNE coordonnée externe.
+def sortieEcjArt = configurations.create('sortieEcjArt') {
+    canBeConsumed = true
+    canBeResolved = false
+}
+
+artifacts {
+    add('sortieEcjArt', tasks.named('patcherEcj'))
+}
+
+// ---------------------------------------------------------------------------
+// Publication Maven : le jar ecj PATCHÉ lui-même, octet pour octet — jamais
+// re-conditionné (signatures retirées à la fabrication, registre des
+// modifications embarqué : META-INF/ECJ-ART-MODIFICATIONS.txt). Ce n'est PAS
+// une publication de composant (pas de from(components)) : la séparation de
+// licences Apache-2.0 (forge) / EPL-2.0 (ecj) est préservée, le jar reste
+// un artefact à part.
+//   - mavenLocal : ./gradlew :ecj-art:publishToMavenLocal (jo.forge:ecj-art)
+//   - JitPack : tag 3.40.0-1 du dépôt -> com.github.jjoblab.forge:ecj-art:3.40.0-1
+// forge-lsp (engine-java) consomme CETTE coordonnée binaire versionnée.
+// ---------------------------------------------------------------------------
+def jarEcjPatche = tasks.named('patcherEcj', JavaExec).map { it.outputs.files.singleFile }
+
+publishing {
+    publications {
+        ecjArt(MavenPublication) {
+            groupId = 'jo.forge'
+            artifactId = 'ecj-art'
+            version = project.version
+            artifact(jarEcjPatche)
+            pom {
+                name = 'ecj 3.40.0 patché ART — compilateur Java du moteur de build Forge'
+                description = 'Jar ecj 3.40.0 réécrit pour le runtime Android/ART : ' +
+                    'remplacements Runtime.Version / InputStream.readAllBytes / readNBytes ' +
+                    'vers les shims jo.forge.ecjart.compat, signatures amont retirées, ' +
+                    'registre des modifications embarqué (META-INF/ECJ-ART-MODIFICATIONS.txt, ' +
+                    'EPL-2.0). Artefact consommé par le composant java-compiler de Forge ' +
+                    'et par engine-java du dépôt forge-lsp.'
+                url = 'https://github.com/jjoblab/forge'
+                licenses {
+                    license {
+                        name = 'Eclipse Public License 2.0'
+                        url = 'https://www.eclipse.org/legal/epl-2.0/'
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'jjoblab'
+                        name = 'jjoblab'
+                    }
+                }
+                scm {
+                    connection = 'scm:git:https://github.com/jjoblab/forge.git'
+                    developerConnection = 'scm:git:https://github.com/jjoblab/forge.git'
+                    url = 'https://github.com/jjoblab/forge'
+                }
+                // Le jar patché embarque des shims KOTLIN (jo.forge.ecjart.compat)
+                // qui exigent la stdlib à l'exécution : l'artefact est autoportant
+                // (critère I-A — consommable depuis un projet Gradle vide).
+                withXml {
+                    def deps = asNode().appendNode('dependencies')
+                    def dep = deps.appendNode('dependency')
+                    dep.appendNode('groupId', 'org.jetbrains.kotlin')
+                    dep.appendNode('artifactId', 'kotlin-stdlib')
+                    dep.appendNode('version', '2.2.10')
+                    dep.appendNode('scope', 'runtime')
+                }
+            }
+        }
+    }
+}
