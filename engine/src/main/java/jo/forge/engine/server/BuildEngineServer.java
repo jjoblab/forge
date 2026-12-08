@@ -543,6 +543,23 @@ public final class BuildEngineServer {
                         texts.importDeviations((int) deviations));
             }
             ForgeModel model = loaded.model();
+            // Partie I-B (forge-lsp) : l'ÉMISSION du modèle d'espace de
+            // travail — à l'IMPORT, le fait publié pour les serveurs LSP
+            // (.forge/workspace.json, contrat workspace-model 1.0.0,
+            // écriture atomique). Une émission IDENTIQUE ne dit rien : le
+            // silence honnête d'un état stable.
+            try {
+                if (WorkspaceModelFile.emitIfChanged(root, model,
+                        java.time.Clock.systemDefaultZone())) {
+                    events.log(BuildEvent.LogEvent.LogLevel.INFO,
+                            texts.workspaceModelEmitted());
+                }
+            } catch (Exception emission) {
+                // Le modèle d'espace de travail est un FAIT PUBLIÉ, pas une
+                // étape du build : son échec n'échoue JAMAIS le build.
+                events.log(BuildEvent.LogEvent.LogLevel.WARN,
+                        texts.modelImport(emission.getMessage()));
+            }
             // Protocole 15 : le changement de MODÈLE se notifie — l'empreinte
             // canonique du modèle lu (le toString d'un record porte TOUT son
             // état) se compare à celle du build précédent ; un changement dit
@@ -605,6 +622,17 @@ public final class BuildEngineServer {
             // module, et les diagnostics groupés par fichier. Une coquille
             // (ou un pont) qui n'a pas négocié 15 n'en reçoit AUCUN.
             emitWorkspaceNotifications(events, root, modelChanged);
+            // Partie I-B, la RÉ-ÉMISSION d'après-build : la résolution et
+            // les tâches qui changent les racines générées ont écrit — le
+            // fichier est rafraîchi SANS événement (le BuildFinished reste
+            // le dernier événement du build : ce qui compte ici est le
+            // FAIT, le lecteur surveille le fichier).
+            try {
+                WorkspaceModelFile.emitIfChanged(root, model,
+                        java.time.Clock.systemDefaultZone());
+            } catch (Exception emission) {
+                // Jamais l'échec du build (miroir de l'émission d'import).
+            }
         } catch (ModelException model) {
             failureClean(events, buildId, start, model.getMessage());
         } catch (GraphException graph) {
