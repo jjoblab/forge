@@ -6,6 +6,11 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
 
 - Artefacts servis : `jo.forge:{api,json,client,setup}` — la face hôte du
   moteur (contrat, supervision VM, installateur signé), purs JVM Java 17.
+- **0.4.11 (09/12/2026)** : le setup patche le jar du compilateur Kotlin
+  pour ART avant le dexage (issue #2 — les shims `jo.forge.kotlart.compat`
+  du module `:ecj-art` (D-42), liste versionnée par compilateur, garde
+  ciblée : les projets Kotlin construisent enfin sur l'appareil) ;
+  api/json/client inchangés (javadoc seule).
 - **0.4.10 (08/12/2026)** : le setup porte l'empaquetage des plugins
   compilateur serialization et parcelize (chantier 10 — jars dexés du
   composant kotlin-compiler, versions verrouillées sur le compilateur,
