@@ -5,7 +5,7 @@ package jo.forge.api;
  * {@code WORKSPACE_OPEN}) : la LECTURE du modèle VU PAR L'ÉDITEUR — jamais un
  * build.
  *
- * <p>Le destinataire premier est le pont {@code :forge-bridge} de code-lsp
+ * <p>Le destinataire premier est le consommateur d'espace de travail (pont :forge-bridge, code-lsp historique)
  * (chantier 8 de la feuille de route, lot 2 du plan jumeau) : il nourrit le
  * routeur fichier → module de lspjava, les sessions de lspkotlin et les racines
  * de lspxml. La réponse ({@code WORKSPACE_MODEL}) porte les modules, leurs

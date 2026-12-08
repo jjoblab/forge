@@ -1,0 +1,22 @@
+// La fumée ecj-art : résolution de l'artefact + vérifications du contenu +
+// compilation réelle. MavenLocal d'abord (l'artefact y est publié par la CI
+// avant l'exécution), mavenCentral en repli (néant à résoudre ici).
+plugins {
+    id 'java'
+}
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'jo.forge:ecj-art:3.40.0-1'
+}
+
+tasks.register('fumee', JavaExec) {
+    group = 'verification'
+    description = 'Vérifie que l\'artefact ecj-art publié est consommable : contenu du jar + compilation de fumée.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'fumee.FumeeEcjArt'
+}

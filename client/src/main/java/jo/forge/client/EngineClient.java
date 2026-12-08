@@ -380,7 +380,7 @@ public final class EngineClient {
     }
 
     // ---- Espace de travail (protocole 15, chantier 8) -----------------------
-    // La bibliothèque cliente du pont :forge-bridge de code-lsp VIT ICI — le
+    // La bibliothèque cliente du pont :forge-bridge (code-lsp historique) VIT ICI — le
     // module :client (pur Java, dépendant de :api seul) se publie avec
     // forge-api (./gradlew publishToMavenLocal) : « un petit jar, sans
     // dépendance lourde » (feuille de route, 8.2).
@@ -562,7 +562,7 @@ public final class EngineClient {
     /**
      * Demande l'analyse Kotlin faisant autorité (protocole 15) : la
      * compilation K2 incrémentale sans écriture de sortie, contenus non
-     * enregistrés compris — le second niveau de diagnostics du plan code-lsp.
+     * enregistrés compris — le second niveau de diagnostics du plan d'espace de travail (code-lsp historique).
      *
      * @param request la requête (module, fichiers modifiés, contenus non
      *                enregistrés, version du document).

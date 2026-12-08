@@ -555,8 +555,8 @@ class ImportGradleTest {
         Path rootRepository = Path.of("..").toAbsolutePath().normalize();
         ImportGradle.ResultImport result =
                 ImportGradle.importWarned(rootRepository);
-        assertEquals(9, result.model().modules().size(),
-                "api, json, client, setup, engine, swap, bench, fidelity, app : "
+        assertEquals(10, result.model().modules().size(),
+                "api, json, client, setup, engine, ecj-art, swap, bench, fidelity, app : "
                         + result.model().modules().stream()
                         .map(ForgeModule::name).toList());
         assertTrue(!result.model().repositories().isEmpty(),
@@ -600,6 +600,16 @@ class ImportGradleTest {
                                 // — les ensembles réflexés du moteur) ne sont
                                 // pas du périmètre de l'import — dit tel quel.
                                 || a.contains("construction non comprise")
+                                // D-42 : le module ecj-art — les dépendances
+                                // projet vers :ecj-art (la configuration sortante
+                                // sortieEcjArt, le module du patcheur) et la
+                                // configuration propre configurationEcj (le jar
+                                // ecj à patcher) ne sont pas du périmètre de
+                                // l'import : le module est un outil de BUILD du
+                                // dépôt, jamais construit par le moteur — dit
+                                // tel quel.
+                                || a.contains(":ecj-art'")
+                                || a.contains("configurationEcj")
                                 // Chantier 9, étape 2 : le module :swap compile
                                 // contre android.jar PAR FICHIER (la référence
                                 // de plate-forme n'est pas une coordonnée

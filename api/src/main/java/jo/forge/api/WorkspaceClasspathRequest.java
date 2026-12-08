@@ -8,7 +8,7 @@ package jo.forge.api;
  * (le classpath de compilation), {@code test} (les tests), {@code ksp} (les
  * processeurs KSP et leurs dépendances) et {@code processors} (les processeurs
  * d'annotations Java). La réponse porte les entrées DANS L'ORDRE, leur sha256
- * (l'empreinte de contenu du résolveur Kotlin, lot 1 du plan code-lsp) et le
+ * (l'empreinte de contenu du résolveur Kotlin, lot 1 du plan d'espace de travail (code-lsp historique)) et le
  * répertoire d'explosion des AAR.</p>
  *
  * @param projectRoot la racine du projet.

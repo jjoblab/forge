@@ -307,12 +307,14 @@ vers le SDK comme d'habitude.
   `outputs/mapping/release/` (mapping, seeds, usage), l'empaquetage et la
   signature release, le bundle AAB (`assembleRelease`, `bundleRelease` dans le
   champ *Tâches demandées* de la coquille).
-- [x] **Forge, fournisseur de l'espace de travail pour code-lsp** (chantier 8, D-38,
+- [x] **Forge, fournisseur de l'espace de travail pour l'éditeur** (chantier 8, D-38,
   protocole 15) — les demandes `workspace/open` (le modèle vu par l'éditeur),
   `workspace/classpath`, `workspace/android`, `workspace/prepare`,
   `workspace/analyzeKotlin` (< 1 s en état stable, le compilateur K2 en
-  travailleur chaud) : un IDE (code-lsp, JoIDE) consomme Forge comme
-  bibliothèque versionnée pour l'analyse, sans recompiler.
+  travailleur chaud) : un IDE (JoIDE ; code-lsp historique) consomme Forge comme
+  bibliothèque versionnée pour l'analyse, sans recompiler. **Remplacé en partie
+  par la mission forge-lsp** : la suite vit dans `jjoblab/forge-lsp` (l'émission
+  du modèle `workspace.json` = partie I-B, lot L10).
 - [x] **Le déploiement sans réinstallation** (chantier 9, D-39/D-40) — le PLAN
   D'INSTALLATION (à jour → rien à faire ; dex seuls changés → la voie rapide ;
   structurel → complet), la RÉINSTALLATION SILENCIEUSE (Android 12+ : le système
@@ -332,6 +334,15 @@ vers le SDK comme d'habitude.
   comme le fait le plugin Gradle. Les exemples `application-serialization` et
   `application-parcelize` (avec l'aller-retour JSON en vrai test Jupiter et le
   `@Parcelize` jusqu'à l'APK signé) rejoignent le corpus du banc de fidélité.
+- [x] **Le module `ecj-art` : Forge possède et publie son propre patch ECJ pour ART**
+  (mission forge-lsp, partie I-A, D-42) — le patcheur (ASM 9.7, shims
+  `jo.forge.ecjart.compat`, liste de shims versionnée, registre EPL-2.0 embarqué)
+  vit dans le dépôt comme module AUTONOME ; le moteur consomme le jar local
+  (`ecj-3.40.0-art.jar`), plus AUCUNE coordonnée externe (le dépôt JitPack est
+  retiré du build) ; l'artefact `jo.forge:ecj-art:3.40.0-1` est publié
+  (mavenLocal + JitPack) et consommé par `engine-java` du dépôt forge-lsp ;
+  test d'équivalence (bytecode octet pour octet, mêmes diagnostics que l'ECJ
+  amont) et projet de fumée CI (`tools/fumee-ecj-art/`).
 
 - [ ] Vérification sur appareil réel (ART) — reste : installation PackageInstaller de
   l'APK produit, validation appareil du `compileKotlin` corrigé (`kotlin-simple`,

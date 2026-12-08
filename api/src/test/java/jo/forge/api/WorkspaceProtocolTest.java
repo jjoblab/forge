@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Round-trips du protocole « espace de travail » (protocole 15, chantier 8) :
  * chaque charge utile écrite puis relue rend l'ÉGAL — le contrat binaire est
- * le SEUL lien entre le pont :forge-bridge de code-lsp et le moteur, il se
+ * le SEUL lien entre le pont :forge-bridge (code-lsp historique) et le moteur, il se
  * teste des deux côtés (la bibliothèque :client rejoue ces codecs).
  */
 class WorkspaceProtocolTest {

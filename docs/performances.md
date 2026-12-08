@@ -246,7 +246,7 @@ dessus). La première modification d'une session paie la construction du
 cliché de classpath (719-1 196 ms selon les passages, 858 ms au run
 vert, mesurée et dite dans le test) : c'est le prix d'entrée du second
 niveau, le résolveur instantané de lspkotlin couvre l'entre-deux (le lot
-6 du plan code-lsp — l'analyse « au repos »).
+6 du plan de l'IDE — code-lsp historique, remplacé par la mission forge-lsp).
 
 **Le banc (critère 8.3 : « les mesures du chantier 0 ne régressent pas »)** —
 le mode `--ci` comparé à `reference-ci.json` (matériel CI, 4 vCPU) sur la

@@ -1,5 +1,8 @@
 package jo.forge.setup.packaging;
 
+import jo.forge.ecjart.ListeShims;
+import jo.forge.ecjart.PatcheurJar;
+import jo.forge.ecjart.RapportPatch;
 import jo.forge.setup.manifest.ComponentManifest;
 import jo.forge.setup.manifest.EngineManifest;
 import jo.forge.setup.manifest.ContentFingerprint;
@@ -416,6 +419,11 @@ public final class ComponentsPackager {
                         jars(options, "compiler"), androidJar,
                         dirCompatKotlin));
             }
+            // Correctif de l'issue forge #2 : le jar du compilateur Kotlin est
+            // PATCHÉ pour ART (java.lang.management absent, indéfinissable
+            // dans un dex) AVANT le dexage — remap vers les shims
+            // jo.forge.kotlart.compat (décision D-42, garde ciblée).
+            patcherCompilateurKotlin(jarsKotlin);
             verifyReferencesStax(jarsKotlin);
             // Plugin compilateur Compose (v0.2.15) : un SECOND jar dexé du même
             // composant, lib/compose-compiler.jar. Pourquoi séparé du gros jar : le
@@ -814,6 +822,98 @@ public final class ComponentsPackager {
                 + classes.size() + " classes (" + SOURCE_VERSION_REWRITTEN
                 + " réécrit pour ART)");
         return jarExited;
+    }
+
+    /**
+     * Correctif de l'issue forge #2 (« Failed resolution of:
+     * Ljava/lang/management/ManagementFactory; », rapports appareil du
+     * 2026-12-07) : patche le jar {@code kotlin-compiler-embeddable} pour ART.
+     *
+     * <p>{@code java.lang.management} est une API JVM de bureau et
+     * {@code java.*} ne peut pas être défini dans un dex : le patcheur du
+     * module {@code :ecj-art} (décision D-42, même savoir-faire que le patch
+     * ECJ) REMPLACE les références par les shims {@code jo.forge.kotlart.compat}
+     * (valeurs neutres), embarqués dans le jar patché — liste de shims
+     * versionnée par version du compilateur, garde ciblée (seuls les types
+     * visés doivent disparaître), version injectée au manifeste (correctif
+     * « kotlinc 0.0 »).</p>
+     *
+     * <p>La liste est extraite du classpath (ressource du module :ecj-art) :
+     * toute montée de version du compilateur sans liste correspondante échoue
+     * ici — un re-scan et une révision de la liste sont exigés.</p>
+     *
+     * @param jarsKotlin la liste des jars de l'ensemble --kotlin ; l'entrée du
+     *   compilateur est REMPLACÉE par le jar patché.
+     * @throws IOException si le jar du compilateur est introuvable, si aucune
+     *   liste de shims ne correspond à sa version, ou si le patcheur refuse
+     *   (re-scan résiduel — transformation incomplète).
+     */
+    private static void patcherCompilateurKotlin(List<Path> jarsKotlin) throws IOException {
+        int indexCompilateur = -1;
+        for (int i = 0; i < jarsKotlin.size(); i++) {
+            if (jarsKotlin.get(i).getFileName().toString()
+                    .startsWith("kotlin-compiler-embeddable-")) {
+                indexCompilateur = i;
+                break;
+            }
+        }
+        if (indexCompilateur < 0) {
+            throw new IOException("jar kotlin-compiler-embeddable introuvable dans "
+                    + "--kotlin : le patch ART java.lang.management est obligatoire "
+                    + "(issue forge #2)");
+        }
+        Path jarCompilateur = jarsKotlin.get(indexCompilateur);
+        String version = jarCompilateur.getFileName().toString()
+                .substring("kotlin-compiler-embeddable-".length())
+                .replaceFirst("\\.jar$", "");
+
+        String ressource = "jo/forge/kotlart/liste-shims-kotlin-" + version + ".txt";
+        Path fichierListe = Files.createTempFile("liste-shims-kotlin-" + version, ".txt");
+        fichierListe.toFile().deleteOnExit();
+        try (var entree = ComponentsPackager.class.getClassLoader()
+                .getResourceAsStream(ressource)) {
+            if (entree == null) {
+                throw new IOException("aucune liste de shims pour le compilateur Kotlin "
+                        + version + " (ressource " + ressource + " absente du classpath) : "
+                        + "un re-scan du jar et une révision de la liste sont exigés "
+                        + "(décision D-42) — refus d'assembler un composant qui échouerait "
+                        + "sur ART (issue forge #2)");
+            }
+            Files.copy(entree, fichierListe, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        Path jarPathe = Files.createTempFile(
+                "kotlin-compiler-embeddable-" + version + "-art", ".jar");
+        jarPathe.toFile().deleteOnExit();
+        Path racineShims;
+        try {
+            racineShims = Path.of(PatcheurJar.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI());
+        } catch (java.net.URISyntaxException syntaxe) {
+            throw new IOException("code source du patcheur introuvable : " + syntaxe.getMessage(), syntaxe);
+        }
+        ListeShims liste = ListeShims.charger(fichierListe, "kotlin-" + version);
+        RapportPatch rapport = new PatcheurJar(
+                jarCompilateur, racineShims, jarPathe, liste,
+                /* gardeCiblee */ true,
+                /* paquetShims */ "jo/forge/kotlart/compat",
+                /* versionAInjector */ version,
+                /* enteteRegistre */ "Jar kotlin-compiler-embeddable MODIFIÉ par le "
+                        + "patcheur ecj-art du dépôt jjoblab/forge (Apache-2.0). "
+                        + "Artefact amont : " + jarCompilateur
+                        + " (org.jetbrains.kotlin:kotlin-compiler-embeddable " + version
+                        + ", Apache-2.0 — JetBrains). Correctif de l'issue forge #2 : "
+                        + "remplacements du paquet java.lang.management (absent d'ART, "
+                        + "indéfinissable dans un dex) par les shims jo.forge.kotlart.compat. "
+                        + "Les sources amont non modifiées sont disponibles sur Maven Central "
+                        + "(org.jetbrains.kotlin:kotlin-compiler-embeddable)."
+        ).patcher();
+
+        jarsKotlin.set(indexCompilateur, jarPathe);
+        System.out.println("patch ART compilateur Kotlin (" + version + ", issue #2) : "
+                + rapport.getClassesPatchees().size() + " classe(s) patchée(s), "
+                + rapport.getShimsEmbarques().size() + " shim(s) embarqué(s) -> "
+                + jarPathe.getFileName());
     }
 
     /**

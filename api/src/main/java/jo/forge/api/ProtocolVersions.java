@@ -143,7 +143,7 @@ public final class ProtocolVersions {
      * ancienne les ignore, un moteur plus ancien ne les écrit pas (cache
      * consulté par défaut, nature vide).</p>
      * <p>Version 15 (additive, chantier 8 — Forge fournisseur de l'espace de
-     * travail pour code-lsp) : le protocole « espace de travail ». Nouvelles
+     * travail pour l'IDE consommateur (code-lsp historique)) : le protocole « espace de travail ». Nouvelles
      * trames {@code WORKSPACE_OPEN}/{@code WORKSPACE_MODEL} (le modèle vu par
      * l'éditeur : modules, racines sources ET générées, niveau Java, Kotlin,
      * écarts d'import), {@code WORKSPACE_CLASSPATH}/{@code WORKSPACE_CLASSPATHS}

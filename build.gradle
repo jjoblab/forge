@@ -5,6 +5,10 @@
 plugins {
     // Version unique du plugin Android, appliqué uniquement par :app.
     id 'com.android.application' version '8.5.2' apply false
+    // Kotlin, appliqué uniquement par :ecj-art (décision D-42 : le patcheur
+    // d'ECJ reste Kotlin, registre docs/PROVENANCE.md ; le reste du dépôt
+    // est pur Java).
+    id 'org.jetbrains.kotlin.jvm' version '2.2.10' apply false
 }
 
 subprojects {

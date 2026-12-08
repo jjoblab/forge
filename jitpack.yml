@@ -2,10 +2,15 @@
 # :setup) — demande « où est-ce qu'il est publié ? » : ici et sur la branche
 # « maven » du dépôt (lecture anonyme, sans clone préalable de Forge).
 #
+# :ecj-art (décision D-42) est publié avec une version FIXE 3.40.0-1,
+# indépendante du tag : forge-lsp le consomme via le tag 3.40.0-1 du dépôt
+# (com.github.jjoblab.forge:ecj-art:3.40.0-1) ; le POM porte kotlin-stdlib
+# en dépendance runtime (les shims du jar patché en ont besoin).
+#
 # JitPack n'a pas de SDK Android : la coquille (module app) se désactive via
 # -Pforge.jvmOnly=true (voir app/build.gradle) et seules les bibliothèques JVM
 # sont publiées — ce sont elles que consomment les IDE (JoIDE).
 jdk:
   - openjdk17
 install:
-  - ./gradlew :api:publishToMavenLocal :json:publishToMavenLocal :client:publishToMavenLocal :setup:publishToMavenLocal -Pforge.jvmOnly=true --no-daemon
+  - ./gradlew :api:publishToMavenLocal :json:publishToMavenLocal :client:publishToMavenLocal :setup:publishToMavenLocal :ecj-art:publishToMavenLocal -Pforge.jvmOnly=true --no-daemon

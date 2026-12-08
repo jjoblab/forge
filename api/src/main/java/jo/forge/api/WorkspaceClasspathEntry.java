@@ -6,7 +6,7 @@ package jo.forge.api;
  *
  * <p>Le sha256 est l'empreinte DE CONTENU de l'artefact — le résolveur de
  * lspkotlin l'utilise pour invalider ses caches sans relire les jars (lot 1 du
- * plan code-lsp). Pour un AAR, {@code explodedDirectory} pointe le répertoire
+ * plan d'espace de travail, code-lsp historique). Pour un AAR, {@code explodedDirectory} pointe le répertoire
  * d'explosion du moteur (classes, res, manifeste, R.txt) — le {@code --aar} de
  * lspxml s'y alimente.</p>
  *

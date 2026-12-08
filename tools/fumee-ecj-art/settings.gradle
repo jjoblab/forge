@@ -1,0 +1,5 @@
+// Mini-projet de fumée (décision D-42) : un projet Gradle VIDE qui consomme
+// l'artefact jo.forge:ecj-art depuis mavenLocal et compile réellement du
+// code Java avec le jar ecj patché. C'est la preuve CI que l'artefact est
+// consommable tel quel, sans rien d'autre du dépôt Forge.
+rootProject.name = 'fumee-ecj-art'
