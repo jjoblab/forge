@@ -93,6 +93,19 @@ dependencies {
     // seulement — aucune dépendance de compilation entre moteur et client.
     testImplementation project(':client')
 
+    // La VALIDATION du modèle d'espace de travail émis (partie I-B,
+    // forge-lsp) : le JSON de .forge/workspace.json se vérifie contre le
+    // SCHEMA VENDORÉ (workspace-model 1.0.0) — en TEST seulement, le
+    // moteur n'a AUCUNE dépendance de validation à l'exécution (le contrat
+    // est le fichier, décision D4 du dépôt frère).
+    testImplementation('com.networknt:json-schema-validator:1.5.9') {
+        transitive = false
+    }
+    // Jackson : l'arbre du validateur (le parseur maison suffit à
+    // l'émission, pas à la validation JSON-Schema).
+    testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.18.3'
+    testRuntimeOnly 'org.slf4j:slf4j-api:2.0.17'
+
     // bundletool (chantier 7) : la VALIDATION des bundles AAB construits par
     // bundleRelease — en TEST seulement, le moteur produit ses bundles seul
     // (la validation sur appareil reste la coquille, voir limites-et-suite).
@@ -232,6 +245,9 @@ tasks.named('test') {
     // ConsoleGoldenTest) : -Dforge.golden.regenerate=true — relire le diff
     // ensuite, un fichier d'or ne se réécrit jamais par accident.
     systemProperty 'forge.golden.regenerate', System.getProperty('forge.golden.regenerate', '')
+    // La fixture d'extrémité à l'autre (partie I-B) : -Dfixture.forge.modele=<cible>
+    // régénère le modèle émis d'application-compose pour le dépôt frère forge-lsp.
+    systemProperty 'fixture.forge.modele', System.getProperty('fixture.forge.modele', '')
     testLogging {
         events 'failed', 'skipped'
         exceptionFormat 'full'

@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/jjoblab/forge-lsp/main/schemas/workspace-model.schema.json",
+  "title": "Modèle d'espace de travail forge-lsp",
+  "description": "Contrat neutre entre un outil de build (Forge, Gradle, Maven à la main, aucun) et les serveurs LSP forge-lsp. Version de contrat : famille 1.x. Les champs inconnus sont ignorés (compatibilité ascendante) ; les chemins sont absolus, séparateur « / » ; les listes sont triées de façon déterministe par le producteur.",
+  "type": "object",
+  "required": ["schemaVersion", "workspaceRoot", "modules"],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "description": "Version semver du contrat de ce fichier. Famille 1.x acceptée par les serveurs forge-lsp 0.x.",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "examples": ["1.0.0"]
+    },
+    "generator": {
+      "type": "object",
+      "description": "Qui a produit ce fichier (à des fins de diagnostic).",
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Nom de l'outil générateur (ex. forge-lsp-gradle-init, forge)." },
+        "version": { "type": "string", "minLength": 1 },
+        "buildTool": { "type": "string", "description": "Outil de build sous-jacent (gradle, forge, maven, statique…)." },
+        "buildToolVersion": { "type": "string" }
+      }
+    },
+    "workspaceRoot": { "$ref": "#/$defs/cheminAbsolu", "description": "Racine de l'espace de travail." },
+    "generatedAt": { "type": "string", "description": "Instant de génération, ISO-8601 UTC.", "examples": ["2026-12-07T13:00:00Z"] },
+    "freshness": {
+      "type": "object",
+      "description": "Empreintes permettant au serveur de signaler un modèle périmé sans réexécuter l'outil de build.",
+      "properties": {
+        "modelHash": { "type": "string", "description": "SHA-256 du contenu du modèle lui-même (auto-référence tolérée si absente).", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "buildFilesHash": { "type": "string", "description": "SHA-256 concaténé des fichiers de build (settings.gradle.kts, build.gradle.kts, catalogues…).", "pattern": "^sha256:[0-9a-f]{64}$" }
+      }
+    },
+    "jdk": {
+      "type": "object",
+      "description": "JDK utilisé pour la compilation de l'espace de travail.",
+      "properties": {
+        "release": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "home": { "$ref": "#/$defs/cheminAbsolu", "description": "Répertoire d'accueil du JDK (optionnel : le serveur peut utiliser le sien)." }
+      }
+    },
+    "modules": {
+      "type": "array",
+      "description": "Les modules de l'espace de travail. Triés par id de façon déterministe.",
+      "items": { "$ref": "#/$defs/module" }
+    },
+    "diagnostics": {
+      "type": "array",
+      "description": "Messages émis par le générateur (dégradation honnête : jamais un échec muet).",
+      "items": { "$ref": "#/$defs/diagnostic" }
+    }
+  },
+  "$defs": {
+    "cheminAbsolu": {
+      "type": "string",
+      "description": "Chemin absolu POSIX : commence par « / », aucun antislash, aucun segment « .. » ni vide.",
+      "pattern": "^/.*",
+      "not": { "anyOf": [ { "pattern": "\\\\", "type": "string" }, { "pattern": "(^|/)\\.\\.(/|$)", "type": "string" }, { "pattern": "//", "type": "string" } ] }
+    },
+    "module": {
+      "type": "object",
+      "required": ["id", "dir", "kind"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Chemin logique du module (convention Gradle : « :app », « :a:b » pour imbriqué). Unique dans le modèle.",
+          "pattern": "^:[^/\\s]+(:[^/\\s]+)*$"
+        },
+        "dir": { "$ref": "#/$defs/cheminAbsolu", "description": "Répertoire du module." },
+        "kind": {
+          "type": "string",
+          "description": "Nature du module. « kotlin-multiplatform » est RÉSERVÉ (accepté, pas encore consommé).",
+          "enum": ["java-library", "kotlin-jvm", "android-application", "android-library", "kotlin-multiplatform"]
+        },
+        "variant": {
+          "type": "object",
+          "description": "Variante active du module (une seule détaillée ; les autres sont listées sans détail).",
+          "required": ["active"],
+          "properties": {
+            "active": { "type": "string", "minLength": 1 },
+            "available": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Variantes connues, incluant normalement « active »." }
+          }
+        },
+        "language": {
+          "type": "object",
+          "description": "Réglages de langage.",
+          "properties": {
+            "javaRelease": { "type": "integer", "minimum": 1, "maximum": 30, "description": "Release Java cible (--release de javac)." },
+            "kotlin": {
+              "type": "object",
+              "properties": {
+                "languageVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "examples": ["2.1"] },
+                "apiVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" },
+                "jvmTarget": { "type": "string", "pattern": "^[0-9]+$", "examples": ["17"] },
+                "freeCompilerArgs": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "sourceSets": {
+          "type": "array",
+          "description": "Ensembles de sources du module. Triés par nom.",
+          "items": { "$ref": "#/$defs/sourceSet" }
+        },
+        "dependencies": { "$ref": "#/$defs/dependencies" },
+        "compilerPlugins": {
+          "type": "array",
+          "description": "Plugins compilateur actifs (compose, serialization, parcelize…).",
+          "items": {
+            "type": "object",
+            "required": ["id", "jar"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "jar": { "$ref": "#/$defs/cheminAbsolu" },
+              "options": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "android": { "$ref": "#/$defs/android" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "enum": ["android-application", "android-library"] } }, "required": ["kind"] },
+          "then": { "required": ["android"] }
+        }
+      ]
+    },
+    "sourceSet": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Nom du source set (main, test…)." },
+        "javaRoots": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" } },
+        "kotlinRoots": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" } },
+        "resourceRoots": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" } },
+        "generatedRoots": {
+          "type": "array",
+          "description": "Racines de code généré (ksp, buildconfig, viewbinding…).",
+          "items": {
+            "type": "object",
+            "required": ["path", "origin"],
+            "properties": {
+              "path": { "$ref": "#/$defs/cheminAbsolu" },
+              "origin": { "type": "string", "minLength": 1, "description": "Origine de la génération : ksp, apt, buildconfig, viewbinding, databinding, compose… (libre, pour l'affichage)." },
+              "language": { "type": "string", "enum": ["java", "kotlin"], "description": "Langage du code généré, si connu." }
+            }
+          }
+        },
+        "dependsOn": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Autres source sets du MÊME module dont celui-ci dépend (ex. test → main)." }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "description": "Classpaths et relations entre modules. Les listes sont triées (chemin, puis coordonnée).",
+      "properties": {
+        "compile": { "type": "array", "items": { "$ref": "#/$defs/entreeClasspath" }, "description": "Classpath de compilation." },
+        "test": { "type": "array", "items": { "$ref": "#/$defs/entreeClasspath" }, "description": "Classpath de test (s'ajoute à compile)." },
+        "modules": {
+          "type": "array",
+          "description": "Dépendances vers d'autres modules du modèle.",
+          "items": {
+            "type": "object",
+            "required": ["module"],
+            "properties": {
+              "module": { "type": "string", "pattern": "^:[^/\\s]+(:[^/\\s]+)*$", "description": "Id du module dépendu." },
+              "scope": { "type": "string", "description": "Portée Gradle (api, implementation, compileOnly…), informative." }
+            }
+          }
+        },
+        "annotationProcessors": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" }, "description": "Jars des processeurs d'annotations (JSR 269)." },
+        "kspProcessors": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" }, "description": "Jars des processeurs KSP." }
+      }
+    },
+    "entreeClasspath": {
+      "type": "object",
+      "required": ["path", "kind"],
+      "properties": {
+        "path": { "$ref": "#/$defs/cheminAbsolu", "description": "Chemin du jar, ou du répertoire de l'AAR décompressé." },
+        "kind": { "type": "string", "enum": ["jar", "aar-exploded"], "description": "« jar » : un jar classpath direct. « aar-exploded » : un AAR décompressé — les classes sont dans « classes »." },
+        "coordinate": { "type": "string", "description": "Coordonnée Maven d'origine, informative (ex. androidx.appcompat:appcompat:1.7.0)." },
+        "sources": { "$ref": "#/$defs/cheminAbsolu", "description": "Jar des sources, pour la navigation." },
+        "classes": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" }, "description": "Pour « aar-exploded » : les jars de classes (classes.jar, libs/*.jar)." },
+        "rTxt": { "$ref": "#/$defs/cheminAbsolu", "description": "Pour « aar-exploded » : le R.txt." },
+        "resDir": { "$ref": "#/$defs/cheminAbsolu", "description": "Pour « aar-exploded » : le répertoire res." },
+        "manifest": { "$ref": "#/$defs/cheminAbsolu", "description": "Pour « aar-exploded » : l'AndroidManifest.xml de la bibliothèque." }
+      }
+    },
+    "android": {
+      "type": "object",
+      "description": "Fait Android du module (uniquement pour kind android-*).",
+      "required": ["namespace"],
+      "properties": {
+        "namespace": { "type": "string", "minLength": 1 },
+        "applicationId": { "type": "string", "description": "Id d'application (application uniquement)." },
+        "compileSdk": { "type": "integer", "minimum": 1 },
+        "minSdk": { "type": "integer", "minimum": 1 },
+        "targetSdk": { "type": "integer", "minimum": 1 },
+        "platformJar": { "$ref": "#/$defs/cheminAbsolu", "description": "android.jar de la plateforme de compilation." },
+        "manifest": {
+          "type": "object",
+          "properties": {
+            "source": { "$ref": "#/$defs/cheminAbsolu", "description": "Manifeste source du module." },
+            "merged": { "$ref": "#/$defs/cheminAbsolu", "description": "Manifeste fusionné (sortie de build), si disponible." }
+          }
+        },
+        "resourceDirs": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" } },
+        "generatedResourceDirs": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" } },
+        "assetDirs": { "type": "array", "items": { "$ref": "#/$defs/cheminAbsolu" } },
+        "buildFeatures": {
+          "type": "object",
+          "description": "Fonctionnalités de build actives (les absentes valent « inconnu », pas « faux »).",
+          "properties": {
+            "viewBinding": { "type": "boolean" },
+            "compose": { "type": "boolean" },
+            "buildConfig": { "type": "boolean" },
+            "dataBinding": { "type": "boolean" }
+          }
+        },
+        "rClassJar": { "$ref": "#/$defs/cheminAbsolu", "description": "Jar de la classe R compilée (optionnel)." }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": ["severity", "message"],
+      "properties": {
+        "severity": { "type": "string", "enum": ["info", "warning", "error"] },
+        "module": { "type": "string", "description": "Id du module concerné, si pertinent." },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
