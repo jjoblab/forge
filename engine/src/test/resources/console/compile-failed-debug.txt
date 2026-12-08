@@ -1,5 +1,6 @@
 [INFO] build de <projet>
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
+[INFO] modèle d'espace de travail émis : .forge/workspace.json
 [LIFECYCLE] > Tâche app:resolveDependencies
 [INFO]   Raison : première exécution
 [INFO]   aucune dépendance Maven à résoudre
