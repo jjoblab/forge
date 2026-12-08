@@ -1,0 +1,34 @@
+# Liste de shims du patcheur — compilateur Kotlin kotlin-compiler-embeddable 2.2.10
+# ---------------------------------------------------------------------------
+# CORRECTIF de l'issue forge #2 (« Failed resolution of:
+# Ljava/lang/management/ManagementFactory; », rapports appareil du
+# 2026-12-07 : kotlin-simple, application-kotlin, application-bibliotheque
+# échouent sur compileKotlin ; java.* ne peut pas être défini dans un dex, la
+# voie du stub est fermée → remap ASM vers les shims jo.forge.kotlart.compat).
+#
+# Garde CIBLÉE (contrairement à la liste ecj) : le jar du compilateur
+# transporte des quantités de code JVM jamais chargé sur ART (rendu Swing,
+# JMX, jdk.internal…) — seule la disparition des types ci-dessous est exigée
+# au re-scan du jar sortant.
+#
+# Constats (scan du jar 2.2.10, 4 classes porteuses) :
+#   ManagementFactory (5 usages), GarbageCollectorMXBean, MemoryPoolMXBean,
+#   MemoryMXBean, ThreadMXBean, CompilationMXBean, ThreadInfo, MemoryType,
+#   MemoryUsage — tous absents d'ART.
+#   javax/management/NotificationEmitter : le watcher mémoire caste le
+#   MemoryMXBean vers cette interface (les interfaces NotificationListener et
+#   NotificationFilter restent javax : surface du composant).
+# Toute montée de version du compilateur exige un NOUVEAU SCAN et la
+# révision de cette liste (décision D-42).
+# ---------------------------------------------------------------------------
+
+remap-classe java/lang/management/ManagementFactory jo/forge/kotlart/compat/ManagementFactory
+remap-classe java/lang/management/GarbageCollectorMXBean jo/forge/kotlart/compat/GarbageCollectorMXBean
+remap-classe java/lang/management/MemoryPoolMXBean jo/forge/kotlart/compat/MemoryPoolMXBean
+remap-classe java/lang/management/MemoryMXBean jo/forge/kotlart/compat/MemoryMXBean
+remap-classe java/lang/management/ThreadMXBean jo/forge/kotlart/compat/ThreadMXBean
+remap-classe java/lang/management/CompilationMXBean jo/forge/kotlart/compat/CompilationMXBean
+remap-classe java/lang/management/ThreadInfo jo/forge/kotlart/compat/ThreadInfo
+remap-classe java/lang/management/MemoryType jo/forge/kotlart/compat/MemoryType
+remap-classe java/lang/management/MemoryUsage jo/forge/kotlart/compat/MemoryUsage
+remap-classe javax/management/NotificationEmitter jo/forge/kotlart/compat/NotificationEmitter
