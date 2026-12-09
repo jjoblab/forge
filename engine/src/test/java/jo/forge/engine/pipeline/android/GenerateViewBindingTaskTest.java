@@ -139,7 +139,7 @@ class GenerateViewBindingTaskTest {
 
         GenerateViewBindingTask task = new GenerateViewBindingTask(
                 ModelCodec.read(root).modules().get(0), new ProjectLayout(root));
-        assertEquals("app:generateViewBinding", task.name());
+        assertEquals("app:generateDebugViewBinding", task.name());
         task.execute(new Context(root));
 
         Path pkg = root.resolve(

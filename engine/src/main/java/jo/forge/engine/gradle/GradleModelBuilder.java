@@ -186,6 +186,14 @@ public final class GradleModelBuilder {
     /** La position d'une tâche personnalisée (rendu du WARN). */
     private final Map<String, int[]> positionOfCustomTask = new LinkedHashMap<>();
 
+    /**
+     * Le nom du projet lu de {@code rootProject.name} (mission « parler
+     * Gradle », D-44) : lu, plus JAMAIS « hors périmètre, ignorée » — le nom
+     * voyage dans le rapport d'import (les rapports projects/properties
+     * l'affichent).
+     */
+    private String projectName;
+
     private GradleModelBuilder(Path root) {
         this.root = root;
     }
@@ -215,6 +223,15 @@ public final class GradleModelBuilder {
      * @return le modèle validé.
      * @throws ModelException sans réglages, sans module inclus, ou modèle invalide.
      */
+    /**
+     * Le nom du projet lu de {@code rootProject.name} (null si absent).
+     *
+     * @return le nom du projet, ou null.
+     */
+    public String projectName() {
+        return projectName;
+    }
+
     public ForgeModel build() {
         Path settings = firstExisting(root, SETTINGS_FILES);
         if (settings == null) {
@@ -1933,6 +1950,19 @@ public final class GradleModelBuilder {
                         "construction « " + name + " » ignorée — elle peut"
                                 + " changer les sorties du build (tâches ou"
                                 + " sources déclarées ici ne s'exécuteront pas)");
+                return;
+            }
+            if ("rootProject.name".equals(name)) {
+                // Mission « parler Gradle » (D-44) : rootProject.name est LU —
+                // le nom voyage dans le rapport d'import, plus jamais
+                // « hors périmètre, ignorée » pour lui.
+                List<GradleScriptParser.Arg> args = statementArgs(node);
+                if (!args.isEmpty()) {
+                    String value = stringValue(args.get(0));
+                    if (value != null) {
+                        projectName = value;
+                    }
+                }
                 return;
             }
             if (MODULE_BLOCKS_OUT_OF_SCOPE.contains(name)

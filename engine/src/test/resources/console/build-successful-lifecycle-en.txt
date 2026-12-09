@@ -1,12 +1,13 @@
 [WARN] model import: forge.json is deprecated since v0.3.0: the Gradle scripts (settings.gradle, build.gradle) are the source of the model; forge.json will stop being read at v0.5.0 — migrate
-[LIFECYCLE] > Task app:resolveDependencies
-[LIFECYCLE] > Task core:resolveDependencies
-[LIFECYCLE] > Task core:compileJava
-[LIFECYCLE] > Task app:compileJava
-[LIFECYCLE] > Task core:compileTestJava
-[LIFECYCLE] > Task core:jar
-[LIFECYCLE] > Task app:compileTestJava
-[LIFECYCLE] > Task app:jar
-[LIFECYCLE] > Task core:test
-[LIFECYCLE] > Task app:test
-[LIFECYCLE] BUILD SUCCESSFUL in <durée> — 6 actionable tasks: 6 executed, 4 no-source
+[LIFECYCLE] > Task :app:resolveDependencies
+[LIFECYCLE] > Task :core:resolveDependencies
+[LIFECYCLE] > Task :core:compileJava
+[LIFECYCLE] > Task :app:compileJava
+[LIFECYCLE] > Task :core:compileTestJava — NO-SOURCE
+[LIFECYCLE] > Task :core:jar
+[LIFECYCLE] > Task :app:compileTestJava — NO-SOURCE
+[LIFECYCLE] > Task :app:jar
+[LIFECYCLE] > Task :core:test — NO-SOURCE
+[LIFECYCLE] > Task :app:test — NO-SOURCE
+[LIFECYCLE] BUILD SUCCESSFUL in <durée>
+[LIFECYCLE] 6 actionable tasks: 6 executed, 4 no-source

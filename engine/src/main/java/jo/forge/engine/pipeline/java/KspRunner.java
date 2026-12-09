@@ -356,14 +356,18 @@ final class KspRunner {
                     List.copyOf(console), supports, fallbackDetail);
         } catch (java.lang.reflect.InvocationTargetException failure) {
             // L'écrasement DU frontal traverse : la cause réelle (dépouillée de
-            // son habillage réflexif, dont le message est nul), la pile
-            // complète rendue UNE LIGNE PAR ENTRÉE — la console du moteur n'aﬃche
-            // que la première ligne d'une entrée multi-lignes.
+            // son habillage réflexif, dont le message est nul). Rapport appareil
+            // v0.4.13, §2.4.6 (réforme D-44) : UN SEUL diagnostic d'erreur —
+            // la première ligne de la cause. La pile ENTIÈRE part au journal
+            // DEBUG (l'exécuteur la rend via failureStack, une ligne par
+            // entrée, et la trace JSON la garde) : « 33 errors » pour une pile
+            // de 33 lignes, c'était un compteur faux — la cause se compte
+            // UNE fois.
             Throwable cause = causeOf(failure);
-            List<String> lines = linesOf(failure);
-            for (String line : lines) {
-                sink.report(Diagnostic.error(TOOL, line));
-            }
+            sink.report(Diagnostic.error(TOOL, cause.getMessage() == null
+                    || cause.getMessage().isBlank()
+                            ? "(" + cause.getClass().getName() + ")"
+                            : cause.getMessage()));
             throw new IllegalStateException(texts.kspCrashed(module,
                     cause.getMessage() == null || cause.getMessage().isBlank()
                             ? "(" + cause.getClass().getName() + ")"

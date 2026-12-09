@@ -57,6 +57,11 @@ dependencies {
     // Oracle du test d'intégration du correctif compilateur Kotlin (issue #2)
     // — déjà sur le classpath du moteur, aucune dépendance nouvelle au runtime.
     testImplementation 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.10'
+    // Oracle du test d'intégration du correctif frontal KSP (rapport appareil
+    // du 2026-12-09 : di:kspKotlin mourait de NoClassDefFoundError
+    // java/awt/EventQueue) — déjà sur le classpath du moteur (configuration
+    // kspFrontend), aucune dépendance nouvelle au runtime.
+    testImplementation 'com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.10-2.0.2'
     // Dépendance runtime du compilateur (résolue par le POM embeddable, la
     // même que la configuration kotlinCompiler du moteur) : la fumée K2 du
     // test la charge dans le classloader isolé, comme le composant dexé.

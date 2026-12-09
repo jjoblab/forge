@@ -73,13 +73,40 @@ import java.util.List;
  *                     (protocole 14, chantier 6) ; le défaut vaut {@code true}
  *                     (la consultation est gratuite : un échec retombe sur le
  *                     calcul local).
+ * @param rerunTasks        {@code --rerun-tasks} (protocole 17) : ignorer les
+ *                     sorties à jour, tout re-exécuter.
+ * @param continueOnFailure {@code --continue} (protocole 17) : continuer
+ *                     après un échec pour exécuter les branches
+ *                     indépendantes — le DÉFAUT de Gradle s'applique sans
+ *                     lui (arrêt à la première tâche fautive).
+ * @param dryRun            {@code --dry-run}/{@code -m} (protocole 17) :
+ *                     construire le graphe, n'exécuter RIEN — chaque tâche
+ *                     est dite SAUTÉE, verdict réussi.
+ * @param excludedTasks     {@code -x <tâche>}/{@code --exclude-task}
+ *                     (protocole 17) : retirer les tâches nommées (et leurs
+ *                     dépendantes transitives) du graphe demandé.
+ * @param testFilter        {@code --tests <filtre>} (protocole 17) : ne
+ *                     lancer que les tests dont le nom correspond au
+ *                     filtre (jokers {@code *} autorisés, {@code *Foyer}
+ *                     comme Gradle).
+ * @param consoleMode       {@code --console=plain|rich} (protocole 17) :
+ *                     plain (le défaut) — une ligne par tâche à son issue ;
+ *                     rich — l'en-tête au démarrage EN PLUS (la console
+ *                     animée de Gradle).
+ * @param profile           {@code --profile} (protocole 17) : écrire le
+ *                     rapport de performance du build (une table des
+ *                     tâches par durée, {@code .forge/profiles/}).
  */
 public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
                            boolean verbose, long totalRamMb, String abi,
                            BuildEvent.LogEvent.LogLevel consoleLevel,
                            List<String> tasks,
                            String language, boolean refreshDependencies,
-                           boolean remoteCache) {
+                           boolean remoteCache,
+                           boolean rerunTasks, boolean continueOnFailure,
+                           boolean dryRun, List<String> excludedTasks,
+                           String testFilter, String consoleMode,
+                           boolean profile) {
 
     /**
      * Construit les options avec le niveau de console, les tâches explicites et
@@ -95,6 +122,8 @@ public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
         // La langue reste TELLE QUELLE quand elle est absente (null) : c'est le
         // moteur qui suit son défaut de processus dans ce cas — le traduire en
         // « fr » ici volerait le choix d'un moteur lancé --lang=en.
+        excludedTasks = excludedTasks == null ? List.of()
+                : List.copyOf(excludedTasks);
     }
 
     /**
@@ -121,6 +150,24 @@ public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
     }
 
     /**
+     * Construit les options de la forme du protocole 14 (les options à la
+     * Gradle suivent leurs défauts : les comportements de Gradle — protocole
+     * 17).
+     *
+     * @param refreshDependencies {@code --refresh-dependencies}.
+     * @param remoteCache    consulter le cache distant (protocole 14).
+     */
+    public BuildOptions(int parallelism, boolean lowMemory, boolean offline,
+                        boolean verbose, long totalRamMb, String abi,
+                        BuildEvent.LogEvent.LogLevel consoleLevel, List<String> tasks,
+                        String language, boolean refreshDependencies,
+                        boolean remoteCache) {
+        this(parallelism, lowMemory, offline, verbose, totalRamMb, abi,
+                consoleLevel, tasks, language, refreshDependencies, remoteCache,
+                false, false, false, List.of(), null, "plain", false);
+    }
+
+    /**
      * Construit les options avec rafraîchissement (protocole 10) — le cache
      * distant suit son défaut (consulté).
      *
@@ -140,7 +187,8 @@ public record BuildOptions(int parallelism, boolean lowMemory, boolean offline,
                         BuildEvent.LogEvent.LogLevel consoleLevel, List<String> tasks,
                         String language, boolean refreshDependencies) {
         this(parallelism, lowMemory, offline, verbose, totalRamMb, abi,
-                consoleLevel, tasks, language, refreshDependencies, true);
+                consoleLevel, tasks, language, refreshDependencies, true,
+                false, false, false, List.of(), null, "plain", false);
     }
 
     /**

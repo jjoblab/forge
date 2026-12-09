@@ -82,18 +82,18 @@ class ToolsEngineInstalledTest {
                     "arm64-v8a", home);
 
             assertNotNull(tasks.stream()
-                            .filter(task -> task.name().endsWith(":processResources"))
+                            .filter(task -> task.name().endsWith(":processDebugResources"))
                             .findFirst().orElse(null),
-                    "processResources doit être construite : aapt2 localisé dans "
+                    "processDebugResources doit être construite : aapt2 localisé dans "
                             + "le moteur installé");
             assertNotNull(tasks.stream()
-                            .filter(task -> task.name().endsWith(":dex"))
+                            .filter(task -> task.name().endsWith(":dexBuilderDebug"))
                             .findFirst().orElse(null),
                     "dex doit être construite : android.jar localisé dans le "
                             + "moteur installé");
             assertTrue(tasks.size() >= 5,
                     "chaîne application complète attendue (resolve, ressources, "
-                            + "compilation, dex, package, signature)");
+                            + "compilation, dex (dexBuilderDebug), package, signature)");
         } finally {
             if (oldAapt2 != null) {
                 System.setProperty("forge.aapt2", oldAapt2);

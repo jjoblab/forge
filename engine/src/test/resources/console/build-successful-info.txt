@@ -1,36 +1,37 @@
 [INFO] build de <projet>
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
 [INFO] modèle d'espace de travail émis : .forge/workspace.json
-[LIFECYCLE] > Tâche app:resolveDependencies
+[LIFECYCLE] > Tâche :app:resolveDependencies
 [INFO]   Raison : première exécution
 [INFO]   aucune dépendance Maven à résoudre
-[LIFECYCLE] > Tâche core:resolveDependencies
+[LIFECYCLE] > Tâche :core:resolveDependencies
 [INFO]   Raison : première exécution
 [INFO]   aucune dépendance Maven à résoudre
-[LIFECYCLE] > Tâche core:compileJava
+[LIFECYCLE] > Tâche :core:compileJava
 [INFO]   Raison : première exécution
-[INFO]   Compilation Java avec ECJ : 1 fichier, classpath 0 entrée
+[INFO]   Compilation Java avec ECJ 3.40.0 : 1 fichier, classpath 0 entrée
 [INFO]   compilation complète : état incrémental absent — premier build du module, processeur d'annotations non isolant, ou état invalidé
-[LIFECYCLE] > Tâche app:compileJava
+[LIFECYCLE] > Tâche :app:compileJava
 [INFO]   Raison : première exécution
-[INFO]   Compilation Java avec ECJ : 1 fichier, classpath 1 entrée
+[INFO]   Compilation Java avec ECJ 3.40.0 : 1 fichier, classpath 1 entrée
 [INFO]   compilation complète : état incrémental absent — premier build du module, processeur d'annotations non isolant, ou état invalidé
-[LIFECYCLE] > Tâche core:compileTestJava
+[LIFECYCLE] > Tâche :core:compileTestJava — SANS SOURCE
 [INFO]   Raison : première exécution
 [INFO]   aucune source de test Java — rien à compiler
-[LIFECYCLE] > Tâche core:jar
+[LIFECYCLE] > Tâche :core:jar
 [INFO]   Raison : première exécution
 [INFO]   2 entrées (0,8 Ko) -> core.jar
-[LIFECYCLE] > Tâche app:compileTestJava
+[LIFECYCLE] > Tâche :app:compileTestJava — SANS SOURCE
 [INFO]   Raison : première exécution
 [INFO]   aucune source de test Java — rien à compiler
-[LIFECYCLE] > Tâche app:jar
+[LIFECYCLE] > Tâche :app:jar
 [INFO]   Raison : première exécution
 [INFO]   1 entrées (0,7 Ko) -> app.jar
-[LIFECYCLE] > Tâche core:test
+[LIFECYCLE] > Tâche :core:test — SANS SOURCE
 [INFO]   Raison : première exécution
 [INFO]   aucun test — rien à exécuter
-[LIFECYCLE] > Tâche app:test
+[LIFECYCLE] > Tâche :app:test — SANS SOURCE
 [INFO]   Raison : première exécution
 [INFO]   aucun test — rien à exécuter
-[LIFECYCLE] BUILD RÉUSSI en <durée> — 6 tâches actionnables : 6 exécutées, 4 sans source
+[LIFECYCLE] BUILD RÉUSSI en <durée>
+[LIFECYCLE] 6 tâches actionnables : 6 exécutées, 4 sans source

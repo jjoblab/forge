@@ -87,6 +87,25 @@ vers le SDK comme d'habitude.
 ./gradlew :app:assembleDebug                                # APK de la coquille
 ```
 
+- [x] Mission « parler Gradle » (`feat/vocabulaire-gradle`, D-44, 2026-12-09) —
+  vocabulaire vérifié contre Gradle/AGP réel (`docs/vocabulaire-gradle.md`) :
+  noms AGP des modules Android (`compileDebugKotlin`, `packageDebug` qui SIGNE,
+  `dexBuilderDebug`, `kspDebugKotlin`, `hiltJavaCompileDebug`…), noms des
+  plugins JVM inchangés, ANCIENS noms acceptés en alias (coquille 0.4.12 et
+  JoIDE inchangés), chemin `:app:x` accepté et affiché, console PLAIN de
+  Gradle (une ligne par tâche à son issue, badges, décompte séparé, verdict
+  compact, compteur d'erreurs corrigé) ; le mur KSP `java.awt` LEVÉ (frontal
+  patché avant dexage, shims `jo.forge.ksppart.compat`, garde `PatchKspTest`).
+  Première construction après renommage : re-exécution (invalidation unique
+  des empreintes, annoncée). Les options à la Gradle
+  (protocole 17 : --rerun-tasks, --continue, --dry-run/-m, -x, --tests,
+  --console, --profile), testClasses et les tâches d'aide (help, tasks,
+  projects, properties, dependencies), installDebug (trame INSTALL_REQUEST
+  — packageDebug construit et signe, la coquille installe), rootProject.name
+  lu et le dossier build/ de Gradle (resources/main, reports/tests/test)
+  sont livrés — restent dependencyInsight et l'i18n du modèle
+  (limites-et-suite.md, entrée 18).
+
 ## État du projet
 
 - [x] Phase 0 — exploration du moteur de référence, épinglage du SHA, vérification de la licence.

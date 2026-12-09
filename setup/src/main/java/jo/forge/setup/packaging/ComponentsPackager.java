@@ -147,6 +147,17 @@ import java.util.zip.ZipOutputStream;
  * {@code --kotlin} assemble le composant {@code kotlin-compiler} (compilateur Kotlin
  * embarqué, feuille de route langages — v0.2.9).</p>
  *
+ * <p>{@code --ksp} assemble le composant {@code ksp} (frontal autonome KSP2,
+ * v0.4.5) : le jar {@code symbol-processing-aa-embeddable} y est PATCHÉ pour
+ * ART AVANT le dexage (voir {@link #patcherFrontalKsp}) — sa plateforme
+ * IntelliJ relocalisée ({@code ksp.com.intellij.*}) référence
+ * {@code java.awt.EventQueue} (le crash {@code di:kspKotlin} du rapport
+ * appareil du 2026-12-09), {@code javax.swing}, {@code java.beans},
+ * {@code java.lang.management} et {@code javax.management}, tous absents
+ * d'ART : le patcheur les remplace par les shims auto-suffisants
+ * {@code jo.forge.ksppart.compat} (liste versionnée, décision D-42 — même
+ * savoir-faire que les patchs ECJ et compilateur Kotlin).</p>
+ *
  * <p>{@code --without-android-tools} omet les composants redistribuables de la
  * plate-forme ({@code platform-&lt;api&gt;} et {@code aapt2-&lt;abi&gt;}) tout en conservant
  * {@code android.jar} pour le DEXAGE (modélisation de bibliothèque de d8, jamais
@@ -557,13 +568,21 @@ public final class ComponentsPackager {
             // moteur le localise par convention (lib/ksp.jar — la sonde par
             // classe du classpath ne voit pas un jar dexé, ses entrées .class
             // ont disparu au dexage).
+            // Mission « parler Gradle » (2026-12-09, rapport appareil
+            // kotlin-hilt) : le frontal est PATCHÉ pour ART AVANT le
+            // dexage — la plateforme IntelliJ relocalisée (ksp.com.intellij.*)
+            // référence java.awt.EventQueue (le crash di:kspKotlin),
+            // javax.swing, java.beans, java.lang.management, javax.management.
+            List<Path> jarsKsp = jars(options, "ksp");
+            patcherFrontalKsp(jarsKsp);
             components.add(componentDexed(output, version, "ksp",
                     "frontal autonome KSP2 (symbol-processing-aa-embeddable"
                             + " 2.2.10-2.0.2, la version du compilateur embarqué"
-                            + " — montée v0.4.9, API d'analyse relocalisée) — la"
+                            + " — montée v0.4.9, API d'analyse relocalisée, patchée"
+                            + " ART java.awt/swing/beans/management) — la"
                             + " génération de code Kotlin/Java d'avant compilation",
                     List.of("engine-core", "kotlin-compiler"),
-                    of8, androidJar, jars(options, "ksp"),
+                    of8, androidJar, jarsKsp,
                     Map.of("META-INF/notice-ksp.txt", NOTICE_KSP)));
         }
         if (options.containsKey("aapt2") && !withoutToolsAndroid) {
@@ -911,6 +930,107 @@ public final class ComponentsPackager {
 
         jarsKotlin.set(indexCompilateur, jarPathe);
         System.out.println("patch ART compilateur Kotlin (" + version + ", issue #2) : "
+                + rapport.getClassesPatchees().size() + " classe(s) patchée(s), "
+                + rapport.getShimsEmbarques().size() + " shim(s) embarqué(s) -> "
+                + jarPathe.getFileName());
+    }
+
+    /**
+     * Le mur KSP sur l'appareil (rapport du 2026-12-09, projet kotlin-hilt) :
+     * patche le jar du frontal KSP2 pour ART.
+     *
+     * <p>Le frontal autonome ({@code symbol-processing-aa-embeddable})
+     * embarque la plateforme IntelliJ RELOCALISÉE ({@code ksp.com.intellij.*})
+     * qui référence des API JVM absentes d'ART — le crash était
+     * {@code NoClassDefFoundError: java/awt/EventQueue} dans
+     * {@code EDT.isCurrentThreadEdt} (KotlinSymbolProcessing.maybeRunInWriteAction).
+     * Le patcheur du module {@code :ecj-art} (décision D-42, le même savoir-faire
+     * que les patchs ECJ et compilateur Kotlin) remplace les références par
+     * les shims {@code jo.forge.ksppart.compat} — AUTO-SUFFISANTS (aucune
+     * référence javax : le composant n'a pas de surface javax), liste de shims
+     * versionnée par version du frontal, garde ciblée (seuls les types visés
+     * doivent disparaître), version injectée au manifeste.</p>
+     *
+     * <p>La liste est extraite du classpath (ressource du module :ecj-art) :
+     * toute montée de version du frontal sans liste correspondante échoue
+     * ici — un re-scan et une révision de la liste sont exigés.</p>
+     *
+     * @param jarsKsp la liste des jars de l'ensemble --ksp ; l'entrée du
+     *   frontal est REMPLACÉE par le jar patché.
+     * @throws IOException si le jar du frontal est introuvable, si aucune
+     *   liste de shims ne correspond à sa version, ou si le patcheur refuse
+     *   (re-scan résiduel — transformation incomplète).
+     */
+    private static void patcherFrontalKsp(List<Path> jarsKsp) throws IOException {
+        final String prefixe = "symbol-processing-aa-embeddable-";
+        int indexFrontal = -1;
+        for (int i = 0; i < jarsKsp.size(); i++) {
+            if (jarsKsp.get(i).getFileName().toString().startsWith(prefixe)) {
+                indexFrontal = i;
+                break;
+            }
+        }
+        if (indexFrontal < 0) {
+            throw new IOException("jar " + prefixe + "* introuvable dans "
+                    + "--ksp : le patch ART java.awt/swing/beans/management est "
+                    + "obligatoire (rapport appareil du 2026-12-09 — di:kspKotlin "
+                    + "mourait de NoClassDefFoundError java/awt/EventQueue)");
+        }
+        Path jarFrontal = jarsKsp.get(indexFrontal);
+        String version = jarFrontal.getFileName().toString()
+                .substring(prefixe.length())
+                .replaceFirst("\\.jar$", "");
+
+        String ressource = "jo/forge/ksppart/liste-shims-ksp-" + version + ".txt";
+        Path fichierListe = Files.createTempFile("liste-shims-ksp-" + version, ".txt");
+        fichierListe.toFile().deleteOnExit();
+        try (var entree = ComponentsPackager.class.getClassLoader()
+                .getResourceAsStream(ressource)) {
+            if (entree == null) {
+                throw new IOException("aucune liste de shims pour le frontal KSP "
+                        + version + " (ressource " + ressource + " absente du "
+                        + "classpath) : un re-scan du jar et une révision de la "
+                        + "liste sont exigés (décision D-42) — refus d'assembler "
+                        + "un composant qui échouerait sur ART (rapport appareil "
+                        + "du 2026-12-09)");
+            }
+            Files.copy(entree, fichierListe, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        Path jarPathe = Files.createTempFile(
+                "symbol-processing-aa-embeddable-" + version + "-art", ".jar");
+        jarPathe.toFile().deleteOnExit();
+        Path racineShims;
+        try {
+            racineShims = Path.of(PatcheurJar.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI());
+        } catch (java.net.URISyntaxException syntaxe) {
+            throw new IOException("code source du patcheur introuvable : "
+                    + syntaxe.getMessage(), syntaxe);
+        }
+        ListeShims liste = ListeShims.charger(fichierListe, "ksp-" + version);
+        RapportPatch rapport = new PatcheurJar(
+                jarFrontal, racineShims, jarPathe, liste,
+                /* gardeCiblee */ true,
+                /* paquetShims */ "jo/forge/ksppart/compat",
+                /* versionAInjector */ version,
+                /* enteteRegistre */ "Jar symbol-processing-aa-embeddable MODIFIÉ "
+                        + "par le patcheur ecj-art du dépôt jjoblab/forge "
+                        + "(Apache-2.0). Artefact amont : " + jarFrontal
+                        + " (com.google.devtools.ksp:symbol-processing-aa-embeddable "
+                        + version + ", Apache-2.0 — Google ; embarque la plateforme "
+                        + "IntelliJ et fastutil, Apache-2.0 — JetBrains/Sebastiano "
+                        + "Vigna). Correctif du mur KSP sur ART (rapport appareil "
+                        + "du 2026-12-09) : remplacements des paquets java.awt, "
+                        + "javax.swing, java.beans, java.lang.management et "
+                        + "javax.management (absents d'ART, indéfinissables dans "
+                        + "un dex) par les shims jo.forge.ksppart.compat. Les "
+                        + "sources amont non modifiées sont disponibles sur Maven "
+                        + "Central (com.google.devtools.ksp)."
+        ).patcher();
+
+        jarsKsp.set(indexFrontal, jarPathe);
+        System.out.println("patch ART frontal KSP (" + version + ") : "
                 + rapport.getClassesPatchees().size() + " classe(s) patchée(s), "
                 + rapport.getShimsEmbarques().size() + " shim(s) embarqué(s) -> "
                 + jarPathe.getFileName());

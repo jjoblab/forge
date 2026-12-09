@@ -34,8 +34,12 @@ import java.util.zip.ZipOutputStream;
  */
 public final class JarTask implements Task {
 
-    /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "1";
+    /**
+     * Version du code de cette tâche (v2 : alignement Gradle — les
+     * ressources passent par {@code build/resources/main} avant le jar,
+     * la sortie du {@code processResources} de Gradle).
+     */
+    static final String TASK_VERSION = "2";
 
     /** Horodatage fixe de toutes les entrées du zip (1980-01-01T00:00:00Z). */
     private static final long TIMESTAMP_FIXED = 315532800000L;
@@ -99,18 +103,29 @@ public final class JarTask implements Task {
         List<Path> entries = new ArrayList<>();
         entries.addAll(classesDirs());
         entries.addAll(layout.existingResourceDirs(module));
+        // Alignement Gradle : build/resources/main est une SORTIE de la tâche
+        // (la copie traitée de processResources vit dedans).
         return new TaskIO(List.of(), entries,
                 Map.of("module", module.name()),
-                List.of(layout.jarFile(module.name())), TASK_VERSION);
+                List.of(layout.jarFile(module.name()),
+                        layout.resourcesMainDir(module.name())),
+                TASK_VERSION);
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
         context.checkCancelled();
+        // Alignement Gradle (chantier « dossier build ») : les ressources
+        // Java passent d'abord par build/resources/main — la sortie du
+        // processResources de Gradle. La copie est COMPLÈTE à chaque passage
+        // (un arbre propre, jamais un fichier retiré de la source qui
+        // survivrait) : le jar y puise, l'utilisateur y retrouve le même
+        // contenu que Gradle y écrit.
+        Path processed = processResources(context);
         Path jar = layout.jarFile(module.name());
         Files.createDirectories(jar.getParent());
         Path staging = jar.resolveSibling(jar.getFileName() + ".part");
-        List<Content> content = contentCollection(context);
+        List<Content> content = contentCollection(context, processed);
         try (OutputStream file = Files.newOutputStream(staging);
              ZipOutputStream zip = new ZipOutputStream(file)) {
             writeManifest(zip);
@@ -150,17 +165,58 @@ public final class JarTask implements Task {
     }
 
     /**
-     * Collecte classes + ressources, triées par nom d'entrée, collisions refusées.
+     * Copie les ressources déclarées vers {@code build/resources/main} — la
+     * sortie du {@code processResources} de Gradle (alignement « dossier
+     * build ») : arbre propre à chaque passage, l'arborescence et les octets
+     * des fichiers préservés.
      */
-    private List<Content> contentCollection(TaskContext context) throws IOException {
+    private Path processResources(TaskContext context) throws IOException {
+        Path processed = layout.resourcesMainDir(module.name());
+        if (java.nio.file.Files.isDirectory(processed)) {
+            try (Stream<Path> old = java.nio.file.Files.walk(processed)) {
+                for (Path file : old.sorted(java.util.Comparator.reverseOrder())
+                        .toList()) {
+                    java.nio.file.Files.deleteIfExists(file);
+                }
+            }
+        }
+        java.nio.file.Files.createDirectories(processed);
+        for (Path resources : layout.existingResourceDirs(module)) {
+            copyTree(resources, processed, context);
+        }
+        return processed;
+    }
+
+    /** Copie récursive d'un arbre de ressources (octets préservés). */
+    private static void copyTree(Path from, Path to, TaskContext context)
+            throws IOException {
+        try (Stream<Path> files = java.nio.file.Files.walk(from)) {
+            for (Path file : files.filter(
+                    path -> java.nio.file.Files.isRegularFile(path)).toList()) {
+                Path target = to.resolve(from.relativize(file).toString());
+                java.nio.file.Files.createDirectories(target.getParent());
+                context.checkCancelled();
+                java.nio.file.Files.copy(file, target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    /**
+     * Collecte classes + ressources, triées par nom d'entrée, collisions
+     * refusées — les ressources viennent de la copie TRAITÉE
+     * ({@code build/resources/main}).
+     */
+    private List<Content> contentCollection(TaskContext context, Path processed)
+            throws IOException {
         List<Content> content = new ArrayList<>();
         for (Path classes : classesDirs()) {
             if (Files.isDirectory(classes)) {
                 addTree(classes, classes, content);
             }
         }
-        for (Path resources : layout.existingResourceDirs(module)) {
-            addTree(resources, resources, content);
+        if (Files.isDirectory(processed)) {
+            addTree(processed, processed, content);
         }
         content.sort(Comparator.comparing(Content::name));
         for (int i = 1; i < content.size(); i++) {

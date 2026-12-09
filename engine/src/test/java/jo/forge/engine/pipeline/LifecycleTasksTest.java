@@ -205,23 +205,28 @@ class LifecycleTasksTest {
                 task("core:compileJava", "core:resolveDependencies"),
                 task("app:compileJava"),
                 task("app:jar", "app:compileJava")));
-        assertEquals(8, directory.size(),
+        assertEquals(13, directory.size(),
                 "quatre tâches concrètes + assemble + build + classes + clean "
-                        + "(classes : rapport appareil v0.4.12)");
-        // Ordre déterministe : concrets triés par GROUPE puis nom, cycle de vie en fin.
-        assertEquals("app:jar", directory.get(0).name());
-        assertEquals("app:compileJava", directory.get(1).name());
+                        + "+ les cinq tâches d'aide (D-44 : help, tasks, "
+                        + "projects, properties, dependencies)");
+        // Ordre déterministe (D-44 : les groupes de Gradle — tout le travail
+        // vit dans « build », le tri est donc par NOM) : concrets puis cycle
+        // de vie en fin.
+        assertEquals("app:compileJava", directory.get(0).name());
+        assertEquals("app:jar", directory.get(1).name());
         assertEquals("core:compileJava", directory.get(2).name());
         assertEquals("core:resolveDependencies", directory.get(3).name());
         assertFalse(directory.get(1).lifecycle());
-        assertEquals("assemblage", directory.get(0).group());
-        assertEquals("compilation", directory.get(1).group());
-        assertEquals("dépendances", directory.get(3).group());
+        assertEquals("build", directory.get(0).group(),
+                "le groupe « Build » de Gradle (D-44)");
+        assertEquals("build", directory.get(1).group());
+        assertEquals("build", directory.get(3).group());
         // Cycle de vie : marqué, groupé, décrit honnêtement.
         TaskDescription assemble = directory.get(4);
         assertEquals("assemble", assemble.name());
         assertTrue(assemble.lifecycle());
-        assertEquals("cycle de vie", assemble.group());
+        assertEquals("build", assemble.group(),
+                "les agrégats vivent dans le groupe « build » de Gradle (D-44)");
         assertEquals(List.of("app:jar", "core:compileJava"), assemble.dependencies(),
                 "les terminales de CE graphe : app:jar et core:compileJava "
                         + "(rien n'y dépend)");
@@ -245,10 +250,28 @@ class LifecycleTasksTest {
                 "les tâches de classes de CE graphe (tri du registre)");
         assertTrue(classes.description().contains("packaging"),
                 "la description dit le périmètre : " + classes.description());
-        TaskDescription clean = directory.get(7);
+        // Les cinq tâches d'aide vivent entre classes et clean (l'ordre
+        // d'ajout du répertoire, D-44) — clean clôt.
+        TaskDescription clean = directory.get(12);
         assertEquals("clean", clean.name());
         assertTrue(clean.lifecycle());
         assertEquals(List.of(), clean.dependencies());
+        // Les TÂCHES D'AIDE (D-44) : toujours listées, groupées « aide »,
+        // sans dépendance — comme le répertoire de Gradle montre help et
+        // tasks.
+        List<String> names = directory.stream()
+                .map(TaskDescription::name).toList();
+        for (String aide : List.of("help", "tasks", "projects",
+                "properties", "dependencies")) {
+            assertTrue(names.contains(aide),
+                    "la tâche d'aide " + aide + " est listée : " + names);
+            TaskDescription descriptor = directory.stream()
+                    .filter(d -> d.name().equals(aide)).findFirst()
+                    .orElseThrow();
+            assertTrue(descriptor.lifecycle());
+            assertEquals("aide", descriptor.group());
+            assertEquals(List.of(), descriptor.dependencies());
+        }
     }
 
     // ---- Protocole 6 (D-23) : check/lint/test, conditionnels -----------------
@@ -321,7 +344,8 @@ class LifecycleTasksTest {
         List<TaskDescription> directory = LifecycleTasks.descriptors(
                 graphTwoModules(), List.of("core"));
         List<String> names = directory.stream().map(TaskDescription::name).toList();
-        assertEquals(List.of("core:jar", "core:compileJava", "core:resolveDependencies",
+        assertEquals(List.of("core:compileJava", "core:jar",
+                "core:resolveDependencies",
                 "core:assemble", "core:classes", "core:clean"), names,
                 "la vue sous-ensemble : TOUS les concrets du module + SES agrégats "
                         + "(comme gradlew :core:tasks, qui liste :core:jar)");
@@ -340,8 +364,9 @@ class LifecycleTasksTest {
         List<TaskDescription> directory = LifecycleTasks.descriptors(
                 graphTwoModules(), List.of("app", "core"));
         List<String> names = directory.stream().map(TaskDescription::name).toList();
-        assertEquals(List.of("app:jar", "core:jar", "app:compileJava",
-                "core:compileJava", "app:resolveDependencies", "core:resolveDependencies",
+        assertEquals(List.of("app:compileJava", "app:jar",
+                "app:resolveDependencies", "core:compileJava", "core:jar",
+                "core:resolveDependencies",
                 "app:assemble", "app:classes", "app:clean", "core:assemble",
                 "core:classes", "core:clean"), names,
                 "deux modules demandés : concrets des deux + agrégats de chacun "

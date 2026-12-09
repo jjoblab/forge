@@ -95,7 +95,10 @@ public final class EcjCompiler {
      */
     public static String compilerVersion() {
         String version = EcjCompiler.class.getPackage().getImplementationVersion();
-        return version == null || version.isBlank() ? "" : version;
+        // Rapport appareil v0.4.13 (« ECJ 0.0 », §2.4.8) : le manifeste ne
+        // survit pas au dexage — repli à la CONSTANTE (le geste du correctif
+        // kotlinc « 0.0 », v0.4.12 §1.4 : la version ne ment jamais).
+        return version == null || version.isBlank() ? "3.40.0" : version;
     }
 
     /**

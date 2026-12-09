@@ -251,7 +251,13 @@ public final class JavaPipeline {
             // android-library compris) restaient invisibles du consommateur.
             List<String> dependencies = new ArrayList<>();
             for (ModuleDependency.ProjectDependency dep : CompileJavaTask.compileDeps(module)) {
-                dependencies.add(dep.module() + ":compileJava");
+                // D-44 : le nom suit le TYPE du frère — compileDebugJavaWithJavac
+                // pour un module Android (frère android-library), compileJava pour
+                // un module JVM.
+                ForgeModule brotherDep = perName.get(dep.module());
+                dependencies.add(brotherDep != null
+                        ? brotherDep.compileTaskName()
+                        : dep.module() + ":compileJava");
                 // v0.4.5 (D-29) : un frère Android réécrit par Hilt doit finir
                 // sa réécriture avant la compilation du consommateur.
                 ForgeModule brother = perName.get(dep.module());

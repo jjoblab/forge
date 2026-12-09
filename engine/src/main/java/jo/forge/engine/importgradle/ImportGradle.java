@@ -62,12 +62,22 @@ public final class ImportGradle {
         GradleModelBuilder builder = GradleModelBuilder.on(rootGradle);
         ForgeModel model = builder.build();
         return new ResultImport(model, builder.report().warnings(),
-                builder.report().infos());
+                builder.report().infos(), builder.projectName());
     }
 
-    /** Résultat d'un import avec avertissements et entrées d'information localisés. */
+    /**
+     * Résultat d'un import avec avertissements, entrées d'information
+     * localisés et le NOM DU PROJET lu de {@code rootProject.name}
+     * (D-44 — null si absent).
+     */
     public record ResultImport(ForgeModel model, List<String> warnings,
-                               List<String> infos) {
+                               List<String> infos, String projectName) {
+
+        /** Compatibilité : le résultat sans nom de projet. */
+        public ResultImport(ForgeModel model, List<String> warnings,
+                            List<String> infos) {
+            this(model, warnings, infos, null);
+        }
 
         /** Compatibilité : le résultat sans entrées d'information. */
         public ResultImport(ForgeModel model, List<String> warnings) {

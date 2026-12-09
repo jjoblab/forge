@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * Tests de la traduction des saisies en arguments du moteur (D-25) : la
@@ -101,5 +104,50 @@ class EngineArgumentsTest {
         // Un code inconnu part de l'anglais — le cycle repart proprement.
         assertEquals("en", EngineArguments.nextLanguage(null));
         assertEquals("en", EngineArguments.nextLanguage("de"));
+    }
+
+    /** parseLigne (protocole 17, D-44) : la saisie libre parle comme une
+     *  ligne de gradlew — la cible ET ses options. */
+    @Test
+    void parseLigneReadsTargetAndGradleOptions() {
+        EngineArguments.LigneDeBuild ligne = EngineArguments.parseLigne(
+                ":app:compileDebugKotlin --dry-run -x :app:test --tests *Foyer"
+                        + " --console=rich --rerun-tasks --continue --profile");
+        assertEquals(java.util.List.of(":app:compileDebugKotlin"),
+                ligne.tasks(), "la cible seule reste, les options se consomment");
+        assertTrue(ligne.dryRun());
+        assertTrue(ligne.rerunTasks());
+        assertTrue(ligne.continueOnFailure());
+        assertTrue(ligne.profile());
+        assertEquals(java.util.List.of(":app:test"), ligne.excluded(),
+                "-x répète");
+        assertEquals("*Foyer", ligne.testFilter());
+        assertEquals("rich", ligne.consoleMode());
+    }
+
+    /** Le défaut : rien demandé, aucun flag — les comportements de Gradle. */
+    @Test
+    void parseLigneDefaultsToGradleBehaviors() {
+        EngineArguments.LigneDeBuild ligne = EngineArguments.parseLigne(null);
+        assertTrue(ligne.tasks().isEmpty());
+        assertFalse(ligne.dryRun());
+        assertFalse(ligne.rerunTasks());
+        assertFalse(ligne.continueOnFailure());
+        assertFalse(ligne.profile());
+        assertTrue(ligne.excluded().isEmpty());
+        assertNull(ligne.testFilter());
+        assertNull(ligne.consoleMode());
+    }
+
+    /** -m et --tests X (forme à espace) se lisient comme Gradle. */
+    @Test
+    void parseLigneShortForms() {
+        EngineArguments.LigneDeBuild ligne = EngineArguments.parseLigne(
+                "assemble -m --tests demo.FoyerTest --console plain");
+        assertEquals(java.util.List.of("assemble"), ligne.tasks());
+        assertTrue(ligne.dryRun(), "-m est la forme courte de --dry-run");
+        assertEquals("demo.FoyerTest", ligne.testFilter(),
+                "--tests à espace se lit");
+        assertEquals("plain", ligne.consoleMode());
     }
 }

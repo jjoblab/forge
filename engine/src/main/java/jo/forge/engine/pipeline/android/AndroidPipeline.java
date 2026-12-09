@@ -155,7 +155,12 @@ public final class AndroidPipeline {
             // Java du frère, le BuildConfig généré d'une android-library
             // compris, n'existent qu'après lui) : dépendre du seul compileKotlin
             // laissait le consommateur compiler contre un répertoire INCOMPLET.
-            dependenciesCompilation.add(dep.module() + ":compileJava");
+            // D-44 : le nom suit le TYPE du frère — compileDebugJavaWithJavac
+            // pour un module Android, compileJava pour un module JVM.
+            ForgeModule brotherDep = perName.get(dep.module());
+            dependenciesCompilation.add(brotherDep != null
+                    ? brotherDep.compileTaskName()
+                    : dep.module() + ":compileJava");
             // v0.4.5 (D-29) : un frère dont les classes sont réécrites par Hilt
             // doit voir sa réécriture FINIE avant la compilation du
             // consommateur — le consommateur collecte la COPIE (fermeture ci-dessous).
@@ -355,7 +360,7 @@ public final class AndroidPipeline {
             tasks.add(new RewriteHiltTask(module, layout));
         }
         List<String> depsDex = new ArrayList<>(
-                List.of(module.name() + ":compileJava"));
+                List.of(module.compileTaskName()));
         if (hilt) {
             depsDex.add(RewriteHiltTask.taskName(module.name()));
         }
@@ -373,7 +378,8 @@ public final class AndroidPipeline {
         PackageApkTask packaging = new PackageApkTask(module, layout, resources, dex,
                 javaResourceDirs);
         tasks.add(packaging);
-        tasks.add(new SignApkTask(module, layout, packaging));
+        // D-44 : la signature est ABSORBÉE dans packageDebug (comme AGP) —
+        // plus de tâche signApk séparée.
 
         // Chantier 7 (D-37) : la chaîne RELEASE — le chemin de publication.
         // Elle réutilise les classes compilées de la variante debug (mêmes
@@ -389,7 +395,7 @@ public final class AndroidPipeline {
             ProcessResourcesTask linkRelease = new ProcessResourcesTask(module,
                     layout, aapt2, androidJar, resolve.pathClasspath(),
                     ProjectLayout.VARIANT_RELEASE, false,
-                    "processResourcesRelease");
+                    "processReleaseResources");
             tasks.add(linkRelease);
             MinifyReleaseTask minify = null;
             if (facet.release().minifyEnabled()) {
@@ -411,19 +417,19 @@ public final class AndroidPipeline {
                     List.of(linkRelease.name()));
             dependenciesPackagingRelease.add(minify != null ? minify.name()
                     : dex.name());
+            // D-44 : packageRelease SIGNE aussi (comme AGP) — plus de tâche
+            // signRelease séparée.
             PackageApkTask packagingRelease = new PackageApkTask(module, layout,
                     linkRelease, dex, javaResourceDirs,
                     ProjectLayout.VARIANT_RELEASE,
                     minify != null ? minify.directoryDex() : null,
                     "packageRelease", dependenciesPackagingRelease);
             tasks.add(packagingRelease);
-            tasks.add(new SignApkTask(module, layout, packagingRelease,
-                    ProjectLayout.VARIANT_RELEASE, "signRelease"));
             // Le bundle : la liaison PROTO (ressources et manifeste en protobuf)
             // puis l'assemblage AAB signé.
             ProcessResourcesTask linkBundle = new ProcessResourcesTask(module,
                     layout, aapt2, androidJar, resolve.pathClasspath(),
-                    ProjectLayout.VARIANT_RELEASE, true, "linkResourcesBundle");
+                    ProjectLayout.VARIANT_RELEASE, true, "bundleReleaseResources");
             tasks.add(linkBundle);
             List<String> dependenciesBundle = new ArrayList<>(
                     List.of(linkBundle.name()));

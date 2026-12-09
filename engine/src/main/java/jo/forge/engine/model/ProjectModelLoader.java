@@ -68,11 +68,17 @@ public final class ProjectModelLoader {
      *                  périmètre) — émises au niveau INFO, toujours dans la trace.
      */
     public record LoadedModel(ForgeModel model, List<String> warnings,
-                              List<String> infos) {
+                              List<String> infos, String projectName) {
 
         /** Compatibilité : le modèle sans entrées d'information. */
         public LoadedModel(ForgeModel model, List<String> warnings) {
-            this(model, warnings, List.of());
+            this(model, warnings, List.of(), null);
+        }
+
+        /** Compatibilité : le modèle sans nom de projet. */
+        public LoadedModel(ForgeModel model, List<String> warnings,
+                           List<String> infos) {
+            this(model, warnings, infos, null);
         }
 
         /** Fige les listes. */
@@ -143,7 +149,8 @@ public final class ProjectModelLoader {
         ImportGradle.ResultImport result = ImportGradle.importWarned(projectRoot);
         warnings.addAll(result.warnings());
         LoadedModel loaded = strict(projectRoot,
-                new LoadedModel(result.model(), warnings, result.infos()));
+                new LoadedModel(result.model(), warnings, result.infos(),
+                        result.projectName()));
         writeCache(cache, loaded);
         return loaded;
     }

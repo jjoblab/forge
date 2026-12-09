@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -76,14 +77,42 @@ public final class LifecycleTasks {
     public static final String CLASSES = "classes";
 
     /**
+     * Nom de l'agrégat des classes de TEST (D-44, le geste Gradle
+     * {@code testClasses} — « Assembles test classes. ») : les compilations
+     * de test de chaque module, JAMAIS leur exécution ({@code test} la fait).
+     */
+    public static final String TEST_CLASSES = "testClasses";
+
+    /**
+     * Nom de la tâche d'installation (D-44, protocole 17) : le geste Gradle
+     * « Installs the Debug build. » — Forge CONSTRUIT (packageDebug) puis
+     * DÉLÈGUE l'installation à la coquille par la trame INSTALL_REQUEST
+     * (seule elle a le contexte de l'activité).
+     */
+    public static final String INSTALL_DEBUG = "installDebug";
+
+    /**
+     * Suffixes des tâches qui PRODUISENT les classes de TEST d'un module :
+     * compilations de test, KSP de test — l'agrégat {@code testClasses}.
+     */
+    static final Set<String> SUFFIXES_TEST_CLASSES = Set.of(
+            "compileTestJava", "compileTestKotlin", "kspTestKotlin",
+            "processTestResources");
+
+    /**
      * Suffixes des tâches qui PRODUISENT les classes d'un module : résolution,
      * génération, KSP, compilation — l'agrégat {@code classes} de Gradle (le
      * jar d'une bibliothèque et la chaîne dex/APK d'une application restent à
-     * {@code assemble}).
+     * {@code assemble}). Les DEUX vocabulaires vivent côte à côte (D-44) :
+     * noms des plugins Java/Kotlin pour un module JVM, noms AGP de la
+     * variante debug pour un module Android.
      */
     static final Set<String> SUFFIXES_CLASSES = Set.of("resolveDependencies",
             "generateBuildConfig", "generateViewBinding", "processResources",
-            "kspKotlin", "compileKotlin", "compileJava", "rewriteHilt");
+            "kspKotlin", "compileKotlin", "compileJava", "rewriteHilt",
+            "generateDebugBuildConfig", "generateDebugViewBinding",
+            "processDebugResources", "kspDebugKotlin", "compileDebugKotlin",
+            "compileDebugJavaWithJavac", "hiltJavaCompileDebug");
 
     /** Suffixes des tâches concrètes de vérification : LE vocabulaire qui fait
      *  exister {@code check}/{@code lint}/{@code test} — ajouter une tâche
@@ -99,17 +128,44 @@ public final class LifecycleTasks {
 
     /** Suffixes des tâches TERMINALES de la chaîne release (chantier 7) :
      *  elles ne rejoignent PAS {@code assemble}/{@code build} (la variante du
-     *  quotidien reste la debug), seul {@code assembleRelease} les agrège. */
-    static final Set<String> SUFFIXES_RELEASE = Set.of("signRelease",
+     *  quotidien reste la debug), seul {@code assembleRelease} les agrège —
+     *  depuis D-44, l'APK release SIGNÉ vit à {@code packageRelease} (la
+     *  signature y est absorbée, comme AGP). */
+    static final Set<String> SUFFIXES_RELEASE = Set.of("packageRelease",
             "bundleRelease");
 
-    /** Suffixes de TOUTE la chaîne release (chantier 7) : le graphe COMPLET par
-     *  défaut (demande vide) reste la variante debug — la chaîne release ne
-     *  s'exécute que DEMANDÉE (assembleRelease, bundleRelease,
-     *  app:signRelease…). */
+    /** Suffixes de TOUTE la chaîne release (chantier 7, noms D-44 — les
+     *  suffixes release d'AGP) : le graphe COMPLET par défaut (demande vide)
+     *  reste la variante debug — la chaîne release ne s'exécute que DEMANDÉE
+     *  (assembleRelease, bundleRelease, app:packageRelease…). */
     static final Set<String> SUFFIXES_RELEASE_CHAIN = Set.of(
-            "processResourcesRelease", "minifyReleaseWithR8", "packageRelease",
-            "signRelease", "linkResourcesBundle", "bundleRelease");
+            "processReleaseResources", "minifyReleaseWithR8", "packageRelease",
+            "bundleReleaseResources", "bundleRelease");
+
+    /**
+     * Les ALIAS du renommage D-44 : suffixe historique → suffixe actuel. Les
+     * anciens noms restent acceptés en ENTRÉE (coquille 0.4.12, JoIDE, muscle
+     * mémoire Gradle-Forge) : chacun se résout contre le graphe, module par
+     * module — un nom sans équivalent dans le graphe reste inconnu (le refus
+     * honnête cite les candidats).
+     */
+    static final Map<String, String> ALIASES_SUFFIXES = Map.ofEntries(
+            Map.entry("compileKotlin", "compileDebugKotlin"),
+            Map.entry("compileJava", "compileDebugJavaWithJavac"),
+            Map.entry("kspKotlin", "kspDebugKotlin"),
+            Map.entry("generateBuildConfig", "generateDebugBuildConfig"),
+            Map.entry("generateViewBinding", "generateDebugViewBinding"),
+            Map.entry("rewriteHilt", "hiltJavaCompileDebug"),
+            Map.entry("dex", "dexBuilderDebug"),
+            Map.entry("processResources", "processDebugResources"),
+            Map.entry("packageApk", "packageDebug"),
+            // La signature vit dans packageDebug/packageRelease depuis D-44.
+            Map.entry("signApk", "packageDebug"),
+            Map.entry("signRelease", "packageRelease"),
+            // Les anciens suffixes release de Forge (processResourcesRelease,
+            // linkResourcesBundle) suivent les noms AGP.
+            Map.entry("processResourcesRelease", "processReleaseResources"),
+            Map.entry("linkResourcesBundle", "bundleReleaseResources"));
 
     private LifecycleTasks() {
     }
@@ -212,6 +268,56 @@ public final class LifecycleTasks {
      * Tâche {@code module:classes} : les classes d'UN module — l'équivalent de
      * {@code gradlew :core:classes}. Le nom EST le périmètre.
      */
+    /**
+     * L'agrégat {@code testClasses} racine : les compilations de test de
+     * TOUS les modules (une demande sans périmètre — le geste Gradle).
+     */
+    public static Task taskTestClasses(List<Task> concrete) {
+        return new TaskAggregate(TEST_CLASSES, tasksOfSuffixes(concrete,
+                SUFFIXES_TEST_CLASSES));
+    }
+
+    /**
+     * L'agrégat {@code <module>:testClasses} : les compilations de test du
+     * module SEUL.
+     */
+    static Task taskTestClassesOfModule(List<Task> concrete, String module) {
+        return new TaskAggregate(module + ":" + TEST_CLASSES,
+                tasksOfSuffixes(tasksOfModule(concrete, module),
+                        SUFFIXES_TEST_CLASSES));
+    }
+
+    /**
+     * La tâche {@code installDebug} (D-44, protocole 17) : elle DÉPEND des
+     * {@code packageDebug} des modules application (le paquet est CONSTRUIT
+     * et SIGNÉ), puis son exécution DÉLÈGUE l'installation à la coquille —
+     * le moteur, pur Java, n'a pas le contexte de l'activité
+     * (PackageInstaller) ; la trame INSTALL_REQUEST part à l'issue du build
+     * côté serveur (protocole 17 négocié), et le journal de la tâche le dit
+     * honnêtement dans toutes les langues.
+     */
+    static Task taskInstall(List<Task> concrete, Texts texts) {
+        List<String> packaging = concrete.stream().map(Task::name)
+                .filter(name -> suffixed(name).equals("packageDebug"))
+                .toList();
+        return new Task() {
+            @Override
+            public String name() {
+                return INSTALL_DEBUG;
+            }
+
+            @Override
+            public List<String> dependencies() {
+                return packaging;
+            }
+
+            @Override
+            public void execute(jo.forge.engine.tasks.TaskContext context) {
+                context.logger().lifecycle(texts.installDelegated());
+            }
+        };
+    }
+
     static Task taskClassesOfModule(List<Task> concrete, String module) {
         return new TaskAggregate(module + ":" + CLASSES,
                 tasksOfSuffixes(tasksOfModule(concrete, module),
@@ -271,12 +377,56 @@ public final class LifecycleTasks {
     }
 
     /**
+     * La cible effective avec EXCLUSIONS ({@code -x <tâche>}, protocole 17,
+     * D-44) : chaque tâche exclue — son CHEMIN Gradle et ses ALIAS
+     * historiques acceptés — quitte la clôture, ses DÉPENDANTES transitives
+     * avec elle (rien ne peut courir sans une dépendance exclue : le geste
+     * de Gradle).
+     *
+     * @param racine    racine du projet.
+     * @param concrètes les tâches concrètes du projet.
+     * @param demandées les noms demandés (éventuellement vide).
+     * @param texts     la langue des refus honnêtes.
+     * @param exclues   les noms exclus ({@code -x}), éventuellement vide.
+     * @return la clôture des noms demandés, amoindrie des exclusions.
+     * @throws GraphException si un nom ou module demandé est inconnu.
+     */
+    public static List<Task> target(Path root, List<Task> concrete,
+                                   List<String> requested, Texts texts,
+                                   List<String> excluded) {
+        Set<String> excludedSet = new LinkedHashSet<>();
+        if (excluded != null) {
+            for (String name : excluded) {
+                // Le chemin Gradle se retire, les alias historiques se
+                // résolvent CONTRE le graphe (un -x app:dex vise dexBuilderDebug).
+                String bare = name.startsWith(":") ? name.substring(1) : name;
+                String module = moduleOf(bare);
+                String alias = module != null
+                        && ALIASES_SUFFIXES.get(suffixed(bare)) != null
+                        ? module + ":" + ALIASES_SUFFIXES.get(suffixed(bare))
+                        : bare;
+                excludedSet.add(alias);
+            }
+        }
+        return target(root, concrete, requested, texts, excludedSet);
+    }
+
+    /**
      * Les tâches à exécuter pour la cible demandée, dans la LANGUE du build
      * (protocole 8 — les refus honnêtes citent les candidats dans la langue
      * demandée).
      */
     public static List<Task> target(Path root, List<Task> concrete,
                                    List<String> requested, Texts texts) {
+        return target(root, concrete, requested, texts, Set.of());
+    }
+
+    /**
+     * La méthode porteuse : la clôture des demandes, AMOINDRIE des exclusions.
+     */
+    private static List<Task> target(Path root, List<Task> concrete,
+                                   List<String> requested, Texts texts,
+                                   Set<String> excluded) {
         if (requested == null || requested.isEmpty()) {
             // Chantier 7 : la demande vide reste le graphe DEBUG — la forme
             // historique. La chaîne release ne s'exécute que DEMANDÉE.
@@ -290,18 +440,24 @@ public final class LifecycleTasks {
         // bundleRelease et assembleRelease existent DEPUIS le chantier 7 (la
         // chaîne de publication) ; bundle/bundleDebug/install ont un refus
         // DÉDIÉ qui dit quoi demander, pas le mur des candidats.
+        // D-44 : le chemin Gradle (:app:compileDebugKotlin) et les ANCIENS noms
+        // (app:compileKotlin, app:dex…) sont acceptés — les alias se résolvent
+        // CONTRE LE GRAPHE (module par module), un nom sans équivalent reste
+        // inconnu et le refus cite les candidats.
         List<String> normalized = new ArrayList<>(requested.size());
         for (String asked : requested) {
-            switch (asked) {
+            // D-44 : le chemin Gradle (:app:compileDebugKotlin) est accepté —
+            // le nom nu suit.
+            String bare = asked.startsWith(":") ? asked.substring(1) : asked;
+            switch (bare) {
                 case "assembleDebug" -> normalized.add(ASSEMBLE);
                 case "bundleDebug", "bundle" ->
                         throw new GraphException(texts.taskBundleNotBuilt(asked));
-                case "installDebug", "install" ->
-                        throw new GraphException(texts.taskInstallIsShell(asked));
-                default -> normalized.add(asked);
+                case "installDebug", "install" -> normalized.add(INSTALL_DEBUG);
+                default -> normalized.add(bare);
             }
         }
-        requested = normalized;
+        requested = resolveAliases(normalized, concrete);
         Set<String> namesConcrete = new java.util.HashSet<>();
         for (Task task : concrete) {
             namesConcrete.add(task.name());
@@ -326,6 +482,26 @@ public final class LifecycleTasks {
             if (!classes.isEmpty()) {
                 increased.add(taskClasses(concrete));
             }
+        }
+        // testClasses (D-44, le geste Gradle) : injecté SI ET SEULEMENT SI
+        // des tâches de test le sous-tendent — sinon le nom reste inconnu
+        // (un projet sans source set de test n'a pas de classes de test).
+        if (requested.contains(TEST_CLASSES)
+                && !namesConcrete.contains(TEST_CLASSES)) {
+            List<String> tests = tasksOfSuffixes(concrete,
+                    SUFFIXES_TEST_CLASSES);
+            if (!tests.isEmpty()) {
+                increased.add(taskTestClasses(concrete));
+            }
+        }
+        // installDebug (D-44, protocole 17) : la tâche EXISTE (le « non-écart »
+        // d'alors reposait sur la mauvaise référence) — elle construit puis
+        // DÉLÈGUE l'installation à la coquille.
+        if (requested.contains(INSTALL_DEBUG)
+                && !namesConcrete.contains(INSTALL_DEBUG)
+                && !tasksOfSuffixes(concrete, Set.of("packageDebug"))
+                        .isEmpty()) {
+            increased.add(taskInstall(concrete, texts));
         }
         injectAliasVerification(increased, concrete, requested, CHECK,
                 SUFFIXES_VERIFICATION);
@@ -373,8 +549,90 @@ public final class LifecycleTasks {
                 verifyModule(concrete, module, texts);
                 increased.add(taskClassesOfModule(concrete, module));
             }
+            module = moduleOfAggregate(asked, TEST_CLASSES);
+            if (module != null && !namesConcrete.contains(asked)
+                    && !tasksOfSuffixes(tasksOfModule(concrete, module),
+                            SUFFIXES_TEST_CLASSES).isEmpty()) {
+                verifyModule(concrete, module, texts);
+                increased.add(taskTestClassesOfModule(concrete, module));
+            }
         }
-        return closure(increased, requested, texts);
+        List<Task> closure = closure(increased, requested, texts);
+        return exclude(closure, excluded);
+    }
+
+    /**
+     * La cible effective avec EXCLUSIONS ({@code -x <tâche>}, protocole 17,
+     * D-44) : chaque tâche exclue (ses alias historiques acceptés, son chemin
+     * Gradle aussi) quitte la clôture — et ses DÉPENDANTES TRANSITIVES avec
+     * elle : rien ne peut courir sans une dépendance exclue, le geste de
+     * Gradle.
+     *
+     * @param closure  la clôture complète des noms demandés.
+     * @param excluded les noms exclus (déjà résolus par alias, préfixe nu).
+     * @return la clôture amoindrie des tâches exclues et de leurs dépendantes.
+     */
+    static List<Task> exclude(List<Task> closure, Set<String> excluded) {
+        if (excluded == null || excluded.isEmpty()) {
+            return closure;
+        }
+        // Les dépendantes inverses du graphe de la clôture : qui dépend de
+        // qui, pour retirer la sous-arbre de chaque exclue.
+        Map<String, List<String>> dependents = new java.util.HashMap<>();
+        for (Task task : closure) {
+            for (String dependency : task.dependencies()) {
+                dependents.computeIfAbsent(dependency,
+                        key -> new ArrayList<>()).add(task.name());
+            }
+        }
+        Set<String> removed = new java.util.HashSet<>();
+        java.util.ArrayDeque<String> stack = new java.util.ArrayDeque<>(
+                excluded);
+        while (!stack.isEmpty()) {
+            String name = stack.pop();
+            if (!removed.add(name)) {
+                continue;
+            }
+            for (String dependent : dependents.getOrDefault(name,
+                    List.of())) {
+                stack.push(dependent);
+            }
+        }
+        return closure.stream()
+                .filter(task -> !removed.contains(task.name())).toList();
+    }
+
+    /**
+     * Résout les ALIAS du renommage D-44 contre le graphe concret : un nom
+     * demandé absent du graphe dont l'ÉQUIVALENT (table
+     * {@link #ALIASES_SUFFIXES}, appliquée au SUFFIXE du nom) existe prend sa
+     * place — un ancien nom ({@code app:dex}, {@code app:compileKotlin}) et
+     * une demande de tâche disparue ({@code app:signApk}, absorbée dans
+     * {@code packageDebug}) continuent de fonctionner. Un nom sans équivalent
+     * dans le graphe reste TEL QUEL : la clôture refusera avec les candidats
+     * (le refus honnête, jamais un alias inventé).
+     *
+     * @param demandés les noms demandés (sans préfixe de chemin).
+     * @param concrètes les tâches concrètes du projet.
+     * @return les noms résolus, dans l'ordre de la demande.
+     */
+    private static List<String> resolveAliases(List<String> requested,
+                                                List<Task> concrete) {
+        Set<String> namesConcrete = new java.util.HashSet<>();
+        for (Task task : concrete) {
+            namesConcrete.add(task.name());
+        }
+        List<String> resolved = new ArrayList<>(requested.size());
+        for (String asked : requested) {
+            String module = moduleOf(asked);
+            String suffix = suffixed(asked);
+            String target = ALIASES_SUFFIXES.get(suffix);
+            String alias = module != null && target != null
+                    ? module + ":" + target : target;
+            resolved.add(alias != null && namesConcrete.contains(alias)
+                    ? alias : asked);
+        }
+        return resolved;
     }
 
     /**
@@ -517,6 +775,25 @@ public final class LifecycleTasks {
             if (!classes.isEmpty()) {
                 directory.add(new TaskDescription(CLASSES, texts.lifecycleGroup(),
                         texts.classesDescription(classes.size()), classes, true));
+            }
+            // testClasses (D-44, le geste Gradle) : listé SI ET SEULEMENT SI
+            // des tâches de test le sous-tendent.
+            List<String> testClasses = tasksOfSuffixes(perimeter,
+                    SUFFIXES_TEST_CLASSES);
+            if (!testClasses.isEmpty()) {
+                directory.add(new TaskDescription(TEST_CLASSES,
+                        texts.lifecycleGroup(),
+                        texts.testClassesDescription(testClasses.size()),
+                        testClasses, true));
+            }
+            // Les TÂCHES D'AIDE (D-44) : toujours listées — le répertoire de
+            // Gradle montre help et tasks.
+            for (String aide : List.of(HelpTasks.HELP, HelpTasks.TASKS,
+                    HelpTasks.PROJECTS, HelpTasks.PROPERTIES,
+                    HelpTasks.DEPENDENCIES)) {
+                directory.add(new TaskDescription(aide,
+                        texts.groupOfTask(aide), texts.descriptionOfTask(aide),
+                        List.of(), true));
             }
             directory.add(new TaskDescription(CLEAN, texts.lifecycleGroup(),
                     texts.cleanDescription(), List.of(), true));

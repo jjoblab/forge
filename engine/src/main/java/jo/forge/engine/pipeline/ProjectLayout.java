@@ -254,6 +254,45 @@ public final class ProjectLayout {
     }
 
     /**
+     * Répertoire des ressources Java TRAITÉES du source set MAIN (alignement
+     * Gradle — la sortie du {@code processResources} de Gradle) : la tâche
+     * {@code jar} y COPIE les ressources déclarées puis y puise — l'utilisateur
+     * retrouve sous {@code build/resources/main} le même contenu que Gradle
+     * y écrit.
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/resources/main}.
+     */
+    public Path resourcesMainDir(String moduleName) {
+        return buildDir(moduleName).resolve("resources").resolve("main");
+    }
+
+    /**
+     * Répertoire des ressources Java TRAITÉES du source set TEST (alignement
+     * Gradle — {@code build/resources/test}) : la tâche de test y copie les
+     * ressources de test avant l'exécution (le classpath les y lit).
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/resources/test}.
+     */
+    public Path resourcesTestDir(String moduleName) {
+        return buildDir(moduleName).resolve("resources").resolve("test");
+    }
+
+    /**
+     * Répertoire des RAPPORTS DE TEST HTML (alignement Gradle —
+     * {@code build/reports/tests/test}) : l'index lisible des résultats,
+     * aux côtés du JUnit XML de {@link #testResultsDir(String)}.
+     *
+     * @param moduleName nom du module.
+     * @return {@code <racine>/<module>/build/reports/tests/test}.
+     */
+    public Path reportsTestsDir(String moduleName) {
+        return buildDir(moduleName).resolve("reports").resolve("tests")
+                .resolve("test");
+    }
+
+    /**
      * Artefact jar d'un module.
      *
      * @param moduleName nom du module.

@@ -202,20 +202,21 @@ class ReleasePipelineTest {
 
         // La chaîne DEBUG s'exécute (demandée) — et AUCUNE tâche release ne
         // l'a suivie dans « assemble » : les filtres du cycle de vie.
-        assertTrue(events.succeeded("app:signApk"),
-                "la chaîne debug s'exécute (assemble) — états reçus : "
+        assertTrue(events.succeeded("app:packageDebug"),
+                "la chaîne debug s'exécute (assemble, packageDebug SIGNE —"
+                        + " D-44) — états reçus : "
                         + events.states.stream().map(e -> e.taskName() + ":"
                                 + e.state()).collect(java.util.stream.Collectors
                                 .joining(", ")));
 
         // La chaîne RELEASE s'exécute (demandée).
-        assertTrue(events.succeeded("app:processResourcesRelease"),
+        assertTrue(events.succeeded("app:processReleaseResources"),
                 "la liaison release s'exécute (règles de manifeste)");
         assertTrue(events.succeeded("app:minifyReleaseWithR8"),
                 "la minification R8 s'exécute (minifyEnabled true)");
-        assertTrue(events.succeeded("app:signRelease"),
-                "la signature release s'exécute");
-        assertTrue(events.succeeded("app:linkResourcesBundle"),
+        assertTrue(events.succeeded("app:packageRelease"),
+                "l'APK release s'assemble et SE SIGNE (packageRelease, D-44)");
+        assertTrue(events.succeeded("app:bundleReleaseResources"),
                 "la liaison proto (bundle) s'exécute");
         assertTrue(events.succeeded("app:bundleRelease"),
                 "le bundle s'assemble");
@@ -290,7 +291,7 @@ class ReleasePipelineTest {
         // La demande vide : le graphe DEBUG — aucune tâche release.
         List<String> names = LifecycleTasks.target(root, tasks, List.of())
                 .stream().map(Task::name).toList();
-        assertTrue(names.contains("app:signApk"),
+        assertTrue(names.contains("app:packageDebug"),
                 "le graphe par défaut porte la chaîne debug");
         for (String name : names) {
             assertTrue(!name.endsWith("Release") && !name.contains("Bundle"),
@@ -301,9 +302,10 @@ class ReleasePipelineTest {
         // en sont EXCLUES (SUFFIXES_RELEASE).
         List<String> assemble = LifecycleTasks.target(root, tasks,
                         List.of("assemble")).stream().map(Task::name).toList();
-        assertTrue(assemble.contains("app:signApk"), "assemble signe le debug");
-        assertTrue(!assemble.contains("app:signRelease"),
-                "assemble ne signe PAS la release");
+        assertTrue(assemble.contains("app:packageDebug"),
+                "assemble assemble (et signe — D-44) le debug");
+        assertTrue(!assemble.contains("app:packageRelease"),
+                "assemble ne touche PAS la release");
         assertTrue(!assemble.contains("app:bundleRelease"),
                 "assemble n'assemble PAS le bundle");
 
@@ -311,18 +313,18 @@ class ReleasePipelineTest {
         List<String> release = LifecycleTasks.target(root, tasks,
                         List.of("assembleRelease")).stream()
                 .map(Task::name).toList();
-        assertTrue(release.contains("app:signRelease"),
-                "assembleRelease signe la release");
+        assertTrue(release.contains("app:packageRelease"),
+                "assembleRelease assemble (et signe — D-44) la release");
         assertTrue(release.contains("app:bundleRelease"),
                 "assembleRelease assemble le bundle");
-        assertTrue(!release.contains("app:signApk"),
-                "assembleRelease ne signe PAS le debug");
+        assertTrue(!release.contains("app:packageDebug"),
+                "assembleRelease ne touche PAS le debug");
 
         // module:assembleRelease : le même périmètre, par module.
         List<String> module = LifecycleTasks.target(root, tasks,
                         List.of("app:assembleRelease")).stream()
                 .map(Task::name).toList();
-        assertTrue(module.contains("app:signRelease"),
+        assertTrue(module.contains("app:packageRelease"),
                 "app:assembleRelease construit la chaîne release du module");
 
         // Le refus dédié de bundle (debug) demeure : il cite la sortie.

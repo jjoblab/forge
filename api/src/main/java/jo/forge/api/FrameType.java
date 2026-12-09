@@ -149,7 +149,15 @@ public enum FrameType {
     /** Réponse du moteur à {@link #WORKSPACE_ANALYZE_KOTLIN} :
      *  {@code WorkspaceKotlinAnalysis} — diagnostics, version du document,
      *  durée, fichiers réellement recompilés, voie (travailleur chaud ou repli). */
-    WORKSPACE_KOTLIN_ANALYSIS(30);
+    WORKSPACE_KOTLIN_ANALYSIS(30),
+
+    /** Notification moteur → coquille (protocole 17, D-44) : la demande
+     *  d'INSTALLATION de l'APK ({@code InstallRequest}) — la tâche
+     *  {@code installDebug} a construit le paquet, la COQUILLE SEULE a le
+     *  contexte de l'activité pour l'installer (PackageInstaller). Une
+     *  coquille qui n'a pas négocié 17 ne la reçoit jamais (la négociation
+     *  protège l'ancien décodage). */
+    INSTALL_REQUEST(31);
 
     private final int wireCode;
 

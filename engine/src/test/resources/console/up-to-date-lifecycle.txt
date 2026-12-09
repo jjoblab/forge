@@ -1,12 +1,13 @@
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
-[LIFECYCLE] > Tâche app:resolveDependencies — À JOUR
-[LIFECYCLE] > Tâche core:resolveDependencies — À JOUR
-[LIFECYCLE] > Tâche core:compileJava — À JOUR
-[LIFECYCLE] > Tâche app:compileJava — À JOUR
-[LIFECYCLE] > Tâche core:compileTestJava — À JOUR
-[LIFECYCLE] > Tâche core:jar — À JOUR
-[LIFECYCLE] > Tâche app:compileTestJava — À JOUR
-[LIFECYCLE] > Tâche app:jar — À JOUR
-[LIFECYCLE] > Tâche core:test — À JOUR
-[LIFECYCLE] > Tâche app:test — À JOUR
-[LIFECYCLE] BUILD RÉUSSI en <durée> — 10 tâches actionnables : 10 à jour
+[LIFECYCLE] > Tâche :app:resolveDependencies — À JOUR
+[LIFECYCLE] > Tâche :core:resolveDependencies — À JOUR
+[LIFECYCLE] > Tâche :core:compileJava — À JOUR
+[LIFECYCLE] > Tâche :app:compileJava — À JOUR
+[LIFECYCLE] > Tâche :core:compileTestJava — À JOUR
+[LIFECYCLE] > Tâche :core:jar — À JOUR
+[LIFECYCLE] > Tâche :app:compileTestJava — À JOUR
+[LIFECYCLE] > Tâche :app:jar — À JOUR
+[LIFECYCLE] > Tâche :core:test — À JOUR
+[LIFECYCLE] > Tâche :app:test — À JOUR
+[LIFECYCLE] BUILD RÉUSSI en <durée>
+[LIFECYCLE] 10 tâches actionnables : 10 à jour

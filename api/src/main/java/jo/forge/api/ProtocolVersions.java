@@ -177,7 +177,18 @@ public final class ProtocolVersions {
      */
     public static final int PROTOCOL_NO_SOURCE = 16;
 
-    public static final int PROTOCOL_MAX = 16;
+    /**
+     * Protocole 17 : les OPTIONS à la Gradle ({@code --rerun-tasks},
+     * {@code --continue}, {@code --dry-run}/{@code -m}, {@code -x <tâche>},
+     * {@code --tests <filtre>}, {@code --console=plain|rich},
+     * {@code --profile}) rejoignent {@code BuildOptions} — additions en fin
+     * de charge utile, lecture tolérante (une coquille plus ancienne ne les
+     * envoie pas : les défauts de Gradle s'appliquent, un moteur plus ancien
+     * ne les lit pas).
+     */
+    public static final int PROTOCOL_GRADLE_OPTIONS = 17;
+
+    public static final int PROTOCOL_MAX = 17;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

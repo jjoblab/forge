@@ -397,9 +397,13 @@ final class WorkspaceService {
             if (!moduleAsked.isBlank() && !module.name().equals(moduleAsked)) {
                 continue;
             }
+            // D-44 : les noms suivent le TYPE du module (AGP pour un module
+            // Android, plugins JVM sinon) — la clôture ignore les absents.
             selected.add(module.name() + ":resolveDependencies");
-            selected.add(module.name() + ":generateBuildConfig");
-            selected.add(module.name() + ":generateViewBinding");
+            selected.add(module.name() + (module.isAndroid()
+                    ? ":generateDebugBuildConfig" : ":generateBuildConfig"));
+            selected.add(module.name() + (module.isAndroid()
+                    ? ":generateDebugViewBinding" : ":generateViewBinding"));
             selected.add(module.kspTaskName());
         }
         // La CLÔTURE de ce que les générations EXIGENT : les compilations de

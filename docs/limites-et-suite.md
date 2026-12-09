@@ -1,3 +1,62 @@
+# Mission « parler Gradle » (2026-12-09, branche feat/vocabulaire-gradle) — D-44
+
+La comparaison qui servait d'autorité (REF-174) mesurait un AUTRE IDE mobile,
+pas Gradle : les « non-écarts » (saveurs, AAR, installDebug) sont RÉANALYSÉS
+contre l'autorité réelle — Gradle/AGP — dans docs/vocabulaire-gradle.md (chaque
+nom vérifié sur sortie réelle, AGP 8.5.2 / KSP 2.2.10-2.0.2 / Hilt 2.56.2 ;
+tout non-vérifié est marqué tel quel).
+
+14. **Le renommage D-44 est livré** (noms AGP pour les modules Android,
+    plugins JVM inchangés, alias rétrocompatibles, console plain de Gradle,
+    paire hiltAggregateDeps/hiltJavaCompileDebug réduite à hiltJavaCompileDebug
+    — une transformation UNE étape, l'agrégation d'AGP n'a pas d'équivalent à
+    offrir ; le « non-écart » AAR tombe : le VRAI nom AGP est bundleDebugAar,
+    non vérifié sur build réel, l'analyse chiffrée suit) : la première
+    construction d'un projet existant re-exécute ses tâches (invalidation
+    unique des empreintes, annoncée). Le mur KSP java.awt tombe (frontal
+    patché avant dexage, shims jo.forge.ksppart.compat auto-suffisants,
+    garde PatchKspTest).
+15. **installDebug** : la tâche EXISTE côté AGP (vérifié) — le refus honnête
+    d'alors reposait sur la mauvaise référence. L'implémentation exige une
+    trame additive (le moteur délègue l'installation à la coquille qui seule
+    a le contexte de l'activité) : NON FAIT cette mission — reste ouvert.
+16. **Saveurs (flavors) — analyse chiffrée** (sans implémentation, comme
+    demandé) : le schème AGP <tâche><Flavor><BuildType> exige (a) un champ
+    `flavorDimensions`/`productFlavors` dans le modèle (+1 import Gradle,
+    +1 facette), (b) la QUALIFICATION de chaque tâche Android par la variante
+    composée (le point unique des ForgeModule.taskName() la porte déjà),
+    (c) le protocole inchangé (les noms voyagent comme chaînes), (d) les
+    empreintes ré-indexées. Estimation : ~1 journée de code + bancs ; le
+    risque réel est le DOUBLING des chaînes de tâches dans le répertoire et
+    l'éditeur (le répertoire de la coquille doit regrouper par variante).
+17. **AAR terminal — analyse chiffrée** : la tâche AGP bundleDebugAar (nom
+    non vérifié sur build réel — documentation AGP) exige (a) une liaison
+    aapt2 du manifeste de bibliothèque, (b) le packaging AAR (zip : classes,
+    ressources, R.txt, manifeste), (c) le renommage du jar actuel des
+    android-library en `classes.jar` interne. Estimation : ~2 jours + banc
+    de fidélité (l'AAR produit doit s'ouvrir par AGP).
+18. **La suite de la mission est LIVRÉE** (protocole 17, même branche) :
+    les OPTIONS à la Gradle (--rerun-tasks, --continue — le DÉFAUT de Gradle
+    s'applique sans lui : arrêt à la première tâche fautive —, --dry-run/-m,
+    -x <tâche> et ses dépendantes transitives, --tests <filtre> à jokers,
+    --console=plain|rich, --profile) rejoignent BuildOptions (additions en
+    fin de charge, lecture tolérante : les coquilles anciennes reçoivent les
+    défauts) ; la saisie de la coquille parle gradlew (parseLigne) ;
+    testClasses (racine et module) et les TÂCHES D'AIDE (help, tasks,
+    projects, properties, dependencies — exécutées SEULES, comme Gradle) ;
+    installDebug S'INJECTE : packageDebug construit et signe, la trame
+    INSTALL_REQUEST (protocole 17 négocié) délègue l'installation à la
+    coquille ; rootProject.name est LU (INFO + rapport d'import) ; le
+    relogement se dit une fois par processus et par saut, l'info « système
+    de fichiers JAR de l'appareil » une fois par processus (§2.4.5) ; le
+    dossier build/ de Gradle : build/resources/main (processResources — la
+    tâche jar y copie puis y puise) et build/reports/tests/test/index.html.
+    RESTENT ouverts : dependencyInsight (exige un argument de requête que
+    le protocole ne porte pas), l'i18n du modèle (~90 messages
+    GradleModelBuilder/ModelCodec), build/tmp, resources/test (le classpath
+    de test lit les sources), le suffixe de version du jar — et la
+    VALIDATION APPAREIL de l'ensemble (le geste habituel avant publication).
+
 # Limites et suite
 
 ## Deuxième session (2026-12-09, même branche) : le mur KSP LEVÉ, dexeur aligné

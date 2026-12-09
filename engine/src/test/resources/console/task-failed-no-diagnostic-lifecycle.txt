@@ -1,12 +1,12 @@
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
-[LIFECYCLE] > Tâche app:resolveDependencies
-[LIFECYCLE] > Tâche app:resolveDependencies — ÉCHOUÉE
+[LIFECYCLE] > Tâche :app:resolveDependencies — ÉCHOUÉE
 [ERROR] Échec de app:resolveDependencies : Dépôt refusé (HTTPS exigé, HTTP toléré uniquement en boucle locale) : http://depot-refuse.invalid
-[LIFECYCLE] > Tâche app:compileJava — SAUTÉE
-[LIFECYCLE] > Tâche app:compileTestJava — SAUTÉE
-[LIFECYCLE] > Tâche app:test — SAUTÉE
-[LIFECYCLE] > Tâche app:jar — SAUTÉE
-[ERROR] ÉCHEC : le build a échoué à la tâche app:resolveDependencies.
-[ERROR] * Ce qui s'est passé : Échec de app:resolveDependencies : Dépôt refusé (HTTPS exigé, HTTP toléré uniquement en boucle locale) : http://depot-refuse.invalid — tâche app:resolveDependencies, 0 erreur, 0 avertissement
+[ERROR] ÉCHEC : le build a échoué d'une exception.
+[ERROR] 
+[ERROR] * Ce qui s'est passé :
+[ERROR] Exécution échouée pour la tâche ':app:resolveDependencies'.
+[ERROR] > Échec de app:resolveDependencies : Dépôt refusé (HTTPS exigé, HTTP toléré uniquement en boucle locale) : http://depot-refuse.invalid
+[ERROR] 
 [ERROR] * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
-[ERROR] BUILD ÉCHOUÉ à la tâche app:resolveDependencies en <durée> — 1 tâche actionnable : 1 échouée, 4 sautées (non actionnables)
+[ERROR] BUILD ÉCHOUÉ en <durée>
+[LIFECYCLE] 1 tâche actionnable : 1 échouée

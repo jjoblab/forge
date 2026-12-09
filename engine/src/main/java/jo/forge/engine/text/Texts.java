@@ -101,9 +101,12 @@ public enum Texts {
     // Console de build (BuildConsole) — lignes de tâches, verdict, bloc.
     // ------------------------------------------------------------------
 
-    /** La ligne d'une tâche : {@code > Tâche app:compileJava}. */
+    /** La ligne d'une tâche : {@code > Tâche :app:compileDebugKotlin} — le
+     *  chemin complet de Gradle, deux-points initial (D-44 ; défensif : un
+     *  nom déjà préfixé ne se double pas). */
     public String taskLine(String taskName) {
-        return this == FRENCH ? "> Tâche " + taskName : "> Task " + taskName;
+        String path = taskName.startsWith(":") ? taskName : ":" + taskName;
+        return this == FRENCH ? "> Tâche " + path : "> Task " + path;
     }
 
     /** Le badge d'une tâche à jour. */
@@ -467,39 +470,117 @@ public enum Texts {
         };
     }
 
-    /** Le verdict de réussite. */
-    public String buildSuccess(String duration, String summary) {
+    /** La raison d'une re-exécution forcée ({@code --rerun-tasks},
+     *  protocole 17, D-44) — le pendant INFO du « not up-to-date because ». */
+    public String reasonRerun() {
         return this == FRENCH
-                ? "BUILD RÉUSSI en " + duration + " — " + summary
-                : "BUILD SUCCESSFUL in " + duration + " — " + summary;
+                ? "Raison : re-exécution demandée (--rerun-tasks)"
+                : "Reason: rerun requested (--rerun-tasks)";
     }
 
-    /** Le verdict d'annulation. */
-    public String buildCancelled(String duration, String summary) {
-        return this == FRENCH
-                ? "BUILD ANNULÉ en " + duration + " — " + summary
-                : "BUILD CANCELLED in " + duration + " — " + summary;
+    /** La ligne d'une tâche en SIMULATION ({@code --dry-run}, protocole 17,
+     *  D-44) : la forme TERSE de Gradle, sans préfixe ni tiret. */
+    public String dryRunLine(String taskName) {
+        return taskName + " SKIPPED";
     }
 
-    /** Le verdict d'échec, tâche fautive citée. */
-    public String buildFailedAtTask(String task, String duration, String summary) {
+    /** Le verdict de réussite — la forme de Gradle, la tâche fautive vit
+     *  dans le bloc d'échec, le décompte est une LIGNE SÉPARÉE (D-44). */
+    public String buildSuccess(String duration) {
         return this == FRENCH
-                ? "BUILD ÉCHOUÉ à la tâche " + task + " en " + duration + " — " + summary
-                : "BUILD FAILED at task " + task + " in " + duration + " — " + summary;
+                ? "BUILD RÉUSSI en " + duration
+                : "BUILD SUCCESSFUL in " + duration;
     }
 
-    /** Le verdict d'échec sans tâche fautive. */
-    public String buildFailed(String duration, String summary) {
+    /** Le verdict d'annulation — la forme de Gradle. */
+    public String buildCancelled(String duration) {
         return this == FRENCH
-                ? "BUILD ÉCHOUÉ en " + duration + " — " + summary
-                : "BUILD FAILED in " + duration + " — " + summary;
+                ? "BUILD ANNULÉ en " + duration
+                : "BUILD CANCELLED in " + duration;
     }
 
-    /** La première ligne du bloc d'échec : la tâche fautive. */
+    /** Le verdict d'échec — comme Gradle : la tâche fautive vit dans le bloc
+     *  {@code What went wrong}, pas dans la ligne de verdict (D-44). */
+    public String buildFailed(String duration) {
+        return this == FRENCH
+                ? "BUILD ÉCHOUÉ en " + duration
+                : "BUILD FAILED in " + duration;
+    }
+
+    /** La description de l'agrégat testClasses (D-44). */
+    public String testClassesDescription(int count) {
+        return this == FRENCH
+                ? "Assemble les classes de test (" + count + " tâche"
+                        + (count > 1 ? "s" : "") + " de test)"
+                : "Assembles the test classes (" + count + " test task"
+                        + (count > 1 ? "s" : "") + ")";
+    }
+
+    /** L'entête du rapport de la tâche help (protocole 17, D-44). */
+    public String helpWelcome() {
+        return this == FRENCH
+                ? "Pour lancer un build : la cible (assemble, :app:compileDebugKotlin,"
+                        + " core:testClasses) et ses options (--dry-run, -x,"
+                        + " --rerun-tasks, --continue…). Le répertoire complet :"
+                        + " tasks."
+                : "To run a build: the target (assemble, :app:compileDebugKotlin,"
+                        + " core:testClasses) and its options (--dry-run, -x,"
+                        + " --rerun-tasks, --continue...). The full directory:"
+                        + " tasks.";
+    }
+
+    /** L'entête du rapport de la tâche tasks. */
+    public String tasksHeader() {
+        return this == FRENCH
+                ? "Les tâches exécutables de ce projet :"
+                : "The runnable tasks of this project:";
+    }
+
+    /** L'entête du rapport de la tâche projects. */
+    public String projectsHeader() {
+        return this == FRENCH
+                ? "Les modules de ce projet :"
+                : "The modules of this project:";
+    }
+
+    /** L'entête du rapport de la tâche properties. */
+    public String propertiesHeader() {
+        return this == FRENCH
+                ? "Les propriétés de ce projet :"
+                : "The properties of this project:";
+    }
+
+    /** L'entête du rapport de la tâche dependencies (l'écart y est dit :
+     *  l'arbre RÉSOLU vit dans resolveDependencies). */
+    public String dependenciesHeader() {
+        return this == FRENCH
+                ? "Les dépendances DÉCLARÉES par module (l'arbre résolu vit"
+                        + " dans la tâche resolveDependencies) :"
+                : "The DECLARED dependencies per module (the resolved tree"
+                        + " lives in the resolveDependencies task):";
+    }
+
+    /** Le journal de la tâche installDebug : la délégation honnête à la
+     *  coquille (protocole 17, D-44) — le paquet est construit et signé,
+     *  l'installation est le geste de la coquille, dit tel quel. */
+    public String installDelegated() {
+        return this == FRENCH
+                ? "installation déléguée à la coquille — l'APK signé est"
+                        + " prêt, la demande d'installation part à l'issue"
+                        + " du build (PackageInstaller est le geste de la"
+                        + " coquille, pas du moteur)"
+                : "installation delegated to the shell — the signed APK is"
+                        + " ready, the install request follows the build"
+                        + " (PackageInstaller is the shell's gesture, not"
+                        + " the engine's)";
+    }
+
+    /** La première ligne du bloc d'échec : la forme de Gradle, tâche non
+     *  citée (la ligne suivante la nomme). */
     public String failureAtTask(String task) {
         return this == FRENCH
-                ? "ÉCHEC : le build a échoué à la tâche " + task + "."
-                : "FAILURE: Build failed with task " + task + ".";
+                ? "ÉCHEC : le build a échoué d'une exception."
+                : "FAILURE: Build failed with an exception.";
     }
 
     /** La première ligne du bloc d'échec sans tâche. */
@@ -509,29 +590,40 @@ public enum Texts {
                 : "FAILURE: Build failed before any task.";
     }
 
-    /**
-     * La ligne « ce qui s'est passé » du bloc d'échec : la CAUSE d'abord
-     * (constat §7 — comme Gradle, qui dit QUOI, pas juste combien), le
-     * décompte ensuite.
-     */
-    public String whatHappenedTask(String task, String cause, long errors,
-                                   long warnings) {
-        String readable = cause == null || cause.isBlank()
-                ? "" : cause + " — ";
+    /** La ligne « ce qui s'est passé » du bloc d'échec : la tâche fautive,
+     *  comme Gradle (« Execution failed for task ':x'. ») — le chemin
+     *  complet, deux-points initial (D-44). */
+    public String executionFailedForTask(String task) {
         return this == FRENCH
-                ? "* Ce qui s'est passé : " + readable + "tâche " + task + ", "
-                        + errors + (errors > 1 ? " erreurs" : " erreur") + ", "
-                        + warnings + (warnings > 1 ? " avertissements" : " avertissement")
-                : "* What went wrong: " + readable + "task " + task + ", "
-                        + errors + (errors > 1 ? " errors" : " error") + ", "
-                        + warnings + (warnings > 1 ? " warnings" : " warning");
+                ? "Exécution échouée pour la tâche ':" + task + "'."
+                : "Execution failed for task ':" + task + "'.";
     }
 
-    /** La ligne « ce qui s'est passé » du bloc d'échec, message seul. */
-    public String whatHappenedMessage(String message) {
-        return this == FRENCH
-                ? "* Ce qui s'est passé : " + message
-                : "* What went wrong: " + message;
+    /** Le titre du bloc « ce qui s'est passé » — la forme de Gradle. */
+    public String whatHappenedTitle() {
+        return this == FRENCH ? "* Ce qui s'est passé :" : "* What went wrong:";
+    }
+
+    /**
+     * La CAUSE du bloc d'échec, ligne « &gt; » de Gradle : la cause seule
+     * (première ligne), le décompte CORRECT à ses côtés — un écrasement ne
+     * vaut plus « 33 erreurs » pour une pile de 33 lignes (rapport appareil
+     * v0.4.13, §2.4.6 : la pile va au journal DEBUG, la cause se compte UNE
+     * fois).
+     */
+    public String whatHappenedCause(String cause, long errors, long warnings) {
+        String readable = cause == null ? "" : cause.trim();
+        String counts = errors <= 1 && warnings == 0
+                ? "" : " (" + errors + (errors > 1
+                        ? this == FRENCH ? " erreurs" : " errors"
+                        : this == FRENCH ? " erreur" : " error")
+                + (warnings > 0
+                        ? ", " + warnings + (this == FRENCH
+                                ? " avertissement" + (warnings > 1 ? "s" : "")
+                                : " warning" + (warnings > 1 ? "s" : ""))
+                        : "") + ")";
+        return readable.isBlank() ? ">" + counts
+                : "> " + readable + counts;
     }
 
     /**
@@ -554,19 +646,19 @@ public enum Texts {
     }
 
     /**
-     * Une durée lisible : millisecondes sous la seconde, secondes sous la
-     * minute, sinon minutes et secondes.
+     * Une durée lisible au FORMAT COMPACT de Gradle (D-44) : « 240ms »,
+     * « 45s », « 1m 13s », « 5m 0s » — la forme exacte des verdicts
+     * constatée sur les builds réels.
      */
     public String durationReadable(long durationMs) {
         if (durationMs < 1000) {
-            return durationMs + " ms";
+            return durationMs + "ms";
         }
         long seconds = durationMs / 1000;
         if (seconds < 60) {
-            return seconds + " s";
+            return seconds + "s";
         }
-        return seconds / 60 + " min "
-                + String.format(java.util.Locale.ROOT, "%02d", seconds % 60) + " s";
+        return seconds / 60 + "m " + seconds % 60 + "s";
     }
 
     /** Une taille lisible : octets, kio, Mio (une décimale à partir du Mio). */
@@ -692,6 +784,14 @@ public enum Texts {
     // ------------------------------------------------------------------
     // Serveur (BuildEngineServer) — messages du build et du canal.
     // ------------------------------------------------------------------
+
+    /** Le nom du projet lu de rootProject.name (INFO, D-44 : lu, plus
+     *  jamais « ignoré »). */
+    public String projectNamed(String name) {
+        return this == FRENCH
+                ? "nom du projet : " + name + " (lu de rootProject.name)"
+                : "project name: " + name + " (read from rootProject.name)";
+    }
 
     /** L'annonce d'un build (INFO). */
     public String building(String root) {
@@ -1996,67 +2096,131 @@ public enum Texts {
     // Répertoire des tâches (descripteurs) et cycle de vie.
     // ------------------------------------------------------------------
 
-    /** Le groupe d'affichage du cycle de vie. */
+    /** Le groupe d'affichage du cycle de vie (celui des agrégats : le groupe
+     *  « Build » de Gradle — le mot de Gradle, non traduit, même en français :
+     *  c'est ainsi que le répertoire de Gradle se lit). */
     public String lifecycleGroup() {
-        return this == FRENCH ? "cycle de vie" : "lifecycle";
+        return "build";
     }
 
-    /** Le groupe d'affichage d'une tâche concrète, dérivé du vocabulaire du pipeline. */
+    /** Le groupe d'affichage d'une tâche concrète — les GROUPES de Gradle
+     *  (Build / Verification / Help), pas les mots de Forge : le répertoire
+     *  se lit comme {@code gradlew tasks} (D-44). */
     public String groupOfTask(String suffix) {
-        if (this == FRENCH) {
-            return switch (suffix) {
-                case "resolveDependencies" -> "dépendances";
-                case "processResources" -> "ressources";
-                case "generateBuildConfig", "generateViewBinding" -> "génération";
-                case "compileJava", "compileKotlin" -> "compilation";
-                case "dex", "packageApk", "signApk", "jar" -> "assemblage";
-                case "lint", "test" -> "vérification";
-                default -> "autre";
-            };
+        if (SUFFIXES_VERIFICATION.contains(suffix)) {
+            return this == FRENCH ? "vérification" : "verification";
         }
-        return switch (suffix) {
-            case "resolveDependencies" -> "dependencies";
-            case "processResources" -> "resources";
-            case "generateBuildConfig", "generateViewBinding" -> "generation";
-            case "compileJava", "compileKotlin" -> "compilation";
-            case "dex", "packageApk", "signApk", "jar" -> "assembly";
-            case "lint", "test" -> "verification";
-            default -> "other";
-        };
+        if (SUFFIXES_AIDE.contains(suffix)) {
+            return this == FRENCH ? "aide" : "help";
+        }
+        // Tout ce qui produit une sortie : le groupe « Build » de Gradle —
+        // les deux vocabulaires (JVM et AGP) s'y rangent côte à côte.
+        return "build";
     }
 
-    /** La description humaine d'une tâche concrète. */
+    /** Les suffixes des tâches de VÉRIFICATION (le groupe « Verification
+     *  tasks » de Gradle) — le point unique du vocabulaire de vérification. */
+    private static final java.util.Set<String> SUFFIXES_VERIFICATION =
+            java.util.Set.of("lint", "test", "check");
+
+    /** Les suffixes des tâches D'AIDE (le groupe « Help tasks » de Gradle). */
+    private static final java.util.Set<String> SUFFIXES_AIDE =
+            java.util.Set.of("help", "tasks", "projects", "properties",
+                    "dependencies", "dependencyInsight", "installDebug");
+
+    /** La description humaine d'une tâche concrète — les DEUX vocabulaires
+     *  (noms des plugins JVM, noms AGP de la variante debug, D-44). */
     public String descriptionOfTask(String suffix) {
         return this == FRENCH ? switch (suffix) {
+            case "help" -> "Affiche l'aide du build";
+            case "tasks" -> "Affiche les tâches exécutables de ce projet";
+            case "projects" -> "Affiche les modules de ce projet";
+            case "properties" -> "Affiche les propriétés de ce projet";
+            case "dependencies" -> "Affiche les dépendances déclarées de ce projet";
+            case "installDebug" -> "Construit l'APK puis en demande"
+                    + " l'installation (déléguée à la coquille)";
+            case "testClasses" -> "Assemble les classes de test du projet";
             case "resolveDependencies" -> "Résout et télécharge les dépendances Maven"
                     + " du module";
-            case "processResources" -> "Compile et fusionne les ressources du module"
-                    + " (aapt2)";
-            case "generateBuildConfig" -> "Génère la classe BuildConfig du module";
-            case "generateViewBinding" -> "Génère les classes de liaison de vues"
-                    + " du module";
-            case "compileJava" -> "Compile les sources Java du module";
-            case "compileKotlin" -> "Compile les sources Kotlin du module";
-            case "dex" -> "Convertit les classes et bibliothèques en dex";
-            case "packageApk" -> "Assemble et aligne l'APK du module";
-            case "signApk" -> "Signe l'APK du module (clé de débogage, v1 + v2)";
+            case "processResources", "processDebugResources" ->
+                    "Compile et fusionne les ressources du module (aapt2)";
+            case "processReleaseResources" ->
+                    "Lie les ressources de la variante RELEASE (règles de"
+                    + " conservation du manifeste)";
+            case "bundleReleaseResources" ->
+                    "Lie les ressources au format PROTO du bundle AAB";
+            case "generateBuildConfig", "generateDebugBuildConfig" ->
+                    "Génère la classe BuildConfig du module";
+            case "generateViewBinding", "generateDebugViewBinding" ->
+                    "Génère les classes de liaison de vues du module";
+            case "compileJava", "compileDebugJavaWithJavac" ->
+                    "Compile les sources Java du module";
+            case "compileKotlin", "compileDebugKotlin" ->
+                    "Compile les sources Kotlin du module";
+            case "kspKotlin", "kspDebugKotlin" ->
+                    "Génère le code des processeurs KSP avant les compilations";
+            case "hiltJavaCompileDebug", "rewriteHilt" ->
+                    "Réécrit le bytecode des classes @AndroidEntryPoint vers"
+                    + " leurs bases Hilt_ (le geste du plugin Hilt)";
+            case "dex", "dexBuilderDebug" ->
+                    "Convertit les classes et bibliothèques en dex";
+            case "packageApk", "packageDebug" ->
+                    "Assemble, aligne et SIGNE l'APK du module (comme AGP,"
+                    + " la signature vit dans la tâche)";
+            case "packageRelease" ->
+                    "Assemble et signe l'APK RELEASE du module";
+            case "signApk", "signRelease" ->
+                    "(absorbée dans packageDebug/packageRelease — alias D-44)";
             case "jar" -> "Assemble le jar du module";
+            case "bundleRelease" -> "Assemble le bundle AAB signé du module";
+            case "minifyReleaseWithR8" ->
+                    "Réduit et obfusque le programme RELEASE (R8)";
             case "lint" -> "Vérifie le code du module (lint)";
             case "test" -> "Exécute les tests du module";
             default -> "Tâche du pipeline Forge";
         } : switch (suffix) {
+            case "help" -> "Displays the build help";
+            case "tasks" -> "Displays the runnable tasks of this project";
+            case "projects" -> "Displays the modules of this project";
+            case "properties" -> "Displays the properties of this project";
+            case "dependencies" -> "Displays the declared dependencies of this project";
+            case "installDebug" -> "Builds the APK then requests its"
+                    + " installation (delegated to the shell)";
+            case "testClasses" -> "Assembles the project's test classes";
             case "resolveDependencies" -> "Resolves and downloads the module's"
                     + " Maven dependencies";
-            case "processResources" -> "Compiles and merges the module's resources"
-                    + " (aapt2)";
-            case "generateBuildConfig" -> "Generates the module's BuildConfig class";
-            case "generateViewBinding" -> "Generates the module's view binding classes";
-            case "compileJava" -> "Compiles the module's Java sources";
-            case "compileKotlin" -> "Compiles the module's Kotlin sources";
-            case "dex" -> "Converts classes and libraries to dex";
-            case "packageApk" -> "Assembles and aligns the module's APK";
-            case "signApk" -> "Signs the module's APK (debug key, v1 + v2)";
+            case "processResources", "processDebugResources" ->
+                    "Compiles and merges the module's resources (aapt2)";
+            case "processReleaseResources" ->
+                    "Links the RELEASE variant resources (manifest keep rules)";
+            case "bundleReleaseResources" ->
+                    "Links the resources in the AAB bundle PROTO format";
+            case "generateBuildConfig", "generateDebugBuildConfig" ->
+                    "Generates the module's BuildConfig class";
+            case "generateViewBinding", "generateDebugViewBinding" ->
+                    "Generates the module's view binding classes";
+            case "compileJava", "compileDebugJavaWithJavac" ->
+                    "Compiles the module's Java sources";
+            case "compileKotlin", "compileDebugKotlin" ->
+                    "Compiles the module's Kotlin sources";
+            case "kspKotlin", "kspDebugKotlin" ->
+                    "Runs the KSP processors' code generation before compilation";
+            case "hiltJavaCompileDebug", "rewriteHilt" ->
+                    "Rewrites @AndroidEntryPoint classes' bytecode to their"
+                    + " Hilt_ bases (the Hilt plugin's gesture)";
+            case "dex", "dexBuilderDebug" ->
+                    "Converts classes and libraries to dex";
+            case "packageApk", "packageDebug" ->
+                    "Assembles, aligns and SIGNS the module's APK (as AGP,"
+                    + " signing lives in the task)";
+            case "packageRelease" ->
+                    "Assembles and signs the module's RELEASE APK";
+            case "signApk", "signRelease" ->
+                    "(absorbed into packageDebug/packageRelease — D-44 alias)";
             case "jar" -> "Assembles the module's jar";
+            case "bundleRelease" -> "Assembles the module's signed AAB bundle";
+            case "minifyReleaseWithR8" ->
+                    "Shrinks and obfuscates the RELEASE program (R8)";
             case "lint" -> "Lints the module's code";
             case "test" -> "Runs the module's tests";
             default -> "Forge pipeline task";

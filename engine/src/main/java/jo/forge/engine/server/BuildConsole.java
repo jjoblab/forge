@@ -141,10 +141,18 @@ public final class BuildConsole {
     }
 
     /**
-     * Compose le bloc d'échec à la Gradle (R4, écart §7.2) : CE QUI S'EST PASSÉ,
-     * puis ESSAYEZ — l'équivalent du « What went wrong / Try » de la console
-     * de référence, composé par le moteur comme le reste de la console. Le
-     * verdict clôt le bloc.
+     * Compose le bloc d'échec à la Gradle (R4, écart §7.2 ; réforme console
+     * D-44 — la forme EXACTE constatée sur les builds réels) :
+     *
+     * <pre>
+     * FAILURE: Build failed with an exception.
+     *
+     * * What went wrong:
+     * Execution failed for task ':core:compileJava'.
+     * &gt; inconnu cannot be resolved to a variable (1 erreur)
+     *
+     * * Try: …
+     * </pre>
      *
      * @param end l'événement de fin (échec, jamais une réussite ni une annulation).
      * @param diagnosticsPerSeverity nombre de diagnostics par sévérité du build.
@@ -158,23 +166,28 @@ public final class BuildConsole {
         long warnings = diagnosticsPerSeverity.getOrDefault("WARNING", 0L);
         if (end.failedTask() != null) {
             lines.add(texts.failureAtTask(end.failedTask()));
-            // Constat §7 : la CAUSE (la première erreur structurée), pas
-            // seulement le décompte — comme Gradle.
-            lines.add(texts.whatHappenedTask(end.failedTask(), firstError,
-                    errors, warnings));
+            lines.add("");
+            lines.add(texts.whatHappenedTitle());
+            lines.add(texts.executionFailedForTask(end.failedTask()));
+            lines.add(texts.whatHappenedCause(firstError, errors, warnings));
         } else {
             lines.add(texts.failureBeforeTasks());
-            lines.add(texts.whatHappenedMessage(end.message()));
+            lines.add("");
+            lines.add(texts.whatHappenedTitle());
+            // Comme Gradle : le message d'échec AVANT les tâches se dit sur
+            // sa propre ligne « > ».
+            lines.add(texts.whatHappenedCause(end.message(), errors, warnings));
         }
+        lines.add("");
         lines.add(texts.tryRerunVerbose());
         return lines;
     }
 
     /**
-     * Compose le verdict final du build (R3, constat L-4) : la nature de la fin
-     * vient des champs TYPÉS — jamais d'une recherche de « annulé » dans le
-     * message — et le message ne répète plus le verdict qu'il accompagne.
-     * Le bloc d'échec (R4) le précède ; ce verdict reste la DERNIÈRE ligne.
+     * Compose le verdict final du build (R3, constat L-4 ; réforme D-44) :
+     * la nature de la fin vient des champs TYPÉS — et comme Gradle, le
+     * verdict ne cite NI la tâche fautive (le bloc d'échec la nomme) NI le
+     * décompte (une LIGNE SÉPARÉE le porte, quand tout n'a pas été exécuté).
      *
      * @param end l'événement de fin (toujours le dernier du build).
      * @return la ligne de verdict.
@@ -182,15 +195,26 @@ public final class BuildConsole {
     public String verdict(BuildEvent.BuildFinished end) {
         String duration = texts.durationReadable(end.durationMs());
         if (end.success()) {
-            return texts.buildSuccess(duration, end.message());
+            return texts.buildSuccess(duration);
         }
         if (end.cancelled()) {
-            return texts.buildCancelled(duration, end.message());
+            return texts.buildCancelled(duration);
         }
-        if (end.failedTask() != null) {
-            return texts.buildFailedAtTask(end.failedTask(), duration, end.message());
-        }
-        return texts.buildFailed(duration, end.message());
+        return texts.buildFailed(duration);
+    }
+
+    /**
+     * Le décompte final se montre-t-il comme une LIGNE SÉPARÉE du verdict ?
+     * Oui — la mission le demande telle quelle (« puis BUILD SUCCESSFUL in
+     * 10s et N actionable tasks : X executed, Y up-to-date, Z from cache »)
+     * et toutes les captures réelles le montrent (des builds 39 exécutées /
+     * 1 à jour comme 40 à jour).
+     *
+     * @param summary le décompte (le message de l'événement de fin).
+     * @return vrai si la ligne se montre après le verdict.
+     */
+    public boolean showsSummary(String summary) {
+        return summary != null && !summary.isBlank();
     }
 
     /**

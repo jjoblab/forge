@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Tâche {@code <module>:generateViewBinding} (v0.2.18) : écrit une classe
+ * Tâche {@code <module>:generateDebugViewBinding} (le nom AGP de la variante debug, D-44) (v0.2.18) : écrit une classe
  * {@code <namespace>.databinding.<Layout>Binding} par layout du module —
  * la génération de code qu'AGP porte derrière {@code buildFeatures {
  * viewBinding true }} (le modèle dérivé des layouts vit dans
@@ -58,7 +58,7 @@ public final class GenerateViewBindingTask implements Task {
 
     @Override
     public String name() {
-        return module.name() + ":generateViewBinding";
+        return module.name() + ":generateDebugViewBinding";
     }
 
     @Override

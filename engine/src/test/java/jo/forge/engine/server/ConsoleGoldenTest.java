@@ -89,8 +89,11 @@ class ConsoleGoldenTest {
     private static final Path GOLDEN_DIR = Path.of("src", "test", "resources", "console");
 
     /** La durée lisible des verdicts : elle varie d'un run à l'autre (« en » français, « in » anglais). */
+    // La durée COMPACTE de Gradle (D-44 : 240ms, 45s, 1m 13s) et les formes
+    // historiques (44 ms, 1 s, 1 min 05 s) se normalisent pareil.
     private static final java.util.regex.Pattern DURATION = java.util.regex.Pattern.compile(
-            "(?:en|in) \\d+ ms|(?:en|in) \\d+ s|(?:en|in) \\d+ min \\d\\d s");
+            "(?:en|in) \\d+ms|(?:en|in) \\d+s|(?:en|in) \\d+m \\d+s"
+            + "|(?:en|in) \\d+ ms|(?:en|in) \\d+ s|(?:en|in) \\d+ min \\d\\d s");
 
     /**
      * Le substitut d'une suite de cadres de pile (R2, normalisation) — le

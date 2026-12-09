@@ -97,6 +97,13 @@ import java.util.List;
  */
 public final class KotlinCompiler {
 
+    /** L'info « système de fichiers JAR de l'appareil » dite une seule
+     *  fois par processus (rapport v0.4.13, §2.4.5 : elle se répétait à
+     *  chaque compileKotlin). */
+    private static final java.util.concurrent.atomic.AtomicBoolean
+            JAR_FS_ON_DEVICE_SAID =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     /** Outil émetteur des diagnostics. */
     public static final String TOOL = "kotlin-compiler";
 
@@ -959,7 +966,13 @@ public final class KotlinCompiler {
             } else if (severity.startsWith("WARNING")
                     || severity.startsWith("STRONG_WARNING")) {
                 if (onDevice && text.startsWith(
-                        "Your JDK doesn't seem to support mapped buffer unmapping")) {
+                        "Your JDK doesn't seem to support mapped buffer unmapping")
+                        && JAR_FS_ON_DEVICE_SAID.compareAndSet(false, true)) {
+                    // Rapport appareil v0.4.13 (§2.4.5) : l'info se dit UNE
+                    // fois par processus — un projet multi-modules la répétait
+                    // à CHAQUE compileKotlin, une fois suffit (l'état est
+                    // stable : la version ancienne du système de fichiers JAR
+                    // y sert, sans effet sur le résultat).
                     // Attendu sur appareil (v0.4.9) : la version ancienne du
                     // système de fichiers JAR y sert, sans effet sur le
                     // résultat.

@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Tâche {@code <module>:generateBuildConfig} (v0.2.18) : écrit la classe
+ * Tâche {@code <module>:generateDebugBuildConfig} (le nom AGP de la variante debug, D-44) (v0.2.18) : écrit la classe
  * {@code <namespace>.BuildConfig} du module — les constantes de build qu'AGP
  * génère ({@code DEBUG}, {@code APPLICATION_ID} ou
  * {@code LIBRARY_PACKAGE_NAME}, {@code VERSION_CODE}, {@code VERSION_NAME})
@@ -56,7 +56,7 @@ public final class GenerateBuildConfigTask implements Task {
 
     @Override
     public String name() {
-        return module.name() + ":generateBuildConfig";
+        return module.name() + ":generateDebugBuildConfig";
     }
 
     @Override
