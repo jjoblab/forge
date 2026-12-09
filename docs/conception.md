@@ -2230,3 +2230,105 @@ le silence honnête d'un état stable). L'`jdk.home` et les chemins
 machine voyagent dans le fichier (contrat d'état, pas artefact
 reproductible — `generatedAt` et horloge injectée documentent la
 génération).
+
+### D-44 — Forge parle Gradle : les noms AGP des modules Android, les noms des plugins JVM, la console plain (mission « parler Gradle », 2026-12-09)
+
+**Contexte.** Le propriétaire juge — à juste titre — que le vocabulaire de
+Forge ne ressemble ni à Gradle ni à AGP : `packageApk`/`signApk` contre
+`packageDebug`, `dex` contre `dexBuilderDebug`, pas de tâches d'aide, une
+console qui duplique ses en-têtes. La comparaison qui servait d'autorité
+(REF-174) mesurait un AUTRE IDE mobile, pas Gradle : les « non-écarts »
+tranchés sur cette base sont réexaminés contre l'autorité réelle. L'audit
+complet, vérifié sur des sorties réelles de Gradle 8.10.2 / AGP 8.5.2 / KSP
+2.2.10-2.0.2 / Hilt 2.56.2 (les versions du dépôt), vit dans
+`docs/vocabulaire-gradle.md` — chaque nom cité ci-dessous y est vérifié ou
+marqué « non vérifié ».
+
+**Choix.**
+
+- **Modules Android** (`application`) : les noms **AGP exacts de la variante
+  debug** — `compileDebugKotlin`, `compileDebugJavaWithJavac`,
+  `kspDebugKotlin`, `processDebugResources`, `generateDebugBuildConfig`,
+  `packageDebug` (qui SIGNE, comme AGP — plus de tâche `signApk` séparée),
+  `testDebugUnitTest`, `compileDebugUnitTestJavaWithJavac`… Une seule variante
+  debug existe : le nom qualifié est honnête et prépare release (les tâches
+  release gardent leurs suffixes : `processReleaseResources`,
+  `minifyReleaseWithR8`, `packageRelease`, `bundleRelease` — déjà conformes).
+- **Modules JVM** (`java-library`) : les noms des plugins Java/Kotlin de
+  Gradle, SANS variante — `compileKotlin`, `compileJava`, `jar`, `test`,
+  `processResources` (le sens Gradle : les ressources Java). Inchangés.
+- **`dex`** : devient `dexBuilderDebug`. Le scindage en
+  `dexBuilderDebug` + `mergeDexDebug` de la mission est refusé sur PREUVE :
+  `mergeDexDebug` n'existe PAS en AGP 8.5.2 (le merge debug y est scindé en
+  `mergeExtDexDebug`/`mergeLibDexDebug`/`mergeProjectDexDebug`) et le pipeline
+  Forge dexe et assemble dans UNE tâche — deux noms pour un travail serait un
+  mensonge. `dex` reste accepté en entrée comme alias.
+- **`rewriteHilt`** : devient la PAIRE AGP/Hilt `hiltAggregateDepsDebug` puis
+  `hiltJavaCompileDebug` — vérifié sur build réel, l'ordre AGP est
+  `compileDebugKotlin` → `compileDebugJavaWithJavac` → `hiltAggregateDepsDebug`
+  → `hiltJavaCompileDebug` → `dexBuilderDebug`. La réécriture Hilt de Forge
+  (D-29) se découpe en ces deux étapes honnêtes : l'agrégation (le scan des
+  classes annotées, aujourd'hui dans `rewriteHilt`) et la réécriture du
+  bytecode.
+- **`resolveDependencies`** : GARDE son nom — Gradle n'a AUCUNE tâche de
+  résolution (elle y est implicite, les rapports vivent dans `dependencies` /
+  `dependencyInsight`, livrés comme tâches d'aide par le chantier 2). Un nom
+  Forge propre pour une étape sans équivalent, affiché dans le répertoire sous
+  son groupe : l'écart est assumé et documenté.
+- **Le chemin** : `:app:compileDebugKotlin` (deux-points initial) est ACCEPTÉ
+  en entrée et AFFICHÉ dans la console, le répertoire et la trace. Le nom nu
+  (`compileDebugKotlin`) résout contre le module demandé, la forme
+  historique `app:compileDebugKotlin` reste acceptée (alias).
+- **Rétrocompatibilité obligatoire** : les anciens noms (`app:compileKotlin`,
+  `assemble`, `:app:dex`…) restent acceptés en ENTRÉE comme alias (le
+  répertoire les affiche entre la demande et la cible effective — résolus par
+  `LifecycleTasks` avant le graphe) ; les AGRÉGATS (`assemble`, `build`,
+  `clean`, `check`, `classes`, `assembleDebug`, `assembleRelease`,
+  `bundleRelease`, `module:assemble`…) sont inchangés. `BuildOptions.tasks`
+  (protocole 5) ne change PAS : une coquille 0.4.12 qui demande
+  `app:compileKotlin` obtient la tâche renommée exécutée — le nom de la cible
+  dans la trace est le NOUVEAU.
+- **Invalider, pas migrer** : les empreintes (`FingerprintStore`) et les
+  caches indexés par nom de tâche ne sont PAS migrés — la première construction
+  après renommage re-exécute les tâches (une invalidation unique, annoncée
+  dans le compte rendu de version ; migrer des empreintes vers des noms
+  nouveaux n'apporterait que du risque).
+- **Console = plain** : le défaut de Forge devient la console `plain` de
+  Gradle — UNE ligne par tâche, émise à son ISSUE, badge au bout
+  (`UP-TO-DATE`, `FROM-CACHE`, `NO-SOURCE`, `SKIPPED`, `FAILED`), les lignes
+  de la tâche SOUS elle, le démarrage journalisé dans la trace seule
+  (post-mortem conservé). L'en-tête au démarrage (v0.4.12) vivait comme la
+  console `rich` sans le dire : il devient l'option `--console=rich`
+  (protocole 17). Les tâches jamais lancées après un échec ne s'affichent
+  plus NI ne comptent (vérifié : Gradle n'affiche que ce qui a tourné) ; le
+  décompte final « N actionable tasks : X executed, Y up-to-date »
+  n'apparaît que si au moins une tâche n'a pas été exécutée. Le verdict
+  `BUILD FAILED in 5m 0s` ne cite plus la tâche fautive (le bloc
+  `* What went wrong` la nomme) ; la durée prend la forme compacte de Gradle
+  (`5m 0s`, `10s`, `1m 13s`).
+- **Tâches d'aide** (chantier 2) : `testClasses`, `tasks`, `help`,
+  `projects`, `properties`, `dependencies`, `dependencyInsight`,
+  `installDebug` (exécutée par le moteur : no-op honnête qui délègue à la
+  coquille par la trame additive INSTALL_REQUEST — le refus d'alors était
+  fondé sur la mauvaise référence). Flavors et AAR : analyse chiffrée
+  seulement (`docs/limites-et-suite.md`), pas d'implémentation sans accord.
+- **Options** (chantier 3) : `--rerun-tasks`, `--continue`, `--dry-run`,
+  `-x`, `--tests`, `--console`, `--profile` rejoignent `BuildOptions`
+  (protocole 17, additions seulement, dégradation pour coquilles anciennes :
+  absentes = défauts).
+
+**Options écartées.** Renommer sans alias (casser la coquille 0.4.12 et
+JoIDE, qui demandent `assemble`/`assembleDebug` — refusé) ; scinder le dex en
+deux tâches pour ressembler « plus » à AGP (mensonge : le travail est un
+seul, et le vrai schème AGP est triple) ; migrer les empreintes (risque sans
+bénéfice — une re-exécution annoncée est honnête) ; garder l'en-tête au
+démarrage par défaut (le constat du rapport appareil : en-tête dupliqué,
+NO-SOURCE invisible — la console plain de Gradle n'a ni l'un ni l'autre).
+
+**Conséquences.** Un utilisateur de Gradle/AGP reconnaît la console, le
+répertoire et la ligne de build de Forge ; la référence de comparaison
+redevient Gradle/AGP (REF-174 corrigé : saveurs et AAR réanalysés sur
+l'autorité Gradle) ; JoIDE et la coquille 0.4.12 continuent de fonctionner
+sans changement (alias + agrégats inchangés) ; la première construction
+d'un projet existant re-exécute ses tâches (invalidation unique, annoncée) ;
+la console rich redevient un choix explicite.
