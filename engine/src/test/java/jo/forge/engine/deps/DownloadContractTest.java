@@ -31,10 +31,18 @@ class DownloadContractTest {
     /** Une progression qui enregistre TOUT, ids compris. */
     private static final class ContractSaved implements DownloadProgress {
 
-        final List<String> events = new ArrayList<>();
-        final List<Long> started = new ArrayList<>();
-        final List<Long> ended = new ArrayList<>();
-        final List<Long> failedIds = new ArrayList<>();
+        // Les vagues parallèles (rapport v0.4.12) émettent depuis PLUSIEURS
+        // fils : l'enregistreur du contrat doit être thread-safe — le run
+        // main du 2026-12-09 a perdu des fins de téléchargement sur des
+        // ArrayList nues (le même commit passait sur le run du tag : course).
+        final List<String> events = java.util.Collections.synchronizedList(
+                new ArrayList<>());
+        final List<Long> started = java.util.Collections.synchronizedList(
+                new ArrayList<>());
+        final List<Long> ended = java.util.Collections.synchronizedList(
+                new ArrayList<>());
+        final List<Long> failedIds = java.util.Collections.synchronizedList(
+                new ArrayList<>());
 
         @Override
         public void start(Download download) {
