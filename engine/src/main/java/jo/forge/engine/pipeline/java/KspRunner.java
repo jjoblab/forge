@@ -688,13 +688,24 @@ final class KspRunner {
             try {
                 providers.add(chargeur.loadClass(name)
                         .getDeclaredConstructor().newInstance());
-            } catch (ReflectiveOperationException failure) {
+            } catch (ReflectiveOperationException | RuntimeException | Error failure) {
                 // Sur l'appareil, les octets .class d'un jar ne se définissent
                 // PAS (le compilateur Kotlin le dit depuis v0.2.14 : le plugin
                 // Compose est servi par délégation parente pour ça) : un
                 // processeur téléchargé échoue TOUJOURS — le message honnête
                 // remplace le NoClassDefFoundError nu (mur des processeurs
                 // bénis, docs/limites-et-suite.md).
+                //
+                // Correctif rapport appareil v0.4.12 (kotlin-hilt) : sur ART,
+                // URLClassLoader.findClass meurt d'un échec de PLATE-FORME —
+                // ClassCastException interne (« UnsupportedOperationException
+                // cannot be cast to ClassNotFoundException ») — et non du
+                // ReflectiveOperationException documenté : l'ancien catch
+                // laissait fuir l'échec BRUT dans la pile de la tâche
+                // (di:kspKotlin échouait d'un message illisible). Le mur honnête
+                // doit parler dans TOUS les cas où la classe ne se charge pas ;
+                // sur la JVM de développement, l'avertissement historique reste
+                // (le banc le couvre).
                 if (jo.forge.engine.pipeline.java.EcjCompiler.onArt()) {
                     throw new IllegalStateException(
                             texts.kspProcessorsOnArt(module));

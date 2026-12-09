@@ -244,7 +244,7 @@ final class LibraryDexTask {
      */
     private void dexIntermediate(Path sanitized, Path bucket, Path androidJar, Path jar,
                                   TaskContext context) throws IOException {
-        D8Command.Builder command = D8Command.builder(new DiagnosticsToSink(context))
+        D8Command.Builder command = D8Command.builder(new DexerDiagnostics(context, false))
                 .addProgramFiles(sanitized)
                 .addLibraryFiles(androidJar)
                 .setMinApiLevel(minApi)
@@ -283,7 +283,7 @@ final class LibraryDexTask {
      */
     private void dexFinal(Path sanitized, Path bucket, Path androidJar, Path jar,
                           TaskContext context) throws IOException {
-        D8Command.Builder command = D8Command.builder(new DiagnosticsToSink(context))
+        D8Command.Builder command = D8Command.builder(new DexerDiagnostics(context, false))
                 .addProgramFiles(sanitized)
                 .addLibraryFiles(androidJar)
                 .setMinApiLevel(minApi)
@@ -431,7 +431,7 @@ final class LibraryDexTask {
                     programs.addAll(synthetic);
                 }
                 D8Command.Builder command = D8Command.builder(
-                                new DiagnosticsToSink(context))
+                                new DexerDiagnostics(context, false))
                         .addProgramFiles(programs)
                         .addLibraryFiles(androidJar)
                         .setMinApiLevel(minApi)
@@ -686,28 +686,4 @@ final class LibraryDexTask {
         }
     }
 
-    /**
-     * Traduit les diagnostics d8 vers le puits de la tâche (erreurs localisées).
-     */
-    record DiagnosticsToSink(TaskContext context) implements DiagnosticsHandler {
-
-        @Override
-        public void warning(Diagnostic diagnostic) {
-            context.logger().warn("d8 : " + diagnostic.getDiagnosticMessage());
-        }
-
-        @Override
-        public void error(Diagnostic diagnostic) {
-            jo.forge.engine.diag.Diagnostic translated =
-                    new jo.forge.engine.diag.Diagnostic(
-                            jo.forge.api.BuildEvent.Severity.ERROR,
-                            diagnostic.getOrigin() == null ? ""
-                                    : diagnostic.getOrigin().toString(),
-                            0, 0,
-                            "d8",
-                            diagnostic.getDiagnosticMessage(),
-                            "dexeur");
-            context.diagnostics().report(translated);
-        }
-    }
 }

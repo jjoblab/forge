@@ -548,4 +548,42 @@ class KspRunnerTest {
         zip.write(provider.getBytes(StandardCharsets.UTF_8));
         zip.closeEntry();
     }
+
+    /**
+     * Correctif rapport appareil v0.4.12 (kotlin-hilt) : sur ART,
+     * URLClassLoader.findClass meurt d'un échec de PLATE-FORME —
+     * ClassCastException interne (« UnsupportedOperationException cannot be
+     * cast to ClassNotFoundException ») — et non du
+     * ReflectiveOperationException documenté : l'ancien catch laissait fuir
+     * l'échec BRUT dans la pile de la tâche (di:kspKotlin échouait d'un
+     * message illisible). Ici, un chargeur HOSTILE qui jette exactement cette
+     * ClassCastException : l'avertissement honnête est journalisé, la pile
+     * ne fuit jamais.
+     */
+    @Test
+    void echecDePlateformeDuChargeurDitLavertissementPasLaPile() throws Exception {
+        java.net.URLClassLoader hostile = new java.net.URLClassLoader(
+                new java.net.URL[0], null) {
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+                throw new ClassCastException(
+                        "simulé : la plate-forme jette au lieu de ClassNotFoundException");
+            }
+        };
+        List<String> console = new ArrayList<>();
+        java.lang.reflect.Method method = KspRunner.class.getDeclaredMethod(
+                "fournisseurs", String.class, List.class,
+                java.net.URLClassLoader.class, List.class, Texts.class);
+        method.setAccessible(true);
+        Path jar = processorJar(PROCESSOR, "processeurs.GenerateurKspProcessor");
+
+        List<Object> providers = (List<Object>) method.invoke(null, "demo",
+                List.of(jar), hostile, console, Texts.FRENCH);
+
+        assertTrue(providers.isEmpty(), "aucun fournisseur instancié");
+        assertEquals(1, console.size(),
+                "l'avertissement honnête remplace la pile brute : " + console);
+        assertTrue(console.get(0).contains("GenerateurKspProcessor"),
+                "le fournisseur fautif est nommé : " + console.get(0));
+    }
 }
