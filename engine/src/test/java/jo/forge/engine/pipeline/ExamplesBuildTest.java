@@ -402,11 +402,12 @@ class ExamplesBuildTest {
     /**
      * kotlin-ksp : LA génération de code KOTLIN (v0.4.4) — la base Room 2.7 en
      * Kotlin vit dans sa bibliothèque Android, sa génération par KSP s'exécute
-     * à la tâche db:kspKotlin (frontal autonome KSP2, chargé par réflexion) :
-     * AppDatabase_Impl.kt et UserDao_Impl.kt sont GÉNÉRÉS sous
-     * generated/sources/ksp/kotlin, compilés par db:compileKotlin (compilation
-     * jointe), et l'application consomme le tout jusqu'à l'APK signé — le
-     * code généré traverse la frontière du module jusqu'au DEX.
+     * à la tâche db:kspDebugKotlin (nom AGP, D-44 — frontal autonome KSP2,
+     * chargé par réflexion) : AppDatabase_Impl.kt et UserDao_Impl.kt sont
+     * GÉNÉRÉS sous generated/sources/ksp/kotlin, compilés par
+     * db:compileDebugKotlin (compilation jointe), et l'application consomme
+     * le tout jusqu'à l'APK signé — le code généré traverse la frontière du
+     * module jusqu'au DEX.
      */
     @Test
     @Timeout(600)
@@ -419,13 +420,13 @@ class ExamplesBuildTest {
                 + " l'APK : " + result.failedTask()
                 + " journal=" + events.allLines + " PILE=" + events.stacks);
         // La tâche de génération a eu lieu et l'a dit.
-        assertTrue(events.succeeded("db:kspKotlin"),
-                "la tâche db:kspKotlin a exécuté les processeurs : "
+        assertTrue(events.succeeded("db:kspDebugKotlin"),
+                "la tâche db:kspDebugKotlin a exécuté les processeurs : "
                         + events.states + " PILE=" + events.stacks);
         assertTrue(events.allLines.stream().anyMatch(line ->
                         line.contains("Génération KSP (1)")
                                 && line.contains("androidx.room:room-compiler")),
-                "la tâche db:kspKotlin annonce son processeur : "
+                "la tâche db:kspDebugKotlin annonce son processeur : "
                         + events.allLines);
         // Les sources générées vivent sous la racine KSP.
         Path generated = root("kotlin-ksp")
@@ -450,7 +451,8 @@ class ExamplesBuildTest {
 
     /**
      * kotlin-hilt : la réécriture POST-COMPILATION (v0.4.5, D-29) — hilt-
-     * compiler tourne à la tâche kspKotlin (les bases Hilt_ sont GÉNÉRÉES),
+     * compiler tourne à la tâche kspDebugKotlin (nom AGP, D-44 — les bases
+     * Hilt_ sont GÉNÉRÉES),
      * puis la tâche rewriteHilt permute les superclasses dans une COPIE de
      * la sortie de compilation : l'activité de bibliothèque, l'application
      * et l'activité principale, jusqu'à l'APK signé — et l'ORIGINAL reste
