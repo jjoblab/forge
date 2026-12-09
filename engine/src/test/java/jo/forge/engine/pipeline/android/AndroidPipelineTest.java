@@ -367,8 +367,9 @@ public final class MainActivity extends Activity {
         // Ordre : compileKotlin suit processResources (R joint) et précède
         // compileJava.
         assertTrue(log.tasks(jo.forge.api.BuildEvent.TaskState.SUCCEEDED)
-                        .containsAll(List.of("app:processResources",
-                                "app:compileKotlin", "app:compileJava")),
+                        .containsAll(List.of("app:processDebugResources",
+                                "app:compileDebugKotlin",
+                                "app:compileDebugJavaWithJavac")),
                 "la chaîne complète est passée : " + log.states);
     }
 
