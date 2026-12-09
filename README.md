@@ -87,6 +87,19 @@ vers le SDK comme d'habitude.
 ./gradlew :app:assembleDebug                                # APK de la coquille
 ```
 
+- [x] Mission « parler Gradle » (`feat/vocabulaire-gradle`, D-44, 2026-12-09) —
+  vocabulaire vérifié contre Gradle/AGP réel (`docs/vocabulaire-gradle.md`) :
+  noms AGP des modules Android (`compileDebugKotlin`, `packageDebug` qui SIGNE,
+  `dexBuilderDebug`, `kspDebugKotlin`, `hiltJavaCompileDebug`…), noms des
+  plugins JVM inchangés, ANCIENS noms acceptés en alias (coquille 0.4.12 et
+  JoIDE inchangés), chemin `:app:x` accepté et affiché, console PLAIN de
+  Gradle (une ligne par tâche à son issue, badges, décompte séparé, verdict
+  compact, compteur d'erreurs corrigé) ; le mur KSP `java.awt` LEVÉ (frontal
+  patché avant dexage, shims `jo.forge.ksppart.compat`, garde `PatchKspTest`).
+  Première construction après renommage : re-exécution (invalidation unique
+  des empreintes, annoncée). Restent : tâches d'aide, options à la Gradle,
+  i18n du modèle (limites-et-suite.md, entrée 18).
+
 ## État du projet
 
 - [x] Phase 0 — exploration du moteur de référence, épinglage du SHA, vérification de la licence.
