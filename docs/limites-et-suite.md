@@ -32,11 +32,28 @@
     coquille (l'installation exige le contexte de l'activité, la référence ne
     l'expose pas non plus comme tâche) ; les processeurs d'annotations JAVA
     (Apt ECJ) et la liberté de version des processeurs restent des AVANTAGES
-    du moteur ; le statut NO-SOURCE (énumération du contrat api/, protocole à
-    négocier) et les OPTIONS KSP par projet restent ouverts. Le banc de
+    du moteur. Le banc de
     performance d'analyzeKotlin (<1 s) et ExamplesBuildTest ne passent pas
     dans la sandbox de développement (2 vCPU / 4 Go, fork de test à 2 Go) :
     leur barre reste la CI.
+11. **CORRECTION (troisième session)** : la comparaison ci-dessus comptait à
+    tort les OPTIONS KSP par projet parmi les restes — elles SONT livrées
+    (constat F7 : `ksp { arg("clef", "valeur") }` statiques lus à l'import
+    par `readKspOptions`, portés par `ForgeModule.kspOptions`, passés à
+    `KspTask` par `optionsKsp(module)` ; bancs `KspIncrementalTest` et
+    `BuildFeaturesReadingTest` — la référence, elle, n'a AUCUN canal
+    d'options). La comparaison de la session 2 est corrigée sur ce point.
+12. **NO-SOURCE LIVRÉ (troisième session, protocole 16)** : le dernier écart
+    de vocabulaire Gradle — une tâche sans sources (compileJava d'un module
+    Kotlin pur) dit `NO_SOURCE` au lieu de réussir silencieusement :
+    énumération `api/` (code filaire 7), `markNoSource()` du contexte de
+    tâche, état final de l'exécuteur, badge console « SANS SOURCE »,
+    décompte final non actionnable (comme les sautées), ligne de trace seule
+    (l'en-tête a été émis au démarrage), DÉGRADATION protocole : une coquille
+    qui n'a pas négocié 16 reçoit SUCCEEDED (comme FROM_CACHE en protocole
+    2 — l'ancien décodage refuserait le code 7). Bancs : code filaire,
+    décompte, badges, marquage compileJava (l'ABI reste écrite — chantier 3),
+    golden realigné (diff relu : une ligne).
 
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 

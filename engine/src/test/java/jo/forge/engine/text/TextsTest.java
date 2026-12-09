@@ -148,9 +148,9 @@ class TextsTest {
                         + " 3 errors, 1 warning",
                 Texts.ENGLISH.whatHappenedTask(":app:compileKotlin",
                         "symbol not found", 3, 1));
-        assertEquals("8 actionable tasks: 7 up-to-date, 1 failed,"
+        assertEquals("8 actionable tasks: 7 up-to-date, 2 no-source, 1 failed,"
                         + " 4 skipped (non-actionable)",
-                Texts.ENGLISH.summaryCounts(0, 7, 0, 1, 4));
+                Texts.ENGLISH.summaryCounts(0, 7, 0, 1, 4, 2));
         assertEquals("4.2 MiB", Texts.ENGLISH.sizeReadable(4 * 1024 * 1024 + 200 * 1024));
         assertEquals("4,2 Mio", Texts.FRENCH.sizeReadable(4 * 1024 * 1024 + 200 * 1024));
     }

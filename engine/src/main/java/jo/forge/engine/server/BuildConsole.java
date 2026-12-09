@@ -262,6 +262,7 @@ public final class BuildConsole {
             case SKIPPED -> texts.badgeSkipped();
             case UP_TO_DATE -> texts.badgeUpToDate();
             case FROM_CACHE -> texts.badgeFromCache();
+            case NO_SOURCE -> texts.badgeNoSource();
         };
     }
 }

@@ -116,6 +116,11 @@ public enum Texts {
         return this == FRENCH ? " — DU CACHE" : " — FROM-CACHE";
     }
 
+    /** Le badge d'une tâche sans source. */
+    public String badgeNoSource() {
+        return this == FRENCH ? " — SANS SOURCE" : " — NO-SOURCE";
+    }
+
     /** Le badge d'une tâche sautée. */
     public String badgeSkipped() {
         return this == FRENCH ? " — SAUTÉE" : " — SKIPPED";
@@ -621,18 +626,20 @@ public enum Texts {
 
     /**
      * Le décompte final du build : « 8 tâches : 7 à jour, 1 échouée,
-     * 4 sautées (non actionnables) » — les sautées ne sont pas actionnables,
-     * elles n'entrent pas dans le compte des tâches utiles.
+     * 2 sans source, 4 sautées (non actionnables) » — les sautées et les sans
+     * source ne sont pas actionnables, elles n'entrent pas dans le compte des
+     * tâches utiles.
      *
      * @param executed  tâches exécutées.
      * @param upToDate  tâches à jour.
      * @param fromCache tâches relues d'un cache.
      * @param failed    tâches échouées.
      * @param skipped   tâches sautées (non actionnables).
+     * @param noSource  tâches sans source (non actionnables : rien à faire).
      * @return la ligne de décompte.
      */
     public String summaryCounts(int executed, int upToDate, int fromCache,
-                                int failed, int skipped) {
+                                int failed, int skipped, int noSource) {
         int actionable = executed + upToDate + fromCache + failed;
         StringBuilder text = new StringBuilder().append(actionable);
         if (this == FRENCH) {
@@ -656,6 +663,9 @@ public enum Texts {
         }
         if (fromCache > 0) {
             parts.add(fromCache + (this == FRENCH ? " du cache" : " from cache"));
+        }
+        if (noSource > 0) {
+            parts.add(noSource + (this == FRENCH ? " sans source" : " no-source"));
         }
         if (failed > 0) {
             parts.add(failed + (this == FRENCH
