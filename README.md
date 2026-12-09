@@ -97,8 +97,14 @@ vers le SDK comme d'habitude.
   compact, compteur d'erreurs corrigé) ; le mur KSP `java.awt` LEVÉ (frontal
   patché avant dexage, shims `jo.forge.ksppart.compat`, garde `PatchKspTest`).
   Première construction après renommage : re-exécution (invalidation unique
-  des empreintes, annoncée). Restent : tâches d'aide, options à la Gradle,
-  i18n du modèle (limites-et-suite.md, entrée 18).
+  des empreintes, annoncée). Les options à la Gradle
+  (protocole 17 : --rerun-tasks, --continue, --dry-run/-m, -x, --tests,
+  --console, --profile), testClasses et les tâches d'aide (help, tasks,
+  projects, properties, dependencies), installDebug (trame INSTALL_REQUEST
+  — packageDebug construit et signe, la coquille installe), rootProject.name
+  lu et le dossier build/ de Gradle (resources/main, reports/tests/test)
+  sont livrés — restent dependencyInsight et l'i18n du modèle
+  (limites-et-suite.md, entrée 18).
 
 ## État du projet
 

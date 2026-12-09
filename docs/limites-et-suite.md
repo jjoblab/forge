@@ -35,12 +35,27 @@ tout non-vérifié est marqué tel quel).
     ressources, R.txt, manifeste), (c) le renommage du jar actuel des
     android-library en `classes.jar` interne. Estimation : ~2 jours + banc
     de fidélité (l'AAR produit doit s'ouvrir par AGP).
-18. **Restent de la mission** (honnête) : les tâches d'aide (tasks --all,
-    help, projects, properties, dependencies, dependencyInsight), testClasses,
-    les options à la Gradle (--rerun-tasks, --continue, --dry-run, -x,
-    --tests, --console, --profile — le protocole 17), l'i18n du modèle
-    (GradleModelBuilder/ModelCodec), les doublons relocation:, l'info JDK
-    une fois par build, rootProject.name lu — chantiers suivants.
+18. **La suite de la mission est LIVRÉE** (protocole 17, même branche) :
+    les OPTIONS à la Gradle (--rerun-tasks, --continue — le DÉFAUT de Gradle
+    s'applique sans lui : arrêt à la première tâche fautive —, --dry-run/-m,
+    -x <tâche> et ses dépendantes transitives, --tests <filtre> à jokers,
+    --console=plain|rich, --profile) rejoignent BuildOptions (additions en
+    fin de charge, lecture tolérante : les coquilles anciennes reçoivent les
+    défauts) ; la saisie de la coquille parle gradlew (parseLigne) ;
+    testClasses (racine et module) et les TÂCHES D'AIDE (help, tasks,
+    projects, properties, dependencies — exécutées SEULES, comme Gradle) ;
+    installDebug S'INJECTE : packageDebug construit et signe, la trame
+    INSTALL_REQUEST (protocole 17 négocié) délègue l'installation à la
+    coquille ; rootProject.name est LU (INFO + rapport d'import) ; le
+    relogement se dit une fois par processus et par saut, l'info « système
+    de fichiers JAR de l'appareil » une fois par processus (§2.4.5) ; le
+    dossier build/ de Gradle : build/resources/main (processResources — la
+    tâche jar y copie puis y puise) et build/reports/tests/test/index.html.
+    RESTENT ouverts : dependencyInsight (exige un argument de requête que
+    le protocole ne porte pas), l'i18n du modèle (~90 messages
+    GradleModelBuilder/ModelCodec), build/tmp, resources/test (le classpath
+    de test lit les sources), le suffixe de version du jar — et la
+    VALIDATION APPAREIL de l'ensemble (le geste habituel avant publication).
 
 # Limites et suite
 
