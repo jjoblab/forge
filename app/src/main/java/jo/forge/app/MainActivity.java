@@ -1444,6 +1444,7 @@ public class MainActivity extends Activity {
             case SKIPPED -> getString(R.string.task_state_skipped);
             case UP_TO_DATE -> getString(R.string.task_state_up_to_date);
             case FROM_CACHE -> getString(R.string.task_state_from_cache);
+            case NO_SOURCE -> getString(R.string.task_state_no_source);
         };
     }
 
