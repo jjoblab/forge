@@ -86,8 +86,12 @@ class EngineClientRealVmTest {
         assertEquals("/projets/demo", directory.projectRoot());
         List<String> names = directory.tasks().stream()
                 .map(TaskDescription::name).toList();
-        assertEquals(List.of("app:jar", "app:compileJava", "app:resolveDependencies",
-                "assemble", "build", "classes", "clean"), names);
+        // D-44 + les tâches d'aide (protocole 17) : le répertoire du moteur
+        // compositeur liste AUSSI les rapports d'aide (help, tasks, projects,
+        // properties, dependencies) — c'est lui la source de vérité.
+        assertEquals(List.of("app:compileJava", "app:jar", "app:resolveDependencies",
+                "assemble", "build", "classes", "help", "tasks", "projects",
+                "properties", "dependencies", "clean"), names);
         TaskDescription assemble = directory.tasks().stream()
                 .filter(t -> t.name().equals("assemble")).findFirst().orElseThrow();
         assertTrue(assemble.lifecycle(), "le cycle de vie est marqué honnêtement");
