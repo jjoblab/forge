@@ -9,5 +9,5 @@
 [LIFECYCLE] > Tâche :app:jar
 [LIFECYCLE] > Tâche :core:test — SANS SOURCE
 [LIFECYCLE] > Tâche :app:test — SANS SOURCE
-[LIFECYCLE] BUILD RÉUSSI en 46ms
+[LIFECYCLE] BUILD RÉUSSI en <durée>
 [LIFECYCLE] 6 tâches actionnables : 6 exécutées, 4 sans source

@@ -363,17 +363,57 @@ class RemoteDerivedCacheTest {
         assertFalse(decoded.options().remoteCache(),
                 "remoteCache=false traverse le fil");
 
-        // Une COQUILLE ANCIENNE : la charge s'arrête après refreshDependencies
-        // (protocole 13) — le défaut vaut « consulté ».
-        byte[] wire = bytes.toByteArray();
-        // La charge du protocole 13 : tout SAUF le dernier booléen.
-        byte[] oldWire = new byte[wire.length - 1];
-        System.arraycopy(wire, 0, oldWire, 0, oldWire.length);
+        // Une COQUILLE ANCIENNE (protocole 13) : la charge s'arrête après
+        // refreshDependencies — écrite À LA MAIN, champ par champ, comme
+        // l'ancienne coquille l'écrivait (protocole 17 : la charge a grandi,
+        // tronquer « le dernier octet » ne simule plus rien). Le défaut vaut
+        // « consulté ».
+        java.io.ByteArrayOutputStream oldBytes =
+                new java.io.ByteArrayOutputStream();
+        var oldOut = new java.io.DataOutputStream(oldBytes);
+        jo.forge.api.MessageIO.writeString(oldOut, "b");
+        jo.forge.api.MessageIO.writeString(oldOut, "/projet");
+        oldOut.writeInt(2);
+        oldOut.writeBoolean(false);
+        oldOut.writeBoolean(false);
+        oldOut.writeBoolean(false);
+        oldOut.writeLong(4096);
+        jo.forge.api.MessageIO.writeString(oldOut, "x86_64");
+        oldOut.writeInt(jo.forge.api.BuildEvent.LogEvent.LogLevel.LIFECYCLE
+                .wireCode());
+        jo.forge.api.MessageIO.writeStringList(oldOut, List.of("assemble"));
+        jo.forge.api.MessageIO.writeString(oldOut, "fr");
+        oldOut.writeBoolean(false); // refreshDependencies — fin de charge (13).
         var oldDecoded = jo.forge.api.MessageIO.readBuildRequest(
                 new java.io.DataInputStream(
-                        new java.io.ByteArrayInputStream(oldWire)));
+                        new java.io.ByteArrayInputStream(oldBytes.toByteArray())));
         assertTrue(oldDecoded.options().remoteCache(),
                 "une coquille ancienne laisse le cache consulté (dégradation)");
+        // La dégradation du protocole 17 (options à la Gradle) : une charge
+        // qui s'arrête après remoteCache (protocole 14) lit les DÉFAUTS de
+        // Gradle — pas de re-exécution, arrêt à l'échec, pas de simulation,
+        // rien d'exclu, tous les tests, console plain, pas de profil.
+        java.io.ByteArrayOutputStream p14 = new java.io.ByteArrayOutputStream();
+        var p14Out = new java.io.DataOutputStream(p14);
+        p14.write(oldBytes.toByteArray(), 0, oldBytes.size());
+        p14Out.writeBoolean(false); // remoteCache — fin de charge (14).
+        var p14Decoded = jo.forge.api.MessageIO.readBuildRequest(
+                new java.io.DataInputStream(
+                        new java.io.ByteArrayInputStream(p14.toByteArray())));
+        assertFalse(p14Decoded.options().rerunTasks(),
+                "protocole 14 : pas de re-exécution forcée (le défaut)");
+        assertFalse(p14Decoded.options().continueOnFailure(),
+                "protocole 14 : arrêt à la première fautive (le défaut Gradle)");
+        assertFalse(p14Decoded.options().dryRun(),
+                "protocole 14 : pas de simulation (le défaut)");
+        assertTrue(p14Decoded.options().excludedTasks().isEmpty(),
+                "protocole 14 : rien d'exclu (le défaut)");
+        assertNull(p14Decoded.options().testFilter(),
+                "protocole 14 : tous les tests (le défaut)");
+        assertEquals("plain", p14Decoded.options().consoleMode(),
+                "protocole 14 : console plain (le défaut)");
+        assertFalse(p14Decoded.options().profile(),
+                "protocole 14 : pas de profil (le défaut)");
 
         // L'événement de téléchargement : fileKind PREDEX en round-trip.
         java.io.ByteArrayOutputStream eventBytes = new java.io.ByteArrayOutputStream();

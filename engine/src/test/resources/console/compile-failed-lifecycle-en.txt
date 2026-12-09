@@ -11,5 +11,5 @@
 [ERROR] > inconnu cannot be resolved to a variable
 [ERROR] 
 [ERROR] * Try: rerun with the verbose (INFO) console level for context, the full (DEBUG) level for the stack — the complete trace stays in .forge/traces/
-[ERROR] BUILD FAILED in 34ms
+[ERROR] BUILD FAILED in <durée>
 [LIFECYCLE] 3 actionable tasks: 2 executed, 1 failed

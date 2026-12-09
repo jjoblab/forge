@@ -11,5 +11,5 @@
 [ERROR] > inconnu cannot be resolved to a variable
 [ERROR] 
 [ERROR] * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
-[ERROR] BUILD ÉCHOUÉ en 66ms
+[ERROR] BUILD ÉCHOUÉ en <durée>
 [LIFECYCLE] 3 tâches actionnables : 2 exécutées, 1 échouée

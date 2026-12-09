@@ -8,5 +8,5 @@
 [ERROR] > Échec de app:resolveDependencies : Dépôt refusé (HTTPS exigé, HTTP toléré uniquement en boucle locale) : http://depot-refuse.invalid
 [ERROR] 
 [ERROR] * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
-[ERROR] BUILD ÉCHOUÉ en 2ms
+[ERROR] BUILD ÉCHOUÉ en <durée>
 [LIFECYCLE] 1 tâche actionnable : 1 échouée

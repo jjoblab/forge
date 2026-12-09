@@ -9,5 +9,5 @@
 [LIFECYCLE] > Task :app:jar
 [LIFECYCLE] > Task :core:test — NO-SOURCE
 [LIFECYCLE] > Task :app:test — NO-SOURCE
-[LIFECYCLE] BUILD SUCCESSFUL in 73ms
+[LIFECYCLE] BUILD SUCCESSFUL in <durée>
 [LIFECYCLE] 6 actionable tasks: 6 executed, 4 no-source

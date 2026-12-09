@@ -467,14 +467,15 @@ class ExamplesBuildTest {
                 + " l'APK : " + result.failedTask()
                 + " journal=" + events.allLines + " PILE=" + events.stacks);
         // La génération ET la réécriture ont eu lieu, et l'ont dit.
-        assertTrue(events.succeeded("app:kspKotlin"),
-                "la tâche app:kspKotlin a exécuté hilt-compiler : "
-                        + events.states);
-        assertTrue(events.succeeded("app:rewriteHilt"),
-                "la tâche app:rewriteHilt a permuté les superclasses : "
-                        + events.states + " PILE=" + events.stacks);
-        assertTrue(events.succeeded("di:rewriteHilt"),
-                "la tâche di:rewriteHilt a permuté la bibliothèque : "
+        assertTrue(events.succeeded("app:kspDebugKotlin"),
+                "la tâche app:kspDebugKotlin a exécuté hilt-compiler (nom AGP,"
+                        + " D-44) : " + events.states);
+        assertTrue(events.succeeded("app:hiltJavaCompileDebug"),
+                "la tâche app:hiltJavaCompileDebug a permuté les superclasses"
+                        + " (nom du plugin Hilt, D-44) : " + events.states
+                        + " PILE=" + events.stacks);
+        assertTrue(events.succeeded("di:hiltJavaCompileDebug"),
+                "la tâche di:hiltJavaCompileDebug a permuté la bibliothèque : "
                         + events.states);
         assertTrue(events.allLines.stream().anyMatch(line ->
                         line.contains("réécriture Hilt de 2 classes")

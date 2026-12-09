@@ -9,11 +9,11 @@
 [INFO]   aucune dépendance Maven à résoudre
 [LIFECYCLE] > Tâche :core:compileJava
 [INFO]   Raison : première exécution
-[INFO]   Compilation Java avec ECJ : 1 fichier, classpath 0 entrée
+[INFO]   Compilation Java avec ECJ 3.40.0 : 1 fichier, classpath 0 entrée
 [INFO]   compilation complète : état incrémental absent — premier build du module, processeur d'annotations non isolant, ou état invalidé
 [LIFECYCLE] > Tâche :app:compileJava
 [INFO]   Raison : première exécution
-[INFO]   Compilation Java avec ECJ : 1 fichier, classpath 1 entrée
+[INFO]   Compilation Java avec ECJ 3.40.0 : 1 fichier, classpath 1 entrée
 [INFO]   compilation complète : état incrémental absent — premier build du module, processeur d'annotations non isolant, ou état invalidé
 [LIFECYCLE] > Tâche :core:compileTestJava — SANS SOURCE
 [INFO]   Raison : première exécution
@@ -33,5 +33,5 @@
 [LIFECYCLE] > Tâche :app:test — SANS SOURCE
 [INFO]   Raison : première exécution
 [INFO]   aucun test — rien à exécuter
-[LIFECYCLE] BUILD RÉUSSI en 44ms
+[LIFECYCLE] BUILD RÉUSSI en <durée>
 [LIFECYCLE] 6 tâches actionnables : 6 exécutées, 4 sans source

@@ -8,5 +8,5 @@
 [LIFECYCLE] > Tâche :beta:compileTestJava — SANS SOURCE
 [LIFECYCLE] > Tâche :beta:jar
 [LIFECYCLE] > Tâche :alpha:test — ANNULÉE
-[ERROR] BUILD ANNULÉ en 617ms
+[ERROR] BUILD ANNULÉ en <durée>
 [LIFECYCLE] 7 tâches actionnables : 6 exécutées, 2 sans source, 1 échouée
