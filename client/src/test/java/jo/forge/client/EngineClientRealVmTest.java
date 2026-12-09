@@ -105,7 +105,9 @@ class EngineClientRealVmTest {
         // (l'équivalent de gradlew :app:tasks) et ses agrégats propres.
         TasksResponse view = client.tasks("/projets/demo", List.of("app"))
                 .get(10, TimeUnit.SECONDS);
-        assertEquals(List.of("app:jar", "app:compileJava", "app:resolveDependencies",
+        // D-44 : l'ordre du module suit le tri du répertoire du moteur
+        // (compileJava avant jar, comme la sortie réelle du compositeur).
+        assertEquals(List.of("app:compileJava", "app:jar", "app:resolveDependencies",
                 "app:assemble", "app:classes", "app:clean"),
                 view.tasks().stream().map(TaskDescription::name).toList(),
                 "la vue sous-ensemble expose les agrégats du module (classes "
