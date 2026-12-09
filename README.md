@@ -8,6 +8,15 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
   moteur (contrat, supervision VM, installateur signé), purs JVM Java 17 —
   et `jo.forge:ecj-art` (le compilateur ECJ 3.40.0 patché ART, EPL-2.0,
   ex-JitPack `com.github.jjoblab.forge`).
+- **0.4.15 (09/12/2026)** : correctif MOTEUR seul — la SECONDE ombre d'Unsafe
+  pour le paquet RELOCALISÉ du frontal KSP (rapport appareil du 09/12 :
+  `di:kspDebugKotlin` mourait par `NoSuchMethodException: copyMemory` —
+  l'initialiseur avide du conteneur de l'embarquable, relocalisé sous
+  `ksp/` par le shading, enveloppait l'API cachée d'ART en `Error` et
+  emportait tout le frontal ; l'ombre v0.2.13 couvrait le paquet du
+  compilateur, pas celui-là). Aucun changement de contrat : api, json,
+  client et setup republiés à l'identique, seul le moteur (release
+  GitHub v0.4.15) change ; la coquille versionCode 60 l'installe.
 - **0.4.14 (09/12/2026)** : api gagne les options à la Gradle et la trame
   `INSTALL_REQUEST` (protocole 17 : `BuildOptions` + 7 champs — rerunTasks,
   continueOnFailure [le DÉFAUT de Gradle : arrêt à la première tâche
