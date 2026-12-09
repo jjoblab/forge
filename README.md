@@ -5,7 +5,9 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
 (JoIDE) construisent **sans cloner ni publier Forge localement** au préalable.
 
 - Artefacts servis : `jo.forge:{api,json,client,setup}` — la face hôte du
-  moteur (contrat, supervision VM, installateur signé), purs JVM Java 17.
+  moteur (contrat, supervision VM, installateur signé), purs JVM Java 17 —
+  et `jo.forge:ecj-art` (le compilateur ECJ 3.40.0 patché ART, EPL-2.0,
+  ex-JitPack `com.github.jjoblab.forge`).
 - **0.4.14 (09/12/2026)** : api gagne les options à la Gradle et la trame
   `INSTALL_REQUEST` (protocole 17 : `BuildOptions` + 7 champs — rerunTasks,
   continueOnFailure [le DÉFAUT de Gradle : arrêt à la première tâche
@@ -15,6 +17,11 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
   protocole 17, les plus anciennes reçoivent les DÉFAUTS de Gradle
   (MessageIO tolérant, chargement par défauts) ; json/client/setup inchangés
   (les options et les tâches d'aide vivent dans le moteur).
+  **ecj-art rejoint CE dépôt** (`3.40.0-1`) : le pom de setup le référence
+  sous `jo.forge` depuis 0.4.11 mais l'artefact ne vivait que chez JitPack
+  (`com.github.jjoblab.forge`) — la résolution cassait les hôtes qui ne
+  déclaraient pas la substitution. Désormais la référence et l'artefact
+  vivent au même endroit ; l'ancien coordonné JitPack reste valable.
 - **0.4.13 (09/12/2026)** : api gagne l'état de tâche `NO_SOURCE` (protocole
   16 : une tâche sans sources le DIT — compileJava/compileTestJava vides, test
   sans test — dégradé `SUCCEEDED` pour les coquilles plus anciennes, comme
