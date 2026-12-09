@@ -1,0 +1,89 @@
+# Liste de shims du patcheur — frontal KSP2 symbol-processing-aa-embeddable 2.2.10-2.0.2
+# ---------------------------------------------------------------------------
+# LE MUR (rapport appareil du 2026-12-09, projet kotlin-hilt) :
+#   di:kspKotlin meurt de « NoClassDefFoundError: Failed resolution of:
+#   Ljava/awt/EventQueue; » (ksp.com.intellij.util.ui.EDT.isCurrentThreadEdt
+#   ← KotlinSymbolProcessing.maybeRunInWriteAction). Le frontal embarque la
+#   plateforme IntelliJ relocalisée (ksp.com.intellij.*) : ART n'a NI
+#   java.awt, NI javax.swing, NI java.beans, NI java.lang.management, NI
+#   javax.management — et java.* ne peut pas être défini dans un dex.
+#
+# LE SCAN (ScanneurArt sur le jar amont, 27 400 classes analysées — la
+# méthode demandée par la mission : tout le jar, pas classe par classe) :
+#   java/awt (32 entrées, 20 classes porteuses — 13 types distincts),
+#   javax/swing (40 entrées, 35 classes — 11 types), java/beans
+#   (4 classes), java/lang/management (12 entrées, 4 classes — 9 types),
+#   javax/management (4 entrées, 3 classes — Notification, NotificationEmitter,
+#   NotificationListener).
+#   SURVEILLÉS, non shimmés (comme pour le compilateur Kotlin) :
+#   - sun/misc/Unsafe (60 classes) : PRÉSENT sur l'ART d'Android (le
+#     compilateur Kotlin patché l'utilise déjà sur l'appareil) ;
+#   - java/lang/invoke/MethodHandles (842 classes) : présent sur ART 26+ ;
+#   - com/sun (4 classes : javac.util Context/Log — l'interop javac du
+#     frontal, chemin jamais pris sous Forge qui compile par ECJ/kotlinc ;
+#     com.sun.jna — accès natif de bureau) : déjà présents dans le jar
+#     dexé d'aujourd'hui, jamais chargés sur les chemins de génération ;
+#     le patch ne régresse rien, il lève les murs CONNUS.
+#
+# Garde CIBLÉE (le jar transporte des quantités de code JVM jamais chargé
+# sur ART) : seuls les types ci-dessous doivent disparaître au re-scan du
+# jar sortant. Toute montée de version du frontal exige un NOUVEAU SCAN et
+# la révision de cette liste (décision D-42).
+# ---------------------------------------------------------------------------
+
+# --- java.awt : la file d'événements et l'EDT (le crash), la géométrie,
+# --- les composants interrogés sans tête.
+remap-classe java/awt/EventQueue jo/forge/ksppart/compat/EventQueue
+remap-classe java/awt/Toolkit jo/forge/ksppart/compat/Toolkit
+remap-classe java/awt/AWTEvent jo/forge/ksppart/compat/AWTEvent
+remap-classe java/awt/event/InvocationEvent jo/forge/ksppart/compat/InvocationEvent
+remap-classe java/awt/Point jo/forge/ksppart/compat/Point
+remap-classe java/awt/Dimension jo/forge/ksppart/compat/Dimension
+remap-classe java/awt/Rectangle jo/forge/ksppart/compat/Rectangle
+remap-classe java/awt/Color jo/forge/ksppart/compat/Color
+remap-classe java/awt/GraphicsEnvironment jo/forge/ksppart/compat/GraphicsEnvironment
+remap-classe java/awt/HeadlessException jo/forge/ksppart/compat/HeadlessException
+remap-classe java/awt/Component jo/forge/ksppart/compat/Component
+remap-classe java/awt/Container jo/forge/ksppart/compat/Container
+remap-classe java/awt/Window jo/forge/ksppart/compat/Window
+remap-classe java/awt/Dialog jo/forge/ksppart/compat/Dialog
+
+# --- javax.swing : l'icône (types de retour), l'EDT, la pile de modalité,
+# --- le décapage HTML (limite assumée : stripHtml rend vide sur ART).
+remap-classe javax/swing/Icon jo/forge/ksppart/compat/Icon
+remap-classe javax/swing/SwingUtilities jo/forge/ksppart/compat/SwingUtilities
+remap-classe javax/swing/JComponent jo/forge/ksppart/compat/JComponent
+remap-classe javax/swing/JFrame jo/forge/ksppart/compat/JFrame
+remap-classe javax/swing/JOptionPane jo/forge/ksppart/compat/JOptionPane
+remap-classe javax/swing/RepaintManager jo/forge/ksppart/compat/RepaintManager
+remap-classe javax/swing/text/html/HTML jo/forge/ksppart/compat/Html
+remap-classe javax/swing/text/html/HTML$Tag jo/forge/ksppart/compat/HtmlTag
+remap-classe javax/swing/text/html/HTMLEditorKit jo/forge/ksppart/compat/HtmlEditorKit
+remap-classe javax/swing/text/html/HTMLEditorKit$ParserCallback jo/forge/ksppart/compat/ParserCallback
+remap-classe javax/swing/text/html/parser/ParserDelegator jo/forge/ksppart/compat/ParserDelegator
+
+# --- java.beans : decapitalize (la règle JavaBeans, fidèle) et le
+# --- diffuseur de changements du document (sans effet).
+remap-classe java/beans/Introspector jo/forge/ksppart/compat/Introspector
+remap-classe java/beans/PropertyChangeSupport jo/forge/ksppart/compat/PropertyChangeSupport
+remap-classe java/beans/PropertyChangeListener jo/forge/ksppart/compat/PropertyChangeListener
+
+# --- java.lang.management : les métriques du frontal (valeurs neutres, les
+# --- mêmes conventions que les shims du compilateur Kotlin).
+remap-classe java/lang/management/ManagementFactory jo/forge/ksppart/compat/ManagementFactory
+remap-classe java/lang/management/CompilationMXBean jo/forge/ksppart/compat/CompilationMXBean
+remap-classe java/lang/management/GarbageCollectorMXBean jo/forge/ksppart/compat/GarbageCollectorMXBean
+remap-classe java/lang/management/MemoryMXBean jo/forge/ksppart/compat/MemoryMXBean
+remap-classe java/lang/management/MemoryPoolMXBean jo/forge/ksppart/compat/MemoryPoolMXBean
+remap-classe java/lang/management/MemoryType jo/forge/ksppart/compat/MemoryType
+remap-classe java/lang/management/MemoryUsage jo/forge/ksppart/compat/MemoryUsage
+remap-classe java/lang/management/ThreadInfo jo/forge/ksppart/compat/ThreadInfo
+remap-classe java/lang/management/ThreadMXBean jo/forge/ksppart/compat/ThreadMXBean
+
+# --- javax.management : le watcher mémoire du frontal (écoute sans effet —
+# --- les shims d'écoute vivent dans le même paquet : PAS de surface javax
+# --- pour ce composant, contrairement au compilateur Kotlin).
+remap-classe javax/management/Notification jo/forge/ksppart/compat/Notification
+remap-classe javax/management/NotificationEmitter jo/forge/ksppart/compat/NotificationEmitter
+remap-classe javax/management/NotificationListener jo/forge/ksppart/compat/NotificationListener
+remap-classe javax/management/NotificationFilter jo/forge/ksppart/compat/NotificationFilter
