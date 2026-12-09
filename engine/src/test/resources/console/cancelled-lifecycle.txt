@@ -10,4 +10,4 @@
 [LIFECYCLE] > Tâche alpha:test
 [LIFECYCLE] > Tâche alpha:test — ANNULÉE
 [LIFECYCLE] > Tâche beta:test — SAUTÉE
-[ERROR] BUILD ANNULÉ en <durée> — 8 tâches actionnables : 7 exécutées, 1 sans source, 1 échouée, 1 sautée (non actionnables)
+[ERROR] BUILD ANNULÉ en <durée> — 7 tâches actionnables : 6 exécutées, 2 sans source, 1 échouée, 1 sautée (non actionnables)

@@ -9,4 +9,4 @@
 [LIFECYCLE] > Task app:jar
 [LIFECYCLE] > Task core:test
 [LIFECYCLE] > Task app:test
-[LIFECYCLE] BUILD SUCCESSFUL in <durée> — 10 actionable tasks: 10 executed
+[LIFECYCLE] BUILD SUCCESSFUL in <durée> — 6 actionable tasks: 6 executed, 4 no-source
