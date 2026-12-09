@@ -19,12 +19,21 @@ import java.util.Map;
 public final class LocalRepository implements AutoCloseable {
 
     private final HttpServer server;
+    private final java.util.concurrent.ExecutorService pool =
+            java.util.concurrent.Executors.newFixedThreadPool(8);
     private final Map<String, byte[]> resources = new HashMap<>();
-    private final Map<String, Integer> requests = new HashMap<>();
+    // Rapport appareil v0.4.12 : la marche du résolveur interroge le dépôt
+    // depuis PLUSIEURS fils (vagues parallèles) — le compteur de requêtes est
+    // concurrent, le serveur sert sur un bassin de fils (l'exécuteur PAR DÉFAUT
+    // de HttpServer est un fil unique : il sérialisait tout).
+    private final Map<String, Integer> requests = new java.util.concurrent.ConcurrentHashMap<>();
     /** Redirections : chemin → cible Location. */
     private final Map<String, String> redirects = new HashMap<>();
     /** Réponses d'erreur AVANT de servir (tentative, code) — test B11. */
     private final Map<String, int[]> failuresFirst = new HashMap<>();
+    /** Barrières de concurrence (chemin → verrou) : la preuve des vagues. */
+    private final Map<String, java.util.concurrent.CountDownLatch> gates =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private LocalRepository(HttpServer server) {
         this.server = server;
@@ -39,6 +48,7 @@ public final class LocalRepository implements AutoCloseable {
     public static LocalRepository start() throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         LocalRepository repository = new LocalRepository(server);
+        server.setExecutor(repository.pool);
         server.createContext("/", repository::serve);
         server.start();
         return repository;
@@ -177,9 +187,39 @@ public final class LocalRepository implements AutoCloseable {
         resources.put(path + ".sha1", sha1(content).getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Exige que {@code parties} requêtes sur les chemins donnés arrivent EN
+     * MÊME TEMPS avant d'être servies : la preuve du test des vagues parallèles
+     * (une marche séquentielle laisse la première requête seule devant la
+     * barrière, elle expire ; des vagues parallèles les jumellent aussitôt).
+     *
+     * @param chemins les chemins soumis à la barrière (avec barre initiale).
+     * @param parties le nombre de requêtes qui doivent coïncider.
+     */
+    public void gateOn(java.util.List<String> chemins, int parties) {
+        java.util.concurrent.CountDownLatch latch =
+                new java.util.concurrent.CountDownLatch(parties);
+        for (String chemin : chemins) {
+            gates.put(chemin, latch);
+        }
+    }
+
     private void serve(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
         requests.merge(path, 1, Integer::sum);
+        java.util.concurrent.CountDownLatch gate = gates.get(path);
+        if (gate != null) {
+            gate.countDown();
+            try {
+                if (!gate.await(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new IOException("concurrence absente : la requête " + path
+                            + " n'a jamais été jumelée (marche séquentielle ?)");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("barrière interrompue : " + path, interrupted);
+            }
+        }
         String redirect = redirects.get(path);
         if (redirect != null) {
             int separator = redirect.lastIndexOf('\u0000');
@@ -193,10 +233,16 @@ public final class LocalRepository implements AutoCloseable {
         }
         int[] failure = failuresFirst.get(path);
         if (failure != null && failure[0] > 0) {
-            failure[0]--;
-            exchange.sendResponseHeaders(failure[1], -1);
-            exchange.close();
-            return;
+            // Le décompte d'échecs est atomique : le serveur sert désormais
+            // sur plusieurs fils.
+            synchronized (failure) {
+                if (failure[0] > 0) {
+                    failure[0]--;
+                    exchange.sendResponseHeaders(failure[1], -1);
+                    exchange.close();
+                    return;
+                }
+            }
         }
         byte[] content = resources.get(path);
         if (content == null) {
@@ -227,5 +273,6 @@ public final class LocalRepository implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+        pool.shutdownNow();
     }
 }

@@ -917,4 +917,72 @@ class DependencyResolverTest {
                             + progress.events);
         }
     }
+
+    // --- Vagues parallèles (rapport appareil v0.4.12) ----------------------------
+
+    /**
+     * La marche charge les descripteurs d'une même vague EN PARALLÈLE : deux
+     * racines indépendantes, leurs POM servis SEULEMENT si les deux requêtes
+     * coïncident (barrière du dépôt local). Une marche séquentielle laisse la
+     * première requête seule devant la barrière — elle expire et le build
+     * échoue ; des vagues les jumellent aussitôt. L'ordre des classpaths reste
+     * celui de la déclaration.
+     */
+    @Test
+    void vagueParalleleChargeLesDescripteursEnMemeTemps() throws Exception {
+        try (LocalRepository repository = LocalRepository.start()) {
+            Coordinate a = new Coordinate("demo", "lib-a", "1.0");
+            Coordinate b = new Coordinate("demo", "lib-b", "1.0");
+            publish(repository, a, pom("demo", "lib-a", "1.0"));
+            publish(repository, b, pom("demo", "lib-b", "1.0"));
+            repository.gateOn(List.of(LocalRepository.path(a, ".pom"),
+                    LocalRepository.path(b, ".pom")), 2);
+
+            DependencyResolver.Result result = resolver(repository, false,
+                            new ArrayList<>())
+                    .resolve(List.of(
+                            new DependencyResolver.RootDependency(
+                                    a, DependencyScope.API),
+                            new DependencyResolver.RootDependency(
+                                    b, DependencyScope.API)),
+                            ConflictPolicy.NEWEST);
+
+            assertEquals(List.of("demo:lib-a:1.0", "demo:lib-b:1.0"),
+                    result.compileClasspath().stream()
+                            .map(jar -> jar.coordinate().toString()).toList(),
+                    "l'ordre des classpaths reste celui de la déclaration, "
+                            + "vagues ou pas");
+        }
+    }
+
+    /**
+     * Les artefacts retenus se téléchargent EN PARALLÈLE : la même barrière,
+     * sur les DEUX jars — séquentiel, le premier jar attendrait seul devant
+     * la barrière et la résolution échouerait.
+     */
+    @Test
+    void artefactsRetenusTelechargesEnParallele() throws Exception {
+        try (LocalRepository repository = LocalRepository.start()) {
+            Coordinate a = new Coordinate("demo", "lib-a", "1.0");
+            Coordinate b = new Coordinate("demo", "lib-b", "1.0");
+            publish(repository, a, pom("demo", "lib-a", "1.0"));
+            publish(repository, b, pom("demo", "lib-b", "1.0"));
+            repository.gateOn(List.of(LocalRepository.path(a, ".jar"),
+                    LocalRepository.path(b, ".jar")), 2);
+
+            DependencyResolver.Result result = resolver(repository, false,
+                            new ArrayList<>())
+                    .resolve(List.of(
+                            new DependencyResolver.RootDependency(
+                                    a, DependencyScope.API),
+                            new DependencyResolver.RootDependency(
+                                    b, DependencyScope.API)),
+                            ConflictPolicy.NEWEST);
+
+            assertEquals(List.of("demo:lib-a:1.0", "demo:lib-b:1.0"),
+                    result.compileClasspath().stream()
+                            .map(jar -> jar.coordinate().toString()).toList(),
+                    "les deux jars sont téléchargés et retenus, dans l'ordre");
+        }
+    }
 }

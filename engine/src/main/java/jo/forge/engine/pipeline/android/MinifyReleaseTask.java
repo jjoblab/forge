@@ -193,7 +193,7 @@ public final class MinifyReleaseTask implements Task {
         context.progress(context.texts().r8MinifyProgress(programs.size(),
                 rules.size()));
         R8Command.Builder command = R8Command.builder(
-                        new LibraryDexTask.DiagnosticsToSink(context))
+                        new DexerDiagnostics(context, false))
                 .addProgramFiles(programs)
                 .addLibraryFiles(androidJar)
                 .setMinApiLevel(minSdk)

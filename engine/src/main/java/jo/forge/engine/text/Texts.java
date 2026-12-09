@@ -393,11 +393,34 @@ public enum Texts {
                 : "test class not loadable: " + name;
     }
 
+    /** Des classes de test présentes mais non chargeables (cause du mur ART). */
+    public String testClassesUnloadable(int count) {
+        return this == FRENCH
+                ? count + " classe" + s(count) + " de test non chargeable" + s(count)
+                : count + " test class(es) not loadable";
+    }
+
     /** Un jar assaini pour d8 (module-info écarté) — DEBUG. */
     public String jarSanitizedForD8(String jar) {
         return this == FRENCH
                 ? "jar assaini pour d8 (module-info écarté) : " + jar
                 : "jar sanitized for d8 (module-info dropped): " + jar;
+    }
+
+    /**
+     * Métadonnées Kotlin plus récentes que le dexeur (rapport appareil
+     * v0.4.12) : dites UNE fois, sans pile — le dex produit est sain, seules
+     * les réécritures de renommage sont impossibles (le mode debug ne renomme
+     * rien) ; l'alignement du composant dexeur est un écart consigné.
+     */
+    public String d8KotlinMetadata() {
+        return this == FRENCH
+                ? "d8 : métadonnées Kotlin plus récentes que ce dexeur —"
+                        + " laissées telles quelles, sans effet sur le bytecode"
+                        + " (l'alignement du composant dexeur est consigné)"
+                : "d8: Kotlin metadata newer than this dexer — left as-is,"
+                        + " no effect on bytecode (dexer component alignment"
+                        + " is tracked)";
     }
 
     /**
@@ -2021,6 +2044,24 @@ public enum Texts {
         return this == FRENCH
                 ? "Assemble les sorties de tous les modules du projet"
                 : "Assembles the outputs of every module of the project";
+    }
+
+    /** La description de l'agrégat {@code classes}. */
+    public String classesDescription(int count) {
+        return this == FRENCH
+                ? "Compile les classes du projet (" + count + " tâche" + s(count)
+                        + ") — sans packaging (dex, APK, signature)"
+                : "Compiles the classes of the project (" + count + " task"
+                        + s(count) + ") — no packaging (dex, APK, signing)";
+    }
+
+    /** La description de l'agrégat {@code module:classes}. */
+    public String moduleClassesDescription(String module, int count) {
+        return this == FRENCH
+                ? "Compile les classes de " + module + " (" + count + " tâche"
+                        + s(count) + ") — sans packaging"
+                : "Compiles the classes of " + module + " (" + count + " task"
+                        + s(count) + ") — no packaging";
     }
 
     /** La description de l'agrégat {@code clean} global. */

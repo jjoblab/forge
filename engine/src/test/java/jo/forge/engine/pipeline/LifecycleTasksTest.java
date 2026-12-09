@@ -205,8 +205,9 @@ class LifecycleTasksTest {
                 task("core:compileJava", "core:resolveDependencies"),
                 task("app:compileJava"),
                 task("app:jar", "app:compileJava")));
-        assertEquals(7, directory.size(),
-                "quatre tâches concrètes + assemble + build + clean");
+        assertEquals(8, directory.size(),
+                "quatre tâches concrètes + assemble + build + classes + clean "
+                        + "(classes : rapport appareil v0.4.12)");
         // Ordre déterministe : concrets triés par GROUPE puis nom, cycle de vie en fin.
         assertEquals("app:jar", directory.get(0).name());
         assertEquals("app:compileJava", directory.get(1).name());
@@ -234,7 +235,17 @@ class LifecycleTasksTest {
         assertTrue(build.description().contains("assemble"),
                 "la description de build dit ce qu'il vaut aujourd'hui : "
                         + build.description());
-        TaskDescription clean = directory.get(6);
+        // classes (rapport appareil v0.4.12) : la cible de vérification rapide,
+        // entre build et clean — marquée cycle de vie, dépendances dites.
+        TaskDescription classes = directory.get(6);
+        assertEquals("classes", classes.name());
+        assertTrue(classes.lifecycle());
+        assertEquals(List.of("app:compileJava", "core:compileJava",
+                "core:resolveDependencies"), classes.dependencies(),
+                "les tâches de classes de CE graphe (tri du registre)");
+        assertTrue(classes.description().contains("packaging"),
+                "la description dit le périmètre : " + classes.description());
+        TaskDescription clean = directory.get(7);
         assertEquals("clean", clean.name());
         assertTrue(clean.lifecycle());
         assertEquals(List.of(), clean.dependencies());
@@ -306,12 +317,12 @@ class LifecycleTasksTest {
     @Test
     void directoryOfModuleNAggregatesThatOfModule() {
         // gradlew :core:tasks — la vue de core : ses concrets + core:assemble +
-        // core:clean ; JAMAIS l'assemble global redéfini en silence.
+        // core:classes + core:clean ; JAMAIS l'assemble global redéfini en silence.
         List<TaskDescription> directory = LifecycleTasks.descriptors(
                 graphTwoModules(), List.of("core"));
         List<String> names = directory.stream().map(TaskDescription::name).toList();
         assertEquals(List.of("core:jar", "core:compileJava", "core:resolveDependencies",
-                "core:assemble", "core:clean"), names,
+                "core:assemble", "core:classes", "core:clean"), names,
                 "la vue sous-ensemble : TOUS les concrets du module + SES agrégats "
                         + "(comme gradlew :core:tasks, qui liste :core:jar)");
         TaskDescription assembleCore = descriptor(directory, "core:assemble");
@@ -331,8 +342,10 @@ class LifecycleTasksTest {
         List<String> names = directory.stream().map(TaskDescription::name).toList();
         assertEquals(List.of("app:jar", "core:jar", "app:compileJava",
                 "core:compileJava", "app:resolveDependencies", "core:resolveDependencies",
-                "app:assemble", "app:clean", "core:assemble", "core:clean"), names,
-                "deux modules demandés : concrets des deux + agrégats de chacun");
+                "app:assemble", "app:classes", "app:clean", "core:assemble",
+                "core:classes", "core:clean"), names,
+                "deux modules demandés : concrets des deux + agrégats de chacun "
+                        + "(module:classes compris, rapport appareil v0.4.12)");
         assertEquals(List.of("app:jar"), descriptor(directory, "app:assemble")
                 .dependencies());
     }
@@ -409,5 +422,76 @@ class LifecycleTasksTest {
         assertNull(LifecycleTasks.moduleOfAggregate("app:jar", "assemble"));
         assertEquals("core", LifecycleTasks.moduleOfAggregate("core:clean", "clean"));
         assertNull(LifecycleTasks.moduleOfAggregate("clean", "clean"));
+    }
+
+    // --- classes (rapport appareil v0.4.12 — la cible de vérification rapide) ----
+
+    /**
+     * L'agrégat {@code classes} : la compilation et la résolution de chaque
+     * module, JAMAIS le packaging — le jar d'une bibliothèque et la chaîne
+     * dex/APK d'une application restent à {@code assemble}. C'est la cible
+     * dont l'éditeur a besoin pour valider un code sans payer le dex.
+     */
+    @Test
+    void classesAgregeLaCompilationSansPackaging() {
+        Task classes = LifecycleTasks.taskClasses(graphTwoModules());
+        assertEquals("classes", classes.name());
+        assertEquals(List.of("app:compileJava", "app:resolveDependencies",
+                        "core:compileJava", "core:resolveDependencies"),
+                classes.dependencies(),
+                "classes = résolution + compilation de chaque module (tri du "
+                        + "registre) ; le jar TERMINAL d'app reste à assemble");
+    }
+
+    /** {@code module:classes} : le nom EST le périmètre, comme core:assemble. */
+    @Test
+    void classesDeModuleEstLePerimetre() {
+        Task classes = LifecycleTasks.taskClassesOfModule(graphTwoModules(), "core");
+        assertEquals("core:classes", classes.name());
+        assertEquals(List.of("core:compileJava", "core:resolveDependencies"),
+                classes.dependencies(),
+                "core:classes ne touche jamais les tâches d'un autre module "
+                        + "(tri du registre)");
+    }
+
+    /**
+     * Demander {@code classes} l'injecte et la clôture ne retient QUE ça :
+     * la compilation d'app tire le JAR DU FRÈRE (dépendance de projet, comme
+     * Gradle) mais JAMAIS le packaging du demandeur (app:jar reste à assemble).
+     */
+    @Test
+    void targetClassesDemandeeInjectee() throws Exception {
+        List<Task> target = LifecycleTasks.target(temporary, graphTwoModules(),
+                List.of("classes"));
+        assertEquals(java.util.Set.of("classes", "app:compileJava",
+                        "app:resolveDependencies", "core:compileJava",
+                        "core:resolveDependencies", "core:jar"),
+                target.stream().map(Task::name).collect(java.util.stream.Collectors.toSet()),
+                "classes + ses dépendances (jar du frère compris), rien d'autre : "
+                        + target);
+    }
+
+    /** Demander {@code module:classes} : le périmètre du module seul. */
+    @Test
+    void targetClassesDeModuleDemandee() throws Exception {
+        List<Task> target = LifecycleTasks.target(temporary, graphTwoModules(),
+                List.of("core:classes"));
+        assertEquals(3, target.size(), "core:classes + ses deux dépendances : " + target);
+        assertEquals(java.util.Set.of("core:classes", "core:compileJava",
+                        "core:resolveDependencies"),
+                target.stream().map(Task::name).collect(java.util.stream.Collectors.toSet()),
+                "le périmètre de core SEULEMENT, ordre du graphe indifférent : " + target);
+    }
+
+    /** Le répertoire liste {@code classes} — avec ses dépendances, dit vrai. */
+    @Test
+    void directoryListeClasses() {
+        List<TaskDescription> directory = LifecycleTasks.descriptors(
+                graphTwoModules(), List.of());
+        TaskDescription classes = descriptor(directory, "classes");
+        assertEquals(4, classes.dependencies().size(),
+                "le répertoire ne promet que ce que des tâches tiennent");
+        assertTrue(classes.description().contains("packaging"),
+                "la description dit le périmètre : " + classes.description());
     }
 }

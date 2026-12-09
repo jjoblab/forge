@@ -1,6 +1,7 @@
 [WARN] model import: forge.json is deprecated since v0.3.0: the Gradle scripts (settings.gradle, build.gradle) are the source of the model; forge.json will stop being read at v0.5.0 — migrate
 [LIFECYCLE] > Task app:resolveDependencies
 [LIFECYCLE] > Task core:resolveDependencies
+[LIFECYCLE] > Task core:compileJava
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
 [LIFECYCLE] > Task core:compileJava — FAILED
 [ERROR] core:compileJava failed: core compilation failed: 1 error — see the diagnostics

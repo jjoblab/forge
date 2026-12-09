@@ -67,6 +67,24 @@ public final class LifecycleTasks {
      *  tâches de test existent). */
     public static final String TEST = "test";
 
+    /**
+     * Nom de l'agrégat des classes compilées (rapport appareil v0.4.12 — la
+     * cible de vérification rapide de Gradle, celle de l'éditeur) :
+     * compilation et ressources de chaque module, JAMAIS le packaging (dex,
+     * APK, signature).
+     */
+    public static final String CLASSES = "classes";
+
+    /**
+     * Suffixes des tâches qui PRODUISENT les classes d'un module : résolution,
+     * génération, KSP, compilation — l'agrégat {@code classes} de Gradle (le
+     * jar d'une bibliothèque et la chaîne dex/APK d'une application restent à
+     * {@code assemble}).
+     */
+    static final Set<String> SUFFIXES_CLASSES = Set.of("resolveDependencies",
+            "generateBuildConfig", "generateViewBinding", "processResources",
+            "kspKotlin", "compileKotlin", "compileJava", "rewriteHilt");
+
     /** Suffixes des tâches concrètes de vérification : LE vocabulaire qui fait
      *  exister {@code check}/{@code lint}/{@code test} — ajouter une tâche
      *  {@code app:lint} au pipeline suffit, l'alias apparaît. */
@@ -177,6 +195,30 @@ public final class LifecycleTasks {
     }
 
     /**
+     * Tâche {@code classes} : agrégat des tâches de classes de TOUS les
+     * modules (résolution, génération, KSP, compilation — jamais packaging) :
+     * la cible de vérification rapide de Gradle, celle que l'éditeur demande
+     * pour valider un code sans payer le dex ni l'APK.
+     *
+     * @param concrètes les tâches concrètes du projet.
+     * @return la tâche {@code classes}.
+     */
+    public static Task taskClasses(List<Task> concrete) {
+        return new TaskAggregate(CLASSES, tasksOfSuffixes(concrete,
+                SUFFIXES_CLASSES));
+    }
+
+    /**
+     * Tâche {@code module:classes} : les classes d'UN module — l'équivalent de
+     * {@code gradlew :core:classes}. Le nom EST le périmètre.
+     */
+    static Task taskClassesOfModule(List<Task> concrete, String module) {
+        return new TaskAggregate(module + ":" + CLASSES,
+                tasksOfSuffixes(tasksOfModule(concrete, module),
+                        SUFFIXES_CLASSES));
+    }
+
+    /**
      * Tâche {@code module:assembleRelease} : agrégat des terminales RELEASE
      * d'un module (chantier 7) — l'équivalent de {@code gradlew
      * :app:assembleRelease}. Même périmètre que {@code module:assemble}, la
@@ -276,6 +318,15 @@ public final class LifecycleTasks {
         if (requested.contains(BUILD) && !namesConcrete.contains(BUILD)) {
             increased.add(taskBuild(concrete));
         }
+        // classes (rapport appareil v0.4.12) : injecté SI ET SEULEMENT SI des
+        // tâches de classes le sous-tendent — sinon le nom reste inconnu et le
+        // refus cite les candidats (un projet sans sources n'a pas de classes).
+        if (requested.contains(CLASSES) && !namesConcrete.contains(CLASSES)) {
+            List<String> classes = tasksOfSuffixes(concrete, SUFFIXES_CLASSES);
+            if (!classes.isEmpty()) {
+                increased.add(taskClasses(concrete));
+            }
+        }
         injectAliasVerification(increased, concrete, requested, CHECK,
                 SUFFIXES_VERIFICATION);
         injectAliasVerification(increased, concrete, requested, LINT,
@@ -316,6 +367,11 @@ public final class LifecycleTasks {
             if (module != null && !namesConcrete.contains(asked)) {
                 verifyModule(concrete, module, texts);
                 increased.add(taskCleanOfModule(root, module));
+            }
+            module = moduleOfAggregate(asked, CLASSES);
+            if (module != null && !namesConcrete.contains(asked)) {
+                verifyModule(concrete, module, texts);
+                increased.add(taskClassesOfModule(concrete, module));
             }
         }
         return closure(increased, requested, texts);
@@ -455,6 +511,13 @@ public final class LifecycleTasks {
             directory.add(new TaskDescription(BUILD, texts.lifecycleGroup(),
                     descriptionBuild(perimeter, texts), targetOfBuild(perimeter), true));
             addAliasVerification(directory, perimeter, texts);
+            // classes : listé SI ET SEULEMENT SI des tâches le sous-tendent —
+            // le répertoire ne promet rien qu'aucune tâche ne tienne.
+            List<String> classes = tasksOfSuffixes(perimeter, SUFFIXES_CLASSES);
+            if (!classes.isEmpty()) {
+                directory.add(new TaskDescription(CLASSES, texts.lifecycleGroup(),
+                        texts.classesDescription(classes.size()), classes, true));
+            }
             directory.add(new TaskDescription(CLEAN, texts.lifecycleGroup(),
                     texts.cleanDescription(), List.of(), true));
         } else {
@@ -466,6 +529,15 @@ public final class LifecycleTasks {
                         texts.lifecycleGroup(),
                         texts.moduleAssembleDescription(module, terminal),
                         terminal, true));
+                List<String> classes = tasksOfSuffixes(
+                        tasksOfModule(perimeter, module), SUFFIXES_CLASSES);
+                if (!classes.isEmpty()) {
+                    directory.add(new TaskDescription(module + ":" + CLASSES,
+                            texts.lifecycleGroup(),
+                            texts.moduleClassesDescription(module,
+                                    classes.size()),
+                            classes, true));
+                }
                 directory.add(new TaskDescription(module + ":" + CLEAN,
                         texts.lifecycleGroup(),
                         texts.moduleCleanDescription(module), List.of(), true));

@@ -1,5 +1,38 @@
 # Limites et suite
 
+## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
+
+1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus
+   de dix minutes) : descripteurs d'une vague chargés en parallèle (six fils),
+   artefacts retenus téléchargés en parallèle, ordre des classpaths et premier
+   échec inchangés (déterminisme de la marche séquentielle conservé) ;
+   épuisement du flux d'erreur des sondes de somme absentes → les connexions
+   deviennent réutilisables (plus une poignée de main TLS par 404).
+2. **KSP sur ART (kotlin-hilt)** : l'échec de chargement mourait
+   ClassCastException brut (ART jette au lieu du NoClassDefFoundError
+   documenté) — le catch élargi fait parler le mur honnête des processeurs
+   bénis ; le bloc d'échec de la console dit la cause même sans diagnostic
+   (première ligne ERROR du journal).
+3. **Stdlib Kotlin implicite (application-parcelize)** : injectée quand le
+   moteur ne la sert pas (appareil dexé — jarOfClazz null), jamais en doublon
+   d'une stdlib déclarée ; la fermeture runtime des frères l'apporte aux
+   consommateurs Java.
+4. **Version kotlinc « 0.0 »** : manifeste absent du jar dexé — repli à la
+   constante compilée kotlin.KotlinVersion.CURRENT.
+5. **Bruit d8 (métadonnées Kotlin 2.2.0)** : DexerDiagnostics résume (une ligne
+   honnête, occurrences DEBUG sans pile, infos capturées au journal au lieu de
+   l'erreur standard du moteur). L'alignement du composant dexeur reste un
+   écart consigné.
+6. **Console (parité Gradle)** : en-tête de tâche au DÉMARRAGE (les
+   téléchargements vivent sous leur tâche), issues à badge signées, tests non
+   exécutés sur ART dits pour le mur du dexage du classpath de test.
+
+S'y ajoutent : l'agrégat `classes` (racine et module:classes — compilation sans
+packaging, la cible de vérification rapide), et la coquille arrête le moteur
+AVANT de fermer son exécuteur (écroulement RejectedExecutionException du fil
+main sur un BuildFinished post-onDestroy), avec submitSafely en filet.
+
+
 Suivi des manques, hypothèses et travaux restants. Règle du projet : aucun TODO silencieux —
 tout écart est consigné ici.
 
