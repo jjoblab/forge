@@ -87,7 +87,7 @@ class EngineClientRealVmTest {
         List<String> names = directory.tasks().stream()
                 .map(TaskDescription::name).toList();
         assertEquals(List.of("app:jar", "app:compileJava", "app:resolveDependencies",
-                "assemble", "build", "clean"), names);
+                "assemble", "build", "classes", "clean"), names);
         TaskDescription assemble = directory.tasks().stream()
                 .filter(t -> t.name().equals("assemble")).findFirst().orElseThrow();
         assertTrue(assemble.lifecycle(), "le cycle de vie est marqué honnêtement");
@@ -102,9 +102,10 @@ class EngineClientRealVmTest {
         TasksResponse view = client.tasks("/projets/demo", List.of("app"))
                 .get(10, TimeUnit.SECONDS);
         assertEquals(List.of("app:jar", "app:compileJava", "app:resolveDependencies",
-                "app:assemble", "app:clean"),
+                "app:assemble", "app:classes", "app:clean"),
                 view.tasks().stream().map(TaskDescription::name).toList(),
-                "la vue sous-ensemble expose les agrégats du module");
+                "la vue sous-ensemble expose les agrégats du module (classes "
+                        + "compris — rapport appareil v0.4.12)");
 
         client.shutdown().get(10, TimeUnit.SECONDS);
         assertEquals(0, client.awaitExit());
