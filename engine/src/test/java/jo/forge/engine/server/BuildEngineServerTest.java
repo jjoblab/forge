@@ -414,7 +414,8 @@ class BuildEngineServerTest {
                             "core:compileJava", "core:compileTestJava", "core:jar",
                             "core:resolveDependencies", "app:test", "core:test",
                             "assemble", "build", "check", "test", "classes",
-                            "clean"), names,
+                            "testClasses", "help", "tasks", "projects",
+                            "properties", "dependencies", "clean"), names,
                     "dix tâches concrètes (source set de test, lot L3) + cycle de vie "
                             + "en fin (assemble, build, check, test, classes, clean —"
                             + " l'agrégat test existe désormais, une vraie tâche le"
@@ -508,7 +509,9 @@ class BuildEngineServerTest {
             assertTrue(message.contains("zork") && message.contains("core"),
                     "le refus cite le fautif et les modules disponibles : " + message);
             // Le moteur reste vivant : le répertoire complet répond encore.
-            assertEquals(16, session.directory(temporary).tasks().size(),
+            // 22 depuis D-44 : les cinq tâches d'aide et testClasses
+            // s'ajoutent au répertoire (les agrégats conditionnels inclus).
+            assertEquals(22, session.directory(temporary).tasks().size(),
                     "le canal a survécu à la mauvaise question (classes compris)");
             session.stop();
         }

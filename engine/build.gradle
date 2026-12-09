@@ -241,7 +241,10 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
     // Le dexeur (d8) tourne EN PROCESSUS dans certains tests : lui laisser la place.
-    maxHeapSize = '2g'
+    // Tas PARAMÉTRABLE (la CI garde 2g ; les environnements contraints — 4 Go
+    // partagés avec le daemon Gradle — passent -PtestHeap=1g sans que le
+    // noyau tue la fourche, exit 137).
+    maxHeapSize = project.findProperty('testHeap') ?: '2g'
     // Version du projet, lue par CohérenceVersionTest (constat B-7) : la constante
     // EngineVersion.CURRENT doit être bumpée en même temps que gradle.properties.
     systemProperty 'forge.expected.version', project.version
