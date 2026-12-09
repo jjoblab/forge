@@ -615,24 +615,32 @@ public final class BuildEngineServer {
                     parallelism, root, texts, events.idOperationBuild());
             // Remarque de contrat : le BuildFinished émis par l'exécuteur est TOUJOURS
             // le dernier événement du build — rien ne doit être journalisé après.
-            executor.execute();
+            // Partie I-B, la RÉ-ÉMISSION d'après-build (chantier 8, D-43) : la
+            // résolution et les tâches qui changent les racines générées ont
+            // écrit — le fichier est rafraîchi SANS événement, dans le CROCHET
+            // D'AVANT-FIN de l'exécuteur : l'écriture est TERMINÉE avant que
+            // la trame de fin ne soit mise en file. Le client qui voit le
+            // verdict relit un fichier DÉJÀ écrit, jamais une écriture en
+            // course (la course cassait le nettoyage des projets de test sur
+            // la CI — « Failed to delete temp directory … .forge », run
+            // v0.4.11 du 2026-12-08 — et laissait un modèle périmé au
+            // lecteur qui relisait au verdict).
+            executor.execute(() -> {
+                try {
+                    WorkspaceModelFile.emitIfChanged(root, model,
+                            java.time.Clock.systemDefaultZone());
+                } catch (Exception emission) {
+                    // Jamais l'échec du build (miroir de l'émission d'import)
+                    // — et jamais un jet : la trame de fin reste la dernière
+                    // parole du build.
+                }
+            });
             // Protocole 15 : les notifications de l'espace de travail suivent la
             // trame de fin (elles ne sont pas des ÉVÉNEMENTS de build — le
             // contrat « fin = dernier événement » tient) : ce qui a changé par
             // module, et les diagnostics groupés par fichier. Une coquille
             // (ou un pont) qui n'a pas négocié 15 n'en reçoit AUCUN.
             emitWorkspaceNotifications(events, root, modelChanged);
-            // Partie I-B, la RÉ-ÉMISSION d'après-build : la résolution et
-            // les tâches qui changent les racines générées ont écrit — le
-            // fichier est rafraîchi SANS événement (le BuildFinished reste
-            // le dernier événement du build : ce qui compte ici est le
-            // FAIT, le lecteur surveille le fichier).
-            try {
-                WorkspaceModelFile.emitIfChanged(root, model,
-                        java.time.Clock.systemDefaultZone());
-            } catch (Exception emission) {
-                // Jamais l'échec du build (miroir de l'émission d'import).
-            }
         } catch (ModelException model) {
             failureClean(events, buildId, start, model.getMessage());
         } catch (GraphException graph) {
