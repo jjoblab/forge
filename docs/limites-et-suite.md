@@ -1,3 +1,47 @@
+# Mission « parler Gradle » (2026-12-09, branche feat/vocabulaire-gradle) — D-44
+
+La comparaison qui servait d'autorité (REF-174) mesurait un AUTRE IDE mobile,
+pas Gradle : les « non-écarts » (saveurs, AAR, installDebug) sont RÉANALYSÉS
+contre l'autorité réelle — Gradle/AGP — dans docs/vocabulaire-gradle.md (chaque
+nom vérifié sur sortie réelle, AGP 8.5.2 / KSP 2.2.10-2.0.2 / Hilt 2.56.2 ;
+tout non-vérifié est marqué tel quel).
+
+14. **Le renommage D-44 est livré** (noms AGP pour les modules Android,
+    plugins JVM inchangés, alias rétrocompatibles, console plain de Gradle,
+    paire hiltAggregateDeps/hiltJavaCompileDebug réduite à hiltJavaCompileDebug
+    — une transformation UNE étape, l'agrégation d'AGP n'a pas d'équivalent à
+    offrir ; le « non-écart » AAR tombe : le VRAI nom AGP est bundleDebugAar,
+    non vérifié sur build réel, l'analyse chiffrée suit) : la première
+    construction d'un projet existant re-exécute ses tâches (invalidation
+    unique des empreintes, annoncée). Le mur KSP java.awt tombe (frontal
+    patché avant dexage, shims jo.forge.ksppart.compat auto-suffisants,
+    garde PatchKspTest).
+15. **installDebug** : la tâche EXISTE côté AGP (vérifié) — le refus honnête
+    d'alors reposait sur la mauvaise référence. L'implémentation exige une
+    trame additive (le moteur délègue l'installation à la coquille qui seule
+    a le contexte de l'activité) : NON FAIT cette mission — reste ouvert.
+16. **Saveurs (flavors) — analyse chiffrée** (sans implémentation, comme
+    demandé) : le schème AGP <tâche><Flavor><BuildType> exige (a) un champ
+    `flavorDimensions`/`productFlavors` dans le modèle (+1 import Gradle,
+    +1 facette), (b) la QUALIFICATION de chaque tâche Android par la variante
+    composée (le point unique des ForgeModule.taskName() la porte déjà),
+    (c) le protocole inchangé (les noms voyagent comme chaînes), (d) les
+    empreintes ré-indexées. Estimation : ~1 journée de code + bancs ; le
+    risque réel est le DOUBLING des chaînes de tâches dans le répertoire et
+    l'éditeur (le répertoire de la coquille doit regrouper par variante).
+17. **AAR terminal — analyse chiffrée** : la tâche AGP bundleDebugAar (nom
+    non vérifié sur build réel — documentation AGP) exige (a) une liaison
+    aapt2 du manifeste de bibliothèque, (b) le packaging AAR (zip : classes,
+    ressources, R.txt, manifeste), (c) le renommage du jar actuel des
+    android-library en `classes.jar` interne. Estimation : ~2 jours + banc
+    de fidélité (l'AAR produit doit s'ouvrir par AGP).
+18. **Restent de la mission** (honnête) : les tâches d'aide (tasks --all,
+    help, projects, properties, dependencies, dependencyInsight), testClasses,
+    les options à la Gradle (--rerun-tasks, --continue, --dry-run, -x,
+    --tests, --console, --profile — le protocole 17), l'i18n du modèle
+    (GradleModelBuilder/ModelCodec), les doublons relocation:, l'info JDK
+    une fois par build, rootProject.name lu — chantiers suivants.
+
 # Limites et suite
 
 ## Deuxième session (2026-12-09, même branche) : le mur KSP LEVÉ, dexeur aligné

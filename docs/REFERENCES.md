@@ -301,3 +301,17 @@ oubli corrigé »). Chaque ligne renvoie aux entrées ci-dessus pour le détail 
 | REF-173 | engine (Apt/kapt) | `lang/lang-jdt/src/main/kotlin/dev/ide/lang/jdt/compile/JdtBatchCompiler.kt` | 203 | 547cb38 | L'annotation processing javac/ECJ est EXPLICITEMENT désactivé (`-proc:none`) ; kapt/annotationProcessor importés en COMPILE_ONLY sans processing — choix documenté « KSP, pas KAPT ». | NOTRE AVANTAGE : la pile Apt ECJ (D-27) exécute les processeurs d'annotations Java sur JVM ; l'option « kapt binaire » reste gardée (conception §11). | constaté |
 | REF-174 | engine (tâches) | `build-system/jvm-build/.../JavaPlugin.kt`, `android/android-support/.../AndroidBuildSystem.kt` | 93-139 / 525-1126 | 547cb38 | Tâches `:<module>:<étape>` sans variantes Gradle (pas de flavors) : generateSources, compileKotlin, compileJava, processResources, classes, jar, transformHiltClasses, dexBuilder, mergeDex, packageApk, sign, assemble[Debug], test — pas d'installDebug, pas de packaging AAR pour les bibliothèques. | Parité : classes (ajouté, constat 6), transformHiltClasses (rewriteHilt, D-29) ; écart nul sur flavors/AAR/install — la référence ne les a pas non plus ; le statut NO-SOURCE reste notre seul écart de vocabulaire (contrat api/ à négocier). | constaté |
 
+
+## Complément du 2026-12-09 (mission « parler Gradle » — l'autorité redevient Gradle)
+
+La comparaison de la deuxième session mesurait REF-174 (l'autre IDE mobile),
+pas Gradle : les « non-écarts » tranchés sur cette base (saveurs, AAR,
+installDebug — §10 de la session 2) sont RÉANALYSÉS contre Gradle/AGP dans
+docs/vocabulaire-gradle.md (audit vérifié sur sorties réelles : Gradle
+8.10.2, AGP 8.5.2, KSP 2.2.10-2.0.2, Hilt 2.56.2 — projets réels exécutés).
+Verdict : installDebug EXISTE chez AGP (le refus était fondé sur la mauvaise
+référence) ; le mur KSP java.awt est LEVÉ par le patch du frontal (décision
+D-42 étendue au composant ksp — shims jo.forge.ksppart.compat, liste
+versionnée liste-shims-ksp-2.2.10-2.0.2.txt, garde PatchKspTest) ; saveurs
+et AAR restent des écarts RECONNUS contre Gradle (analyses chiffrées dans
+limites-et-suite.md, entrées 16-17 — aucune implémentation sans accord).
