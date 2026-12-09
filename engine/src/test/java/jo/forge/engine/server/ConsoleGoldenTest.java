@@ -115,6 +115,39 @@ class ConsoleGoldenTest {
         }
     }
 
+    /**
+     * Échec de tâche SANS AUCUN diagnostic (rapport appareil v0.4.12 — la
+     * panne KSP de kotlin-hilt) : le bloc d'échec dit la CAUSE — la première
+     * ligne ERROR du journal (le message de l'échec de tâche) — au lieu de
+     * compter muettement « 0 erreur, 2 avertissements ».
+     */
+    @Test
+    @Timeout(60)
+    void taskFailureWithoutDiagnosticSaysTheCause() throws Exception {
+        // Un dépôt refusé par la politique HTTPS : échec DÉTERMINISTE, sans
+        // diagnostic de compilateur — exactement la forme du mur KSP.
+        Projects.file(tempDir, "forge.json", """
+                { "modelVersion": 1,
+                  "repositories": ["http://depot-refuse.invalid/"],
+                  "modules": [ { "name": "app", "type": "java-library",
+                    "dependencies": [ { "maven": "demo:absente:1.0" } ] } ] }
+                """);
+        Projects.file(tempDir, "app/src/main/java/demo/app/Vide.java", """
+                package demo.app;
+
+                public final class Vide {
+                }
+                """);
+        try (EngineClient engine = EngineClient.start()) {
+            engine.handshake();
+            List<BuildEvent> events = engine.build(tempDir, LIFECYCLE);
+            BuildEvent.BuildFinished end = finished(events);
+            assertFalse(end.success());
+            assertEquals("app:resolveDependencies", end.failedTask());
+            assertGolden("task-failed-no-diagnostic-lifecycle", events, tempDir);
+        }
+    }
+
     /** Build à jour au niveau par défaut : que l'issue compte — dix « À JOUR ». */
     @Test
     @Timeout(60)

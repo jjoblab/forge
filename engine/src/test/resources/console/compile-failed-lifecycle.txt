@@ -1,6 +1,7 @@
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
 [LIFECYCLE] > Tâche app:resolveDependencies
 [LIFECYCLE] > Tâche core:resolveDependencies
+[LIFECYCLE] > Tâche core:compileJava
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
 [LIFECYCLE] > Tâche core:compileJava — ÉCHOUÉE
 [ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur — voir les diagnostics

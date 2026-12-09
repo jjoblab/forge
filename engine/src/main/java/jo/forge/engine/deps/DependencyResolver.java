@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -55,9 +56,14 @@ import java.util.function.Consumer;
  * consigné ; nous échouons avec un diagnostic) : nombre de nœuds, profondeur, nombre
  * de relogements.</p>
  *
- * <p>Marche séquentielle en v1 (la référence parallélise par vagues — optimisation
- * future consignée) ; les choix de versions convergent en au plus deux passes
- * (re-marche forcée si la médiation change une version développée).</p>
+ * <p><b>Marche parallèle par vagues</b> (rapport appareil v0.4.12 : 135 paquets
+ * de 8-10 Mo résolus en plus de dix minutes — un descripteur à la fois, chacun
+ * plusieurs allers-retours réseau) : les descripteurs d'une même vague BFS se
+ * chargent en parallèle, les artefacts retenus se téléchargent en parallèle,
+ * et l'ORDRE des classpaths produits reste exactement celui de la marche
+ * séquentielle (l'ordre du classpath est une sémantique de compilation) ; les
+ * choix de versions convergent en au plus deux passes (re-marche forcée si la
+ * médiation change une version développée).</p>
  *
  * <p><b>Cache de résolution</b> (v0.2.21, décision D-13) : {@code resolve(module, …)}
  * consulte d'abord le résultat mémorisé ({@link ResolutionResultCache}) — une
@@ -79,6 +85,21 @@ public final class DependencyResolver {
 
     /** Nombre maximal de relogements suivis pour une coordonnée. */
     public static final int BOUNDED_RELOCATIONS = 5;
+
+    /**
+     * Descripteurs et artefacts menés EN PARALLÈLE (rapport appareil v0.4.12) :
+     * la marche et les téléchargements sont bornés en E/S, pas en calcul — au
+     * plus six transferts concurrents (Gradle et le moteur de référence
+     * travaillent par vagues équivalentes), au moins DEUX (le seuil des vagues
+     * de la marche), et jamais plus que le nombre de processeurs : sur une
+     * machine à deux cœurs, six fils ne font que se disputer le temps (le banc
+     * de performance du service d'espace de travail l'a mesuré).
+     */
+    public static final int PARALLELISM = Math.min(6,
+            Math.max(2, Runtime.getRuntime().availableProcessors()));
+
+    /** Verrou des émissions d'avertissements (les vagues parlent en parallèle). */
+    private final Object lockWarnings = new Object();
 
     private final List<String> repositories;
     private final ResolverCache cache;
@@ -282,7 +303,16 @@ public final class DependencyResolver {
                 .toList();
         this.cache = cache;
         this.offline = offline;
-        this.warnings = warnings == null ? message -> { } : warnings;
+        // Les vagues de marche et les téléchargements d'artefacts émettent leurs
+        // avertissements depuis PLUSIEURS fils : le consommateur de l'appelant
+        // peut être un simple ArrayList (tests) ou un journal de tâche — l'émission
+        // passe donc par un verrou, jamais par la concurrence nue.
+        Consumer<String> sink = warnings == null ? message -> { } : warnings;
+        this.warnings = message -> {
+            synchronized (lockWarnings) {
+                sink.accept(message);
+            }
+        };
         this.targetAndroid = targetAndroid;
         this.apiTarget = apiTarget;
         this.cacheResolution = cacheResolution;
@@ -419,6 +449,22 @@ public final class DependencyResolver {
     /** La marche complète : médiation, fermetures, téléchargement des retenus. */
     private Result resolvePerWalk(List<RootDependency> roots,
                                        ConflictPolicy policy) {
+        // La marche et les téléchargements partagent un même bassin de fils
+        // (rapport appareil v0.4.12) : six transferts concurrents, l'ordre des
+        // résultats reste celui de la marche.
+        java.util.concurrent.ExecutorService pool =
+                java.util.concurrent.Executors.newFixedThreadPool(PARALLELISM,
+                        threadsOfResolution());
+        try {
+            return resolveWalked(roots, policy, pool);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** La marche et ses fermetures, menées sur le bassin de fils fourni. */
+    private Result resolveWalked(List<RootDependency> roots, ConflictPolicy policy,
+                                 java.util.concurrent.ExecutorService pool) {
         Map<Coordinate, PomEffective> poms = new HashMap<>();
         Map<Gav, Set<String>> versionsRequested = new LinkedHashMap<>();
         Map<Gav, List<List<String>>> paths = new LinkedHashMap<>();
@@ -431,7 +477,7 @@ public final class DependencyResolver {
         // un lien de relogement découvert en première passe reste valable quand
         // la seconde n'emprunte plus ce chemin.
         Walk walk = walk(roots, null, poms, versionsRequested, paths,
-                identities, edges);
+                identities, edges, pool);
         Map<Gav, Gav> families = new LinkedHashMap<>(walk.families());
         Map<Gav, String> chosen = mediate(versionsRequested, paths, policy,
                 representatives(families));
@@ -447,7 +493,7 @@ public final class DependencyResolver {
             Map<Gav, String> forced = forcedPerFamily(chosen,
                     representatives(families), walk.developed().keySet());
             walk = walk(roots, forced, poms, versionsRequested, paths,
-                    identities, edges);
+                    identities, edges, pool);
             families.putAll(walk.families());
             chosen = mediate(versionsRequested, paths, policy,
                     representatives(families));
@@ -525,16 +571,24 @@ public final class DependencyResolver {
             }
         }
 
+        // Artefacts retenus : téléchargés en PARALLÈLE (rapport appareil v0.4.12
+        // — 135 paquets séquentiels faisaient plus de dix minutes), assemblés
+        // dans l'ORDRE de la marche : l'ordre du classpath est une sémantique de
+        // compilation, la concurrence ne le touche jamais. Une coordonnée des
+        // DEUX classpaths (compile et exécution) ne se télécharge qu'une fois.
+        Set<Coordinate> retained = new LinkedHashSet<>(compilation);
+        retained.addAll(execution);
+        Map<Coordinate, ResolvedJar> downloaded = downloadArtefacts(retained, pool);
         List<ResolvedJar> jarsCompilation = new ArrayList<>();
         for (Coordinate c : compilation) {
-            ResolvedJar jar = downloadArtefact(c);
+            ResolvedJar jar = downloaded.get(c);
             if (jar != null) {
                 jarsCompilation.add(jar);
             }
         }
         List<ResolvedJar> jarsExecution = new ArrayList<>();
         for (Coordinate c : execution) {
-            ResolvedJar jar = downloadArtefact(c);
+            ResolvedJar jar = downloaded.get(c);
             if (jar != null) {
                 jarsExecution.add(jar);
             }
@@ -581,7 +635,7 @@ public final class DependencyResolver {
                            Map<Coordinate, PomEffective> poms,
                            Map<Gav, Set<String>> versionsRequested,
                            Map<Gav, List<List<String>>> paths, Set<Gav> identities,
-                           List<Edge> edges) {
+                           List<Edge> edges, java.util.concurrent.ExecutorService pool) {
         Map<Gav, String> developed = new LinkedHashMap<>();
         Map<Gav, Coordinate> finales = new LinkedHashMap<>();
         // Familles de capacités : chaque relogement lie l'identité passerelle à
@@ -614,99 +668,111 @@ public final class DependencyResolver {
         // Arêtes sans version en attente d'adoption (v0.4.4) : résolues en fin
         // de marche, quand le graphe entier a dit ses versions.
         List<Deferred> withoutVersion = new ArrayList<>();
+        // VAGUES PARALLÈLES (rapport appareil v0.4.12 : 135 paquets = plus de
+        // dix minutes, un descripteur après l'autre) : les descripteurs d'une
+        // même vague se chargent en parallèle ; l'APPLICATION des résultats
+        // reste séquentielle, dans l'ordre exact de la file FIFO — l'ordre BFS,
+        // donc celui des arêtes, des classpaths et du premier échec, est
+        // IDENTIQUE à la marche séquentielle d'avant.
         while (!file.isEmpty()) {
             verifyCancellation();
-            Request request = file.poll();
-            Coordinate coordinate = request.coordinate();
-            if (!seen.add(coordinate)) {
-                continue;
-            }
-            if (++nœuds > BOUNDED_NODES) {
-                throw new ResolverException(texts.nodesBounded(BOUNDED_NODES,
-                        String.join(", ", extract(file))));
-            }
-            Descriptor descriptor = descriptorEffective(coordinate);
-            // Relogement (relocation POM ou redirection available-at des
-            // métadonnées Gradle) : la nouvelle coordonnée remplace l'ancienne,
-            // et le lien d'identité est mémorisé (médiation par famille).
-            int relocations = 0;
-            while (descriptor.relocation() != null
-                    && relocations++ < BOUNDED_RELOCATIONS) {
-                warnings.accept(texts.relocation(coordinate.toString(),
-                        descriptor.relocation().toString()));
-                families.put(coordinate.gav(), descriptor.relocation().gav());
-                coordinate = descriptor.relocation();
-                descriptor = descriptorEffective(coordinate);
-            }
-            identities.add(coordinate.gav());
-            finales.put(request.coordinate().gav(), coordinate);
-            versionsRequested.computeIfAbsent(coordinate.gav(),
-                    k -> new LinkedHashSet<>()).add(coordinate.version());
-            paths.computeIfAbsent(coordinate.gav(), k -> new ArrayList<>())
-                    .add(request.path());
-            developed.put(coordinate.gav(), coordinate.version());
-            // Contraintes d'alignement (métadonnées Gradle) : elles imposent une
-            // version SI la dépendance est dans le graphe — elles ne tirent jamais
-            // de nœud, mais la médiation doit les voir (sinon deux variantes
-            // d'une même famille coexisteraient, et le dexeur refuserait les
-            // classes en double).
-            for (Map.Entry<Gav, String> constraint
-                    : descriptor.constraints().entrySet()) {
-                versionsRequested.computeIfAbsent(constraint.getKey(),
-                        k -> new LinkedHashSet<>()).add(constraint.getValue());
-                List<String> pathConstraint = new ArrayList<>(request.path());
-                pathConstraint.add(constraint.getKey() + ":" + constraint.getValue()
-                        + " (contrainte)");
-                paths.computeIfAbsent(constraint.getKey(), k -> new ArrayList<>())
-                        .add(pathConstraint);
-            }
-
-            for (RawPom.PomDep dependency : descriptor.dependencies()) {
-                if (dependency.optional()) {
-                    continue; // Les optionnelles ne traversent jamais.
-                }
-                String carried = dependency.scope() == null
-                        ? "compile" : dependency.scope().toLowerCase();
-                boolean transitive = carried.equals("compile") || carried.equals("runtime");
-                Gav target = dependency.gav();
-                if (request.exclusions().contains(target)) {
+            List<Request> wave = new ArrayList<>(file);
+            file.clear();
+            Map<Coordinate, NodeFetched> nodes = fetchWave(wave, seen, pool);
+            for (Request request : wave) {
+                Coordinate coordinate = request.coordinate();
+                if (!seen.add(coordinate)) {
                     continue;
                 }
-                // Enregistrer l'arête même pour les non-transitives (roots fournis par
-                // le POM) : la fermeture d'exécution les ignore, la médiation les voit.
-                String version = versionEffective(dependency, forced, target);
-                if (version == null) {
-                    // v0.4.4 : une dépendance sans version adopte la version
-                    // déjà choisie pour ce groupe:artefact dans le graphe (les
-                    // racines y sont dès le départ). Sinon elle reste DÉFÉRÉE :
-                    // une arête résolue en fin de marche, quand tout le graphe
-                    // a pu dire sa version — le refus reste le message actuel.
-                    version = developed.get(target);
-                    if (version == null) {
-                        version = versionsRoots.get(target);
+                if (++nœuds > BOUNDED_NODES) {
+                    throw new ResolverException(texts.nodesBounded(BOUNDED_NODES,
+                            String.join(", ", extract(file))));
+                }
+                NodeFetched fetched = nodes.get(coordinate);
+                if (fetched == null) {
+                    throw new IllegalStateException(
+                            "descripteur absent de la vague : " + coordinate);
+                }
+                Descriptor descriptor = fetched.descriptor();
+                // Relogement (relocation POM ou redirection available-at des
+                // métadonnées Gradle) : la nouvelle coordonnée remplace l'ancienne,
+                // et le lien d'identité est mémorisé (médiation par famille) —
+                // les sauts ont été SUIVIS pendant le chargement parallèle, il ne
+                // reste qu'à poser leurs liens d'identité.
+                for (Coordinate hop : fetched.hops()) {
+                    families.put(coordinate.gav(), hop.gav());
+                    coordinate = hop;
+                }
+                identities.add(coordinate.gav());
+                finales.put(request.coordinate().gav(), coordinate);
+                versionsRequested.computeIfAbsent(coordinate.gav(),
+                        k -> new LinkedHashSet<>()).add(coordinate.version());
+                paths.computeIfAbsent(coordinate.gav(), k -> new ArrayList<>())
+                        .add(request.path());
+                developed.put(coordinate.gav(), coordinate.version());
+                // Contraintes d'alignement (métadonnées Gradle) : elles imposent une
+                // version SI la dépendance est dans le graphe — elles ne tirent jamais
+                // de nœud, mais la médiation doit les voir (sinon deux variantes
+                // d'une même famille coexisteraient, et le dexeur refuserait les
+                // classes en double).
+                for (Map.Entry<Gav, String> constraint
+                        : descriptor.constraints().entrySet()) {
+                    versionsRequested.computeIfAbsent(constraint.getKey(),
+                            k -> new LinkedHashSet<>()).add(constraint.getValue());
+                    List<String> pathConstraint = new ArrayList<>(request.path());
+                    pathConstraint.add(constraint.getKey() + ":" + constraint.getValue()
+                            + " (contrainte)");
+                    paths.computeIfAbsent(constraint.getKey(), k -> new ArrayList<>())
+                            .add(pathConstraint);
+                }
+
+                for (RawPom.PomDep dependency : descriptor.dependencies()) {
+                    if (dependency.optional()) {
+                        continue; // Les optionnelles ne traversent jamais.
                     }
-                    if (version == null) {
-                        withoutVersion.add(new Deferred(coordinate, target,
-                                carried, dependency.optional()));
+                    String carried = dependency.scope() == null
+                            ? "compile" : dependency.scope().toLowerCase();
+                    boolean transitive = carried.equals("compile") || carried.equals("runtime");
+                    Gav target = dependency.gav();
+                    if (request.exclusions().contains(target)) {
                         continue;
                     }
-                    warnings.accept(texts.dependencyWithoutVersion(
-                            target.toString(), coordinate.toString(), version));
+                    // Enregistrer l'arête même pour les non-transitives (roots fournis par
+                    // le POM) : la fermeture d'exécution les ignore, la médiation les voit.
+                    String version = versionEffective(dependency, forced, target);
+                    if (version == null) {
+                        // v0.4.4 : une dépendance sans version adopte la version
+                        // déjà choisie pour ce groupe:artefact dans le graphe (les
+                        // racines y sont dès le départ). Sinon elle reste DÉFÉRÉE :
+                        // une arête résolue en fin de marche, quand tout le graphe
+                        // a pu dire sa version — le refus reste le message actuel.
+                        version = developed.get(target);
+                        if (version == null) {
+                            version = versionsRoots.get(target);
+                        }
+                        if (version == null) {
+                            withoutVersion.add(new Deferred(coordinate, target,
+                                    carried, dependency.optional()));
+                            continue;
+                        }
+                        warnings.accept(texts.dependencyWithoutVersion(
+                                target.toString(), coordinate.toString(), version));
+                    }
+                    Coordinate to = new Coordinate(target.group(), target.artifact(), version);
+                    edges.add(new Edge(coordinate, to, carried, dependency.optional()));
+                    if (!transitive) {
+                        continue; // provided/test : jamais transitives.
+                    }
+                    Set<Gav> exclusions = new HashSet<>(request.exclusions());
+                    exclusions.addAll(dependency.exclusions());
+                    List<String> path = new ArrayList<>(request.path());
+                    path.add(to.toString());
+                    if (path.size() > BOUNDED_DEPTH) {
+                        throw new ResolverException(texts.depthExceeded(BOUNDED_DEPTH,
+                                to.toString(), path.toString()));
+                    }
+                    file.add(new Request(to, request.distance() + 1, exclusions, path));
                 }
-                Coordinate to = new Coordinate(target.group(), target.artifact(), version);
-                edges.add(new Edge(coordinate, to, carried, dependency.optional()));
-                if (!transitive) {
-                    continue; // provided/test : jamais transitives.
-                }
-                Set<Gav> exclusions = new HashSet<>(request.exclusions());
-                exclusions.addAll(dependency.exclusions());
-                List<String> path = new ArrayList<>(request.path());
-                path.add(to.toString());
-                if (path.size() > BOUNDED_DEPTH) {
-                    throw new ResolverException(texts.depthExceeded(BOUNDED_DEPTH,
-                            to.toString(), path.toString()));
-                }
-                file.add(new Request(to, request.distance() + 1, exclusions, path));
             }
         }
         // Les arêtes sans version adoptent la version du graphe complet ; une
@@ -729,6 +795,163 @@ public final class DependencyResolver {
                     deferred.carriedMaven(), deferred.optional()));
         }
         return new Walk(developed, finales, families);
+    }
+
+    /**
+     * Charge en PARALLÈLE les descripteurs des coordonnées pas encore vues
+     * d'une vague (relogements suivis) : l'application séquentielle relit la
+     * carte retournée. La vague est l'unité d'attente ; le PREMIER échec dans
+     * l'ordre de la vague remonte (déterministe — la marche séquentielle
+     * échouait au même nœud), l'annulation remonte immédiatement.
+     */
+    private Map<Coordinate, NodeFetched> fetchWave(List<Request> wave,
+                                                   Set<Coordinate> seen,
+                                                   java.util.concurrent.ExecutorService pool) {
+        Set<Coordinate> asked = new LinkedHashSet<>();
+        for (Request request : wave) {
+            if (!seen.contains(request.coordinate())) {
+                asked.add(request.coordinate());
+            }
+        }
+        Map<Coordinate, NodeFetched> nodes = new HashMap<>();
+        if (asked.size() <= 1) {
+            for (Coordinate coordinate : asked) {
+                nodes.put(coordinate, fetchNode(coordinate));
+            }
+            return nodes;
+        }
+        Map<Coordinate, java.util.concurrent.Future<NodeFetched>> futures =
+                new LinkedHashMap<>();
+        for (Coordinate coordinate : asked) {
+            futures.put(coordinate, pool.submit(() -> fetchNode(coordinate)));
+        }
+        RuntimeException first = null;
+        TaskCancelledException cancelled = null;
+        for (Map.Entry<Coordinate, java.util.concurrent.Future<NodeFetched>> entry
+                : futures.entrySet()) {
+            try {
+                nodes.put(entry.getKey(), entry.getValue().get());
+            } catch (java.util.concurrent.ExecutionException failure) {
+                if (failure.getCause() instanceof TaskCancelledException task) {
+                    if (cancelled == null) {
+                        cancelled = task;
+                    }
+                } else if (first == null) {
+                    first = failure.getCause() instanceof RuntimeException runtime
+                            ? runtime
+                            : new IllegalStateException(failure.getCause());
+                }
+            } catch (InterruptedException interruption) {
+                Thread.currentThread().interrupt();
+                if (cancelled == null) {
+                    cancelled = new TaskCancelledException("résolution annulée");
+                }
+                break;
+            }
+        }
+        if (cancelled != null) {
+            throw cancelled;
+        }
+        if (first != null) {
+            throw first;
+        }
+        return nodes;
+    }
+
+    /** Un nœud chargé : descripteur FINAL (relogements suivis) et chaîne des sauts. */
+    private record NodeFetched(Descriptor descriptor, List<Coordinate> hops) {
+    }
+
+    /**
+     * Charge le descripteur d'une coordonnée et suit ses relogements (bornés) :
+     * le descripteur retourné est celui de la coordonnée FINALE, les sauts
+     * alimenteront la médiation par famille lors de l'application séquentielle.
+     */
+    private NodeFetched fetchNode(Coordinate coordinate) {
+        Descriptor descriptor = descriptorEffective(coordinate);
+        List<Coordinate> hops = new ArrayList<>();
+        while (descriptor.relocation() != null
+                && hops.size() < BOUNDED_RELOCATIONS) {
+            warnings.accept(texts.relocation(coordinate.toString(),
+                    descriptor.relocation().toString()));
+            hops.add(descriptor.relocation());
+            coordinate = descriptor.relocation();
+            descriptor = descriptorEffective(coordinate);
+        }
+        return new NodeFetched(descriptor, hops);
+    }
+
+    /**
+     * Télécharge (ou relit) les artefacts retenus EN PARALLÈLE : le premier
+     * échec dans l'ORDRE des retenues remonte (déterministe — la boucle
+     * séquentielle échouait au même endroit) ; l'annulation remonte
+     * immédiatement. Une coordonnée peut figurer dans les deux classpaths
+     * (compile et exécution) : l'ensemble dédoublonné ne la télécharge qu'une
+     * fois.
+     */
+    private Map<Coordinate, ResolvedJar> downloadArtefacts(
+            Collection<Coordinate> retained, java.util.concurrent.ExecutorService pool) {
+        Map<Coordinate, ResolvedJar> downloaded = new LinkedHashMap<>();
+        if (retained.size() <= 1) {
+            for (Coordinate c : retained) {
+                ResolvedJar jar = downloadArtefact(c);
+                if (jar != null) {
+                    downloaded.put(c, jar);
+                }
+            }
+            return downloaded;
+        }
+        Map<Coordinate, java.util.concurrent.Future<ResolvedJar>> futures =
+                new LinkedHashMap<>();
+        for (Coordinate c : retained) {
+            futures.put(c, pool.submit(() -> downloadArtefact(c)));
+        }
+        RuntimeException first = null;
+        TaskCancelledException cancelled = null;
+        for (Map.Entry<Coordinate, java.util.concurrent.Future<ResolvedJar>> entry
+                : futures.entrySet()) {
+            try {
+                ResolvedJar jar = entry.getValue().get();
+                if (jar != null) {
+                    downloaded.put(entry.getKey(), jar);
+                }
+            } catch (java.util.concurrent.ExecutionException failure) {
+                if (failure.getCause() instanceof TaskCancelledException task) {
+                    if (cancelled == null) {
+                        cancelled = task;
+                    }
+                } else if (first == null) {
+                    first = failure.getCause() instanceof RuntimeException runtime
+                            ? runtime
+                            : new IllegalStateException(failure.getCause());
+                }
+            } catch (InterruptedException interruption) {
+                Thread.currentThread().interrupt();
+                if (cancelled == null) {
+                    cancelled = new TaskCancelledException("résolution annulée");
+                }
+                break;
+            }
+        }
+        if (cancelled != null) {
+            throw cancelled;
+        }
+        if (first != null) {
+            throw first;
+        }
+        return downloaded;
+    }
+
+    /** Les fils des vagues : nommés (diagnostic), démons (jamais bloquant la VM). */
+    private static java.util.concurrent.ThreadFactory threadsOfResolution() {
+        java.util.concurrent.atomic.AtomicInteger sequence =
+                new java.util.concurrent.atomic.AtomicInteger();
+        return runnable -> {
+            Thread thread = new Thread(runnable,
+                    "forge-resolution-" + sequence.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
     }
 
     /** Version effective d'une dépendance (forcée par la médiation si fournie,

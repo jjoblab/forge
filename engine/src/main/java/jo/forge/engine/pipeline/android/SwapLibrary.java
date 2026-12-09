@@ -110,7 +110,7 @@ final class SwapLibrary {
             Path jarFile = staging.resolve("swap.jar");
             Files.write(jarFile, jar);
             D8Command.Builder command = D8Command.builder(
-                            new LibraryDexTask.DiagnosticsToSink(context))
+                            new DexerDiagnostics(context, false))
                     .addProgramFiles(jarFile)
                     .setMinApiLevel(MIN_API_FLOOR)
                     .setOutput(staging, OutputMode.DexIndexed);

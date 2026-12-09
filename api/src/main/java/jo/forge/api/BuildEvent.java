@@ -172,7 +172,13 @@ public sealed interface BuildEvent permits
         /** La tâche était à jour : aucun travail nécessaire. */
         UP_TO_DATE(5),
         /** La tâche s'est exécutée en relisant un cache (aucun travail recalculé). */
-        FROM_CACHE(6);
+        FROM_CACHE(6),
+        /**
+         * La tâche n'avait AUCUNE SOURCE : rien à compiler (ex. compileJava
+         * d'un module Kotlin pur) — le travail est trivial, l'état le DIT
+         * (protocole 16 ; dégradé SUCCEEDED pour les coquilles plus anciennes).
+         */
+        NO_SOURCE(7);
 
         private final int wireCode;
 

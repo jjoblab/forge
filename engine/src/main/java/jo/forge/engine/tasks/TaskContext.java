@@ -136,6 +136,16 @@ public interface TaskContext {
     }
 
     /**
+     * Marque la tâche comme SANS SOURCE : elle n'avait aucune source à
+     * traiter (ex. compileJava d'un module Kotlin pur) — l'état rapporté à la
+     * coquille sera {@code NO_SOURCE} au lieu de {@code SUCCEEDED} (protocole
+     * 16 ; dégradé SUCCEEDED pour les coquilles anciennes). Implémentation
+     * par défaut : ignorée (contextes de test hors exécuteur).
+     */
+    default void markNoSource() {
+    }
+
+    /**
      * Pose le dernier message de progression de la tâche — il nourrit la pulsation
      * de l'exécuteur (décision D-17) : une tâche longue qui progresse par étapes
      * mesurables (ex. « dexage : 12/41 bibliothèques ») ne laisse plus un silence

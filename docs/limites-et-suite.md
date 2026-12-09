@@ -1,5 +1,105 @@
 # Limites et suite
 
+## Deuxième session (2026-12-09, même branche) : le mur KSP LEVÉ, dexeur aligné
+
+7. **Processeurs KSP DEXÉS pour l'appareil** (`ChargeurProcesseurs`) : le mur
+   documenté depuis v0.2.14 (« les octets .class d'un jar ne se définissent
+   pas ») fermait la génération des projets kotlin-hilt/room/moshi SUR
+   L'APPAREIL. Les jars des processeurs (Maven-résolus, versions libres —
+   contrairement au moteur de référence qui les BUNDLE à versions épinglées,
+   constat consigné dans docs/REFERENCES.md) sont fusionnés en un jar
+   dédoublonné (premier gagne, module-info et multi-release écartés), DEXÉS
+   par le d8 du moteur (in-process, minApi 26), assemblés en jar LECTURE
+   SEULE (règle W^X d'Android 14), mis en cache PAR SOMME, et servis par
+   DexClassLoader (réflexion — la classe n'existe que sur ART) dont le parent
+   est le moteur (API KSP et stdlib dexées). La JVM de développement garde
+   son chargeur d'URLs. Bancs : fusion premier-gagne, dex réel (le classes.dex
+   porte la classe), cache par somme, W^X, chargeur JVM inchangé.
+8. **Dexeur 8.5.35 → 8.13.19** : la table officielle AGP/D8/R8 demande
+   8.10.21 minimum pour Kotlin 2.2 (le 8.5.35 ne RÉÉCRIVAIT pas les métadonnées
+   2.2.0 du compilateur 2.2.10 — le bruit du constat 5) et 8.13.19 pour 2.3.
+   Version d'appui : le moteur de référence exécute le 8.13.19 SUR l'appareil
+   (REF-170). Le packaging du composant dexeur ramasse le jar du classpath —
+   la coordonnée suffit. **Validation appareil requise avant publication.**
+9. **Parallélisme borné aux processeurs** : au plus six vagues, au moins deux,
+   jamais plus que les cœurs — sur une machine à deux cœurs, six fils ne
+   faisaient que se disputer le temps.
+10. **Décisions documentées** (comparaison du 2026-12-09 avec le moteur de
+    référence, ksp/parcelize/serialization/moshi/hilt/room — voir
+    docs/REFERENCES.md) : saveurs (flavors) et packaging AAR terminal n'existent
+    PAS non plus chez la référence (ses bibliothèques Android s'arrêtent aux
+    classes — aucun écart) ; `installDebug` reste un refus honnête côté
+    coquille (l'installation exige le contexte de l'activité, la référence ne
+    l'expose pas non plus comme tâche) ; les processeurs d'annotations JAVA
+    (Apt ECJ) et la liberté de version des processeurs restent des AVANTAGES
+    du moteur. Le banc de
+    performance d'analyzeKotlin (<1 s) et ExamplesBuildTest ne passent pas
+    dans la sandbox de développement (2 vCPU / 4 Go, fork de test à 2 Go) :
+    leur barre reste la CI.
+11. **CORRECTION (troisième session)** : la comparaison ci-dessus comptait à
+    tort les OPTIONS KSP par projet parmi les restes — elles SONT livrées
+    (constat F7 : `ksp { arg("clef", "valeur") }` statiques lus à l'import
+    par `readKspOptions`, portés par `ForgeModule.kspOptions`, passés à
+    `KspTask` par `optionsKsp(module)` ; bancs `KspIncrementalTest` et
+    `BuildFeaturesReadingTest` — la référence, elle, n'a AUCUN canal
+    d'options). La comparaison de la session 2 est corrigée sur ce point.
+12. **NO-SOURCE LIVRÉ (troisième session, protocole 16)** : le dernier écart
+    de vocabulaire Gradle — une tâche sans sources (compileJava d'un module
+    Kotlin pur) dit `NO_SOURCE` au lieu de réussir silencieusement :
+    énumération `api/` (code filaire 7), `markNoSource()` du contexte de
+    tâche, état final de l'exécuteur, badge console « SANS SOURCE »,
+    décompte final non actionnable (comme les sautées), ligne de trace seule
+    (l'en-tête a été émis au démarrage), DÉGRADATION protocole : une coquille
+    qui n'a pas négocié 16 reçoit SUCCEEDED (comme FROM_CACHE en protocole
+    2 — l'ancien décodage refuserait le code 7). Bancs : code filaire,
+    décompte, badges, marquage compileJava (l'ABI reste écrite — chantier 3),
+    golden realigné (diff relu : une ligne).
+13. **Relecture console de cohérence (troisième session)** : le geste Gradle
+    complet — compileTestJava SANS sources de test et test SANS test
+    marquent NO_SOURCE à leur tour (le décompte final « 6 actionnables :
+    6 exécutées, 4 sans source » remplace l'ancien « 10 exécutées » qui
+    comptait pour du travail des tâches qui n'en avaient pas). Relecture
+    d'ensemble des sorties : en-têtes de tâche signés une fois, badges
+    unifiés (« — À JOUR », « — SANS SOURCE », …), verdict en majuscules
+    avec décompte pondéré, « Raison : » par tâche (choix documenté — plus
+    bavard que Gradle, assumé), stderr réservé aux écroulements. La CI est
+    SÉPARÉE (même session) : le job « build » compile et assemble SANS
+    tests (signal rapide), le job « tests » porte la suite longue, la
+    publication attend les TESTS.
+
+## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
+
+1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus
+   de dix minutes) : descripteurs d'une vague chargés en parallèle (six fils),
+   artefacts retenus téléchargés en parallèle, ordre des classpaths et premier
+   échec inchangés (déterminisme de la marche séquentielle conservé) ;
+   épuisement du flux d'erreur des sondes de somme absentes → les connexions
+   deviennent réutilisables (plus une poignée de main TLS par 404).
+2. **KSP sur ART (kotlin-hilt)** : l'échec de chargement mourait
+   ClassCastException brut (ART jette au lieu du NoClassDefFoundError
+   documenté) — le catch élargi fait parler le mur honnête des processeurs
+   bénis ; le bloc d'échec de la console dit la cause même sans diagnostic
+   (première ligne ERROR du journal).
+3. **Stdlib Kotlin implicite (application-parcelize)** : injectée quand le
+   moteur ne la sert pas (appareil dexé — jarOfClazz null), jamais en doublon
+   d'une stdlib déclarée ; la fermeture runtime des frères l'apporte aux
+   consommateurs Java.
+4. **Version kotlinc « 0.0 »** : manifeste absent du jar dexé — repli à la
+   constante compilée kotlin.KotlinVersion.CURRENT.
+5. **Bruit d8 (métadonnées Kotlin 2.2.0)** : DexerDiagnostics résume (une ligne
+   honnête, occurrences DEBUG sans pile, infos capturées au journal au lieu de
+   l'erreur standard du moteur). L'alignement du composant dexeur reste un
+   écart consigné.
+6. **Console (parité Gradle)** : en-tête de tâche au DÉMARRAGE (les
+   téléchargements vivent sous leur tâche), issues à badge signées, tests non
+   exécutés sur ART dits pour le mur du dexage du classpath de test.
+
+S'y ajoutent : l'agrégat `classes` (racine et module:classes — compilation sans
+packaging, la cible de vérification rapide), et la coquille arrête le moteur
+AVANT de fermer son exécuteur (écroulement RejectedExecutionException du fil
+main sur un BuildFinished post-onDestroy), avec submitSafely en filet.
+
+
 Suivi des manques, hypothèses et travaux restants. Règle du projet : aucun TODO silencieux —
 tout écart est consigné ici.
 

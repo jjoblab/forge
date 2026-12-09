@@ -147,9 +147,24 @@ public final class KotlinCompiler {
         try {
             Class<?> compiler = Class.forName(CLAZZ_COMPILER);
             String version = compiler.getPackage().getImplementationVersion();
-            return version == null || version.isBlank() ? "inconnue" : version;
+            if (version != null && !version.isBlank() && !"0.0".equals(version)) {
+                return version;
+            }
         } catch (ClassNotFoundException absent) {
             return "absent";
+        }
+        // Correctif rapport appareil v0.4.12 : sur ART, le jar du compilateur
+        // est DEXÉ — son manifeste ne voyage pas et Package.getImplementation-
+        // Version() y répond « 0.0 » (la console disait « Compiling Kotlin with
+        // kotlinc 0.0 », rapport du 2026-12-09). La version VIVANTE est la
+        // constante compilée du stdlib embarqué dans le compilateur :
+        // kotlin.KotlinVersion.CURRENT.
+        try {
+            Class<?> version = Class.forName("kotlin.KotlinVersion");
+            Object current = version.getField("CURRENT").get(null);
+            return String.valueOf(current);
+        } catch (ReflectiveOperationException absent) {
+            return "inconnue";
         }
     }
 

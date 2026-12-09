@@ -116,6 +116,11 @@ public enum Texts {
         return this == FRENCH ? " — DU CACHE" : " — FROM-CACHE";
     }
 
+    /** Le badge d'une tâche sans source. */
+    public String badgeNoSource() {
+        return this == FRENCH ? " — SANS SOURCE" : " — NO-SOURCE";
+    }
+
     /** Le badge d'une tâche sautée. */
     public String badgeSkipped() {
         return this == FRENCH ? " — SAUTÉE" : " — SKIPPED";
@@ -393,11 +398,34 @@ public enum Texts {
                 : "test class not loadable: " + name;
     }
 
+    /** Des classes de test présentes mais non chargeables (cause du mur ART). */
+    public String testClassesUnloadable(int count) {
+        return this == FRENCH
+                ? count + " classe" + s(count) + " de test non chargeable" + s(count)
+                : count + " test class(es) not loadable";
+    }
+
     /** Un jar assaini pour d8 (module-info écarté) — DEBUG. */
     public String jarSanitizedForD8(String jar) {
         return this == FRENCH
                 ? "jar assaini pour d8 (module-info écarté) : " + jar
                 : "jar sanitized for d8 (module-info dropped): " + jar;
+    }
+
+    /**
+     * Métadonnées Kotlin plus récentes que le dexeur (rapport appareil
+     * v0.4.12) : dites UNE fois, sans pile — le dex produit est sain, seules
+     * les réécritures de renommage sont impossibles (le mode debug ne renomme
+     * rien) ; l'alignement du composant dexeur est un écart consigné.
+     */
+    public String d8KotlinMetadata() {
+        return this == FRENCH
+                ? "d8 : métadonnées Kotlin plus récentes que ce dexeur —"
+                        + " laissées telles quelles, sans effet sur le bytecode"
+                        + " (l'alignement du composant dexeur est consigné)"
+                : "d8: Kotlin metadata newer than this dexer — left as-is,"
+                        + " no effect on bytecode (dexer component alignment"
+                        + " is tracked)";
     }
 
     /**
@@ -598,18 +626,20 @@ public enum Texts {
 
     /**
      * Le décompte final du build : « 8 tâches : 7 à jour, 1 échouée,
-     * 4 sautées (non actionnables) » — les sautées ne sont pas actionnables,
-     * elles n'entrent pas dans le compte des tâches utiles.
+     * 2 sans source, 4 sautées (non actionnables) » — les sautées et les sans
+     * source ne sont pas actionnables, elles n'entrent pas dans le compte des
+     * tâches utiles.
      *
      * @param executed  tâches exécutées.
      * @param upToDate  tâches à jour.
      * @param fromCache tâches relues d'un cache.
      * @param failed    tâches échouées.
      * @param skipped   tâches sautées (non actionnables).
+     * @param noSource  tâches sans source (non actionnables : rien à faire).
      * @return la ligne de décompte.
      */
     public String summaryCounts(int executed, int upToDate, int fromCache,
-                                int failed, int skipped) {
+                                int failed, int skipped, int noSource) {
         int actionable = executed + upToDate + fromCache + failed;
         StringBuilder text = new StringBuilder().append(actionable);
         if (this == FRENCH) {
@@ -633,6 +663,9 @@ public enum Texts {
         }
         if (fromCache > 0) {
             parts.add(fromCache + (this == FRENCH ? " du cache" : " from cache"));
+        }
+        if (noSource > 0) {
+            parts.add(noSource + (this == FRENCH ? " sans source" : " no-source"));
         }
         if (failed > 0) {
             parts.add(failed + (this == FRENCH
@@ -982,19 +1015,33 @@ public enum Texts {
                 : "module " + module + ": the KSP frontend crashed: " + cause;
     }
 
-    /** Sur l'appareil, les processeurs téléchargés ne se chargent pas (mur honnête). */
+    /**
+     * Sur l'appareil, une classe de processeur KSP ne se charge pas MÊME DEXÉE
+     * (mur honnête — fermeture incomplète ou type absent du dex).
+     */
     public String kspProcessorsOnArt(String module) {
         return this == FRENCH
-                ? "module " + module + " : sur l'appareil, les processeurs KSP"
-                        + " téléchargés (jars) ne se chargent pas — les octets"
-                        + " .class d'un jar ne s'y définissent pas ; les"
-                        + " processeurs bénis, dexés à l'avance, sont le suivi"
-                        + " documenté (docs/limites-et-suite.md)"
-                : "module " + module + ": on the device, downloaded KSP"
-                        + " processors (jars) cannot be loaded — .class bytes"
-                        + " from a jar cannot be defined there; blessed,"
-                        + " pre-dexed processors are the documented follow-up"
-                        + " (docs/limites-et-suite.md)";
+                ? "module " + module + " : sur l'appareil, la classe d'un"
+                        + " processeur KSP ne se charge pas même dexée — la"
+                        + " fermeture du processeur est incomplète (une"
+                        + " dépendance manque) ou son dex a laissé un type"
+                        + " absent ; la trace complète vit dans .forge/traces/"
+                : "module " + module + ": on the device, a KSP processor class"
+                        + " does not load even dexed — the processor closure is"
+                        + " incomplete (a dependency is missing) or its dex"
+                        + " left a type absent; the full trace lives in"
+                        + " .forge/traces/";
+    }
+
+    /** Le dexage des processeurs KSP pour l'appareil a échoué (échec franc). */
+    public String kspDexageImpossible(String module, String cause) {
+        return this == FRENCH
+                ? "module " + module + " : les processeurs KSP ne peuvent pas"
+                        + " être dexés pour l'appareil (" + cause + ") — la"
+                        + " génération ne peut pas avoir lieu"
+                : "module " + module + ": KSP processors cannot be dexed for"
+                        + " the device (" + cause + ") — generation cannot"
+                        + " happen";
     }
 
     // ------------------------------------------------------------------
@@ -2021,6 +2068,24 @@ public enum Texts {
         return this == FRENCH
                 ? "Assemble les sorties de tous les modules du projet"
                 : "Assembles the outputs of every module of the project";
+    }
+
+    /** La description de l'agrégat {@code classes}. */
+    public String classesDescription(int count) {
+        return this == FRENCH
+                ? "Compile les classes du projet (" + count + " tâche" + s(count)
+                        + ") — sans packaging (dex, APK, signature)"
+                : "Compiles the classes of the project (" + count + " task"
+                        + s(count) + ") — no packaging (dex, APK, signing)";
+    }
+
+    /** La description de l'agrégat {@code module:classes}. */
+    public String moduleClassesDescription(String module, int count) {
+        return this == FRENCH
+                ? "Compile les classes de " + module + " (" + count + " tâche"
+                        + s(count) + ") — sans packaging"
+                : "Compiles the classes of " + module + " (" + count + " task"
+                        + s(count) + ") — no packaging";
     }
 
     /** La description de l'agrégat {@code clean} global. */
