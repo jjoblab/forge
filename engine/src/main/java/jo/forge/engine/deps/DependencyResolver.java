@@ -88,12 +88,15 @@ public final class DependencyResolver {
 
     /**
      * Descripteurs et artefacts menés EN PARALLÈLE (rapport appareil v0.4.12) :
-     * la marche et les téléchargements sont bornés en E/S, pas en calcul — six
-     * transferts concurrents suffisent à saturer un lien mobile sans noyer le
-     * serveur (Gradle et le moteur de référence travaillent par vagues
-     * équivalentes).
+     * la marche et les téléchargements sont bornés en E/S, pas en calcul — au
+     * plus six transferts concurrents (Gradle et le moteur de référence
+     * travaillent par vagues équivalentes), au moins DEUX (le seuil des vagues
+     * de la marche), et jamais plus que le nombre de processeurs : sur une
+     * machine à deux cœurs, six fils ne font que se disputer le temps (le banc
+     * de performance du service d'espace de travail l'a mesuré).
      */
-    public static final int PARALLELISM = 6;
+    public static final int PARALLELISM = Math.min(6,
+            Math.max(2, Runtime.getRuntime().availableProcessors()));
 
     /** Verrou des émissions d'avertissements (les vagues parlent en parallèle). */
     private final Object lockWarnings = new Object();

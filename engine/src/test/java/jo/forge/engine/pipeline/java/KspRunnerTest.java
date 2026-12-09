@@ -573,7 +573,7 @@ class KspRunnerTest {
         List<String> console = new ArrayList<>();
         java.lang.reflect.Method method = KspRunner.class.getDeclaredMethod(
                 "fournisseurs", String.class, List.class,
-                java.net.URLClassLoader.class, List.class, Texts.class);
+                ClassLoader.class, List.class, Texts.class);
         method.setAccessible(true);
         Path jar = processorJar(PROCESSOR, "processeurs.GenerateurKspProcessor");
 

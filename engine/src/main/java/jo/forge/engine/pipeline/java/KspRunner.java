@@ -226,13 +226,10 @@ final class KspRunner {
             return new Result(true, 0, 0, 0, 0, 0, List.of());
         }
 
-        List<URL> urls = new ArrayList<>();
-        for (Path jar : jarsRunner) {
-            urls.add(jar.toUri().toURL());
-        }
+        List<Path> jarsChargeur = new ArrayList<>(jarsRunner);
         for (Path jar : jarsProcessors) {
             if (Files.isRegularFile(jar)) {
-                urls.add(jar.toUri().toURL());
+                jarsChargeur.add(jar);
             }
         }
         // Le parent porte la stdlib et les classes du moteur ; sur l'appareil il
@@ -244,8 +241,19 @@ final class KspRunner {
         // (ksp/…) : aucune collision parent/enfant, les types du SPI
         // (KSPConfig, fournisseurs, journal) vivent TOUS côté enfant — la
         // réflexion n'exige aucune identité de types à travers la frontière.
-        try (URLClassLoader chargeur = new URLClassLoader(urls.toArray(new URL[0]),
-                KspRunner.class.getClassLoader())) {
+        //
+        // Rapport du 2026-12-09, deuxième session (kotlin-hilt) : SUR
+        // L'APPAREIL, les jars des processeurs ne se chargent pas (octets
+        // .class indéfinissables — le mur documenté depuis v0.2.14) :
+        // ChargeurProcesseurs les DEXE par le d8 du moteur (fusion
+        // dédoublonnée, cache par somme, jar read-only W^X) et les sert par
+        // DexClassLoader — la génération KSP y devient POSSIBLE ; la JVM de
+        // développement garde son chargeur d'URLs historique.
+        List<String> console = new ArrayList<>();
+        ClassLoader chargeur = ChargeurProcesseurs.chargeur(module, jarsChargeur,
+                KspRunner.class.getClassLoader(),
+                outputDir.resolveSibling("ksp-processeurs-dexes"), console, texts);
+        try (var ignored = fermeture(chargeur)) {
 
             // Le plan et la SONDE : le frontal suit l'incrémental chaque fois
             // qu'il l'expose (setIncremental) — un frontal plus ancien replie
@@ -287,7 +295,6 @@ final class KspRunner {
             Files.createDirectories(resourcesOut);
             Files.createDirectories(stateDir);
 
-            List<String> console = new ArrayList<>();
             List<Object> providers = fournisseurs(module, jarsProcessors,
                     chargeur, console, texts);
             if (providers.isEmpty()) {
@@ -649,6 +656,37 @@ final class KspRunner {
     }
 
     /**
+     * Ferme ce qui se ferme : le chargeur d'URLs de la JVM rend ses poignées
+     * de jars ; le {@code DexClassLoader} de l'appareil n'a rien à rendre.
+     *
+     * @param chargeur le chargeur du passage.
+     * @return la fermeture différée (try-with-resources).
+     */
+    private static Fermeture fermeture(ClassLoader chargeur) {
+        return new Fermeture(chargeur);
+    }
+
+    /** La fermeture différée d'un chargeur (celles qui se ferment, seulement). */
+    private static final class Fermeture implements AutoCloseable {
+        private final ClassLoader chargeur;
+
+        private Fermeture(ClassLoader chargeur) {
+            this.chargeur = chargeur;
+        }
+
+        @Override
+        public void close() {
+            if (chargeur instanceof URLClassLoader fermable) {
+                try {
+                    fermable.close();
+                } catch (IOException rendu) {
+                    // Les poignées se rendront avec le processus : rien à dire.
+                }
+            }
+        }
+    }
+
+    /**
      * Découverte des fournisseurs : {@code META-INF/services} lu sur les jars
      * ORIGINAUX de processeurs — jamais {@code ServiceLoader} sur le chargeur
      * (les descripteurs de services ne survivent pas au dexage des
@@ -657,7 +695,7 @@ final class KspRunner {
      * chargeur isolé.
      */
     private static List<Object> fournisseurs(String module, List<Path> jarsProcessors,
-                                              URLClassLoader chargeur,
+                                              ClassLoader chargeur,
                                               List<String> console, Texts texts) {
         String service = "META-INF/services/" + CLAZZ_PROVIDER;
         Set<String> names = new LinkedHashSet<>();
@@ -725,7 +763,7 @@ final class KspRunner {
      * {@link #configuration} instancie), les méthodes héritées de
      * {@code KSPConfig.Builder} comprises.
      */
-    private static boolean supportsIncremental(URLClassLoader chargeur) {
+    private static boolean supportsIncremental(ClassLoader chargeur) {
         try {
             Class<?> builderClass = chargeur.loadClass(
                     "com.google.devtools.ksp.processing.KSPJvmConfig$Builder");
@@ -759,7 +797,7 @@ final class KspRunner {
     private static Object configuration(String module, List<Path> sourcesRoots,
                                           List<Path> libraries, Path outputDir,
                                           Path stateDir, Path projectDir,
-                                          URLClassLoader chargeur,
+                                          ClassLoader chargeur,
                                           Map<String, String> options,
                                           boolean incremental,
                                           List<Path> sourcesModified,

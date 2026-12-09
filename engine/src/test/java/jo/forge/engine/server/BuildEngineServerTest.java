@@ -413,10 +413,12 @@ class BuildEngineServerTest {
                             "core:compileTestJava", "app:compileJava",
                             "core:compileJava", "app:resolveDependencies",
                             "core:resolveDependencies", "app:test", "core:test",
-                            "assemble", "build", "check", "test", "clean"), names,
+                            "assemble", "build", "check", "test", "classes",
+                            "clean"), names,
                     "dix tâches concrètes (source set de test, lot L3) + cycle de vie "
-                            + "en fin (assemble, build, check, test, clean — l'agrégat"
-                            + " test existe désormais, une vraie tâche le porte)");
+                            + "en fin (assemble, build, check, test, classes, clean —"
+                            + " l'agrégat test existe désormais, une vraie tâche le"
+                            + " porte ; classes depuis le rapport v0.4.12)");
             TaskDescription compile = directory.tasks().stream()
                     .filter(t -> t.name().equals("app:compileJava")).findFirst().orElseThrow();
             assertEquals("compilation", compile.group());
@@ -475,8 +477,9 @@ class BuildEngineServerTest {
                     .map(TaskDescription::name).toList();
             assertEquals(List.of("core:jar", "core:compileTestJava",
                     "core:compileJava", "core:resolveDependencies", "core:test",
-                    "core:assemble", "core:clean"), names,
-                    "la vue sous-ensemble : les concrets du module + SES agrégats");
+                    "core:assemble", "core:classes", "core:clean"), names,
+                    "la vue sous-ensemble : les concrets du module + SES agrégats "
+                            + "(core:classes compris, rapport appareil v0.4.12)");
             TaskDescription assembleCore = view.tasks().stream()
                     .filter(t -> t.name().equals("core:assemble")).findFirst().orElseThrow();
             assertTrue(assembleCore.lifecycle());
@@ -505,8 +508,8 @@ class BuildEngineServerTest {
             assertTrue(message.contains("zork") && message.contains("core"),
                     "le refus cite le fautif et les modules disponibles : " + message);
             // Le moteur reste vivant : le répertoire complet répond encore.
-            assertEquals(15, session.directory(temporary).tasks().size(),
-                    "le canal a survécu à la mauvaise question");
+            assertEquals(16, session.directory(temporary).tasks().size(),
+                    "le canal a survécu à la mauvaise question (classes compris)");
             session.stop();
         }
     }

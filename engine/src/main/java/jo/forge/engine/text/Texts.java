@@ -1005,19 +1005,33 @@ public enum Texts {
                 : "module " + module + ": the KSP frontend crashed: " + cause;
     }
 
-    /** Sur l'appareil, les processeurs téléchargés ne se chargent pas (mur honnête). */
+    /**
+     * Sur l'appareil, une classe de processeur KSP ne se charge pas MÊME DEXÉE
+     * (mur honnête — fermeture incomplète ou type absent du dex).
+     */
     public String kspProcessorsOnArt(String module) {
         return this == FRENCH
-                ? "module " + module + " : sur l'appareil, les processeurs KSP"
-                        + " téléchargés (jars) ne se chargent pas — les octets"
-                        + " .class d'un jar ne s'y définissent pas ; les"
-                        + " processeurs bénis, dexés à l'avance, sont le suivi"
-                        + " documenté (docs/limites-et-suite.md)"
-                : "module " + module + ": on the device, downloaded KSP"
-                        + " processors (jars) cannot be loaded — .class bytes"
-                        + " from a jar cannot be defined there; blessed,"
-                        + " pre-dexed processors are the documented follow-up"
-                        + " (docs/limites-et-suite.md)";
+                ? "module " + module + " : sur l'appareil, la classe d'un"
+                        + " processeur KSP ne se charge pas même dexée — la"
+                        + " fermeture du processeur est incomplète (une"
+                        + " dépendance manque) ou son dex a laissé un type"
+                        + " absent ; la trace complète vit dans .forge/traces/"
+                : "module " + module + ": on the device, a KSP processor class"
+                        + " does not load even dexed — the processor closure is"
+                        + " incomplete (a dependency is missing) or its dex"
+                        + " left a type absent; the full trace lives in"
+                        + " .forge/traces/";
+    }
+
+    /** Le dexage des processeurs KSP pour l'appareil a échoué (échec franc). */
+    public String kspDexageImpossible(String module, String cause) {
+        return this == FRENCH
+                ? "module " + module + " : les processeurs KSP ne peuvent pas"
+                        + " être dexés pour l'appareil (" + cause + ") — la"
+                        + " génération ne peut pas avoir lieu"
+                : "module " + module + ": KSP processors cannot be dexed for"
+                        + " the device (" + cause + ") — generation cannot"
+                        + " happen";
     }
 
     // ------------------------------------------------------------------
