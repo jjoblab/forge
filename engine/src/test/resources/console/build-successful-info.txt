@@ -33,4 +33,4 @@
 [LIFECYCLE] > Tâche app:test
 [INFO]   Raison : première exécution
 [INFO]   aucun test — rien à exécuter
-[LIFECYCLE] BUILD RÉUSSI en <durée> — 10 tâches actionnables : 10 exécutées
+[LIFECYCLE] BUILD RÉUSSI en <durée> — 6 tâches actionnables : 6 exécutées, 4 sans source

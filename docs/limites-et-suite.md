@@ -54,6 +54,18 @@
     2 — l'ancien décodage refuserait le code 7). Bancs : code filaire,
     décompte, badges, marquage compileJava (l'ABI reste écrite — chantier 3),
     golden realigné (diff relu : une ligne).
+13. **Relecture console de cohérence (troisième session)** : le geste Gradle
+    complet — compileTestJava SANS sources de test et test SANS test
+    marquent NO_SOURCE à leur tour (le décompte final « 6 actionnables :
+    6 exécutées, 4 sans source » remplace l'ancien « 10 exécutées » qui
+    comptait pour du travail des tâches qui n'en avaient pas). Relecture
+    d'ensemble des sorties : en-têtes de tâche signés une fois, badges
+    unifiés (« — À JOUR », « — SANS SOURCE », …), verdict en majuscules
+    avec décompte pondéré, « Raison : » par tâche (choix documenté — plus
+    bavard que Gradle, assumé), stderr réservé aux écroulements. La CI est
+    SÉPARÉE (même session) : le job « build » compile et assemble SANS
+    tests (signal rapide), le job « tests » porte la suite longue, la
+    publication attend les TESTS.
 
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 

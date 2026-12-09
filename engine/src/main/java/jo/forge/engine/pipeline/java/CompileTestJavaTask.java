@@ -141,6 +141,7 @@ public final class CompileTestJavaTask implements Task {
         sources.sort(Path::compareTo);
         if (sources.isEmpty()) {
             Files.createDirectories(directoryExited());
+            context.markNoSource();
             context.logger().info(context.texts().noTestJavaSources());
             return;
         }

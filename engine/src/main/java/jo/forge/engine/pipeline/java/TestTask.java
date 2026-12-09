@@ -95,6 +95,7 @@ public final class TestTask implements Task {
             }
         }
         if (aucune) {
+            context.markNoSource();
             context.logger().info(context.texts().noTests());
             writeResults(0, 0, 0, context.texts().noTests());
             return;
