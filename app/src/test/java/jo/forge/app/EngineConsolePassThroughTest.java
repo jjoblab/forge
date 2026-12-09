@@ -156,15 +156,34 @@ class EngineConsolePassThroughTest {
         assertTrue(launch.contains("parameters.consoleLevel()"),
                 "le niveau de console demandé doit partir dans BuildOptions (D-21, "
                         + "l'équivalent des -q/-i/-d)");
-        assertTrue(launch.contains("parameters.tasks()"),
+        assertTrue(launch.contains("parameters.ligne().tasks()"),
                 "les tâches demandées doivent partir dans BuildOptions (D-22, "
-                        + "l'équivalent des arguments de gradlew)");
+                        + "l'équivalent des arguments de gradlew — depuis la mission "
+                        + "parlée-Gradle, la LIGNE de la coquille les porte : "
+                        + "parameters.ligne().tasks())");
         assertTrue(launch.contains("parameters.offline()"),
                 "le mode hors ligne doit partir dans BuildOptions");
         assertTrue(launch.contains("parameters.parallelism()"),
                 "le parallélisme doit partir dans BuildOptions");
         assertTrue(launch.contains("parameters.lowMemory()"),
                 "le mode basse mémoire doit piloter la VM ET les options du moteur");
+        // Protocole 17 (mission parlée-Gradle) : les options à la Gradle
+        // traversent AUSSI — la ligne de la coquille les porte jusqu'à la
+        // requête, le moteur les applique.
+        assertTrue(launch.contains("parameters.ligne().rerunTasks()"),
+                "--rerun-tasks doit partir dans BuildOptions (protocole 17)");
+        assertTrue(launch.contains("parameters.ligne().continueOnFailure()"),
+                "--continue doit partir dans BuildOptions (protocole 17)");
+        assertTrue(launch.contains("parameters.ligne().dryRun()"),
+                "--dry-run doit partir dans BuildOptions (protocole 17)");
+        assertTrue(launch.contains("parameters.ligne().excluded()"),
+                "-x <tâche> doit partir dans BuildOptions (protocole 17)");
+        assertTrue(launch.contains("parameters.ligne().testFilter()"),
+                "--tests doit partir dans BuildOptions (protocole 17)");
+        assertTrue(launch.contains("parameters.ligne().consoleMode()"),
+                "--console doit partir dans BuildOptions (protocole 17)");
+        assertTrue(launch.contains("parameters.ligne().profile()"),
+                "--profile doit partir dans BuildOptions (protocole 17)");
     }
 
     @Test
