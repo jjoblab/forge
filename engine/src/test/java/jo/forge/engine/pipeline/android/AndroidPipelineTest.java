@@ -206,11 +206,11 @@ public final class MainActivity extends Activity {
         Recorder afterSource = new Recorder();
         assertTrue(execute(root, afterSource).success());
         assertTrue(afterSource.tasks(jo.forge.api.BuildEvent.TaskState.UP_TO_DATE)
-                        .contains("app:processResources"),
+                        .contains("app:processDebugResources"),
                 "les ressources restent à jour quand seule une source change : "
                         + afterSource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED));
         assertTrue(afterSource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED)
-                        .contains("app:compileJava"));
+                        .contains("app:compileDebugJavaWithJavac"));
 
         // Une RESSOURCE modifiée : la chaîne aval relance, les sources ne relancent
         // que la compilation (R régénéré).
@@ -223,7 +223,7 @@ public final class MainActivity extends Activity {
         Recorder afterResource = new Recorder();
         assertTrue(execute(root, afterResource).success());
         assertTrue(afterResource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED)
-                        .contains("app:processResources"),
+                        .contains("app:processDebugResources"),
                 "les ressources relancent après modification : "
                         + afterResource.tasks(jo.forge.api.BuildEvent.TaskState.STARTED));
     }
@@ -394,7 +394,7 @@ public final class MainActivity extends Activity {
         Recorder log = new Recorder();
         TaskExecutor.BuildResult failure = execute(root, log);
         assertTrue(!failure.success(), "le build doit échouer sur la ressource fautive");
-        assertEquals("app:processResources", failure.failedTask());
+        assertEquals("app:processDebugResources", failure.failedTask());
         assertTrue(log.diagnostics.stream().anyMatch(of ->
                         of.severity() == jo.forge.api.BuildEvent.Severity.ERROR
                                 && of.tool().equals("aapt2")
