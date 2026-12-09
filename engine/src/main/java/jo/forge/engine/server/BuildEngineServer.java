@@ -716,6 +716,7 @@ public final class BuildEngineServer {
             // n'a changé pour l'éditeur).
             if (state.state() != BuildEvent.TaskState.SUCCEEDED
                     && state.state() != BuildEvent.TaskState.FROM_CACHE
+                    && state.state() != BuildEvent.TaskState.NO_SOURCE
                     && state.state() != BuildEvent.TaskState.FAILED) {
                 continue;
             }
@@ -831,6 +832,17 @@ public final class BuildEngineServer {
         private volatile String firstErrorDiagnostic;
 
         /**
+         * La PREMIÈRE ligne de journal ERROR du build (rapport appareil
+         * v0.4.12 — kotlin-hilt) : un échec de tâche SANS diagnostic (le mur
+         * des processeurs KSP, une IllegalStateException du pipeline) laissait
+         * le bloc d'échec muet sur la cause — « tâche di:kspKotlin, 0 erreur,
+         * 2 avertissements » ne dit rien. La ligne ERROR « Échec de la tâche :
+         * message » existe déjà dans le journal : elle devient la cause de
+         * repli quand aucun diagnostic structuré n'est arrivé.
+         */
+        private volatile String firstErrorLog;
+
+        /**
          * Les diagnostics du build, DANS L'ORDRE (protocole 15) : ils
          * deviennent les notifications workspace/diagnostics GROUPÉES PAR
          * FICHIER à l'issue du build — le pont les relaie aux serveurs LSP.
@@ -874,45 +886,69 @@ public final class BuildEngineServer {
 
         @Override
         public void taskState(BuildEvent.TaskStateEvent event) {
-            // Dégradation protocole 1 : FROM_CACHE n'existe pas pour une coquille
-            // ancienne — SUCCEEDED dit la même chose à son vocabulaire.
-            BuildEvent.TaskStateEvent emitted = event.state() == BuildEvent.TaskState.FROM_CACHE
-                    && protocol < 2
-                    ? new BuildEvent.TaskStateEvent(event.buildId(), event.timestamp(),
-                            event.taskName(), BuildEvent.TaskState.SUCCEEDED,
-                            event.durationMs())
-                    : event;
+            // Dégradations : FROM_CACHE (protocole 1) puis NO_SOURCE
+            // (protocole 15) n'existent pas pour une coquille ancienne —
+            // SUCCEEDED dit la même chose à son vocabulaire, et l'ancien
+            // décodage refuserait le code filaire inconnu.
+            BuildEvent.TaskState stateEmitted = event.state();
+            if (stateEmitted == BuildEvent.TaskState.FROM_CACHE && protocol < 2) {
+                stateEmitted = BuildEvent.TaskState.SUCCEEDED;
+            } else if (stateEmitted == BuildEvent.TaskState.NO_SOURCE
+                    && protocol < jo.forge.api.ProtocolVersions.PROTOCOL_NO_SOURCE) {
+                stateEmitted = BuildEvent.TaskState.SUCCEEDED;
+            }
+            BuildEvent.TaskStateEvent emitted = stateEmitted == event.state()
+                    ? event
+                    : new BuildEvent.TaskStateEvent(event.buildId(), event.timestamp(),
+                            event.taskName(), stateEmitted,
+                            event.durationMs());
             statesTasks.put(event.taskName(), emitted);
             event(BuildEvent.TaskStateEvent.class, emitted);
-            // Console du moteur (protocole 4, D-21) : la ligne d'issue part du MOTEUR,
+            // Console du moteur (protocole 4, D-21) : la ligne de tâche part du MOTEUR,
             // composée une seule fois — une coquille plus ancienne la compose encore
             // elle-même depuis l'événement structuré (rien ne double).
             //
-            // Démarrage (R4, écart §7.2) : la ligne part au niveau INFO — invisible
-            // au niveau par défaut (la sortie visible ne change pas), mais le
-            // journal de trace sait CE QUI TOURNAIT au moment d'un échec ou d'un
-            // blocage (une tâche longue restait invisible : sa ligne ne venait
-            // qu'à l'issue, jamais atteinte).
+            // Démarrage (R4, écart §7.2 — étendu au rapport appareil v0.4.12) :
+            // l'en-tête part AU DÉMARRAGE sur le canal (parité Gradle : « > Task :x »
+            // s'affiche quand la tâche COMMENCE). Avant, il ne venait qu'à l'issue :
+            // les téléchargements, diagnostics et sorties de worker flottaient
+            // AU-DESSUS d'un en-tête absent — l'utilisateur voyait « ↓ fichier »
+            // avant de savoir quelle tâche le voulait. La TRACE garde aussi le
+            // démarrage (ce qui tournait au moment d'un échec reste dit).
             if (emitted.state() == BuildEvent.TaskState.STARTED) {
-                // Constat §3.2 : la ligne de démarrage quitte le CANAL —
-                // l'en-tête unique de la tâche vient à son issue, les lignes
-                // tamponnées suivent ; la TRACE garde le démarrage (ce qui
-                // tournait au moment d'un échec reste dit, post-mortem).
                 if (protocol >= 4) {
                     String startup = console.lineStartupTask(emitted);
                     log.add(BuildEvent.LogEvent.LogLevel.INFO + " " + startup);
+                    consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, startup);
                 }
                 return;
             }
             String line = console.lineTask(emitted);
             if (line != null && protocol >= 4) {
-                consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
+                // L'issue d'une tâche exécutée avec SUCCÈS n'a plus de ligne de
+                // canal : son en-tête est parti au démarrage (l'absence de badge
+                // est l'information, comme les consoles classiques). Les issues à
+                // badge restent — ÉCHOUÉE signe sa ligne comme Gradle signe
+                // « FAILED », et À JOUR / DU CACHE / SAUTÉE n'ont jamais eu de
+                // démarrage visible. SANS SOURCE a EU son démarrage : sa ligne
+                // d'issue part comme celle d'un succès (trace seule, badge
+                // compris) — l'événement structuré porte l'état pour la
+                // coquille. La TRACE, elle, garde TOUTES les issues.
+                if (emitted.state() == BuildEvent.TaskState.SUCCEEDED
+                        || emitted.state() == BuildEvent.TaskState.NO_SOURCE) {
+                    log.add(BuildEvent.LogEvent.LogLevel.LIFECYCLE + " " + line);
+                } else {
+                    consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
+                }
             }
         }
 
         @Override
         public void log(BuildEvent.LogEvent.LogLevel level, String message) {
             String cleaned = jo.forge.engine.diag.SecretRedactor.write(message);
+            if (level == BuildEvent.LogEvent.LogLevel.ERROR && firstErrorLog == null) {
+                firstErrorLog = cleaned;
+            }
             log.add(level + " " + cleaned);
             // L'argument de tri (consoleLevel) s'applique au canal — jamais au journal
             // de trace, qui reste complet pour le post-mortem (scan Gradle). Avant le
@@ -1035,8 +1071,14 @@ public final class BuildEngineServer {
                 // une coquille « Silencieux » (ERROR) ne peut plus terminer un
                 // build rompu sans verdict. Le verdict de réussite reste LIFECYCLE.
                 if (!finished.success() && !finished.cancelled()) {
+                    // Rapport appareil v0.4.12 : la cause de repli — un échec
+                    // sans diagnostic structuré (KSP, IllegalStateException)
+                    // prend la première ligne ERROR du journal, le message de
+                    // l'échec de tâche — le bloc ne reste jamais muet.
+                    String cause = firstErrorDiagnostic != null
+                            ? firstErrorDiagnostic : firstErrorLog;
                     for (String line : console.blockFailure(finished,
-                            diagnosticsPerSeverity, firstErrorDiagnostic)) {
+                            diagnosticsPerSeverity, cause)) {
                         consoleLine(BuildEvent.LogEvent.LogLevel.ERROR, line);
                     }
                 }

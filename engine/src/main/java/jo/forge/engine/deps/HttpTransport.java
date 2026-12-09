@@ -259,9 +259,11 @@ public final class HttpTransport {
         HttpURLConnection connection = open(url);
         int code = connection.getResponseCode();
         if (code == HttpURLConnection.HTTP_NOT_FOUND || code == 410) {
+            drain(connection);
             throw new NotFound(url);
         }
         if (code != HttpURLConnection.HTTP_OK) {
+            drain(connection);
             throw new IOException(texts.httpCode(code, url));
         }
         long total = connection.getContentLengthLong();
@@ -388,6 +390,12 @@ public final class HttpTransport {
         try {
             HttpURLConnection connection = open(urlSum);
             if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                // Épuiser le flux d'erreur : sans lui la connexion ne REJOINT
+                // PAS le bassin de réutilisation — chaque sonde de somme
+                // absente (404 du .sha256, la quasi-totalité des dépôts)
+                // coûtait une poignée de main TLS complète (rapport appareil
+                // v0.4.12 : les minutes de résolution vivaient aussi là).
+                drain(connection);
                 return null;
             }
             if (connection.getContentLengthLong() > SIZE_SUM_MAX) {
@@ -410,6 +418,25 @@ public final class HttpTransport {
             warnings.accept(texts.checksumUnreadable(urlSum,
                     String.valueOf(e.getMessage())));
             return null;
+        }
+    }
+
+    /**
+     * Épuise le flux d'erreur d'une réponse non consommée : c'est la condition
+     * de {@link HttpURLConnection} pour replacer la connexion dans son bassin
+     * de réutilisation — une sonde de somme absente ne coûte plus de poignée
+     * de main TLS.
+     */
+    private static void drain(HttpURLConnection connection) {
+        try (InputStream error = connection.getErrorStream()) {
+            if (error != null) {
+                byte[] buffer = new byte[1024];
+                while (error.read(buffer) >= 0) {
+                    // Épuiser, rien d'autre.
+                }
+            }
+        } catch (IOException ignored) {
+            // La connexion sera simplement fermée : sans conséquence.
         }
     }
 

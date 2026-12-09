@@ -1,7 +1,11 @@
-# CI de Forge : contrôle des termes interdits, puis build et tests de tous les modules.
+# CI de Forge : contrôle des termes interdits, build rapide, PUIS tests longs.
 # - hygiene : contrôle anti-référence (secret FORBIDDEN_TERMS) + garde de structure.
-# - build   : JDK 17 + SDK Android (plateforme 34, build-tools 34), tests JVM des modules
-#             purs (api, client, setup, engine) et assemblage de la coquille (app).
+# - build   : JDK 17 + SDK Android (plateforme 34, build-tools 34), compilation de
+#             tous les modules et assemblage de la coquille (app) — SANS tests :
+#             le signal « ça compile, ça s'assemble » arrive VITE (demande du
+#             2026-12-09 : le build ne doit plus attendre la suite pour verdir).
+# - tests   : la suite longue (tests JVM des modules purs, fumée ecj-art, tests de
+#             la coquille) — après le build, en parallèle du banc.
 # - bench   : banc de performances (chantier 0) — scénarios S2-S5 sur JVM, alerte si un
 #             scénario régresse de plus de 20 % contre bench/results/reference-ci.json
 #             (la référence se régénère avec le workflow bench-baseline.yml, sur ce
@@ -55,7 +59,7 @@ jobs:
           test -x ./gradlew
 
   build:
-    name: Build et tests (JDK 17)
+    name: Build (rapide — compile et assemble, sans tests)
     runs-on: ubuntu-latest
     env:
       # Le SDK Android est préinstallé sur les exécutants GitHub (ubuntu-latest) :
@@ -65,17 +69,65 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configurer JDK 17
+      - name: Configurer JDK 17 (cache Gradle partagé)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Installer les composants SDK requis
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           # Licences déjà acceptées sur l'image ; on tolère un code de retour non nul
           # du pipage « yes » avec les cmdline-tools récents.
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Décoder la clé d'essai de signature APK
+        # Clé STABLE : les APK de test successifs s'installent l'un sur l'autre
+        # (la clé de débogage d'un exécutant éphémère changerait à chaque build).
+        env:
+          FORGE_APK_KEYSTORE_B64: ${{ secrets.FORGE_APK_KEYSTORE_B64 }}
+          FORGE_APK_KEYSTORE_MDP: ${{ secrets.FORGE_APK_KEYSTORE_MDP }}
+        run: |
+          echo "$FORGE_APK_KEYSTORE_B64" | base64 -d > /tmp/forge-test.jks
+          echo "FORGE_APK_KEYSTORE=/tmp/forge-test.jks" >> "$GITHUB_ENV"
+          echo "FORGE_APK_KEYSTORE_MDP=$FORGE_APK_KEYSTORE_MDP" >> "$GITHUB_ENV"
+
+      - name: Compiler tous les modules et assembler la coquille
+        # Le signal rapide du dépôt : tout compile et tout s'assemble, testés
+        # à part (le job tests porte la suite longue).
+        run: ./gradlew --no-daemon :api:assemble :json:assemble :client:assemble :setup:assemble :ecj-art:assemble :engine:assemble :fidelity:assemble :app:assembleDebug --stacktrace
+
+      - name: Publier l'APK de débogage en artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-app-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+  tests:
+    name: Tests (suite longue, JVM, fumée, coquille)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurer JDK 17 (cache Gradle partagé)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Installer les composants SDK requis
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
@@ -119,27 +171,6 @@ jobs:
 
       - name: Tests de la coquille (chargement du moteur installé)
         run: ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace
-
-      - name: Décoder la clé d'essai de signature APK
-        # Clé STABLE : les APK de test successifs s'installent l'un sur l'autre
-        # (la clé de débogage d'un exécutant éphémère changerait à chaque build).
-        env:
-          FORGE_APK_KEYSTORE_B64: ${{ secrets.FORGE_APK_KEYSTORE_B64 }}
-          FORGE_APK_KEYSTORE_MDP: ${{ secrets.FORGE_APK_KEYSTORE_MDP }}
-        run: |
-          echo "$FORGE_APK_KEYSTORE_B64" | base64 -d > /tmp/forge-test.jks
-          echo "FORGE_APK_KEYSTORE=/tmp/forge-test.jks" >> "$GITHUB_ENV"
-          echo "FORGE_APK_KEYSTORE_MDP=$FORGE_APK_KEYSTORE_MDP" >> "$GITHUB_ENV"
-
-      - name: Assemblage de la coquille (app)
-        run: ./gradlew --no-daemon :app:assembleDebug --stacktrace
-
-      - name: Publier l'APK de débogage en artefact
-        uses: actions/upload-artifact@v4
-        with:
-          name: forge-app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
 
   bench:
     name: Banc de performances (S2-S5, alerte > 20 %)
@@ -195,7 +226,7 @@ jobs:
     # (tests -> composants dexés -> manifeste signé -> vérification contre la clé
     # publique épinglée -> version GitHub) ne s'exécute qu'à la publication.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: tests
     runs-on: ubuntu-latest
     # Durcissement v0.4.5 : les publications SÉRIALISÉES — deux étiquettes
     # poussées en une seule commande sont traitées par GitHub dans un ordre

@@ -229,6 +229,7 @@ public final class CompileJavaTask implements Task {
             // s'y écrit pour les consommateurs.
             ModuleAbi.writeIfChanged(layout.moduleAbiFile(module.name()),
                     layout.classesMainDirs(module.name()));
+            context.markNoSource();
             context.logger().info(context.texts().noJavaSources());
             return;
         }

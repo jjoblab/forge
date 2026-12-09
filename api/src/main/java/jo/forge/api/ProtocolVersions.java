@@ -167,7 +167,17 @@ public final class ProtocolVersions {
      * {@code compileSdk}, {@code nonTransitiveRClass} et {@code nonFinalResIds}
      * (lecture DSL + gradle.properties, défauts AGP 8).</p>
      */
-    public static final int PROTOCOL_MAX = 15;
+    /**
+     * Protocole 16 : l'état de tâche {@code NO_SOURCE} (une tâche sans
+     * sources — compileJava d'un module Kotlin pur — le DIT au lieu de
+     * réussir silencieusement ; parité avec le vocabulaire Gradle). Une
+     * coquille qui n'a pas négocié 16 reçoit SUCCEEDED à la place (dégradation
+     * côté moteur, comme FROM_CACHE en protocole 2) : l'ancien décodage
+     * refuserait le code filaire 7.
+     */
+    public static final int PROTOCOL_NO_SOURCE = 16;
+
+    public static final int PROTOCOL_MAX = 16;
 
     private ProtocolVersions() {
         // Constantes uniquement : pas d'instanciation.

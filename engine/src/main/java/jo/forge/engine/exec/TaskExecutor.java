@@ -548,7 +548,9 @@ public final class TaskExecutor {
             oracle.recordSuccess(task);
             BuildEvent.TaskState stateFinal = context.sinceCache()
                     ? BuildEvent.TaskState.FROM_CACHE
-                    : BuildEvent.TaskState.SUCCEEDED;
+                    : context.noSource()
+                            ? BuildEvent.TaskState.NO_SOURCE
+                            : BuildEvent.TaskState.SUCCEEDED;
             issues.count(stateFinal);
             events.taskCounters(task.name(), context.counters());
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
@@ -865,8 +867,8 @@ public final class TaskExecutor {
     /**
      * Comptage des issues par état terminal — le décompte final du build, à la
      * manière du « N actionable tasks : X executed, Y up-to-date » du moteur de
-     * référence : les sautées ne sont pas actionnables, elles n'entrent pas dans
-     * le compte des tâches utiles.
+     * référence : les sautées et les SANS SOURCE ne sont pas actionnables, elles
+     * n'entrent pas dans le compte des tâches utiles.
      */
     static final class CounterIssues {
 
@@ -889,7 +891,8 @@ public final class TaskExecutor {
                     issues.getOrDefault(BuildEvent.TaskState.UP_TO_DATE, 0),
                     issues.getOrDefault(BuildEvent.TaskState.FROM_CACHE, 0),
                     issues.getOrDefault(BuildEvent.TaskState.FAILED, 0),
-                    issues.getOrDefault(BuildEvent.TaskState.SKIPPED, 0));
+                    issues.getOrDefault(BuildEvent.TaskState.SKIPPED, 0),
+                    issues.getOrDefault(BuildEvent.TaskState.NO_SOURCE, 0));
         }
     }
 
@@ -906,6 +909,9 @@ public final class TaskExecutor {
 
         /** Posé par {@link #markSinceCache()} pendant l'exécution de la tâche. */
         private volatile boolean sinceCache;
+
+        /** Posé par {@link #markNoSource()} pendant l'exécution de la tâche. */
+        private volatile boolean noSource;
 
         /**
          * Identifiant de l'opération de TÂCHE dans l'arbre (protocole 12) : 0
@@ -960,6 +966,11 @@ public final class TaskExecutor {
             return sinceCache;
         }
 
+        /** La tâche a-t-elle marqué qu'elle n'avait AUCUNE SOURCE ? */
+        boolean noSource() {
+            return noSource;
+        }
+
         @Override
         public java.nio.file.Path projectRoot() {
             return projectRoot;
@@ -988,6 +999,11 @@ public final class TaskExecutor {
         @Override
         public void markSinceCache() {
             sinceCache = true;
+        }
+
+        @Override
+        public void markNoSource() {
+            noSource = true;
         }
 
         /**

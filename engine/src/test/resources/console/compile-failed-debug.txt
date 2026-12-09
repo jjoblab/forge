@@ -7,6 +7,7 @@
 [LIFECYCLE] > Tâche core:resolveDependencies
 [INFO]   Raison : première exécution
 [INFO]   aucune dépendance Maven à résoudre
+[LIFECYCLE] > Tâche core:compileJava
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
 [DEBUG] java.lang.IllegalStateException : échec de compilation de core : 1 erreur — voir les diagnostics
 [DEBUG]     at <frames>

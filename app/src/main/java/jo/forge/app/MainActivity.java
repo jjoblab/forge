@@ -451,8 +451,36 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        // Correctif rapport appareil v0.4.12 (écroulement du fil main) : arrêter
+        // le MOTEUR AVANT de fermer l'exécuteur — le lecteur d'événements du
+        // client délivre tant que la session vit, et chaque BuildFinished
+        // arrivant APRÈS le shutdownNow jetait RejectedExecutionException sur
+        // le fil principal (« pool Terminated, 24 tâches accomplies », crash
+        // dans displayEventConsoleEngine). L'arrêt du moteur coupe la SOURCE
+        // des événements ; submitSafely reste le filet pour ce qui arrive
+        // PENDANT la fenêtre de fermeture.
+        stopEngineCurrent();
         executor.shutdownNow();
         super.onDestroy();
+    }
+
+    /**
+     * Soumet au fil unique sans jamais écrouler l'activité : les événements du
+     * moteur peuvent encore ARRIVER (verdict, fin de build) pendant que la
+     * destruction de l'activité a déjà refermé l'exécuteur — le submit nu y
+     * jetait {@link java.util.concurrent.RejectedExecutionException} sur le
+     * fil principal.
+     *
+     * @param task la tâche à soumettre (silencieusement abandonnée si
+     *             l'exécuteur est fermé : l'activité n'existe plus).
+     */
+    private void submitSafely(Runnable task) {
+        try {
+            executor.submit(task);
+        } catch (java.util.concurrent.RejectedExecutionException closed) {
+            // L'activité est détruite : le moteur est arrêté par onDestroy —
+            // la tâche n'a plus d'écran à servir.
+        }
     }
 
     /**
@@ -1275,7 +1303,7 @@ public class MainActivity extends Activity {
             displaySummary(end.message());
             resetButtons();
             installerButton.setEnabled(end.success() && lastApkBuilt() != null);
-            executor.submit(this::stopEngineCurrent);
+            submitSafely(this::stopEngineCurrent);
         }
         // TaskStateEvent et DiagnosticEvent : rien à afficher — le moteur a déjà
         // composé leurs lignes ; la structure reste pour l'éditeur (saut à l'erreur).
@@ -1302,7 +1330,7 @@ public class MainActivity extends Activity {
         displaySummary(verdict + " — " + end.message());
         resetButtons();
         installerButton.setEnabled(end.success() && lastApkBuilt() != null);
-        executor.submit(this::stopEngineCurrent);
+        submitSafely(this::stopEngineCurrent);
     }
 
     /**

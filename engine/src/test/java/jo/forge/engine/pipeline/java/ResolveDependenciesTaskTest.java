@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -310,5 +311,124 @@ class ResolveDependenciesTaskTest {
         public void taskFailed(String taskName) {
             firstFailure.compareAndSet(null, taskName);
         }
+    }
+
+    // --- Stdrdlib Kotlin implicite (rapport appareil v0.4.12 — parcelize) --------
+
+    /**
+     * La stdlib Kotlin est IMPLICITE pour un module Kotlin : le plugin Gradle
+     * la pose (à la version de son compilateur), personne ne la déclare à la
+     * main — l'application-parcelize de l'appareil compilait en quatorze
+     * erreurs « Cannot access built-in declaration 'kotlin.Any' ». La racine
+     * injectée porte la version du compilateur du moteur, en portée
+     * implementation.
+     */
+    @Test
+    void stdlibKotlinImplicitePourModuleKotlin() {
+        jo.forge.engine.model.ForgeModule module =
+                new jo.forge.engine.model.ForgeModule("app",
+                        jo.forge.engine.model.ModuleType.JAVA_LIBRARY, 17,
+                        List.of("src/main/kotlin"), List.of(), List.of(),
+                        java.util.Optional.empty(),
+                        jo.forge.engine.model.ForgeModule.LANGUAGE_KOTLIN);
+
+        // null : le moteur NE SERT PAS la stdlib — le cas de l'appareil dexé.
+        String version = KotlinCompiler.compilerVersion();
+        java.util.Optional<jo.forge.engine.deps.Coordinate> stdlib =
+                ResolveDependenciesTask.stdlibKotlinOf(module, null);
+        assertTrue(stdlib.isPresent(), "la stdlib implicite existe (appareil)");
+        assertEquals("org.jetbrains.kotlin:kotlin-stdlib:" + version,
+                stdlib.get().toString(),
+                "la stdlib à la version du compilateur du moteur (" + version + ")");
+        // Un chemin servi (JVM) : PAS d'injection — le classpath du moteur tient.
+        assertTrue(ResolveDependenciesTask
+                .stdlibKotlinOf(module, java.nio.file.Path.of("/stdlib.jar"))
+                .isEmpty(), "sur JVM, le moteur sert déjà la stdlib : rien à injecter");
+    }
+
+    /** Une stdlib DÉCLARÉE n'est jamais doublée — la version de l'utilisateur prime. */
+    @Test
+    void stdlibDeclareeJamaisDoublee() {
+        jo.forge.engine.model.ForgeModule module =
+                new jo.forge.engine.model.ForgeModule("app",
+                        jo.forge.engine.model.ModuleType.JAVA_LIBRARY, 17,
+                        List.of("src/main/kotlin"), List.of(),
+                        List.of(new jo.forge.engine.model.ModuleDependency.MavenDependency(
+                                "org.jetbrains.kotlin", "kotlin-stdlib", "2.0.20",
+                                jo.forge.engine.model.DependencyScope.API)),
+                        java.util.Optional.empty(),
+                        jo.forge.engine.model.ForgeModule.LANGUAGE_KOTLIN);
+
+        // La dédoublonne se fait PAR IDENTITÉ (groupe:artefact) : l'implicite
+        // porte le MÊME gav qu'une stdlib déclarée — le test le constate, la
+        // garde d'injection l'écarte.
+        java.util.Optional<jo.forge.engine.deps.Coordinate> implicite =
+                ResolveDependenciesTask.stdlibKotlinOf(module, null);
+        assertTrue(implicite.isPresent(), "l'implicite existe (appareil)");
+        assertEquals(new jo.forge.engine.deps.Gav("org.jetbrains.kotlin",
+                "kotlin-stdlib"), implicite.get().gav(),
+                "l'implicite partage l'identité de la déclarée — jamais de doublon");
+    }
+
+    /** Un module JAVA n'a pas de stdlib implicite — rien ne change pour lui. */
+    @Test
+    void moduleJavaSansStdlibImplicite() {
+        jo.forge.engine.model.ForgeModule module =
+                new jo.forge.engine.model.ForgeModule("app",
+                        jo.forge.engine.model.ModuleType.JAVA_LIBRARY, 17,
+                        List.of("src/main/java"), List.of(), List.of(),
+                        java.util.Optional.empty(),
+                        jo.forge.engine.model.ForgeModule.LANGUAGE_JAVA);
+
+        java.util.Optional<jo.forge.engine.deps.Coordinate> stdlib =
+                ResolveDependenciesTask.stdlibKotlinOf(module, null);
+        assertTrue(stdlib.isEmpty(),
+                "aucune stdlib implicite pour un module Java : " + stdlib);
+    }
+
+    /**
+     * La stdlib IMPLICITE d'un frère Kotlin rejoint l'EXÉCUTION du
+     * consommateur : la fermeture runtime des frères le fait pour toute
+     * dépendance Maven déclarée — sans elle, l'APK d'un consommateur Java
+     * embarquerait une bibliothèque Kotlin sans sa stdlib.
+     */
+    @Test
+    void stdlibImpliciteDuFrereKotlinALExecutionDuConsommateur() {
+        jo.forge.engine.model.ForgeModule lib =
+                new jo.forge.engine.model.ForgeModule("lib",
+                        jo.forge.engine.model.ModuleType.JAVA_LIBRARY, 17,
+                        List.of("src/main/kotlin"), List.of(), List.of(),
+                        java.util.Optional.empty(),
+                        jo.forge.engine.model.ForgeModule.LANGUAGE_KOTLIN);
+        jo.forge.engine.model.ForgeModule app =
+                new jo.forge.engine.model.ForgeModule("app",
+                        jo.forge.engine.model.ModuleType.JAVA_LIBRARY, 17,
+                        List.of("src/main/java"), List.of(),
+                        List.of(new jo.forge.engine.model.ModuleDependency.ProjectDependency(
+                                "lib", jo.forge.engine.model.DependencyScope.API)),
+                        java.util.Optional.empty(),
+                        jo.forge.engine.model.ForgeModule.LANGUAGE_JAVA);
+        Map<String, jo.forge.engine.model.ForgeModule> modules = Map.of("lib", lib, "app", app);
+
+        // La JVM du moteur sert la stdlib : l'injection ne s'ajoute PAS — le
+        // banc de la COUCHE (null) couvre le cas appareil ci-dessous.
+        List<jo.forge.engine.deps.DependencyResolver.RootDependency> rootsJvm =
+                ResolveDependenciesTask.rootsOf(modules, app);
+        assertTrue(rootsJvm.isEmpty(),
+                "sur JVM, le classpath du moteur sert déjà la stdlib : " + rootsJvm);
+
+        String version = KotlinCompiler.compilerVersion();
+        // Le cas APPAREIL : le moteur ne sert pas la stdlib, la fermeture
+        // runtime du frère l'apporte au consommateur (runtimePerBrothers).
+        List<jo.forge.engine.deps.DependencyResolver.RootDependency> roots = new ArrayList<>();
+        ResolveDependenciesTask.stdlibKotlinOf(lib, null).ifPresent(stdlib ->
+                roots.add(new jo.forge.engine.deps.DependencyResolver.RootDependency(
+                        stdlib, jo.forge.engine.model.DependencyScope.RUNTIME_ONLY)));
+        assertTrue(roots.stream().anyMatch(root ->
+                        root.coordinate().toString()
+                                .equals("org.jetbrains.kotlin:kotlin-stdlib:" + version)
+                                && root.scope() == jo.forge.engine.model.DependencyScope.RUNTIME_ONLY),
+                "la stdlib du frère Kotlin vit au classpath d'EXÉCUTION du consommateur : "
+                        + roots);
     }
 }

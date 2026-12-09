@@ -226,7 +226,7 @@ final class ModuleClassDexer {
             Files.createDirectories(outPerClass);
             Files.createDirectories(outSynthetics);
             D8Command.Builder command = D8Command.builder(
-                            new QuietDiagnostics(context))
+                            new DexerDiagnostics(context, true))
                     .addProgramFiles(batchJar)
                     .addLibraryFiles(androidJar)
                     .setMinApiLevel(minApi)
@@ -295,7 +295,7 @@ final class ModuleClassDexer {
         Files.createDirectories(staging);
         context.progress(context.texts().dexMergeProgress(slots.size(), label));
         D8Command.Builder command = D8Command.builder(
-                        new LibraryDexTask.DiagnosticsToSink(context))
+                        new DexerDiagnostics(context, false))
                 .addProgramFiles(new ArrayList<>(slots.values()))
                 .addLibraryFiles(androidJar)
                 .setMinApiLevel(minApi)
@@ -476,26 +476,6 @@ final class ModuleClassDexer {
     private static final class PerClassFailed extends Exception {
         private PerClassFailed() {
             super(null, null, false, false);
-        }
-    }
-
-    /**
-     * Diagnostics DISCRETS du passage par classe : une défaillance y est un
-     * signal de REPLI (le jar complet reprend — et dit l'erreur réelle s'il y
-     * en a une) ; les polluer en ERROR sur un build qui RÉUSSIT par le repli
-     * mentirait à l'utilisateur.
-     */
-    private record QuietDiagnostics(TaskContext context) implements
-            com.android.tools.r8.DiagnosticsHandler {
-
-        @Override
-        public void warning(com.android.tools.r8.Diagnostic diagnostic) {
-            context.logger().debug("d8 : " + diagnostic.getDiagnosticMessage());
-        }
-
-        @Override
-        public void error(com.android.tools.r8.Diagnostic diagnostic) {
-            context.logger().debug("d8 (repli) : " + diagnostic.getDiagnosticMessage());
         }
     }
 

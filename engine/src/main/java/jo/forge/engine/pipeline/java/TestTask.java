@@ -95,6 +95,7 @@ public final class TestTask implements Task {
             }
         }
         if (aucune) {
+            context.markNoSource();
             context.logger().info(context.texts().noTests());
             writeResults(0, 0, 0, context.texts().noTests());
             return;
@@ -170,8 +171,15 @@ public final class TestTask implements Task {
                 new java.util.LinkedHashMap<>();
         List<String> jupiter = new ArrayList<>();
         List<String> junit4 = new ArrayList<>();
+        // Correctif rapport appareil v0.4.12 (application-serialization) : sur
+        // ART, des classes de test PRÉSENTES mais non chargeables ne dit pas
+        // « aucun framework » — les dépendances de test sont déclarées et
+        // résolues, c'est le DEXAGE du classpath de test qui manque (mur
+        // documenté) : le message honnête est celui du périmètre, pas une
+        // fausse piste vers un framework introuvable.
+        int[] unloadable = {0};
         for (String name : classes) {
-            Class<?> clazz = load(name, loader, context);
+            Class<?> clazz = load(name, loader, context, unloadable);
             if (clazz == null) {
                 continue;
             }
@@ -221,7 +229,13 @@ public final class TestTask implements Task {
             total = total.plus(junit4(junit4, loader, context, perClass));
         }
         if (jupiter.isEmpty() && junit4.isEmpty()) {
-            context.logger().warn(context.texts().noTestFramework());
+            if (unloadable[0] > 0 && isArt()) {
+                context.logger().warn(context.texts()
+                        .testsNotRunOnArt(context.texts()
+                                .testClassesUnloadable(unloadable[0])));
+            } else {
+                context.logger().warn(context.texts().noTestFramework());
+            }
         }
         return total;
     }
@@ -410,12 +424,13 @@ public final class TestTask implements Task {
 
     /** Charge une classe candidate ; un échec de chargement est signalé, jamais fatal. */
     private static Class<?> load(String name, URLClassLoader loader,
-                                    TaskContext context) {
+                                    TaskContext context, int[] unloadable) {
         try {
             Class<?> clazz = Class.forName(name, false, loader);
             return clazz.isInterface() || java.lang.reflect.Modifier.isAbstract(
                     clazz.getModifiers()) ? null : clazz;
         } catch (ClassNotFoundException | NoClassDefFoundError unreadable) {
+            unloadable[0]++;
             context.logger().warn(context.texts().testClassUnloadable(name));
             return null;
         }

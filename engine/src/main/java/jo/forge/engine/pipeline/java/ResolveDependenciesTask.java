@@ -541,9 +541,11 @@ public final class ResolveDependenciesTask implements Task {
         String buildId = context.buildId();
         Consumer<BuildEvent.DownloadEvent> sink = context.downloads();
         Consumer<BuildEvent.OperationEvent> operations = context.operations();
-        // Contrat d'appel du transport : un seul fil par observateur — la table
-        // des opérations ouvertes n'a pas besoin d'être concurrente.
-        Map<Long, long[]> operationsDownload = new HashMap<>();
+        // Les vagues de marche et les téléchargements d'artefacts émettent
+        // DEPUIS PLUSIEURS FILS (rapport appareil v0.4.12) : la table des
+        // opérations ouvertes est concurrente ; chaque téléchargement garde
+        // son propre fil du début à la fin (une entrée, un fil).
+        Map<Long, long[]> operationsDownload = new java.util.concurrent.ConcurrentHashMap<>();
         return new DownloadProgress() {
             @Override
             public void start(Download download) {
@@ -744,9 +746,65 @@ public final class ResolveDependenciesTask implements Task {
                                 maven.version()), maven.scope()));
             }
         }
+        // AVANT les frères : la stdlib implicite DU module doit exister comme
+        // racine de COMPILATION — les fermetures des frères la voient alors et
+        // ne la rétrogradent jamais en exécution seule.
+        stdlibKotlinImplicite(module, roots);
         exportedPerBrothers(modules, module, new java.util.HashSet<>(), roots);
         runtimePerBrothers(modules, module, new java.util.HashSet<>(), roots);
         return roots;
+    }
+
+    /**
+     * La bibliothèque standard Kotlin IMPLICITE d'un module Kotlin (rapport
+     * appareil v0.4.12 — application-parcelize) : le plugin Kotlin de Gradle
+     * pose {@code org.jetbrains.kotlin:kotlin-stdlib}, à la version de SON
+     * compilateur, pour tout module Kotlin — personne ne la déclare à la main
+     * côté Gradle. Sur l'appareil, le chargeur ne définit pas les octets
+     * {@code .class} d'un jar dexé : sans cette injection, le module compilait
+     * en quatorze erreurs « Cannot access built-in declaration 'kotlin.Any' ».
+     * Sur la JVM du moteur (développement, bancs), le classpath du compilateur
+     * SERT déjà la stdlib : aucune racine Maven ne s'ajoute. Une stdlib
+     * DÉCLARÉE prime — l'injection ne double jamais une identité déjà racine.
+     */
+    static void stdlibKotlinImplicite(ForgeModule module,
+            List<DependencyResolver.RootDependency> roots) {
+        stdlibKotlinOf(module, KotlinCompiler.jarOfClazz(
+                "kotlin.jvm.internal.Intrinsics")).ifPresent(stdlib -> {
+            boolean declared = roots.stream().anyMatch(root ->
+                    root.coordinate().gav().equals(stdlib.gav()));
+            if (!declared) {
+                roots.add(new DependencyResolver.RootDependency(
+                        stdlib, DependencyScope.IMPLEMENTATION));
+            }
+        });
+    }
+
+    /**
+     * La stdlib implicite d'un module Kotlin : la version du compilateur du
+     * moteur — ou {@link java.util.Optional#empty} quand le moteur n'en a pas
+     * besoin (version inconnue, ou le classpath du moteur sert déjà la
+     * stdlib : JVM de développement et bancs).
+     *
+     * @param module        le module (langage regardé).
+     * @param stdlibMoteur  le jar de stdlib localisé sur le classpath du moteur
+     *                      (null : le moteur ne la sert pas — le cas de l'appareil).
+     */
+    static java.util.Optional<Coordinate> stdlibKotlinOf(ForgeModule module,
+            Path stdlibMoteur) {
+        if (!module.isKotlin()) {
+            return java.util.Optional.empty();
+        }
+        if (stdlibMoteur != null) {
+            return java.util.Optional.empty();
+        }
+        String version = KotlinCompiler.compilerVersion();
+        if (version == null || version.isBlank() || "inconnue".equals(version)
+                || "absent".equals(version) || "0.0".equals(version)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new Coordinate("org.jetbrains.kotlin",
+                "kotlin-stdlib", version));
     }
 
     /**
@@ -812,6 +870,19 @@ public final class ResolveDependenciesTask implements Task {
                                     maven.version()), DependencyScope.RUNTIME_ONLY));
                 }
             }
+            // La stdlib IMPLICITE du frère Kotlin rejoint l'exécution du
+            // consommateur — la fermeture le fait pour toute dépendance Maven
+            // déclarée du frère, elle le fait aussi pour celle que le moteur
+            // injecte (sinon l'APK d'un consommateur Java embarquerait une
+            // bibliothèque Kotlin sans sa stdlib).
+            stdlibKotlinOf(brother, KotlinCompiler.jarOfClazz(
+                    "kotlin.jvm.internal.Intrinsics")).ifPresent(stdlib -> {
+                if (roots.stream().noneMatch(root ->
+                        root.coordinate().gav().equals(stdlib.gav()))) {
+                    roots.add(new DependencyResolver.RootDependency(
+                            stdlib, DependencyScope.RUNTIME_ONLY));
+                }
+            });
             runtimePerBrothers(modules, brother, seen, roots);
         }
     }
