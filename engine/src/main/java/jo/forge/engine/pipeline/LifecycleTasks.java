@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -79,11 +80,16 @@ public final class LifecycleTasks {
      * Suffixes des tâches qui PRODUISENT les classes d'un module : résolution,
      * génération, KSP, compilation — l'agrégat {@code classes} de Gradle (le
      * jar d'une bibliothèque et la chaîne dex/APK d'une application restent à
-     * {@code assemble}).
+     * {@code assemble}). Les DEUX vocabulaires vivent côte à côte (D-44) :
+     * noms des plugins Java/Kotlin pour un module JVM, noms AGP de la
+     * variante debug pour un module Android.
      */
     static final Set<String> SUFFIXES_CLASSES = Set.of("resolveDependencies",
             "generateBuildConfig", "generateViewBinding", "processResources",
-            "kspKotlin", "compileKotlin", "compileJava", "rewriteHilt");
+            "kspKotlin", "compileKotlin", "compileJava", "rewriteHilt",
+            "generateDebugBuildConfig", "generateDebugViewBinding",
+            "processDebugResources", "kspDebugKotlin", "compileDebugKotlin",
+            "compileDebugJavaWithJavac", "hiltJavaCompileDebug");
 
     /** Suffixes des tâches concrètes de vérification : LE vocabulaire qui fait
      *  exister {@code check}/{@code lint}/{@code test} — ajouter une tâche
@@ -99,17 +105,44 @@ public final class LifecycleTasks {
 
     /** Suffixes des tâches TERMINALES de la chaîne release (chantier 7) :
      *  elles ne rejoignent PAS {@code assemble}/{@code build} (la variante du
-     *  quotidien reste la debug), seul {@code assembleRelease} les agrège. */
-    static final Set<String> SUFFIXES_RELEASE = Set.of("signRelease",
+     *  quotidien reste la debug), seul {@code assembleRelease} les agrège —
+     *  depuis D-44, l'APK release SIGNÉ vit à {@code packageRelease} (la
+     *  signature y est absorbée, comme AGP). */
+    static final Set<String> SUFFIXES_RELEASE = Set.of("packageRelease",
             "bundleRelease");
 
-    /** Suffixes de TOUTE la chaîne release (chantier 7) : le graphe COMPLET par
-     *  défaut (demande vide) reste la variante debug — la chaîne release ne
-     *  s'exécute que DEMANDÉE (assembleRelease, bundleRelease,
-     *  app:signRelease…). */
+    /** Suffixes de TOUTE la chaîne release (chantier 7, noms D-44 — les
+     *  suffixes release d'AGP) : le graphe COMPLET par défaut (demande vide)
+     *  reste la variante debug — la chaîne release ne s'exécute que DEMANDÉE
+     *  (assembleRelease, bundleRelease, app:packageRelease…). */
     static final Set<String> SUFFIXES_RELEASE_CHAIN = Set.of(
-            "processResourcesRelease", "minifyReleaseWithR8", "packageRelease",
-            "signRelease", "linkResourcesBundle", "bundleRelease");
+            "processReleaseResources", "minifyReleaseWithR8", "packageRelease",
+            "bundleReleaseResources", "bundleRelease");
+
+    /**
+     * Les ALIAS du renommage D-44 : suffixe historique → suffixe actuel. Les
+     * anciens noms restent acceptés en ENTRÉE (coquille 0.4.12, JoIDE, muscle
+     * mémoire Gradle-Forge) : chacun se résout contre le graphe, module par
+     * module — un nom sans équivalent dans le graphe reste inconnu (le refus
+     * honnête cite les candidats).
+     */
+    static final Map<String, String> ALIASES_SUFFIXES = Map.ofEntries(
+            Map.entry("compileKotlin", "compileDebugKotlin"),
+            Map.entry("compileJava", "compileDebugJavaWithJavac"),
+            Map.entry("kspKotlin", "kspDebugKotlin"),
+            Map.entry("generateBuildConfig", "generateDebugBuildConfig"),
+            Map.entry("generateViewBinding", "generateDebugViewBinding"),
+            Map.entry("rewriteHilt", "hiltJavaCompileDebug"),
+            Map.entry("dex", "dexBuilderDebug"),
+            Map.entry("processResources", "processDebugResources"),
+            Map.entry("packageApk", "packageDebug"),
+            // La signature vit dans packageDebug/packageRelease depuis D-44.
+            Map.entry("signApk", "packageDebug"),
+            Map.entry("signRelease", "packageRelease"),
+            // Les anciens suffixes release de Forge (processResourcesRelease,
+            // linkResourcesBundle) suivent les noms AGP.
+            Map.entry("processResourcesRelease", "processReleaseResources"),
+            Map.entry("linkResourcesBundle", "bundleReleaseResources"));
 
     private LifecycleTasks() {
     }
@@ -290,18 +323,25 @@ public final class LifecycleTasks {
         // bundleRelease et assembleRelease existent DEPUIS le chantier 7 (la
         // chaîne de publication) ; bundle/bundleDebug/install ont un refus
         // DÉDIÉ qui dit quoi demander, pas le mur des candidats.
+        // D-44 : le chemin Gradle (:app:compileDebugKotlin) et les ANCIENS noms
+        // (app:compileKotlin, app:dex…) sont acceptés — les alias se résolvent
+        // CONTRE LE GRAPHE (module par module), un nom sans équivalent reste
+        // inconnu et le refus cite les candidats.
         List<String> normalized = new ArrayList<>(requested.size());
         for (String asked : requested) {
-            switch (asked) {
+            // D-44 : le chemin Gradle (:app:compileDebugKotlin) est accepté —
+            // le nom nu suit.
+            String bare = asked.startsWith(":") ? asked.substring(1) : asked;
+            switch (bare) {
                 case "assembleDebug" -> normalized.add(ASSEMBLE);
                 case "bundleDebug", "bundle" ->
                         throw new GraphException(texts.taskBundleNotBuilt(asked));
                 case "installDebug", "install" ->
                         throw new GraphException(texts.taskInstallIsShell(asked));
-                default -> normalized.add(asked);
+                default -> normalized.add(bare);
             }
         }
-        requested = normalized;
+        requested = resolveAliases(normalized, concrete);
         Set<String> namesConcrete = new java.util.HashSet<>();
         for (Task task : concrete) {
             namesConcrete.add(task.name());
@@ -375,6 +415,39 @@ public final class LifecycleTasks {
             }
         }
         return closure(increased, requested, texts);
+    }
+
+    /**
+     * Résout les ALIAS du renommage D-44 contre le graphe concret : un nom
+     * demandé absent du graphe dont l'ÉQUIVALENT (table
+     * {@link #ALIASES_SUFFIXES}, appliquée au SUFFIXE du nom) existe prend sa
+     * place — un ancien nom ({@code app:dex}, {@code app:compileKotlin}) et
+     * une demande de tâche disparue ({@code app:signApk}, absorbée dans
+     * {@code packageDebug}) continuent de fonctionner. Un nom sans équivalent
+     * dans le graphe reste TEL QUEL : la clôture refusera avec les candidats
+     * (le refus honnête, jamais un alias inventé).
+     *
+     * @param demandés les noms demandés (sans préfixe de chemin).
+     * @param concrètes les tâches concrètes du projet.
+     * @return les noms résolus, dans l'ordre de la demande.
+     */
+    private static List<String> resolveAliases(List<String> requested,
+                                                List<Task> concrete) {
+        Set<String> namesConcrete = new java.util.HashSet<>();
+        for (Task task : concrete) {
+            namesConcrete.add(task.name());
+        }
+        List<String> resolved = new ArrayList<>(requested.size());
+        for (String asked : requested) {
+            String module = moduleOf(asked);
+            String suffix = suffixed(asked);
+            String target = ALIASES_SUFFIXES.get(suffix);
+            String alias = module != null && target != null
+                    ? module + ":" + target : target;
+            resolved.add(alias != null && namesConcrete.contains(alias)
+                    ? alias : asked);
+        }
+        return resolved;
     }
 
     /**

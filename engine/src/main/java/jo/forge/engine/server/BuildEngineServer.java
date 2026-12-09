@@ -724,14 +724,24 @@ public final class BuildEngineServer {
             String module = taskName.contains(":")
                     ? taskName.substring(0, taskName.indexOf(':')) : taskName;
             String what = null;
+            // Les suffixes D-44 : les deux vocabulaires (JVM et AGP) vivent
+            // côte à côte dans un même graphe.
             if (taskName.endsWith(":resolveDependencies")) {
                 what = WorkspaceChanged.WHAT_CLASSPATH;
-            } else if (taskName.endsWith(":generateBuildConfig")
+            } else if (taskName.endsWith(":generateDebugBuildConfig")
+                    || taskName.endsWith(":generateDebugViewBinding")
+                    || taskName.endsWith(":kspDebugKotlin")
+                    || taskName.endsWith(":hiltJavaCompileDebug")
+                    // Les anciens noms (module JVM) restent du même métal.
+                    || taskName.endsWith(":generateBuildConfig")
                     || taskName.endsWith(":generateViewBinding")
                     || taskName.endsWith(":kspKotlin")
                     || taskName.endsWith(":rewriteHilt")) {
                 what = WorkspaceChanged.WHAT_GENERATED_SOURCES;
-            } else if (taskName.endsWith(":processResources")
+            } else if (taskName.endsWith(":processDebugResources")
+                    || taskName.endsWith(":processReleaseResources")
+                    || taskName.endsWith(":bundleReleaseResources")
+                    || taskName.endsWith(":processResources")
                     || taskName.endsWith(":linkResources")) {
                 what = WorkspaceChanged.WHAT_ANDROID;
             }
@@ -904,42 +914,25 @@ public final class BuildEngineServer {
                             event.durationMs());
             statesTasks.put(event.taskName(), emitted);
             event(BuildEvent.TaskStateEvent.class, emitted);
-            // Console du moteur (protocole 4, D-21) : la ligne de tâche part du MOTEUR,
-            // composée une seule fois — une coquille plus ancienne la compose encore
-            // elle-même depuis l'événement structuré (rien ne double).
-            //
-            // Démarrage (R4, écart §7.2 — étendu au rapport appareil v0.4.12) :
-            // l'en-tête part AU DÉMARRAGE sur le canal (parité Gradle : « > Task :x »
-            // s'affiche quand la tâche COMMENCE). Avant, il ne venait qu'à l'issue :
-            // les téléchargements, diagnostics et sorties de worker flottaient
-            // AU-DESSUS d'un en-tête absent — l'utilisateur voyait « ↓ fichier »
-            // avant de savoir quelle tâche le voulait. La TRACE garde aussi le
-            // démarrage (ce qui tournait au moment d'un échec reste dit).
+            // Console du moteur (protocole 4, D-21 ; réforme D-44) : UNE
+            // LIGNE PAR TÂCHE, à son ISSUE — la console PLAIN de Gradle,
+            // constatée sur builds réels. Le démarrage ne paraît PAS au canal
+            // (le journal de trace le garde : ce qui tournait au moment d'un
+            // échec reste dit) ; les lignes de la tâche suivent sa ligne
+            // (le tampon de l'exécuteur se vide APRÈS l'événement d'état).
+            // Les issues à badge — UP-TO-DATE, FROM-CACHE, NO-SOURCE,
+            // SKIPPED, FAILED — le port AU BOUT de la ligne, comme Gradle :
+            // plus d'en-tête dupliqué, plus de NO-SOURCE invisible.
             if (emitted.state() == BuildEvent.TaskState.STARTED) {
                 if (protocol >= 4) {
-                    String startup = console.lineStartupTask(emitted);
-                    log.add(BuildEvent.LogEvent.LogLevel.INFO + " " + startup);
-                    consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, startup);
+                    log.add(BuildEvent.LogEvent.LogLevel.INFO + " "
+                            + console.lineStartupTask(emitted));
                 }
                 return;
             }
             String line = console.lineTask(emitted);
             if (line != null && protocol >= 4) {
-                // L'issue d'une tâche exécutée avec SUCCÈS n'a plus de ligne de
-                // canal : son en-tête est parti au démarrage (l'absence de badge
-                // est l'information, comme les consoles classiques). Les issues à
-                // badge restent — ÉCHOUÉE signe sa ligne comme Gradle signe
-                // « FAILED », et À JOUR / DU CACHE / SAUTÉE n'ont jamais eu de
-                // démarrage visible. SANS SOURCE a EU son démarrage : sa ligne
-                // d'issue part comme celle d'un succès (trace seule, badge
-                // compris) — l'événement structuré porte l'état pour la
-                // coquille. La TRACE, elle, garde TOUTES les issues.
-                if (emitted.state() == BuildEvent.TaskState.SUCCEEDED
-                        || emitted.state() == BuildEvent.TaskState.NO_SOURCE) {
-                    log.add(BuildEvent.LogEvent.LogLevel.LIFECYCLE + " " + line);
-                } else {
-                    consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
-                }
+                consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
             }
         }
 
@@ -1086,6 +1079,13 @@ public final class BuildEngineServer {
                                 ? BuildEvent.LogEvent.LogLevel.LIFECYCLE
                                 : BuildEvent.LogEvent.LogLevel.ERROR,
                         console.verdict(finished));
+                // Réforme D-44 : le DÉCOMPTE est une LIGNE SÉPARÉE après le
+                // verdict — et comme Gradle (constaté sur builds réels), elle
+                // ne paraît QUE si au moins une tâche n'a pas été exécutée.
+                if (console.showsSummary(finished.message())) {
+                    consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
+                            finished.message());
+                }
             }
             // La trace est écrite AVANT l'émission de la fin : le client qui voit la
             // trame BuildFinished peut affirmer immédiatement que la trace existe

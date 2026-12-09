@@ -1,13 +1,12 @@
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
-[LIFECYCLE] > Tâche alpha:resolveDependencies
-[LIFECYCLE] > Tâche beta:resolveDependencies
-[LIFECYCLE] > Tâche alpha:compileJava
-[LIFECYCLE] > Tâche beta:compileJava
-[LIFECYCLE] > Tâche alpha:compileTestJava
-[LIFECYCLE] > Tâche alpha:jar
-[LIFECYCLE] > Tâche beta:compileTestJava
-[LIFECYCLE] > Tâche beta:jar
-[LIFECYCLE] > Tâche alpha:test
-[LIFECYCLE] > Tâche alpha:test — ANNULÉE
-[LIFECYCLE] > Tâche beta:test — SAUTÉE
-[ERROR] BUILD ANNULÉ en <durée> — 7 tâches actionnables : 6 exécutées, 2 sans source, 1 échouée, 1 sautée (non actionnables)
+[LIFECYCLE] > Tâche :alpha:resolveDependencies
+[LIFECYCLE] > Tâche :beta:resolveDependencies
+[LIFECYCLE] > Tâche :alpha:compileJava — SANS SOURCE
+[LIFECYCLE] > Tâche :beta:compileJava
+[LIFECYCLE] > Tâche :alpha:compileTestJava
+[LIFECYCLE] > Tâche :alpha:jar
+[LIFECYCLE] > Tâche :beta:compileTestJava — SANS SOURCE
+[LIFECYCLE] > Tâche :beta:jar
+[LIFECYCLE] > Tâche :alpha:test — ANNULÉE
+[ERROR] BUILD ANNULÉ en 617ms
+[LIFECYCLE] 7 tâches actionnables : 6 exécutées, 2 sans source, 1 échouée

@@ -409,9 +409,9 @@ class BuildEngineServerTest {
             assertEquals(temporary.toString(), directory.projectRoot());
             List<String> names = directory.tasks().stream()
                     .map(TaskDescription::name).toList();
-            assertEquals(List.of("app:jar", "core:jar", "app:compileTestJava",
-                            "core:compileTestJava", "app:compileJava",
-                            "core:compileJava", "app:resolveDependencies",
+            assertEquals(List.of("app:compileJava", "app:compileTestJava",
+                            "app:jar", "app:resolveDependencies",
+                            "core:compileJava", "core:compileTestJava", "core:jar",
                             "core:resolveDependencies", "app:test", "core:test",
                             "assemble", "build", "check", "test", "classes",
                             "clean"), names,
@@ -421,7 +421,7 @@ class BuildEngineServerTest {
                             + " porte ; classes depuis le rapport v0.4.12)");
             TaskDescription compile = directory.tasks().stream()
                     .filter(t -> t.name().equals("app:compileJava")).findFirst().orElseThrow();
-            assertEquals("compilation", compile.group());
+            assertEquals("build", compile.group());
             assertTrue(compile.description().contains("Java"),
                     "la description dit ce que fait la tâche : " + compile.description());
             assertTrue(compile.dependencies().contains("app:resolveDependencies"));
@@ -475,8 +475,8 @@ class BuildEngineServerTest {
             TasksResponse view = session.directory(temporary, List.of("core"));
             List<String> names = view.tasks().stream()
                     .map(TaskDescription::name).toList();
-            assertEquals(List.of("core:jar", "core:compileTestJava",
-                    "core:compileJava", "core:resolveDependencies", "core:test",
+            assertEquals(List.of("core:compileJava", "core:compileTestJava",
+                    "core:jar", "core:resolveDependencies", "core:test",
                     "core:assemble", "core:classes", "core:clean"), names,
                     "la vue sous-ensemble : les concrets du module + SES agrégats "
                             + "(core:classes compris, rapport appareil v0.4.12)");

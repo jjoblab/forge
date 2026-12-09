@@ -344,23 +344,19 @@ public final class TaskExecutor {
             inProgress.arriveAndAwaitAdvance();
             // Filet final (constat B-2) : toute tâche restée sans issue — la course
             // « annulation posée entre le succès d'une dépendance et la soumission du
-            // dépendant » est la seule fenêtre connue — est dite SAUTÉE : aucune tâche
-            // ne reste « en attente » à jamais dans l'interface, et le décompte final
-            // couvre tout le graphe.
+            // dépendant » est la seule fenêtre connue — est dite NON LANCÉE : aucune
+            // tâche ne reste « en attente » à jamais dans la comptabilité, et le
+            // décompte final couvre tout le graphe.
+            // Réforme D-44 (sémantique Gradle, constatée sur builds réels) : les
+            // tâches JAMAIS LANCÉES ne s'affichent pas et ne comptent pas —
+            // Gradle ne montre que ce qui a tourné ; l'écroulement du canal et
+            // la trace restent complets par ailleurs.
             for (Task task : graph.allTasks()) {
                 if (finished.contains(task.name())
                         || !blocked.add(task.name())) {
                     continue;
                 }
                 blockable.incrementAndGet();
-                issues.count(BuildEvent.TaskState.SKIPPED);
-                try {
-                    events.taskState(new BuildEvent.TaskStateEvent(buildId,
-                            System.currentTimeMillis(), task.name(),
-                            BuildEvent.TaskState.SKIPPED, 0));
-                } catch (Throwable sinkInFailure) {
-                    // Le puits est en panne : le comptage reste notre seule obligation.
-                }
             }
             if (blockable.get() > 0) {
                 events.progress(graph.size(), finishedCount.get() + blockable.get());
@@ -487,12 +483,10 @@ public final class TaskExecutor {
                              Set<String> blocked, CounterIssues issues,
                              Map<String, TaskPulsed> tasksInProgress) {
         String buildId = events.buildId();
-        // Annulation posée avant le tour de cette tâche : saut silencieux.
+        // Annulation posée avant le tour de cette tâche : non lancée — sans
+        // événement ni compte (réforme D-44 : Gradle n'affiche que ce qui a
+        // tourné ; la comptabilité interne suit son cours).
         if (cancellation.isCancelled()) {
-            issues.count(BuildEvent.TaskState.SKIPPED);
-            events.taskState(new BuildEvent.TaskStateEvent(buildId,
-                    System.currentTimeMillis(), task.name(),
-                    BuildEvent.TaskState.SKIPPED, 0));
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, false);
             return;
@@ -646,13 +640,12 @@ public final class TaskExecutor {
             if (!succeeded) {
                 // Échec ou annulation : les dépendants sont bloqués transitivement —
                 // UNE seule fois chacun, quel que soit le nombre de chemins d'échec
-                // qui les atteignent (garde du constat B-1).
+                // qui les atteignent (garde du constat B-1). Réforme D-44 : non
+                // LANCÉES — sans événement ni compte (Gradle n'affiche que ce
+                // qui a tourné) ; la comptabilité interne (progression,
+                // terminaison) suit son cours.
                 if (blocked.add(dependent)) {
                     blockable.incrementAndGet();
-                    issues.count(BuildEvent.TaskState.SKIPPED);
-                    events.taskState(new BuildEvent.TaskStateEvent(events.buildId(),
-                            System.currentTimeMillis(), dependent,
-                            BuildEvent.TaskState.SKIPPED, 0));
                     // Cascade : les dépendants du dépendant sont bloqués aussi.
                     finishBlocked(dependent, dependents, blockable, issues, blocked);
                 }
@@ -661,15 +654,12 @@ public final class TaskExecutor {
             int left = remaining.merge(dependent, -1, Integer::sum);
             if (left == 0) {
                 if (cancellation.isCancelled()) {
-                    // Constat B-2 : la tâche est prête mais l'annulation est posée —
-                    // ni soumise (correct) ni laissée muette (le défaut) : elle est
-                    // dite SAUTÉE, l'interface ne la garde pas « en attente » à jamais.
+                    // Constat B-2 : la tâche est prête mais l'annulation est
+                    // posée — ni soumise (correct) ni laissée muette : la
+                    // COMPTABILITÉ la ferme (le graphe se termine), sans
+                    // événement ni compte (réforme D-44).
                     if (blocked.add(dependent)) {
                         blockable.incrementAndGet();
-                        issues.count(BuildEvent.TaskState.SKIPPED);
-                        events.taskState(new BuildEvent.TaskStateEvent(
-                                events.buildId(), System.currentTimeMillis(),
-                                dependent, BuildEvent.TaskState.SKIPPED, 0));
                         events.progress(graph.size(),
                                 finishedCount.get() + blockable.get());
                     }
@@ -685,20 +675,16 @@ public final class TaskExecutor {
     /**
      * Marque bloquées (transitivement) les tâches qui dépendent d'une tâche bloquée.
      */
-    private void finishBlocked(String name, Map<String, List<String>> dependents,
+    private static void finishBlocked(String name, Map<String, List<String>> dependents,
                                  AtomicInteger blockable, CounterIssues issues,
                                  Set<String> blocked) {
         for (String dependent : dependents.getOrDefault(name, List.of())) {
-            // Garde B-1 : chaque tâche bloquée est comptée et notifiée une seule fois,
+            // Garde B-1 : chaque tâche bloquée est comptée une seule fois,
             // même si plusieurs branches échouées y convergent.
             if (!blocked.add(dependent)) {
                 continue;
             }
             blockable.incrementAndGet();
-            issues.count(BuildEvent.TaskState.SKIPPED);
-            events.taskState(new BuildEvent.TaskStateEvent(events.buildId(),
-                    System.currentTimeMillis(), dependent,
-                    BuildEvent.TaskState.SKIPPED, 0));
             finishBlocked(dependent, dependents, blockable, issues, blocked);
         }
     }

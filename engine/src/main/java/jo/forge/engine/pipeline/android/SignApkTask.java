@@ -16,8 +16,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Tâche {@code <module>:signApk} : signature de l'APK (schémas v1 + v2 — v1 conservé
- * pour les cibles d'API antérieures à 24, v2 requis ensuite).
+ * La signature de l'APK (schémas v1 + v2 — v1 conservé pour les cibles d'API
+ * antérieures à 24, v2 requis ensuite) — depuis D-44, l'étape vit DANS la
+ * tâche d'empaquetage ({@link PackageApkTask} l'appelle à sa fin : comme
+ * AGP, {@code packageDebug} SIGNE), et le bundle la réutilise pour sa
+ * configuration de signature release ({@link #releaseConfigForBundle}).
  *
  * <p>Clé de DÉBOGAGE générée à la première utilisation dans le magasin du projet
  * ({@code .forge/debug-key.forge}) — EN PROCESSUS depuis v0.2.9 (correctif du crash

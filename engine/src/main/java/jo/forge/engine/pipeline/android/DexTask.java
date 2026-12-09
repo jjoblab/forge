@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Tâche {@code <module>:dex} : conversion des classes du module (et de ses
+ * Tâche {@code <module>:dexBuilderDebug} (le nom AGP, D-44) : conversion des classes du module (et de ses
  * dépendances) en {@code classes.dex} par d8, <strong>en processus</strong> — mais
  * PAR BIBLIOTHÈQUE depuis la v0.2.22 (décision D-16, {@link DexBibliothèques}) :
  * chaque jar est dexé séparément dans un seau à hash de contenu. Le pic de mémoire
@@ -176,7 +176,7 @@ public final class DexTask implements Task {
 
     @Override
     public String name() {
-        return module.name() + ":dex";
+        return module.name() + ":dexBuilderDebug";
     }
 
     @Override

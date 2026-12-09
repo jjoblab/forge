@@ -1,17 +1,16 @@
 [INFO] build de <projet>
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
 [INFO] modèle d'espace de travail émis : .forge/workspace.json
-[LIFECYCLE] > Tâche app:resolveDependencies
+[LIFECYCLE] > Tâche :app:resolveDependencies
 [INFO]   Raison : première exécution
 [INFO]   aucune dépendance Maven à résoudre
-[LIFECYCLE] > Tâche core:resolveDependencies
+[LIFECYCLE] > Tâche :core:resolveDependencies
 [INFO]   Raison : première exécution
 [INFO]   aucune dépendance Maven à résoudre
-[LIFECYCLE] > Tâche core:compileJava
 [ERROR] error: <projet>/core/src/main/java/demo/core/Fautif.java:4:27 — inconnu cannot be resolved to a variable
 [DEBUG] java.lang.IllegalStateException : échec de compilation de core : 1 erreur — voir les diagnostics
 [DEBUG]     at <frames>
-[LIFECYCLE] > Tâche core:compileJava — ÉCHOUÉE
+[LIFECYCLE] > Tâche :core:compileJava — ÉCHOUÉE
 [ERROR] Échec de core:compileJava : échec de compilation de core : 1 erreur — voir les diagnostics
 [INFO]   Raison : première exécution
 [INFO]   Compilation Java avec ECJ : 2 fichiers, classpath 0 entrée
@@ -23,14 +22,12 @@
 [DEBUG]   inconnu cannot be resolved to a variable
 [DEBUG]   ----------
 [DEBUG]   1 problem (1 error)
-[LIFECYCLE] > Tâche app:compileJava — SAUTÉE
-[LIFECYCLE] > Tâche app:compileTestJava — SAUTÉE
-[LIFECYCLE] > Tâche app:test — SAUTÉE
-[LIFECYCLE] > Tâche app:jar — SAUTÉE
-[LIFECYCLE] > Tâche core:compileTestJava — SAUTÉE
-[LIFECYCLE] > Tâche core:test — SAUTÉE
-[LIFECYCLE] > Tâche core:jar — SAUTÉE
-[ERROR] ÉCHEC : le build a échoué à la tâche core:compileJava.
-[ERROR] * Ce qui s'est passé : inconnu cannot be resolved to a variable — tâche core:compileJava, 1 erreur, 0 avertissement
+[ERROR] ÉCHEC : le build a échoué d'une exception.
+[ERROR] 
+[ERROR] * Ce qui s'est passé :
+[ERROR] Exécution échouée pour la tâche ':core:compileJava'.
+[ERROR] > inconnu cannot be resolved to a variable
+[ERROR] 
 [ERROR] * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/
-[ERROR] BUILD ÉCHOUÉ à la tâche core:compileJava en <durée> — 3 tâches actionnables : 2 exécutées, 1 échouée, 7 sautées (non actionnables)
+[ERROR] BUILD ÉCHOUÉ en 37ms
+[LIFECYCLE] 3 tâches actionnables : 2 exécutées, 1 échouée

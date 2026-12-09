@@ -243,6 +243,17 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
     }
 
     /**
+     * Indique si le module est Android (facette présente : {@code application}
+     * ou {@code android-library}) — les noms de tâches y sont les noms AGP de
+     * la variante debug (D-44).
+     *
+     * @return {@code true} pour un module Android.
+     */
+    public boolean isAndroid() {
+        return android.isPresent();
+    }
+
+    /**
      * Indique si le module est écrit en Kotlin (tâche {@code compileKotlin} en tête
      * de chaîne).
      *
@@ -263,7 +274,8 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
     }
 
     /**
-     * Nom de la tâche de compilation des tests de ce module.
+     * Nom de la tâche de compilation des tests de ce module (module JVM :
+     * le nom du plugin Java — les modules Android n'ont pas de tâche de test).
      *
      * @return {@code <module>:compileTestJava}.
      */
@@ -272,7 +284,7 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
     }
 
     /**
-     * Nom de la tâche d'exécution des tests de ce module.
+     * Nom de la tâche d'exécution des tests de ce module (module JVM).
      *
      * @return {@code <module>:test}.
      */
@@ -281,36 +293,48 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
     }
 
     /**
-     * Nom de la tâche de compilation Java de ce module.
+     * Nom de la tâche de compilation Java de ce module — le nom AGP de la
+     * variante debug pour un module Android, le nom du plugin Java sinon
+     * (D-44).
      *
-     * @return {@code <module>:compileJava}.
+     * @return {@code <module>:compileDebugJavaWithJavac} (Android) ou
+     *         {@code <module>:compileJava} (JVM).
      */
     public String compileTaskName() {
-        return name + ":compileJava";
+        return name + (isAndroid()
+                ? ":compileDebugJavaWithJavac" : ":compileJava");
     }
 
     /**
-     * Nom de la tâche de compilation Kotlin de ce module.
+     * Nom de la tâche de compilation Kotlin de ce module — le nom AGP de la
+     * variante debug pour un module Android, le nom du plugin Kotlin sinon
+     * (D-44).
      *
-     * @return {@code <module>:compileKotlin}.
+     * @return {@code <module>:compileDebugKotlin} (Android) ou
+     *         {@code <module>:compileKotlin} (JVM).
      */
     public String kotlinCompileTaskName() {
-        return name + ":compileKotlin";
+        return name + (isAndroid()
+                ? ":compileDebugKotlin" : ":compileKotlin");
     }
 
     /**
-     * Nom de la tâche de génération KSP de ce module (v0.4.4).
+     * Nom de la tâche de génération KSP de ce module (v0.4.4) — le nom du
+     * frontal KSP2 pour un module Android (vérifié sur build réel AGP,
+     * D-44).
      *
-     * @return {@code <module>:kspKotlin}.
+     * @return {@code <module>:kspDebugKotlin} (Android) ou
+     *         {@code <module>:kspKotlin} (JVM).
      */
     public String kspTaskName() {
-        return name + ":kspKotlin";
+        return name + (isAndroid() ? ":kspDebugKotlin" : ":kspKotlin");
     }
 
     /**
      * Nom de la tâche de compilation Kotlin des TESTS de ce module (v0.4.2 :
      * les sources {@code .kt} du source set de test compilent enfin — avant,
-     * elles étaient déclarées dans le modèle et jamais compilées).
+     * elles étaient déclarées dans le modèle et jamais compilées). Module
+     * JVM seulement.
      *
      * @return {@code <module>:compileTestKotlin}.
      */
@@ -319,7 +343,10 @@ public record ForgeModule(String name, ModuleType type, int javaRelease,
     }
 
     /**
-     * Nom de la tâche de packaging jar de ce module.
+     * Nom de la tâche de packaging jar de ce module. Un module Android de
+     * type {@code android-library} produit AUSSI un jar (V1 : la chaîne
+     * s'arrête aux classes, l'AAR est l'écart consigné — D-44 refuse de
+     * nommer {@code bundleDebugAar} un jar qui n'est pas un AAR).
      *
      * @return {@code <module>:jar}.
      */

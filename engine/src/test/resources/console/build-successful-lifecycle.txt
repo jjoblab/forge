@@ -1,12 +1,13 @@
 [WARN] import du modèle : forge.json est déprécié depuis v0.3.0 : les scripts Gradle (settings.gradle, build.gradle) sont la source du modèle ; forge.json cessera d'être lu à la v0.5.0 — migrez
-[LIFECYCLE] > Tâche app:resolveDependencies
-[LIFECYCLE] > Tâche core:resolveDependencies
-[LIFECYCLE] > Tâche core:compileJava
-[LIFECYCLE] > Tâche app:compileJava
-[LIFECYCLE] > Tâche core:compileTestJava
-[LIFECYCLE] > Tâche core:jar
-[LIFECYCLE] > Tâche app:compileTestJava
-[LIFECYCLE] > Tâche app:jar
-[LIFECYCLE] > Tâche core:test
-[LIFECYCLE] > Tâche app:test
-[LIFECYCLE] BUILD RÉUSSI en <durée> — 6 tâches actionnables : 6 exécutées, 4 sans source
+[LIFECYCLE] > Tâche :app:resolveDependencies
+[LIFECYCLE] > Tâche :core:resolveDependencies
+[LIFECYCLE] > Tâche :core:compileJava
+[LIFECYCLE] > Tâche :app:compileJava
+[LIFECYCLE] > Tâche :core:compileTestJava — SANS SOURCE
+[LIFECYCLE] > Tâche :core:jar
+[LIFECYCLE] > Tâche :app:compileTestJava — SANS SOURCE
+[LIFECYCLE] > Tâche :app:jar
+[LIFECYCLE] > Tâche :core:test — SANS SOURCE
+[LIFECYCLE] > Tâche :app:test — SANS SOURCE
+[LIFECYCLE] BUILD RÉUSSI en 46ms
+[LIFECYCLE] 6 tâches actionnables : 6 exécutées, 4 sans source

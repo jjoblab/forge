@@ -21,10 +21,13 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Tâche {@code <module>:packageApk} : assemble l'APK non signé — les entrées de l'APK
- * de base issues d'aapt2 (ressources, manifeste, assets) plus les
- * {@code classes*.dex} produits par le dex (un seul, ou plusieurs en multidex
- * natif dès minSdk 21 — fusion par lots D-16 ou assemblage par copie D-19).
+ * Tâche {@code <module>:packageDebug} (le nom AGP, D-44) : assemble l'APK —
+ * les entrées de l'APK de base issues d'aapt2 (ressources, manifeste, assets)
+ * plus les {@code classes*.dex} produits par le dex (un seul, ou plusieurs en
+ * multidex natif dès minSdk 21 — fusion par lots D-16 ou assemblage par copie
+ * D-19) — puis le SIGNE, comme le {@code packageDebug} d'AGP (v6 : la tâche
+ * {@code signApk} séparée est ABSORBÉE ; l'APK non signé reste un
+ * intermédiaire, l'index incrémental du build suivant le relit).
  *
  * <p>Chantier 4.B (décision D-34) : MISE À JOUR SUR PLACE — le principe de
  * {@code zipflinger} d'AGP. L'index du build précédent
@@ -47,8 +50,12 @@ import java.util.zip.ZipInputStream;
  */
 public final class PackageApkTask implements Task {
 
-    /** Version du code de cette tâche (v5 : 4.B sur place + échange à chaud 9.2). */
-    static final String TASK_VERSION = "5";
+    /**
+     * Version du code de cette tâche (v6 : nom AGP {@code packageDebug} et
+     * signature ABSORBÉE, D-44 — les sorties gagnent l'APK signé ; v5 : 4.B
+     * sur place + échange à chaud 9.2).
+     */
+    static final String TASK_VERSION = "6";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -63,6 +70,13 @@ public final class PackageApkTask implements Task {
     private final String taskName;
     /** Les dépendances dures (surcharge de la release — chantier 7). */
     private final List<String> dependenciesHard;
+    /**
+     * La signature (D-44) : {@code packageDebug} SIGNE, comme AGP — la tâche
+     * {@code signApk} séparée est ABSORBÉE dans l'empaquetage. L'instance
+     * vit dans la tâche, sa logique n'a pas changé (clé de débogage générée
+     * en processus pour la debug, {@code signingConfig} de la release).
+     */
+    private final SignApkTask signing;
     /**
      * La bibliothèque d'échange à chaud injectée (chantier 9, étape 2,
      * D-40) : VARIANTE DEBUG SEULE, et seulement quand la ressource est au
@@ -101,7 +115,7 @@ public final class PackageApkTask implements Task {
                           ProcessResourcesTask resources, DexTask dex,
                           List<Path> javaResourceDirs) {
         this(module, layout, resources, dex, javaResourceDirs,
-                ProjectLayout.VARIANT_DEBUG, null, "packageApk", null);
+                ProjectLayout.VARIANT_DEBUG, null, "packageDebug", null);
     }
 
     /**
@@ -165,6 +179,7 @@ public final class PackageApkTask implements Task {
         this.taskName = taskName;
         this.dependenciesHard = dependencies;
         this.swapInjected = swapInjected;
+        this.signing = new SignApkTask(module, layout, this, variant, null);
     }
 
     @Override
@@ -201,16 +216,34 @@ public final class PackageApkTask implements Task {
         Map<String, String> properties = new java.util.LinkedHashMap<>();
         properties.put("module", module.name());
         properties.put("variante", variant);
+        // D-44 : la signature vit DANS la tâche — ses entrées d'oracle aussi.
+        jo.forge.engine.model.AndroidFacet facet =
+                module.android().orElseThrow();
+        properties.put("minSdk", Integer.toString(facet.minSdk()));
+        if (ProjectLayout.VARIANT_RELEASE.equals(variant)
+                && facet.release().signingStoreFile() != null) {
+            // Le magasin de la release participe PAR SON CHEMIN et sa TAILLE —
+            // jamais son contenu (les secrets ne se hasent pas dans un oracle
+            // qu'on relit).
+            properties.put("magasin", facet.release().signingStoreFile());
+        }
         if (swapInjected) {
             // Chantier 9 : l'empreinte de la bibliothèque d'échange AUX
             // PROPRIÉTÉS — un moteur dont la bibliothèque change (nouvelle
             // version) invalide l'empaquetage, jamais un APK périmé.
             properties.put("échange", SwapLibrary.fingerprint());
         }
+        // Les sorties (D-44) : l'APK non signé (l'index incrémental du build
+        // suivant le relit) ET le livrable signé avec ses métadonnées — la
+        // signature est ABSORBÉE dans packageDebug, comme AGP.
+        List<Path> sorties = new ArrayList<>();
+        sorties.add(apkNoSigned());
+        sorties.add(signing.apkSigned());
+        sorties.add(signing.apkSigned().resolveSibling("output-metadata.json"));
         return new TaskIO(List.of(resources.apkBase()),
                 entered,
                 java.util.Map.copyOf(properties),
-                List.of(apkNoSigned()), TASK_VERSION);
+                List.copyOf(sorties), TASK_VERSION);
     }
 
     @Override
@@ -403,6 +436,12 @@ public final class PackageApkTask implements Task {
         context.logger().info(context.texts().apkAssembled(
                 exited.getFileName().toString(),
                 context.texts().readableSize(Files.size(exited))));
+
+        // D-44 : la SIGNATURE, comme AGP — packageDebug signe l'APK qu'il
+        // vient d'assembler (clé de débogage ou signingConfig de la release),
+        // écrit le livrable signé et ses métadonnées. L'APK non signé reste
+        // un INTERMÉDIAIRE (l'index incrémental du build suivant le relit).
+        signing.execute(context);
     }
 
     /**

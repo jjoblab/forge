@@ -73,7 +73,7 @@ public final class ProcessResourcesTask implements Task {
     public ProcessResourcesTask(ForgeModule module, ProjectLayout layout, Aapt2Tool aapt2,
                                 Path androidJar, Path classpathFile) {
         this(module, layout, aapt2, androidJar, classpathFile,
-                ProjectLayout.VARIANT_DEBUG, false, "processResources");
+                ProjectLayout.VARIANT_DEBUG, false, "processDebugResources");
     }
 
     /**

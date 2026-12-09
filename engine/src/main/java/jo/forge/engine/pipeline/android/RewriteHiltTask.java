@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * Tâche {@code <module>:rewriteHilt} : la transformation POST-COMPILATION de
+ * Tâche {@code <module>:hiltJavaCompileDebug} (le nom du plugin Hilt, D-44) : la transformation POST-COMPILATION de
  * Hilt (décision D-29) — le rôle du plugin Gradle de Hilt, réécrit pour le
  * moteur : les superclasses des classes {@code @AndroidEntryPoint} et
  * {@code @HiltAndroidApp} sont permutées vers les bases {@code Hilt_} que le
@@ -81,10 +81,10 @@ public final class RewriteHiltTask implements Task {
      * Le nom de la tâche d'un module.
      *
      * @param moduleName nom du module.
-     * @return {@code <module>:rewriteHilt}.
+     * @return {@code <module>:hiltJavaCompileDebug}.
      */
     public static String taskName(String moduleName) {
-        return moduleName + ":rewriteHilt";
+        return moduleName + ":hiltJavaCompileDebug";
     }
 
     /**
@@ -132,7 +132,8 @@ public final class RewriteHiltTask implements Task {
 
     @Override
     public List<String> dependencies() {
-        return List.of(module.name() + ":compileJava");
+        // D-44 : le nom suit le TYPE du module (AGP pour un module Android).
+        return List.of(module.compileTaskName());
     }
 
     @Override

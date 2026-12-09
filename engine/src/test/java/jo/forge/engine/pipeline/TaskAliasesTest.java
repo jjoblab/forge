@@ -79,4 +79,67 @@ class TaskAliasesTest {
         assertTrue(refusal.getMessage().contains("app:jar"),
                 "les candidats suivent : " + refusal.getMessage());
     }
+
+    // ---- Le renommage D-44 : les ANCIENS noms restent acceptés ---------------
+
+    /** Le graphe d'un module Android (les noms AGP, D-44). */
+    private static List<Task> graphAndroid() {
+        return List.of(
+                task("app:compileDebugKotlin"),
+                task("app:compileDebugJavaWithJavac", "app:compileDebugKotlin"),
+                task("app:dexBuilderDebug", "app:compileDebugJavaWithJavac"),
+                task("app:packageDebug", "app:dexBuilderDebug"));
+    }
+
+    /** Les anciens noms Forge se résolvent vers les noms AGP du graphe. */
+    @Test
+    void oldForgeNamesResolveToTheRenamedTasks() {
+        List<Task> target = LifecycleTasks.target(temporary, graphAndroid(),
+                List.of("app:compileKotlin", "app:dex"));
+        List<String> names = target.stream().map(Task::name).sorted().toList();
+        assertEquals(List.of("app:compileDebugJavaWithJavac",
+                "app:compileDebugKotlin", "app:dexBuilderDebug"), names,
+                "les anciens noms (coquille 0.4.12, JoIDE) continuent de "
+                        + "fonctionner — clôture comprise — D-44");
+    }
+
+    /** Le chemin Gradle (:app:x) est accepté comme le nom préfixé. */
+    @Test
+    void gradlePathIsAccepted() {
+        List<Task> target = LifecycleTasks.target(temporary, graphAndroid(),
+                List.of(":app:dexBuilderDebug"));
+        List<String> names = target.stream().map(Task::name).sorted().toList();
+        assertEquals(List.of("app:compileDebugJavaWithJavac",
+                "app:compileDebugKotlin", "app:dexBuilderDebug"), names,
+                "le deux-points initial de Gradle se retire (D-44) — la "
+                        + "clôture suit");
+    }
+
+    /** signApk, absorbée dans packageDebug, s'y résout. */
+    @Test
+    void signApkAbsorbedIntoPackageDebug() {
+        List<Task> target = LifecycleTasks.target(temporary, graphAndroid(),
+                List.of("app:signApk"));
+        List<String> names = target.stream().map(Task::name).sorted().toList();
+        assertEquals(List.of("app:compileDebugJavaWithJavac",
+                "app:compileDebugKotlin", "app:dexBuilderDebug",
+                "app:packageDebug"), names,
+                "la signature vit dans packageDebug depuis D-44 — l'ancien "
+                        + "nom s'y résout, clôture comprise");
+    }
+
+    /** Un ancien nom SANS équivalent dans le graphe reste inconnu : le refus
+     *  honnête cite les candidats, jamais un alias prometteur. */
+    @Test
+    void oldNameWithoutEquivalentStillRefused() {
+        // app:dex sur un graphe SANS dexBuilderDebug (le graphe JVM ci-dessus
+        // n'a pas de tâche de dex) : le nom reste inconnu.
+        GraphException refusal = assertThrows(GraphException.class, () ->
+                LifecycleTasks.target(temporary, graph(),
+                        List.of("app:dex")));
+        assertTrue(refusal.getMessage().contains("app:dex"),
+                "le nom fautif est cité : " + refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("app:jar"),
+                "les candidats suivent : " + refusal.getMessage());
+    }
 }

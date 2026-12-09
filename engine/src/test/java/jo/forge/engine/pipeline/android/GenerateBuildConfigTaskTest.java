@@ -107,7 +107,7 @@ class GenerateBuildConfigTaskTest {
 
         GenerateBuildConfigTask task = new GenerateBuildConfigTask(module,
                 new ProjectLayout(root));
-        assertEquals("app:generateBuildConfig", task.name());
+        assertEquals("app:generateDebugBuildConfig", task.name());
         task.execute(new Context(root));
 
         Path source = root.resolve("app/build/generated/buildConfig/demo/app/BuildConfig.java");

@@ -9,8 +9,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
  * Le contrat du catalogue des messages du moteur (protocole 8) : chaque
@@ -32,7 +32,12 @@ class TextsTest {
             // Piles d'exception (§7) : « at » et « Caused by: » sont le format
             // STANDARD de la JVM — mêmes textes dans toutes les langues, pour
             // que les outils reconnaissent les cadres.
-            "stackCausedBy", "stackFrameAt");
+            "stackCausedBy", "stackFrameAt",
+            // Les GROUPES de tâches de Gradle (D-44) : « build »,
+            // « verification », « help » — les mots de Gradle, non traduits
+            // même en français : c'est ainsi que le répertoire de Gradle se
+            // lit, la console localisée ne localise pas ses noms de groupes.
+            "lifecycleGroup", "groupOfTask");
 
     @Test
     void everyMessageDiffersBetweenFrenchAndEnglish() {
@@ -138,19 +143,25 @@ class TextsTest {
         assertEquals("> Task :app:compileJava — UP-TO-DATE",
                 Texts.ENGLISH.taskLine(":app:compileJava")
                         + Texts.ENGLISH.badgeUpToDate());
-        assertEquals("BUILD SUCCESSFUL in 12 s — done",
-                Texts.ENGLISH.buildSuccess("12 s", "done"));
-        assertEquals("FAILURE: Build failed with task :app:compileKotlin.",
+        assertEquals("BUILD SUCCESSFUL in 12s",
+                Texts.ENGLISH.buildSuccess("12s"));
+        assertEquals("FAILURE: Build failed with an exception.",
                 Texts.ENGLISH.failureAtTask(":app:compileKotlin"));
-        assertEquals("* What went wrong: task :app:compileKotlin, 3 errors, 1 warning",
-                Texts.ENGLISH.whatHappenedTask(":app:compileKotlin", "", 3, 1));
-        assertEquals("* What went wrong: symbol not found — task :app:compileKotlin,"
-                        + " 3 errors, 1 warning",
-                Texts.ENGLISH.whatHappenedTask(":app:compileKotlin",
-                        "symbol not found", 3, 1));
+        assertEquals("Execution failed for task ':app:compileKotlin'.",
+                Texts.ENGLISH.executionFailedForTask("app:compileKotlin"));
+        assertEquals("> symbol not found (3 errors, 1 warning)",
+                Texts.ENGLISH.whatHappenedCause("symbol not found", 3, 1));
+        assertEquals("> Failed resolution of: Ljava/awt/EventQueue;",
+                Texts.ENGLISH.whatHappenedCause(
+                        "Failed resolution of: Ljava/awt/EventQueue;", 1, 0));
         assertEquals("8 actionable tasks: 7 up-to-date, 2 no-source, 1 failed,"
                         + " 4 skipped (non-actionable)",
                 Texts.ENGLISH.summaryCounts(0, 7, 0, 1, 4, 2));
+        // La durée compacte de Gradle.
+        assertEquals("45s", Texts.ENGLISH.durationReadable(45_000));
+        assertEquals("1m 13s", Texts.ENGLISH.durationReadable(73_000));
+        assertEquals("5m 0s", Texts.ENGLISH.durationReadable(300_548));
+        assertEquals("240ms", Texts.FRENCH.durationReadable(240));
         assertEquals("4.2 MiB", Texts.ENGLISH.sizeReadable(4 * 1024 * 1024 + 200 * 1024));
         assertEquals("4,2 Mio", Texts.FRENCH.sizeReadable(4 * 1024 * 1024 + 200 * 1024));
     }
