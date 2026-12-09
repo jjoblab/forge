@@ -6,6 +6,15 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
 
 - Artefacts servis : `jo.forge:{api,json,client,setup}` — la face hôte du
   moteur (contrat, supervision VM, installateur signé), purs JVM Java 17.
+- **0.4.14 (09/12/2026)** : api gagne les options à la Gradle et la trame
+  `INSTALL_REQUEST` (protocole 17 : `BuildOptions` + 7 champs — rerunTasks,
+  continueOnFailure [le DÉFAUT de Gradle : arrêt à la première tâche
+  fautive], dryRun, excludedTasks, testFilter, consoleMode, profile — et la
+  trame additive InstallRequest, FrameType 31, émise à l'issue d'installDebug
+  quand le protocole 17 est négocié) ; une coquille 0.4.14 négocie le
+  protocole 17, les plus anciennes reçoivent les DÉFAUTS de Gradle
+  (MessageIO tolérant, chargement par défauts) ; json/client/setup inchangés
+  (les options et les tâches d'aide vivent dans le moteur).
 - **0.4.13 (09/12/2026)** : api gagne l'état de tâche `NO_SOURCE` (protocole
   16 : une tâche sans sources le DIT — compileJava/compileTestJava vides, test
   sans test — dégradé `SUCCEEDED` pour les coquilles plus anciennes, comme
