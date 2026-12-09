@@ -716,6 +716,7 @@ public final class BuildEngineServer {
             // n'a changé pour l'éditeur).
             if (state.state() != BuildEvent.TaskState.SUCCEEDED
                     && state.state() != BuildEvent.TaskState.FROM_CACHE
+                    && state.state() != BuildEvent.TaskState.NO_SOURCE
                     && state.state() != BuildEvent.TaskState.FAILED) {
                 continue;
             }
@@ -885,14 +886,22 @@ public final class BuildEngineServer {
 
         @Override
         public void taskState(BuildEvent.TaskStateEvent event) {
-            // Dégradation protocole 1 : FROM_CACHE n'existe pas pour une coquille
-            // ancienne — SUCCEEDED dit la même chose à son vocabulaire.
-            BuildEvent.TaskStateEvent emitted = event.state() == BuildEvent.TaskState.FROM_CACHE
-                    && protocol < 2
-                    ? new BuildEvent.TaskStateEvent(event.buildId(), event.timestamp(),
-                            event.taskName(), BuildEvent.TaskState.SUCCEEDED,
-                            event.durationMs())
-                    : event;
+            // Dégradations : FROM_CACHE (protocole 1) puis NO_SOURCE
+            // (protocole 15) n'existent pas pour une coquille ancienne —
+            // SUCCEEDED dit la même chose à son vocabulaire, et l'ancien
+            // décodage refuserait le code filaire inconnu.
+            BuildEvent.TaskState stateEmitted = event.state();
+            if (stateEmitted == BuildEvent.TaskState.FROM_CACHE && protocol < 2) {
+                stateEmitted = BuildEvent.TaskState.SUCCEEDED;
+            } else if (stateEmitted == BuildEvent.TaskState.NO_SOURCE
+                    && protocol < jo.forge.api.ProtocolVersions.PROTOCOL_NO_SOURCE) {
+                stateEmitted = BuildEvent.TaskState.SUCCEEDED;
+            }
+            BuildEvent.TaskStateEvent emitted = stateEmitted == event.state()
+                    ? event
+                    : new BuildEvent.TaskStateEvent(event.buildId(), event.timestamp(),
+                            event.taskName(), stateEmitted,
+                            event.durationMs());
             statesTasks.put(event.taskName(), emitted);
             event(BuildEvent.TaskStateEvent.class, emitted);
             // Console du moteur (protocole 4, D-21) : la ligne de tâche part du MOTEUR,
@@ -921,8 +930,12 @@ public final class BuildEngineServer {
                 // est l'information, comme les consoles classiques). Les issues à
                 // badge restent — ÉCHOUÉE signe sa ligne comme Gradle signe
                 // « FAILED », et À JOUR / DU CACHE / SAUTÉE n'ont jamais eu de
-                // démarrage visible. La TRACE, elle, garde TOUTES les issues.
-                if (emitted.state() == BuildEvent.TaskState.SUCCEEDED) {
+                // démarrage visible. SANS SOURCE a EU son démarrage : sa ligne
+                // d'issue part comme celle d'un succès (trace seule, badge
+                // compris) — l'événement structuré porte l'état pour la
+                // coquille. La TRACE, elle, garde TOUTES les issues.
+                if (emitted.state() == BuildEvent.TaskState.SUCCEEDED
+                        || emitted.state() == BuildEvent.TaskState.NO_SOURCE) {
                     log.add(BuildEvent.LogEvent.LogLevel.LIFECYCLE + " " + line);
                 } else {
                     consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
