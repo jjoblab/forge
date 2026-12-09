@@ -253,6 +253,14 @@ final class KspRunner {
         ClassLoader chargeur = ChargeurProcesseurs.chargeur(module, jarsChargeur,
                 KspRunner.class.getClassLoader(),
                 outputDir.resolveSibling("ksp-processeurs-dexes"), console, texts);
+        if (EcjCompiler.onArt() && !shadowFrontalActive()) {
+            // Garde franche v0.4.15 : la SECONDE ombre d'Unsafe — le paquet
+            // RELOCALISÉ du frontal (ksp.com.intellij..., rapport appareil du
+            // 2026-12-09 : l'initialiseur avide de l'original meurt sur
+            // copyMemory, API cachée d'ART, et emporte tout le frontal). Elle
+            // vit dans engine.jar, PREMIER du classpath moteur.
+            throw new IllegalStateException(texts.kspUnsafeShadowInactive());
+        }
         try (var ignored = fermeture(chargeur)) {
 
             // Le plan et la SONDE : le frontal suit l'incrémental chaque fois
@@ -419,6 +427,28 @@ final class KspRunner {
             }
         }
         return List.of();
+    }
+
+    /**
+     * Vérifie que l'ombre Forge du conteneur Unsafe du FRONTAL (le paquet
+     * RELOCALISÉ {@code ksp.com.intellij.util.containers.Unsafe} de
+     * l'embarquable — tolérante aux API cachées d'ART, {@code copyMemory}
+     * notamment, rapport appareil du 2026-12-09) est bien la classe que le
+     * chargeur retient : elle porte le champ marqueur {@code SHADOW_FORGE},
+     * absent de l'originale. Même geste que la garde du compilateur
+     * ({@code KotlinCompiler.shadowUnsafeActive}, v0.2.13) ; ne s'exécute que
+     * sur ART — sur JVM l'originale fonctionne (et l'ombre est quand même
+     * première : les bancs la traversent).
+     */
+    private static boolean shadowFrontalActive() {
+        try {
+            Class<?> shadow = Class.forName(
+                    "ksp.com.intellij.util.containers.Unsafe");
+            shadow.getField("SHADOW_FORGE");
+            return true;
+        } catch (Throwable stepShadow) {
+            return false;
+        }
     }
 
     /**

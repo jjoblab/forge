@@ -2764,6 +2764,23 @@ public enum Texts {
                         + " the engine installation (assistant's Repair button)";
     }
 
+    /** L'ombre Forge d'Unsafe du FRONTAL KSP inactive (garde franche, v0.4.15). */
+    public String kspUnsafeShadowInactive() {
+        return this == FRENCH
+                ? "l'ombre Forge d'Unsafe du frontal KSP (ksp.com.intellij.util"
+                        + ".containers.Unsafe, le paquet RELOCALISÉ de l'embarquable"
+                        + " — tolérante aux API cachées d'ART) n'est pas la classe"
+                        + " chargée — engine.jar doit précéder lib/ksp.jar sur le"
+                        + " classpath moteur ; réparez l'installation du moteur"
+                        + " (bouton Réparer de l'assistant)"
+                : "the Forge Unsafe shadow of the KSP frontend (ksp.com.intellij.util"
+                        + ".containers.Unsafe, the RELOCATED package of the embeddable"
+                        + " — tolerant of ART hidden APIs) is not the loaded class"
+                        + " — engine.jar must precede lib/ksp.jar on the engine"
+                        + " classpath; repair the engine installation (assistant's"
+                        + " Repair button)";
+    }
+
     /** La maison Kotlin et la configuration IntelliJ (console, DEBUG). */
     public String kotlinHome(String home, String jar) {
         return this == FRENCH
