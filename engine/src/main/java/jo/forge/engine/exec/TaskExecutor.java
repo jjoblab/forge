@@ -241,6 +241,25 @@ public final class TaskExecutor {
      * @return le résultat du build.
      */
     public BuildResult execute() {
+        return execute(null);
+    }
+
+    /**
+     * L'exécution avec CROCHET D'AVANT-FIN (chantier 8, D-43) : [avantLaFin]
+     * tourne APRÈS les tâches (réussies, échouées ou annulées — le graphe a
+     * vécu) mais AVANT que la trame de fin ne soit mise en file. C'est là que
+     * la ré-émission du modèle d'espace de travail se pose : le client qui
+     * voit le verdict relit un fichier DÉJÀ écrit — jamais une écriture en
+     * course (la course cassait le nettoyage des projets de test sur la CI,
+     * run v0.4.11 du 2026-12-08 : « Failed to delete temp directory … .forge »).
+     *
+     * <p>Le crochet ne doit JAMAIS jeter (l'appelant l'enferme lui-même) : la
+     * trame de fin reste la dernière parole du build.</p>
+     *
+     * @param avantLaFin le crochet post-tâches, pré-fin (null : aucun).
+     * @return le résultat du build.
+     */
+    public BuildResult execute(Runnable avantLaFin) {
         String buildId = events.buildId();
         long start = System.currentTimeMillis();
         // ConcurrentHashMap OBLIGATOIRE : les terminaisons de tâches (et donc les
@@ -350,6 +369,14 @@ public final class TaskExecutor {
             heartbeatHandle.cancel(false);
             heartbeat.shutdownNow();
             pool.shutdownNow();
+        }
+
+        // Le crochet d'avant-fin : les faits post-tâches (la ré-émission du
+        // modèle d'espace de travail) sont posés AVANT la trame de fin — le
+        // client qui voit le verdict relit un fichier déjà écrit, jamais une
+        // écriture en course.
+        if (avantLaFin != null) {
+            avantLaFin.run();
         }
 
         boolean cancelled = cancellation.isCancelled();
