@@ -140,7 +140,14 @@ dependencies {
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
 
     // Dexeur (d8) et signature d'APK (Apache-2.0 — voir docs/distribution.md §7).
-    implementation 'com.android.tools:r8:8.5.35'
+    // R8 8.13.19 (rapport appareil v0.4.12) : le 8.5.35 ne savait pas RÉÉCRIRE
+    // les métadonnées Kotlin 2.2.0 du compilateur 2.2.10 du moteur — chaque
+    // classe Kotlin dexée y laissait « Unexpected error during rewriting of
+    // Kotlin metadata » ; la table officielle AGP/D8/R8 demande 8.10.21
+    // minimum pour Kotlin 2.2 et 8.13.19 pour 2.3. Version d'appui : le moteur
+    // dexé tourne SUR l'appareil — validation appareil requise avant
+    // publication (docs/limites-et-suite.md).
+    implementation 'com.android.tools:r8:8.13.19'
     implementation 'com.android.tools.build:apksig:8.5.2'
 
     // Compilateur Kotlin (Apache-2.0) : ~56 Mo + ~6 Mo de dépendances runtime du

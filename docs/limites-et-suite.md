@@ -1,5 +1,43 @@
 # Limites et suite
 
+## Deuxième session (2026-12-09, même branche) : le mur KSP LEVÉ, dexeur aligné
+
+7. **Processeurs KSP DEXÉS pour l'appareil** (`ChargeurProcesseurs`) : le mur
+   documenté depuis v0.2.14 (« les octets .class d'un jar ne se définissent
+   pas ») fermait la génération des projets kotlin-hilt/room/moshi SUR
+   L'APPAREIL. Les jars des processeurs (Maven-résolus, versions libres —
+   contrairement au moteur de référence qui les BUNDLE à versions épinglées,
+   constat consigné dans docs/REFERENCES.md) sont fusionnés en un jar
+   dédoublonné (premier gagne, module-info et multi-release écartés), DEXÉS
+   par le d8 du moteur (in-process, minApi 26), assemblés en jar LECTURE
+   SEULE (règle W^X d'Android 14), mis en cache PAR SOMME, et servis par
+   DexClassLoader (réflexion — la classe n'existe que sur ART) dont le parent
+   est le moteur (API KSP et stdlib dexées). La JVM de développement garde
+   son chargeur d'URLs. Bancs : fusion premier-gagne, dex réel (le classes.dex
+   porte la classe), cache par somme, W^X, chargeur JVM inchangé.
+8. **Dexeur 8.5.35 → 8.13.19** : la table officielle AGP/D8/R8 demande
+   8.10.21 minimum pour Kotlin 2.2 (le 8.5.35 ne RÉÉCRIVAIT pas les métadonnées
+   2.2.0 du compilateur 2.2.10 — le bruit du constat 5) et 8.13.19 pour 2.3.
+   Version d'appui : le moteur de référence exécute le 8.13.19 SUR l'appareil
+   (REF-170). Le packaging du composant dexeur ramasse le jar du classpath —
+   la coordonnée suffit. **Validation appareil requise avant publication.**
+9. **Parallélisme borné aux processeurs** : au plus six vagues, au moins deux,
+   jamais plus que les cœurs — sur une machine à deux cœurs, six fils ne
+   faisaient que se disputer le temps.
+10. **Décisions documentées** (comparaison du 2026-12-09 avec le moteur de
+    référence, ksp/parcelize/serialization/moshi/hilt/room — voir
+    docs/REFERENCES.md) : saveurs (flavors) et packaging AAR terminal n'existent
+    PAS non plus chez la référence (ses bibliothèques Android s'arrêtent aux
+    classes — aucun écart) ; `installDebug` reste un refus honnête côté
+    coquille (l'installation exige le contexte de l'activité, la référence ne
+    l'expose pas non plus comme tâche) ; les processeurs d'annotations JAVA
+    (Apt ECJ) et la liberté de version des processeurs restent des AVANTAGES
+    du moteur ; le statut NO-SOURCE (énumération du contrat api/, protocole à
+    négocier) et les OPTIONS KSP par projet restent ouverts. Le banc de
+    performance d'analyzeKotlin (<1 s) et ExamplesBuildTest ne passent pas
+    dans la sandbox de développement (2 vCPU / 4 Go, fork de test à 2 Go) :
+    leur barre reste la CI.
+
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 
 1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus
