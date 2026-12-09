@@ -36,6 +36,15 @@ public interface TaskContext {
     Path projectRoot();
 
     /**
+     * Le filtre de tests du build ({@code --tests <filtre>}, protocole 17,
+     * D-44) : {@code null} = tous les tests (le défaut). La correspondance
+     * autorise les jokers {@code *} ({@code *Foyer}, {@code *.Foyer}).
+     */
+    default String testFilter() {
+        return null;
+    }
+
+    /**
      * Résout un chemin contre la racine du projet (absolu s'il l'est déjà).
      *
      * @param chemin chemin relatif ou absolu.

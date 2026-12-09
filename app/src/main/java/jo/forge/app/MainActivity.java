@@ -332,7 +332,8 @@ public class MainActivity extends Activity {
      * v0.2.15) et le FORÇAGE demandé : une seule valeur pilote le tas de la VM
      * ET les budgets du moteur.</p>
      */
-    private record BuildParameters(List<String> tasks, int parallelism, boolean offline,
+    private record BuildParameters(EngineArguments.LigneDeBuild ligne,
+                                   int parallelism, boolean offline,
                                    boolean lowMemory, String language,
                                    BuildEvent.LogEvent.LogLevel consoleLevel) {
     }
@@ -416,7 +417,7 @@ public class MainActivity extends Activity {
      */
     private BuildParameters readBuildParameters() {
         return new BuildParameters(
-                EngineArguments.parseTasks(inputTargetTasks.getText().toString()),
+                EngineArguments.parseLigne(inputTargetTasks.getText().toString()),
                 EngineArguments.parseParallelism(
                         inputParallelism.getText().toString(),
                         EngineArguments.DEFAULT_PARALLELISM),
@@ -1009,7 +1010,15 @@ public class MainActivity extends Activity {
                     new BuildOptions(parameters.parallelism(), parameters.lowMemory(),
                             parameters.offline(), false, memoryTotalMo(),
                             abiMain(), parameters.consoleLevel(),
-                            parameters.tasks(), parameters.language()));
+                            parameters.ligne().tasks(), parameters.language(),
+                            false, true,
+                            parameters.ligne().rerunTasks(),
+                            parameters.ligne().continueOnFailure(),
+                            parameters.ligne().dryRun(),
+                            parameters.ligne().excluded(),
+                            parameters.ligne().testFilter(),
+                            parameters.ligne().consoleMode(),
+                            parameters.ligne().profile()));
             BuildStarted started = sync
                     ? engine.sync(request).get()
                     : engine.startBuild(request).get();

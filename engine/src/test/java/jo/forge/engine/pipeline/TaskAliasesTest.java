@@ -60,15 +60,6 @@ class TaskAliasesTest {
                 "le refus dit pourquoi (pas d'AAB) : " + refusal.getMessage());
     }
 
-    /** installDebug : l'installation est le rôle de la coquille, dit tel quel. */
-    @Test
-    void installDebugSaysTheShellInstalls() {
-        GraphException refusal = assertThrows(GraphException.class, () ->
-                LifecycleTasks.target(temporary, graph(), List.of("installDebug")));
-        assertTrue(refusal.getMessage().contains("coquille"),
-                "le refus dit le rôle de la coquille : " + refusal.getMessage());
-    }
-
     /** Un nom réellement inconnu garde le refus honnête avec candidats. */
     @Test
     void unknownNameStillListsCandidates() {
@@ -126,6 +117,66 @@ class TaskAliasesTest {
                 "app:packageDebug"), names,
                 "la signature vit dans packageDebug depuis D-44 — l'ancien "
                         + "nom s'y résout, clôture comprise");
+    }
+
+    /** installDebug S'INJECTE (D-44, protocole 17) : elle CONSTRUIT
+     *  (packageDebug) puis DÉLÈGUE l'installation à la coquille — le
+     *  « non-écart » d'alors reposait sur la mauvaise référence (la tâche
+     *  EXISTE chez AGP, vérifié sur sortie réelle). */
+    @Test
+    void installDebugBuildsThenDelegates() {
+        List<Task> target = LifecycleTasks.target(temporary, graphAndroid(),
+                List.of("installDebug"));
+        List<String> names = target.stream().map(Task::name).sorted().toList();
+        assertEquals(List.of("app:compileDebugJavaWithJavac",
+                "app:compileDebugKotlin", "app:dexBuilderDebug",
+                "app:packageDebug", "installDebug"), names,
+                "installDebug dépend du packageDebug signé, clôture comprise —"
+                        + " la tâche vit à la RACINE, comme Gradle");
+    }
+
+    /** Sans module application (graphe JVM), installDebug reste inconnu :
+     *  le refus honnête cite les candidats. */
+    @Test
+    void installDebugWithoutApplicationStillRefused() {
+        GraphException refusal = assertThrows(GraphException.class, () ->
+                LifecycleTasks.target(temporary, graph(),
+                        List.of("installDebug")));
+        assertTrue(refusal.getMessage().contains("installDebug"),
+                "le nom fautif est cité : " + refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("app:jar"),
+                "les candidats suivent : " + refusal.getMessage());
+    }
+
+    /** testClasses (D-44) : l'agrégat des compilations de test — jamais
+     *  leur exécution. */
+    @Test
+    void testClassesAggregatesTheTestCompilations() {
+        List<Task> graphJvm = List.of(
+                task("app:compileJava"),
+                task("app:compileTestJava", "app:compileJava"),
+                task("app:test", "app:compileTestJava"));
+        List<Task> target = LifecycleTasks.target(temporary, graphJvm,
+                List.of("testClasses"));
+        List<String> names = target.stream().map(Task::name).sorted().toList();
+        assertEquals(List.of("app:compileJava", "app:compileTestJava",
+                "testClasses"), names,
+                "testClasses assemble les classes de test, le test ne court pas");
+    }
+
+    /** -x <tâche> (protocole 17, D-44) : la tâche exclue quitte la clôture,
+     *  ses DÉPENDANTES transitives avec elle. */
+    @Test
+    void exclusionsRemoveTheTaskAndItsDependents() {
+        List<Task> target = LifecycleTasks.target(temporary, graphAndroid(),
+                List.of("assemble"), jo.forge.engine.text.Texts.FRENCH,
+                List.of("app:dexBuilderDebug"));
+        List<String> names = target.stream().map(Task::name).sorted().toList();
+        assertEquals(List.of("app:compileDebugJavaWithJavac",
+                "app:compileDebugKotlin"), names,
+                "dexBuilderDebug exclue : ses DÉPENDANTES transitives partent"
+                        + " avec elle (packageDebug, puis assemble qui en"
+                        + " dépend) — le geste de Gradle");
     }
 
     /** Un ancien nom SANS équivalent dans le graphe reste inconnu : le refus

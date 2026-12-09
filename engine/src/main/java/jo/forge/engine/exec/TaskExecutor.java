@@ -55,6 +55,24 @@ public final class TaskExecutor {
     private final java.nio.file.Path projectRoot;
     private final Texts texts;
 
+    // Options à la Gradle (protocole 17, D-44) — posées par le serveur AVANT
+    // l'exécution (withOptions) : les bancs et les anciens appelants gardent
+    // les défauts de Gradle sans rien savoir d'elles.
+    /** {@code --rerun-tasks} : ignorer l'oracle d'up-to-date, tout re-exécuter. */
+    private volatile boolean rerunTasks;
+    /** {@code --continue} : laisser finir les branches indépendantes après
+     *  un échec — SANS lui, le défaut de Gradle s'applique : arrêt à la
+     *  première tâche fautive. */
+    private volatile boolean continueOnFailure;
+    /** {@code --dry-run}/{@code -m} : construire le graphe, n'exécuter RIEN. */
+    private volatile boolean dryRun;
+    /** {@code --tests <filtre>} : ne lancer que les tests correspondants. */
+    private volatile String testFilter;
+    /** Posé à la première tâche fautive quand {@code --continue} est absent :
+     *  plus AUCUNE tâche ne démarre (celles qui courent finissent — Gradle). */
+    private final java.util.concurrent.atomic.AtomicBoolean halted =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     /**
      * Crée l'exécuteur (racine de projet : répertoire courant).
      *
@@ -129,6 +147,25 @@ public final class TaskExecutor {
                         long idParentBuild) {
         this(graph, events, cancellation, oracle, parallelism, projectRoot,
                 PERIOD_HEARTBEAT_MS, texts, idParentBuild);
+    }
+
+    /**
+     * Pose les OPTIONS à la Gradle du build (protocole 17, D-44) — la forme
+     * fluide épargne aux bancs et aux appelants historiques la signature
+     * complète : sans appel, les DÉFAUTS de Gradle s'appliquent (tout
+     * exécuter selon l'oracle, arrêter à la première tâche fautive, pas de
+     * simulation, rien d'exclu, tous les tests).
+     *
+     * @param options les options du build ({@code BuildOptions} de l'api —
+     *                jamais nul : le serveur les reçoit de la coquille).
+     * @return l'exécuteur lui-même (chaînage).
+     */
+    public TaskExecutor withOptions(jo.forge.api.BuildOptions options) {
+        this.rerunTasks = options.rerunTasks();
+        this.continueOnFailure = options.continueOnFailure();
+        this.dryRun = options.dryRun();
+        this.testFilter = options.testFilter();
+        return this;
     }
 
     /**
@@ -483,20 +520,38 @@ public final class TaskExecutor {
                              Set<String> blocked, CounterIssues issues,
                              Map<String, TaskPulsed> tasksInProgress) {
         String buildId = events.buildId();
-        // Annulation posée avant le tour de cette tâche : non lancée — sans
+        // Annulation posée avant le tour de cette tâche — ou ARRÊT à la
+        // première tâche fautive (le défaut de Gradle, D-44 : sans
+        // --continue, plus AUCUNE tâche ne démarre) : non lancée, sans
         // événement ni compte (réforme D-44 : Gradle n'affiche que ce qui a
         // tourné ; la comptabilité interne suit son cours).
-        if (cancellation.isCancelled()) {
+        if (cancellation.isCancelled() || halted.get()) {
             finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
                     finished, blocked, issues, tasksInProgress, false);
             return;
         }
 
+        // --dry-run (protocole 17, D-44) : le graphe est construit, RIEN ne
+        // s'exécute — chaque tâche est dite SAUTÉE (l'oracle lui-même ne
+        // s'exécute pas : Gradle ne le consulte pas en simulation), le
+        // verdict est la réussite.
+        if (dryRun) {
+            issues.count(BuildEvent.TaskState.SKIPPED);
+            events.taskState(new BuildEvent.TaskStateEvent(buildId,
+                    System.currentTimeMillis(), task.name(),
+                    BuildEvent.TaskState.SKIPPED, 0));
+            finish(task, remaining, dependents, pool, inProgress, finishedCount, blockable,
+                    finished, blocked, issues, tasksInProgress, true);
+            return;
+        }
+
         // Oracle d'up-to-date (constat §5) : rien à faire si les entrées n'ont
         // pas changé — et la RAISON de la décision se dit en INFO, comme
-        // Gradle (« Task ':x' is not up-to-date because: … »).
-        UpToDateOracle.Decision decision = oracle.decisionOf(task);
-        if (decision.upToDate()) {
+        // Gradle (« Task ':x' is not up-to-date because: … »). --rerun-tasks
+        // (protocole 17, D-44) ignore l'oracle : tout re-exécute.
+        UpToDateOracle.Decision decision = rerunTasks ? null
+                : oracle.decisionOf(task);
+        if (decision != null && decision.upToDate()) {
             issues.count(BuildEvent.TaskState.UP_TO_DATE);
             events.taskState(new BuildEvent.TaskStateEvent(buildId,
                     System.currentTimeMillis(), task.name(),
@@ -526,7 +581,8 @@ public final class TaskExecutor {
                     BuildEvent.TaskState.STARTED, 0));
             // Constat §5 : la raison de l'exécution, PREMIÈRE ligne de la tâche —
             // tamponnée, elle paraîtra sous l'en-tête unique (E.5).
-            context.logger().info(texts.reasonRun(decision.cause(), decision.detail()));
+            context.logger().info(rerunTasks ? texts.reasonRerun()
+                    : texts.reasonRun(decision.cause(), decision.detail()));
             // Inscription pour l'interruption immédiate à l'annulation (décision D-08).
             cancellation.registerCurrent();
             // Protocole 12 (§10) : la tâche rejoint l'ARBRE D'OPÉRATIONS — son
@@ -634,6 +690,12 @@ public final class TaskExecutor {
         if (!finished.add(task.name())) {
             return; // Déjà terminée (double passage d'un chemin d'erreur) : ignorer.
         }
+        // Arrêt à la première tâche fautive (le DÉFAUT de Gradle, D-44) :
+        // --continue seul relève l'arrêt. Les tâches qui COURENT finissent —
+        // c'est l'exécuteur qui refuse d'en démarrer une nouvelle.
+        if (!succeeded && !continueOnFailure) {
+            halted.set(true);
+        }
         finishedCount.incrementAndGet();
         events.progress(graph.size(), finishedCount.get() + blockable.get());
         for (String dependent : dependents.getOrDefault(task.name(), List.of())) {
@@ -658,6 +720,14 @@ public final class TaskExecutor {
                     // posée — ni soumise (correct) ni laissée muette : la
                     // COMPTABILITÉ la ferme (le graphe se termine), sans
                     // événement ni compte (réforme D-44).
+                    if (blocked.add(dependent)) {
+                        blockable.incrementAndGet();
+                        events.progress(graph.size(),
+                                finishedCount.get() + blockable.get());
+                    }
+                } else if (halted.get()) {
+                    // Arrêt posé : la tâche prête ne démarre pas — la
+                    // COMPTABILITÉ la ferme (comme l'annulation, B-2).
                     if (blocked.add(dependent)) {
                         blockable.incrementAndGet();
                         events.progress(graph.size(),
@@ -892,6 +962,15 @@ public final class TaskExecutor {
 
         /** La langue du build (protocole 8) — le catalogue des messages. */
         private final Texts texts;
+
+        /**
+         * {@code --tests <filtre>} (protocole 17, D-44) : le filtre du build,
+         * lu de l'exécuteur — nul = tous les tests.
+         */
+        @Override
+        public String testFilter() {
+            return TaskExecutor.this.testFilter;
+        }
 
         /** Posé par {@link #markSinceCache()} pendant l'exécution de la tâche. */
         private volatile boolean sinceCache;

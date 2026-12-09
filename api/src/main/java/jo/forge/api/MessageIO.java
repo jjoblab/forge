@@ -281,6 +281,16 @@ public final class MessageIO {
         // bibliothèques précompilées — un moteur plus ancien ne l'écrit pas
         // (lecture tolérante : consulté).
         out.writeBoolean(message.options().remoteCache());
+        // Protocole 17 (additif, fin de charge) : les OPTIONS à la Gradle.
+        // Une coquille plus ancienne ignore l'excédent, un moteur plus ancien
+        // ne les écrit pas (lecture tolérante : les défauts de Gradle).
+        out.writeBoolean(message.options().rerunTasks());
+        out.writeBoolean(message.options().continueOnFailure());
+        out.writeBoolean(message.options().dryRun());
+        writeStringList(out, message.options().excludedTasks());
+        writeString(out, message.options().testFilter());
+        writeString(out, message.options().consoleMode());
+        out.writeBoolean(message.options().profile());
     }
 
     /**
@@ -344,10 +354,58 @@ public final class MessageIO {
         } catch (java.io.EOFException beforeProtocolFourteen) {
             remoteCache = true;
         }
+        // Protocole 17 (additif, fin de charge) : les OPTIONS à la Gradle —
+        // une charge plus ancienne s'arrête avant elles, les DÉFAUTS de
+        // Gradle s'appliquent (tout exécuter selon l'oracle, arrêter à la
+        // première tâche fautive, pas de simulation, rien d'exclu, tous les
+        // tests, console plain, pas de profil).
+        boolean rerunTasks;
+        try {
+            rerunTasks = in.readBoolean();
+        } catch (java.io.EOFException beforeProtocolSeventeen) {
+            rerunTasks = false;
+        }
+        boolean continueOnFailure;
+        try {
+            continueOnFailure = in.readBoolean();
+        } catch (java.io.EOFException beforeProtocolSeventeen) {
+            continueOnFailure = false;
+        }
+        boolean dryRun;
+        try {
+            dryRun = in.readBoolean();
+        } catch (java.io.EOFException beforeProtocolSeventeen) {
+            dryRun = false;
+        }
+        List<String> excludedTasks;
+        try {
+            excludedTasks = readStringList(in);
+        } catch (java.io.EOFException beforeProtocolSeventeen) {
+            excludedTasks = List.of();
+        }
+        String testFilter;
+        try {
+            testFilter = readString(in);
+        } catch (java.io.EOFException beforeProtocolSeventeen) {
+            testFilter = null;
+        }
+        String consoleMode;
+        try {
+            consoleMode = readString(in);
+        } catch (java.io.EOFException beforeProtocolSeventeen) {
+            consoleMode = "plain";
+        }
+        boolean profile;
+        try {
+            profile = in.readBoolean();
+        } catch (java.io.EOFException beforeProtocolSeventeen) {
+            profile = false;
+        }
         return new BuildRequest(buildId, projectRoot,
                 new BuildOptions(parallelism, lowMemory, offline, verbose, totalRamMb,
                         abi, consoleLevel, tasks, language, refreshDependencies,
-                        remoteCache));
+                        remoteCache, rerunTasks, continueOnFailure, dryRun,
+                        excludedTasks, testFilter, consoleMode, profile));
     }
 
     /**
@@ -360,6 +418,30 @@ public final class MessageIO {
     public static void writeCancelRequest(DataOutput out, CancelRequest message)
             throws IOException {
         writeString(out, message.buildId());
+    }
+
+    /**
+     * Encode une {@link InstallRequest} (protocole 17, D-44).
+     *
+     * @param out    flux cible.
+     * @param message message à encoder.
+     * @throws IOException en cas d'erreur d'écriture.
+     */
+    public static void writeInstallRequest(DataOutput out, InstallRequest message)
+            throws IOException {
+        writeString(out, message.buildId());
+        writeString(out, message.apkPath());
+    }
+
+    /**
+     * Décode une {@link InstallRequest}.
+     *
+     * @param in flux source.
+     * @return le message décodé.
+     * @throws IOException en cas d'erreur de lecture.
+     */
+    public static InstallRequest readInstallRequest(DataInput in) throws IOException {
+        return new InstallRequest(readString(in), readString(in));
     }
 
     /**

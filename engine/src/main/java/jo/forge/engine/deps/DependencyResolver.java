@@ -77,6 +77,11 @@ import java.util.function.Consumer;
  */
 public final class DependencyResolver {
 
+    /** Les relogements déjà dits (une fois par processus et par saut —
+     *  rapport appareil v0.4.13, §2.4.5). */
+    private static final java.util.Set<String> RELOCATIONS_SAID =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /** Nombre maximal de nœuds explorés avant échec avec diagnostic. */
     public static final int BOUNDED_NODES = 1000;
 
@@ -872,8 +877,14 @@ public final class DependencyResolver {
         List<Coordinate> hops = new ArrayList<>();
         while (descriptor.relocation() != null
                 && hops.size() < BOUNDED_RELOCATIONS) {
-            warnings.accept(texts.relocation(coordinate.toString(),
-                    descriptor.relocation().toString()));
+            // Rapport appareil v0.4.13 (§2.4.5) : le relogement se dit UNE
+            // fois par processus et par saut — chaque module le répétait à
+            // sa résolution, la ligne ne porte aucune information de plus.
+            if (RELOCATIONS_SAID.add(coordinate.gav() + " -> "
+                    + descriptor.relocation().gav())) {
+                warnings.accept(texts.relocation(coordinate.toString(),
+                        descriptor.relocation().toString()));
+            }
             hops.add(descriptor.relocation());
             coordinate = descriptor.relocation();
             descriptor = descriptorEffective(coordinate);

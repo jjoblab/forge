@@ -516,6 +516,13 @@ public final class BuildEngineServer {
                             : texts.building(request.projectRoot()));
 
             ProjectModelLoader.LoadedModel loaded = ProjectModelLoader.load(root, texts);
+            // Mission « parler Gradle » (D-44) : le nom du projet lu de
+            // rootProject.name se DIT — il ne retourne plus « hors périmètre,
+            // ignorée » (rapport appareil v0.4.13, §2.4.5).
+            if (loaded.projectName() != null) {
+                events.log(BuildEvent.LogEvent.LogLevel.INFO,
+                        texts.projectNamed(loaded.projectName()));
+            }
             // Avertissements d'import (lot L0) : journalisés en WARN — une
             // construction Gradle non comprise n'est JAMAIS une disparition
             // silencieuse ; le rédacteur de secrets (R1) passe avant le canal.
@@ -590,11 +597,51 @@ public final class BuildEngineServer {
                 events.log(BuildEvent.LogEvent.LogLevel.INFO,
                         texts.syncModules(tasks.size()));
             }
+            // Les OPTIONS à la Gradle du build (protocole 17, D-44) :
+            // simulation, console riche, profil, cible d'installation —
+            // posées aux événements AVANT l'exécution (l'exécuteur reçoit
+            // les siennes plus bas).
+            String apkInstall = null;
+            for (String asked : request.options().tasks()) {
+                String bare = asked.startsWith(":") ? asked.substring(1)
+                        : asked;
+                if ("installDebug".equals(bare) || "install".equals(bare)) {
+                    apkInstall = model.modules().stream()
+                            .filter(m -> m.type()
+                                    == jo.forge.engine.model.ModuleType.APPLICATION)
+                            .findFirst()
+                            .map(m -> new ProjectLayout(root).outputsDir(m.name())
+                                    .resolve("apk").resolve("debug")
+                                    .resolve(ProjectLayout.flatModuleName(
+                                            m.name()) + "-debug.apk"))
+                            .map(root::relativize).map(Path::toString)
+                            .orElse(null);
+                    break;
+                }
+            }
+            events.withOptions(request.options(), apkInstall);
+            // Les TÂCHES D'AIDE (D-44, protocole 17) : help, tasks, projects,
+            // properties, dependencies — comme Gradle, elles s'exécutent
+            // SEULES (aucune tâche du projet ne court : gradlew tasks ne
+            // construit rien). La première demandée gagne.
+            java.util.Optional<String> helpAsked = request.options().tasks()
+                    .stream().map(name -> name.startsWith(":")
+                            ? name.substring(1) : name)
+                    .filter(jo.forge.engine.pipeline.HelpTasks::isHelpTask)
+                    .findFirst();
+            if (helpAsked.isPresent()) {
+                tasks = new ArrayList<>(List.of(
+                        jo.forge.engine.pipeline.HelpTasks.of(helpAsked.get(),
+                                model, tasks, texts)));
+            } else {
             // Protocole 5 : la cible du build est un argument (les arguments de
             // gradlew) — clôture des dépendances et injection des tâches de cycle
             // de vie CÔTÉ MOTEUR ; demande vide : tout le graphe, la forme d'alors.
+            // -x <tâche> (protocole 17, D-44) : les exclusions suivent.
             tasks = new ArrayList<>(LifecycleTasks.target(root, tasks,
-                    request.options().tasks(), texts));
+                    request.options().tasks(), texts,
+                    request.options().excludedTasks()));
+            }
             if (!request.options().tasks().isEmpty()) {
                 events.log(BuildEvent.LogEvent.LogLevel.INFO,
                         texts.requestedTargets(request.options().tasks(), tasks.size()));
@@ -612,7 +659,8 @@ public final class BuildEngineServer {
             int parallelism = request.options().lowMemory()
                     ? 1 : request.options().parallelism();
             TaskExecutor executor = new TaskExecutor(graph, events, cancellation, store,
-                    parallelism, root, texts, events.idOperationBuild());
+                    parallelism, root, texts, events.idOperationBuild())
+                    .withOptions(request.options());
             // Remarque de contrat : le BuildFinished émis par l'exécuteur est TOUJOURS
             // le dernier événement du build — rien ne doit être journalisé après.
             // Partie I-B, la RÉ-ÉMISSION d'après-build (chantier 8, D-43) : la
@@ -884,6 +932,29 @@ public final class BuildEngineServer {
                     rootProject.getFileName().toString(), "", ""));
         }
 
+        /**
+         * Options à la Gradle du build (protocole 17, D-44) — posées par le
+         * serveur AVANT l'exécution : simulation, console riche, profil,
+         * cible d'installation.
+         */
+        private volatile boolean dryRun;
+        /** {@code --console=rich} : l'en-tête de tâche AU DÉMARRAGE aussi. */
+        private volatile boolean consoleRich;
+        /** {@code --profile} : le rapport de performance à l'issue. */
+        private volatile boolean profile;
+        /** Le chemin de l'APK ciblé par installDebug (trame INSTALL_REQUEST). */
+        private volatile String apkInstall;
+
+        /** Pose les options à la Gradle du build (protocole 17, D-44). */
+        EventsToFrames withOptions(jo.forge.api.BuildOptions options,
+                                    String apkCible) {
+            this.dryRun = options.dryRun();
+            this.consoleRich = "rich".equalsIgnoreCase(options.consoleMode());
+            this.profile = options.profile();
+            this.apkInstall = apkCible;
+            return this;
+        }
+
         /** L'identifiant de l'opération de BUILD racine (parent des tâches). */
         long idOperationBuild() {
             return idOperationBuild;
@@ -927,10 +998,23 @@ public final class BuildEngineServer {
                 if (protocol >= 4) {
                     log.add(BuildEvent.LogEvent.LogLevel.INFO + " "
                             + console.lineStartupTask(emitted));
+                    // --console=rich (protocole 17, D-44) : l'en-tête AU
+                    // DÉMARRAGE AUSSI sur le canal — la console animée de
+                    // Gradle (plain l'omet : une ligne par tâche, à l'issue).
+                    if (consoleRich) {
+                        consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
+                                console.lineStartupTask(emitted));
+                    }
                 }
                 return;
             }
-            String line = console.lineTask(emitted);
+            // --dry-run (protocole 17, D-44) : la ligne TERSE de Gradle
+            // (app:x SKIPPED — sans préfixe ni tiret, la forme constatée
+            // sur la simulation réelle).
+            String line = dryRun
+                    && emitted.state() == BuildEvent.TaskState.SKIPPED
+                            ? texts.dryRunLine(":" + emitted.taskName())
+                            : console.lineTask(emitted);
             if (line != null && protocol >= 4) {
                 consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE, line);
             }
@@ -1086,6 +1170,26 @@ public final class BuildEngineServer {
                     consoleLine(BuildEvent.LogEvent.LogLevel.LIFECYCLE,
                             finished.message());
                 }
+                // --profile (protocole 17, D-44) : le rapport de performance
+                // du build — la table des tâches par durée, écrite sous
+                // .forge/profiles/ (le genre du rapport de Gradle, en texte
+                // lisible sur l'appareil).
+                if (profile) {
+                    writeProfile(finished);
+                }
+                // installDebug (protocole 17, D-44) : la demande
+                // d'installation part APRÈS le verdict — la coquille seule a
+                // le contexte de l'activité (PackageInstaller) ; une coquille
+                // qui n'a pas négocié 17 ne la reçoit jamais.
+                if (apkInstall != null && finished.success()
+                        && statesTasks.containsKey(
+                                jo.forge.engine.pipeline.LifecycleTasks.INSTALL_DEBUG)
+                        && protocol >= 17) {
+                    channel.write(jo.forge.api.FrameType.INSTALL_REQUEST, 0,
+                            out -> jo.forge.api.MessageIO.writeInstallRequest(
+                                    out, new jo.forge.api.InstallRequest(
+                                            buildId, apkInstall)));
+                }
             }
             // La trace est écrite AVANT l'émission de la fin : le client qui voit la
             // trame BuildFinished peut affirmer immédiatement que la trace existe
@@ -1187,6 +1291,37 @@ public final class BuildEngineServer {
         List<Diagnostic> diagnosticsCollected() {
             synchronized (diagnosticsCollected) {
                 return List.copyOf(diagnosticsCollected);
+            }
+        }
+
+        /**
+         * Écrit le rapport de performance ({@code --profile}, protocole 17,
+         * D-44) : la table des tâches par durée —
+         * {@code .forge/profiles/<buildId>.txt}. Un confort : son échec ne
+         * casse jamais le build.
+         */
+        private void writeProfile(BuildEvent.BuildFinished finished) {
+            try {
+                java.nio.file.Path directory = rootProject.resolve(".forge")
+                        .resolve("profiles");
+                java.nio.file.Files.createDirectories(directory);
+                java.nio.file.Path file = directory.resolve(buildId + ".txt");
+                StringBuilder report = new StringBuilder();
+                report.append("--profile — build ").append(buildId).append('\n');
+                report.append(texts.buildSuccess(
+                        texts.durationReadable(finished.durationMs())))
+                        .append('\n').append('\n');
+                statesTasks.values().stream()
+                        .filter(state -> state.durationMs() > 0)
+                        .sorted((a, b) -> Long.compare(b.durationMs(),
+                                a.durationMs()))
+                        .forEach(state -> report.append(String.format(
+                                java.util.Locale.ROOT, "  %8s  :%s%n",
+                                texts.durationReadable(state.durationMs()),
+                                state.taskName())));
+                java.nio.file.Files.writeString(file, report.toString());
+            } catch (java.io.IOException reportImpossible) {
+                // Un confort, jamais le build.
             }
         }
 

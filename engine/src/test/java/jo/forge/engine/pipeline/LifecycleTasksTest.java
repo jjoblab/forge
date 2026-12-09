@@ -205,9 +205,10 @@ class LifecycleTasksTest {
                 task("core:compileJava", "core:resolveDependencies"),
                 task("app:compileJava"),
                 task("app:jar", "app:compileJava")));
-        assertEquals(8, directory.size(),
+        assertEquals(13, directory.size(),
                 "quatre tâches concrètes + assemble + build + classes + clean "
-                        + "(classes : rapport appareil v0.4.12)");
+                        + "+ les cinq tâches d'aide (D-44 : help, tasks, "
+                        + "projects, properties, dependencies)");
         // Ordre déterministe (D-44 : les groupes de Gradle — tout le travail
         // vit dans « build », le tri est donc par NOM) : concrets puis cycle
         // de vie en fin.
@@ -249,10 +250,28 @@ class LifecycleTasksTest {
                 "les tâches de classes de CE graphe (tri du registre)");
         assertTrue(classes.description().contains("packaging"),
                 "la description dit le périmètre : " + classes.description());
-        TaskDescription clean = directory.get(7);
+        // Les cinq tâches d'aide vivent entre classes et clean (l'ordre
+        // d'ajout du répertoire, D-44) — clean clôt.
+        TaskDescription clean = directory.get(12);
         assertEquals("clean", clean.name());
         assertTrue(clean.lifecycle());
         assertEquals(List.of(), clean.dependencies());
+        // Les TÂCHES D'AIDE (D-44) : toujours listées, groupées « aide »,
+        // sans dépendance — comme le répertoire de Gradle montre help et
+        // tasks.
+        List<String> names = directory.stream()
+                .map(TaskDescription::name).toList();
+        for (String aide : List.of("help", "tasks", "projects",
+                "properties", "dependencies")) {
+            assertTrue(names.contains(aide),
+                    "la tâche d'aide " + aide + " est listée : " + names);
+            TaskDescription descriptor = directory.stream()
+                    .filter(d -> d.name().equals(aide)).findFirst()
+                    .orElseThrow();
+            assertTrue(descriptor.lifecycle());
+            assertEquals("aide", descriptor.group());
+            assertEquals(List.of(), descriptor.dependencies());
+        }
     }
 
     // ---- Protocole 6 (D-23) : check/lint/test, conditionnels -----------------

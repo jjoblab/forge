@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -294,7 +295,12 @@ class TaskExecutorTest {
 
     @Test
     @Timeout(30)
-    void failureBloquantButBranchIndependent() {
+    void failureStopsEverythingLikeGradleByDefault() {
+        // D-44 (protocole 17) : le DÉFAUT de Gradle s'applique — sans
+        // --continue, la première tâche fautive ARRÊTE le build : plus
+        // AUCUNE tâche ne démarre (les jamais-lancées ne s'affichent pas,
+        // Gradle n'affiche que ce qui a tourné). Une seule travailleuse :
+        // « a » (la première racine) échoue avant le tour d'« independante ».
         Log log = new Log("b-echec");
         List<Task> tasks = List.of(
                 new TaskTest("a", List.of(), () -> {
@@ -305,19 +311,23 @@ class TaskExecutorTest {
                 new TaskTest("independante", List.of(), () -> { }));
 
         TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
-                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2).execute();
+                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 1)
+                .execute();
 
         assertFalse(result.success());
         assertEquals("a", result.failedTask());
 
-        assertEquals(BuildEvent.TaskState.SUCCEEDED, log.stateOf("independante").state(),
-                "la branche indépendante doit finir");
         assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("a").state());
-        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("depend-a").state(),
-                "les dépendantes directes sont bloquées");
-        assertEquals(BuildEvent.TaskState.SKIPPED,
-                log.stateOf("depend-depend-a").state(),
-                "le blocage est transitif");
+        assertTrue(log.states.stream().noneMatch(e -> e.taskName().equals("independante")),
+                "sans --continue, la branche indépendante ne démarre pas — "
+                        + "sans état, sans ligne (Gradle n'affiche que ce qui"
+                        + " a tourné)");
+        assertTrue(log.states.stream().noneMatch(e -> e.taskName().equals("depend-a")),
+                "les dépendantes sont bloquées, sans état");
+        assertTrue(log.states.stream().noneMatch(e -> e.taskName().equals("depend-depend-a")),
+                "le blocage est transitif, sans état");
+        assertEquals(4, log.done.get(),
+                "la comptabilité interne ferme tout le graphe");
         assertTrue(log.logs.stream().anyMatch(l -> l.contains("boom")),
                 "la cause de l'échec doit être journalisée");
         // R2 (constat L-2) : la pile de l'exception part avec l'échec —
@@ -329,6 +339,40 @@ class TaskExecutorTest {
                 "la première ligne cite l'exception : " + stack.get(0));
         assertTrue(stack.stream().anyMatch(l -> l.startsWith("    at ")),
                 "les cadres sont dans la pile : " + stack);
+    }
+
+    @Test
+    @Timeout(30)
+    void failureWithContinueFinishesIndependentBranches() {
+        // --continue (protocole 17, D-44) : les branches indépendantes
+        // FINISSENT — les dépendantes de la fautive restent muettes (jamais
+        // lancées, sans état : Gradle n'affiche que ce qui a tourné).
+        Log log = new Log("b-continue");
+        List<Task> tasks = List.of(
+                new TaskTest("a", List.of(), () -> {
+                    throw new IllegalStateException("boom");
+                }),
+                new TaskTest("depend-a", List.of("a"), () -> { }),
+                new TaskTest("independante", List.of(), () -> { }));
+
+        TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
+                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2)
+                .withOptions(new jo.forge.api.BuildOptions(2, false, false,
+                        false, 0, "arm64-v8a", null, null, null,
+                        false, true,
+                        false, true, false, java.util.List.of(), null,
+                        "plain", false))
+                .execute();
+
+        assertFalse(result.success());
+        assertEquals("a", result.failedTask());
+        assertEquals(BuildEvent.TaskState.SUCCEEDED,
+                log.stateOf("independante").state(),
+                "--continue laisse finir la branche indépendante");
+        assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("a").state());
+        assertTrue(log.states.stream().noneMatch(e -> e.taskName().equals("depend-a")),
+                "les dépendantes de la fautive ne démarrent jamais — sans "
+                        + "état (Gradle n'affiche que ce qui a tourné)");
     }
 
     @Test
@@ -508,11 +552,13 @@ class TaskExecutorTest {
 
         assertFalse(result.success());
         assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("fautive").state());
-        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("bloquée").state());
+        assertTrue(log.states.stream().noneMatch(e -> e.taskName().equals("bloquée")),
+                "la bloquée est muette (Gradle n'affiche que ce qui a tourné)");
         assertTrue(log.end.message().contains("1 échouée"),
                 "le résumé compte les échouées : " + log.end.message());
-        assertTrue(log.end.message().contains("1 sautée"),
-                "les bloquées sont dites sautées : " + log.end.message());
+        assertFalse(log.end.message().contains("sautée"),
+                "les jamais-lancées ne comptent plus comme sautées : "
+                        + log.end.message());
     }
 
     /**
@@ -535,30 +581,37 @@ class TaskExecutorTest {
                 new TaskTest("c", List.of("a", "b"), () -> { }),
                 new TaskTest("d", List.of("c"), () -> { }));
 
+        // --continue (protocole 17) : les deux branches racines échouent
+        // DÉTERMINISTEMENT (sans lui, l'arrêt à la première fautive — le
+        // défaut de Gradle, D-44 — rendrait la seconde dépendante de la
+        // course des fils ; la garde B-1, elle, est orthogonale à l'arrêt).
         TaskExecutor.BuildResult result = new TaskExecutor(TaskGraph.of(tasks),
-                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2).execute();
+                log, new CancellationFlag(), UpToDateOracle.ALWAYS_RUN, 2)
+                .withOptions(new jo.forge.api.BuildOptions(2, false, false,
+                        false, 0, "arm64-v8a", null, null, null,
+                        false, true,
+                        false, true, false, java.util.List.of(), null,
+                        "plain", false))
+                .execute();
 
         assertFalse(result.success());
         assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("a").state());
         assertEquals(BuildEvent.TaskState.FAILED, log.stateOf("b").state());
-        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("c").state(),
-                "la convergente du losange est bloquée");
-        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("d").state(),
-                "le blocage est transitif");
-        assertEquals(1, log.states.stream()
+        assertTrue(log.states.stream().noneMatch(e -> e.taskName().equals("c")),
+                "la convergente du losange est bloquée, MUIETTE (une seule"
+                        + " fois dans la comptabilité, jamais à l'écran)");
+        assertTrue(log.states.stream().noneMatch(e -> e.taskName().equals("d")), "le blocage est transitif, muet");
+        assertEquals(0, log.states.stream()
                         .filter(e -> e.taskName().equals("c")).count(),
-                "« c » notifiée une seule fois, pas une fois par branche échouée");
-        assertEquals(1, log.states.stream()
-                        .filter(e -> e.taskName().equals("d")).count(),
-                "« d » notifiée une seule fois");
+                "« c » notifiée ZÉRO fois à l'écran — la garde B-1 vit dans "
+                        + "la comptabilité interne");
         assertEquals(4, log.done.get(),
                 "le décompte final couvre le graphe sans le dépasser");
         assertTrue(log.maxDone.get() <= 4,
                 "la progression ne dépasse jamais le total (max vu : "
                         + log.maxDone.get() + ")");
-        assertTrue(log.end.message().contains("2 sautées"),
-                "le résumé compte les sautées une fois chacune : "
-                        + log.end.message());
+        assertFalse(log.end.message().contains("sautée"),
+                "les jamais-lancées ne comptent plus : " + log.end.message());
     }
 
     /**
@@ -609,9 +662,12 @@ class TaskExecutorTest {
         assertTrue(log.end != null && !log.end.success(),
                 "un build annulé échoue");
         assertEquals(BuildEvent.TaskState.UP_TO_DATE, log.stateOf("racine").state());
-        assertEquals(BuildEvent.TaskState.SKIPPED, log.stateOf("prête").state(),
-                "la tâche prête après annulation reçoit une issue, pas le silence");
-        assertEquals(2, log.done.get(), "tout le graphe a une issue");
+        assertTrue(log.states.stream().noneMatch(e -> e.taskName().equals("prête")),
+                "la tâche prête après annulation reste MUIETTE (réforme D-44 :"
+                        + " Gradle n'affiche que ce qui a tourné) — la "
+                        + "COMPTABILITÉ la ferme");
+        assertEquals(2, log.done.get(),
+                "tout le graphe a une issue dans la comptabilité");
     }
 
     /** Une tâche qui marque son contexte « relu du cache ». */

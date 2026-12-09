@@ -470,6 +470,20 @@ public enum Texts {
         };
     }
 
+    /** La raison d'une re-exécution forcée ({@code --rerun-tasks},
+     *  protocole 17, D-44) — le pendant INFO du « not up-to-date because ». */
+    public String reasonRerun() {
+        return this == FRENCH
+                ? "Raison : re-exécution demandée (--rerun-tasks)"
+                : "Reason: rerun requested (--rerun-tasks)";
+    }
+
+    /** La ligne d'une tâche en SIMULATION ({@code --dry-run}, protocole 17,
+     *  D-44) : la forme TERSE de Gradle, sans préfixe ni tiret. */
+    public String dryRunLine(String taskName) {
+        return taskName + " SKIPPED";
+    }
+
     /** Le verdict de réussite — la forme de Gradle, la tâche fautive vit
      *  dans le bloc d'échec, le décompte est une LIGNE SÉPARÉE (D-44). */
     public String buildSuccess(String duration) {
@@ -491,6 +505,74 @@ public enum Texts {
         return this == FRENCH
                 ? "BUILD ÉCHOUÉ en " + duration
                 : "BUILD FAILED in " + duration;
+    }
+
+    /** La description de l'agrégat testClasses (D-44). */
+    public String testClassesDescription(int count) {
+        return this == FRENCH
+                ? "Assemble les classes de test (" + count + " tâche"
+                        + (count > 1 ? "s" : "") + " de test)"
+                : "Assembles the test classes (" + count + " test task"
+                        + (count > 1 ? "s" : "") + ")";
+    }
+
+    /** L'entête du rapport de la tâche help (protocole 17, D-44). */
+    public String helpWelcome() {
+        return this == FRENCH
+                ? "Pour lancer un build : la cible (assemble, :app:compileDebugKotlin,"
+                        + " core:testClasses) et ses options (--dry-run, -x,"
+                        + " --rerun-tasks, --continue…). Le répertoire complet :"
+                        + " tasks."
+                : "To run a build: the target (assemble, :app:compileDebugKotlin,"
+                        + " core:testClasses) and its options (--dry-run, -x,"
+                        + " --rerun-tasks, --continue...). The full directory:"
+                        + " tasks.";
+    }
+
+    /** L'entête du rapport de la tâche tasks. */
+    public String tasksHeader() {
+        return this == FRENCH
+                ? "Les tâches exécutables de ce projet :"
+                : "The runnable tasks of this project:";
+    }
+
+    /** L'entête du rapport de la tâche projects. */
+    public String projectsHeader() {
+        return this == FRENCH
+                ? "Les modules de ce projet :"
+                : "The modules of this project:";
+    }
+
+    /** L'entête du rapport de la tâche properties. */
+    public String propertiesHeader() {
+        return this == FRENCH
+                ? "Les propriétés de ce projet :"
+                : "The properties of this project:";
+    }
+
+    /** L'entête du rapport de la tâche dependencies (l'écart y est dit :
+     *  l'arbre RÉSOLU vit dans resolveDependencies). */
+    public String dependenciesHeader() {
+        return this == FRENCH
+                ? "Les dépendances DÉCLARÉES par module (l'arbre résolu vit"
+                        + " dans la tâche resolveDependencies) :"
+                : "The DECLARED dependencies per module (the resolved tree"
+                        + " lives in the resolveDependencies task):";
+    }
+
+    /** Le journal de la tâche installDebug : la délégation honnête à la
+     *  coquille (protocole 17, D-44) — le paquet est construit et signé,
+     *  l'installation est le geste de la coquille, dit tel quel. */
+    public String installDelegated() {
+        return this == FRENCH
+                ? "installation déléguée à la coquille — l'APK signé est"
+                        + " prêt, la demande d'installation part à l'issue"
+                        + " du build (PackageInstaller est le geste de la"
+                        + " coquille, pas du moteur)"
+                : "installation delegated to the shell — the signed APK is"
+                        + " ready, the install request follows the build"
+                        + " (PackageInstaller is the shell's gesture, not"
+                        + " the engine's)";
     }
 
     /** La première ligne du bloc d'échec : la forme de Gradle, tâche non
@@ -702,6 +784,14 @@ public enum Texts {
     // ------------------------------------------------------------------
     // Serveur (BuildEngineServer) — messages du build et du canal.
     // ------------------------------------------------------------------
+
+    /** Le nom du projet lu de rootProject.name (INFO, D-44 : lu, plus
+     *  jamais « ignoré »). */
+    public String projectNamed(String name) {
+        return this == FRENCH
+                ? "nom du projet : " + name + " (lu de rootProject.name)"
+                : "project name: " + name + " (read from rootProject.name)";
+    }
 
     /** L'annonce d'un build (INFO). */
     public String building(String root) {
@@ -2042,6 +2132,14 @@ public enum Texts {
      *  (noms des plugins JVM, noms AGP de la variante debug, D-44). */
     public String descriptionOfTask(String suffix) {
         return this == FRENCH ? switch (suffix) {
+            case "help" -> "Affiche l'aide du build";
+            case "tasks" -> "Affiche les tâches exécutables de ce projet";
+            case "projects" -> "Affiche les modules de ce projet";
+            case "properties" -> "Affiche les propriétés de ce projet";
+            case "dependencies" -> "Affiche les dépendances déclarées de ce projet";
+            case "installDebug" -> "Construit l'APK puis en demande"
+                    + " l'installation (déléguée à la coquille)";
+            case "testClasses" -> "Assemble les classes de test du projet";
             case "resolveDependencies" -> "Résout et télécharge les dépendances Maven"
                     + " du module";
             case "processResources", "processDebugResources" ->
@@ -2081,6 +2179,14 @@ public enum Texts {
             case "test" -> "Exécute les tests du module";
             default -> "Tâche du pipeline Forge";
         } : switch (suffix) {
+            case "help" -> "Displays the build help";
+            case "tasks" -> "Displays the runnable tasks of this project";
+            case "projects" -> "Displays the modules of this project";
+            case "properties" -> "Displays the properties of this project";
+            case "dependencies" -> "Displays the declared dependencies of this project";
+            case "installDebug" -> "Builds the APK then requests its"
+                    + " installation (delegated to the shell)";
+            case "testClasses" -> "Assembles the project's test classes";
             case "resolveDependencies" -> "Resolves and downloads the module's"
                     + " Maven dependencies";
             case "processResources", "processDebugResources" ->

@@ -78,6 +78,89 @@ public final class EngineArguments {
     }
 
     /**
+     * Une ligne de build analysée : la CIBLE et ses OPTIONS à la Gradle
+     * (protocole 17, D-44) — la saisie libre de la coquille parle comme une
+     * ligne de {@code gradlew} : « :app:compileDebugKotlin --dry-run
+     * -x :app:test --tests *Foyer ».
+     *
+     * @param tasks             les tâches demandées (les jetons non-option).
+     * @param dryRun            {@code --dry-run}/{@code -m}.
+     * @param rerunTasks        {@code --rerun-tasks}.
+     * @param continueOnFailure {@code --continue}.
+     * @param excluded          {@code -x <tâche>} (répétable).
+     * @param testFilter        {@code --tests <filtre>}.
+     * @param consoleMode       {@code --console=plain|rich}.
+     * @param profile           {@code --profile}.
+     */
+    public record LigneDeBuild(List<String> tasks, boolean dryRun,
+                               boolean rerunTasks, boolean continueOnFailure,
+                               List<String> excluded, String testFilter,
+                               String consoleMode, boolean profile) {
+
+        /** Fige les listes. */
+        public LigneDeBuild {
+            tasks = tasks == null ? List.of() : List.copyOf(tasks);
+            excluded = excluded == null ? List.of() : List.copyOf(excluded);
+        }
+    }
+
+    /**
+     * Analyse une saisie libre à la Gradle : les jetons d'option se
+     * consomment (et leurs valeurs avec eux), le reste est la cible — dans
+     * l'ordre, séparateurs libres (virgules, espaces, points-virgules).
+     * Ce qui est incompréhensible est la cible telle quelle : le moteur
+     * refuse un nom inconnu avec les candidats (l'option incomprise n'est
+     * JAMAIS avalée en silence côté moteur — ici, une option inconnue reste
+     * un jeton de cible et le refus honnête la cite).
+     *
+     * @param rawText la saisie brute (null acceptée : rien de demandé).
+     * @return la ligne analysée, jamais nulle.
+     */
+    public static LigneDeBuild parseLigne(String rawText) {
+        List<String> tasks = new ArrayList<>();
+        List<String> excluded = new ArrayList<>();
+        boolean dryRun = false;
+        boolean rerunTasks = false;
+        boolean continueOnFailure = false;
+        boolean profile = false;
+        String testFilter = null;
+        String consoleMode = null;
+        String[] tokens = rawText == null || rawText.isBlank()
+                ? new String[0] : rawText.trim().split("[\s,;]+");
+        for (int i = 0; i < tokens.length; i++) {
+            String token = tokens[i];
+            switch (token) {
+                case "--dry-run", "-m" -> dryRun = true;
+                case "--rerun-tasks" -> rerunTasks = true;
+                case "--continue" -> continueOnFailure = true;
+                case "--profile" -> profile = true;
+                case "-x", "--exclude-task" -> {
+                    if (i + 1 < tokens.length) {
+                        excluded.add(tokens[++i]);
+                    }
+                }
+                default -> {
+                    if (token.startsWith("--tests=")) {
+                        testFilter = token.substring("--tests=".length());
+                    } else if ("--tests".equals(token)
+                            && i + 1 < tokens.length) {
+                        testFilter = tokens[++i];
+                    } else if (token.startsWith("--console=")) {
+                        consoleMode = token.substring("--console=".length());
+                    } else if ("--console".equals(token)
+                            && i + 1 < tokens.length) {
+                        consoleMode = tokens[++i];
+                    } else if (!token.isBlank()) {
+                        tasks.add(token);
+                    }
+                }
+            }
+        }
+        return new LigneDeBuild(tasks, dryRun, rerunTasks, continueOnFailure,
+                excluded, testFilter, consoleMode, profile);
+    }
+
+    /**
      * Découpe les tâches demandées : séparateurs libres (virgules, espaces,
      * points-virgules), morceaux vides ignorés — « assemble, core:assemble » et
      * « assemble core:assemble » se valent, comme deux arguments d'une même

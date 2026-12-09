@@ -37,7 +37,10 @@ class TextsTest {
             // « verification », « help » — les mots de Gradle, non traduits
             // même en français : c'est ainsi que le répertoire de Gradle se
             // lit, la console localisée ne localise pas ses noms de groupes.
-            "lifecycleGroup", "groupOfTask");
+            "lifecycleGroup", "groupOfTask",
+            // La ligne TERSE de la simulation (--dry-run, protocole 17) :
+            // « app:x SKIPPED » — le format de Gradle, jamais traduit.
+            "dryRunLine");
 
     @Test
     void everyMessageDiffersBetweenFrenchAndEnglish() {

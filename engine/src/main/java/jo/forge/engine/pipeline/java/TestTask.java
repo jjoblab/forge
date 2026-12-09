@@ -123,6 +123,13 @@ public final class TestTask implements Task {
         try (URLClassLoader loader = new URLClassLoader(urls.toArray(URL[]::new),
                 ClassLoader.getPlatformClassLoader())) {
             List<String> candidates = classesCandidate(classesTest, loader);
+            // --tests <filtre> (protocole 17, D-44) : ne lancent que les
+            // classes dont le nom correspond au filtre (jokers *).
+            if (context.testFilter() != null) {
+                candidates = candidates.stream()
+                        .filter(name -> matchesTest(context.testFilter(), name))
+                        .toList();
+            }
             if (candidates.isEmpty()) {
                 context.logger().info(context.texts().noTestClass());
                 writeResults(0, 0, 0, context.texts().noTestClass());
@@ -135,6 +142,10 @@ public final class TestTask implements Task {
             // que lisent l'IDE et la CI, un fichier par classe de test.
             TestResultsXml.write(layout.testResultsDir(module.name()),
                     result.perClass(), elapsed / 1000.0);
+            // Alignement Gradle (chantier « dossier build ») : le rapport
+            // HTML lisible aux côtés du JUnit XML — build/reports/tests/test/
+            // index.html, comme le test report de Gradle.
+            writeReportHtml(result, elapsed, context);
             writeResults(result.executed, result.failures, result.ignored,
                     result.executed + " test(s)");
             context.logger().info(context.texts().testsRun(result.executed,
@@ -247,6 +258,63 @@ public final class TestTask implements Task {
             trials.add(new TestResultsXml.MethodTrial(method));
         }
         return trials;
+    }
+
+    /**
+     * Écrit le RAPPORT DE TEST HTML (alignement Gradle : le genre de
+     * {@code build/reports/tests/test/index.html} — la langue du rapport est
+     * l'anglais, celle du rapport de Gradle). Une page autonome : résumé,
+     * une ligne par classe, les méthodes fautives listées.
+     */
+    private void writeReportHtml(ResultTrial result, long elapsed,
+                                 TaskContext context) {
+        try {
+            java.nio.file.Path report = layout.reportsTestsDir(module.name())
+                    .resolve("index.html");
+            java.nio.file.Files.createDirectories(report.getParent());
+            StringBuilder page = new StringBuilder();
+            page.append("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
+                .append("<meta charset=\"utf-8\">\n")
+                .append("<title>Test results — ").append(module.name())
+                .append("</title>\n")
+                .append("<style>body{font-family:sans-serif;margin:2rem;")
+                .append("color:#111}table{border-collapse:collapse;width:100%}")
+                .append("td,th{border:1px solid #ccc;padding:.4rem .6rem;")
+                .append("text-align:left}.failed{color:#b00}")
+                .append(".passed{color:#080}</style>\n</head>\n<body>\n")
+                .append("<h1>Test results — ").append(module.name())
+                .append("</h1>\n<p>")
+                .append(result.executed).append(" tests, ")
+                .append(result.failures).append(" failed, ")
+                .append(result.ignored).append(" ignored — ")
+                .append(elapsed).append(" ms</p>\n<table>\n")
+                .append("<tr><th>Class</th><th>Tests</th>")
+                .append("<th>Failed</th></tr>\n");
+            for (var entry : result.perClass().entrySet()) {
+                long failed = entry.getValue().stream()
+                        .filter(trial -> trial.failure != null).count();
+                page.append("<tr><td>").append(entry.getKey())
+                        .append("</td><td>").append(entry.getValue().size())
+                        .append("</td><td class=\"")
+                        .append(failed > 0 ? "failed" : "passed").append("\">")
+                        .append(failed).append("</td></tr>\n");
+                for (var trial : entry.getValue()) {
+                    if (trial.failure != null) {
+                        page.append("<tr><td colspan=\"3\" class=\"failed\">")
+                                .append(trial.name).append(": ")
+                                .append(trial.failure)
+                                .append("</td></tr>\n");
+                    }
+                }
+            }
+            page.append("</table>\n</body>\n</html>\n");
+            java.nio.file.Files.writeString(report, page.toString());
+        } catch (java.io.IOException reportImpossible) {
+            // Le rapport est un CONFORT : son échec ne casse jamais les
+            // tests (le JUnit XML, lui, reste la sortie de référence).
+            context.logger().warn("test report html: "
+                    + reportImpossible.getMessage());
+        }
     }
 
     /**
@@ -420,6 +488,23 @@ public final class TestTask implements Task {
             TestResultsXml.attribute(perClass, header, message);
         }
         return new ResultTrial(executed, failures, ignored, perClass);
+    }
+
+    /**
+     * La correspondance d'un filtre {@code --tests} (protocole 17, D-44) :
+     * les jokers {@code *} valent « n'importe quoi », la correspondance se
+     * fait sur le nom COMPLET ou le nom SIMPLE de la classe (le geste
+     * Gradle : {@code *Foyer} attrape {@code demo.FoyerTest}).
+     */
+    static boolean matchesTest(String filter, String className) {
+        String regex = java.util.regex.Pattern.quote(filter.trim())
+                .replace("*", "\\E.*\\Q");
+        java.util.regex.Pattern motif =
+                java.util.regex.Pattern.compile(regex);
+        String simple = className.contains(".")
+                ? className.substring(className.lastIndexOf('.') + 1) : className;
+        return motif.matcher(className).matches()
+                || motif.matcher(simple).matches();
     }
 
     /** Charge une classe candidate ; un échec de chargement est signalé, jamais fatal. */
