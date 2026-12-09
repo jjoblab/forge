@@ -6,6 +6,12 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
 
 - Artefacts servis : `jo.forge:{api,json,client,setup}` — la face hôte du
   moteur (contrat, supervision VM, installateur signé), purs JVM Java 17.
+- **0.4.13 (09/12/2026)** : api gagne l'état de tâche `NO_SOURCE` (protocole
+  16 : une tâche sans sources le DIT — compileJava/compileTestJava vides, test
+  sans test — dégradé `SUCCEEDED` pour les coquilles plus anciennes, comme
+  FROM_CACHE en protocole 2) ; json/client/setup inchangés (les correctifs de
+  la version vivent dans le moteur : processeurs KSP dexés sur l'appareil,
+  dexeur 8.13.19).
 - **0.4.11 (09/12/2026)** : le setup patche le jar du compilateur Kotlin
   pour ART avant le dexage (issue #2 — les shims `jo.forge.kotlart.compat`
   du module `:ecj-art` (D-42), liste versionnée par compilateur, garde
