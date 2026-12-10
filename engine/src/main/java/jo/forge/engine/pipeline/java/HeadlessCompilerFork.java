@@ -144,7 +144,7 @@ public final class HeadlessCompilerFork {
             // L'enfant lui-même : il compile en interne, jamais de chaîne.
             return null;
         }
-        String classpath = System.getProperty("java.class.path");
+        String classpath = jo.forge.engine.server.EngineClasspath.classpath();
         if (classpath == null || classpath.isBlank()) {
             // CLASSPATH inconnu : impossible de relancer les mêmes classes.
             return null;
@@ -161,7 +161,10 @@ public final class HeadlessCompilerFork {
         long available = memAvailableMb();
         int diedOfMemoryAt = 0;
         String detailOfDeath = "";
-        for (int rung : ladder(desired)) {
+        boolean heapDeath = false;
+        java.util.Set<Integer> tried = new java.util.LinkedHashSet<>();
+        int rung = desired;
+        while (rung > 0 && tried.add(rung)) {
             Files.deleteIfExists(fileResult);
             if (rung != HEAP_MIN_MB && !affordable(rung, available)) {
                 // v0.4.8 : demander un tas que la mémoire vive ne peut pas
@@ -169,6 +172,7 @@ public final class HeadlessCompilerFork {
                 sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
                         null, texts.ecjForkHeapSkipped(rung, available),
                         EcjCompiler.TOOL));
+                rung = lowerRung(rung);
                 continue;
             }
             if (!probe(rung, fileArgs, classpath)) {
@@ -177,6 +181,7 @@ public final class HeadlessCompilerFork {
                 // vouée.
                 sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
                         null, texts.ecjForkHeapRefused(rung), EcjCompiler.TOOL));
+                rung = lowerRung(rung);
                 continue;
             }
             ChildOutcome outcome = launch(rung, fileArgs, fileResult, classpath,
@@ -195,15 +200,40 @@ public final class HeadlessCompilerFork {
                         EcjCompiler.TOOL));
                 return null;
             }
-            // L'enfant a TOURNÉ puis planté par manque de mémoire à CE tas :
-            // un tas PLUS PETIT demande moins de réservation au système —
-            // l'échelle continue (v0.4.8 : la panne constatée en atelier était
-            // une mémoire vive SYSTÈME épuisée, pas un tas de compilation
-            // trop petit).
+            // L'enfant a TOURNÉ puis planté par manque de mémoire à CE tas.
+            // Deux maladies, deux remèdes (rapport JoIDE du 2026-12-09) :
+            //  - le TAS est épuisé (« Java heap space », « until OOM ») :
+            //    un tas PLUS PETIT ne peut que mourir pareil — on MONTE d'une
+            //    marche, si la mémoire disponible la porte ;
+            //  - le SYSTÈME a manqué de mémoire (mort sans mot dire, ou
+            //    allocation native refusée) : un tas plus petit demande
+            //    moins de réservation au système — on DESCEND (v0.4.8).
             diedOfMemoryAt = rung;
             detailOfDeath = outcome.detail();
-            sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
-                    null, texts.ecjForkHeapSteppedDown(rung), EcjCompiler.TOOL));
+            heapDeath = outcome.heapExhausted();
+            if (heapDeath) {
+                int higher = higherRung(rung);
+                if (higher > 0 && !tried.contains(higher)
+                        && (higher == HEAP_MIN_MB
+                        || affordable(higher, available))) {
+                    sink.report(new Diagnostic(BuildEvent.Severity.WARNING,
+                            "", 0, 0, null,
+                            texts.ecjForkHeapSteppedUp(higher),
+                            EcjCompiler.TOOL));
+                    rung = higher;
+                    continue;
+                }
+                break;
+            }
+            int lower = lowerRung(rung);
+            if (lower > 0 && !tried.contains(lower)) {
+                sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
+                        null, texts.ecjForkHeapSteppedDown(rung),
+                        EcjCompiler.TOOL));
+                rung = lower;
+                continue;
+            }
+            break;
         }
         Files.deleteIfExists(fileArgs);
         Files.deleteIfExists(fileResult);
@@ -214,10 +244,13 @@ public final class HeadlessCompilerFork {
                     null, texts.ecjForkFallback("no heap"), EcjCompiler.TOOL));
             return null;
         }
-        if (heapEngine > diedOfMemoryAt) {
+        if (heapEngine > diedOfMemoryAt || !heapDeath) {
             // v0.4.8 : plus AUCUN tas enfant n'a tenu. Le tas du moteur est
-            // déjà réservé et plus grand que le dernier enfant mort —
-            // recompiler dedans ne demande RIEN de plus au système.
+            // déjà réservé — s'il est PLUS GRAND que le dernier enfant mort,
+            // recompiler dedans ne demande RIEN de plus au système ; s'il est
+            // plus petit mais que l'enfant est mort d'une allocation NATIVE
+            // (mémoire système, pas tas), le passage interne reste la bonne
+            // idée : il ne réserve RIEN de nouveau, contrairement à l'enfant.
             sink.report(new Diagnostic(BuildEvent.Severity.WARNING, "", 0, 0,
                     null, texts.ecjForkInProcessFallback(diedOfMemoryAt,
                             heapEngine), EcjCompiler.TOOL));
@@ -225,11 +258,35 @@ public final class HeadlessCompilerFork {
         }
         // Le tas du moteur n'est pas plus grand que le dernier enfant mort :
         // recompiler en interne ne ferait que brûler des minutes pour
-        // échouer pareil. Rapport franc (v0.4.7).
-        String message = texts.ecjForkCrashed(detailOfDeath);
+        // échouer pareil. Rapport franc (v0.4.7) — et la cause dit sa
+        // maladie : un tas trop petit n'est pas une mémoire vive épuisée.
+        String message = heapDeath
+                ? texts.ecjForkHeapTooSmall(detailOfDeath)
+                : texts.ecjForkCrashed(detailOfDeath);
         sink.report(Diagnostic.error(EcjCompiler.TOOL, message));
         return new EcjCompiler.CompileResult(false,
                 List.of(texts.ecjError() + message), 1);
+    }
+
+    /**
+     * La marche INFÉRIEURE de l'échelle sous une marche donnée : 512, 384,
+     * 256, puis plus rien (zéro).
+     */
+    static int lowerRung(int rung) {
+        for (int candidate : new int[]{HEAP_STD_MB, 384, HEAP_MIN_MB}) {
+            if (candidate < rung) {
+                return candidate;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * La marche SUPÉRIEURE de l'échelle au-dessus d'une marche donnée : le
+     * plafond du fourche (768), sinon rien (zéro).
+     */
+    static int higherRung(int rung) {
+        return rung < HEAP_CAP_MB ? HEAP_CAP_MB : 0;
     }
 
     /**
@@ -384,7 +441,7 @@ public final class HeadlessCompilerFork {
             builder.redirectErrorStream(false);
             child = builder.start();
         } catch (IOException impossibleToLaunch) {
-            return new ChildOutcome(null, false, "launch");
+            return new ChildOutcome(null, false, "launch", false);
         }
         List<String> errors = new ArrayList<>();
         List<String> ignored = new ArrayList<>();
@@ -403,7 +460,7 @@ public final class HeadlessCompilerFork {
             // il la voit aujourd'hui.
             child.destroyForcibly();
             Thread.currentThread().interrupt();
-            return new ChildOutcome(null, false, "cancelled");
+            return new ChildOutcome(null, false, "cancelled", false);
         }
         waitQuietly(readErrors);
         waitQuietly(readExited);
@@ -420,20 +477,22 @@ public final class HeadlessCompilerFork {
                 Map<String, List<String>> classes = readClasses(fileResult);
                 return new ChildOutcome(new EcjCompiler.CompileResult(
                         result.success, result.consoleLines, result.errors,
-                        classes), false, "");
+                        classes), false, "", false);
             }
         }
         Files.deleteIfExists(fileResult);
         if (exit != 0 && saysOutOfMemory(errors)) {
-            return new ChildOutcome(null, true, tail(errors, 4));
+            return new ChildOutcome(null, true, tail(errors, 4),
+                    heapExhausted(errors));
         }
         return new ChildOutcome(null, false,
-                exit == 0 ? "no result" : "exit " + exit);
+                exit == 0 ? "no result" : "exit " + exit, false);
     }
 
     /** Ce que le lancement d'un enfant a donné : son verdict, ou sa mort. */
     private record ChildOutcome(EcjCompiler.CompileResult result,
-                                boolean diedOfMemory, String detail) {
+                                boolean diedOfMemory, String detail,
+                                boolean heapExhausted) {
     }
 
     /**
@@ -775,6 +834,37 @@ public final class HeadlessCompilerFork {
             }
         }
         return false;
+    }
+
+    /**
+     * La mort de mémoire d'un enfant est-elle celle de SON TAS, ou celle du
+     * SYSTÈME ? Le stderr d'ART distingue les deux familles : « Java heap
+     * space », « GC overhead limit exceeded » ou « … until OOM » disent le tas
+     * épuisé (un tas PLUS GRAND est la seule issue) ; « pthread_create …
+     * failed », « Could not allocate a Thread » disent une allocation NATIVE
+     * refusée, donc la mémoire vive du système (un tas plus petit aide). Un
+     * {@code OutOfMemoryError} sans détail est traité comme un tas épuisé —
+     * l'hypothèse la moins coûteuse : monter d'une marche, puis retomber dans
+     * le tas du moteur s'il est plus grand.
+     */
+    static boolean heapExhausted(List<String> errors) {
+        boolean heap = false;
+        for (String line : errors) {
+            String lower = line.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("pthread_create")
+                    || lower.contains("could not allocate a thread")
+                    || lower.contains("unable to create native thread")
+                    || lower.contains("out of memory: kill")) {
+                return false;
+            }
+            if (lower.contains("java heap space")
+                    || lower.contains("gc overhead limit exceeded")
+                    || lower.contains("until oom")
+                    || lower.contains("outofmemoryerror")) {
+                heap = true;
+            }
+        }
+        return heap;
     }
 
     private static String tail(List<String> lines, int count) {

@@ -1116,6 +1116,27 @@ public enum Texts {
     }
 
     /**
+     * Le frontal KSP n'a pas trouvé ses ressources ART : le composant installé
+     * ({@code lib/ksp.jar}) est trop ancien pour porter les marqueurs de
+     * ressources (rapport appareil du 2026-12-09 — le frontal mourait de
+     * {@code Resource not found: /ksp/.../CompilerSystemProperties.class}).
+     */
+    public String kspResourceMarkersMissing(String module) {
+        return this == FRENCH
+                ? "module " + module + " : le frontal KSP ne trouve pas ses"
+                        + " ressources ART — le composant ksp installé"
+                        + " (lib/ksp.jar) ne porte pas les marqueurs de"
+                        + " ressources ; réparez l'installation du moteur"
+                        + " (écran Moteur > Réparer) : la génération KSP ne peut"
+                        + " pas démarrer sur cet appareil"
+                : "module " + module + ": the KSP frontend cannot find its ART"
+                        + " resources — the installed ksp component"
+                        + " (lib/ksp.jar) does not carry the resource markers;"
+                        + " repair the engine installation (Engine > Repair):"
+                        + " KSP generation cannot start on this device";
+    }
+
+    /**
      * Sur l'appareil, une classe de processeur KSP ne se charge pas MÊME DEXÉE
      * (mur honnête — fermeture incomplète ou type absent du dex).
      */
@@ -2526,20 +2547,56 @@ public enum Texts {
     }
 
     /**
+     * L'enfant a manqué de TAS à cette marche (rapport JoIDE du 2026-12-09) :
+     * le tas demandé est trop petit pour le projet — un tas PLUS GRAND sera
+     * tenté, si la mémoire disponible le porte.
+     *
+     * @param mb le tas de la reprise (Mo).
+     */
+    public String ecjForkHeapSteppedUp(int mb) {
+        return this == FRENCH
+                ? "le processus de compilation a épuisé son tas — un tas de "
+                        + mb + " Mo sera tenté"
+                : "the compilation process exhausted its heap — a " + mb
+                        + " MB heap will be tried";
+    }
+
+    /**
+     * Le tas du projet dépasse le plus grand tas enfant que l'appareil puisse
+     * porter, et le tas du moteur n'est pas plus grand : la mémoire vive n'est
+     * PAS en cause, le projet est trop gros pour ce tas (rapport JoIDE du
+     * 2026-12-09 — l'ancien message parlait à tort d'une mémoire système
+     * épuisée).
+     */
+    public String ecjForkHeapTooSmall(String detail) {
+        return this == FRENCH
+                ? "le projet ne tient pas dans le tas de compilation disponible"
+                        + " (" + detail + ") — fermez des applications pour"
+                        + " libérer de la mémoire vive, ou désactivez le mode"
+                        + " basse mémoire de l'atelier : le build a besoin d'un"
+                        + " tas plus grand que ce que l'appareil peut accorder"
+                : "the project does not fit in the available compilation heap"
+                        + " (" + detail + ") — close apps to free RAM, or"
+                        + " disable the workshop's low-memory mode: the build"
+                        + " needs a larger heap than this device can grant";
+    }
+
+    /**
      * Le repli en interne après l'épuisement de l'échelle des tas (v0.4.8) :
-     * le tas du moteur est DÉJÀ réservé et plus grand que le dernier enfant
-     * mort — recompiler dedans ne demande RIEN de plus au système.
+     * le tas du moteur est DÉJÀ réservé — recompiler dedans ne demande RIEN
+     * de plus au système (il est plus grand que le dernier enfant mort, ou
+     * l'enfant est mort d'une allocation native et non de son tas).
      */
     public String ecjForkInProcessFallback(int mbChild, int mbEngine) {
         return this == FRENCH
                 ? "repli de la compilation dans le processus du moteur — aucun"
                         + " tas enfant n'a tenu, le tas du moteur (" + mbEngine
-                        + " Mo, déjà réservés) est plus grand que le dernier"
-                        + " enfant (" + mbChild + " Mo)"
+                        + " Mo, déjà réservés) ne demande rien de plus au"
+                        + " système (dernier enfant : " + mbChild + " Mo)"
                 : "falling back to compiling inside the engine process — no"
                         + " child heap held, the engine heap (" + mbEngine
-                        + " MB, already reserved) is larger than the last child ("
-                        + mbChild + " MB)";
+                        + " MB, already reserved) asks nothing more from the"
+                        + " system (last child: " + mbChild + " MB)";
     }
 
     /**
@@ -2600,6 +2657,20 @@ public enum Texts {
                 ? "le travailleur chaud a manqué de mémoire — redémarrage à un"
                         + " tas de " + mb + " Mo"
                 : "the warm worker ran out of memory — restarting with a "
+                        + mb + " MB heap";
+    }
+
+    /**
+     * L'avertissement de marche montante : le travailleur a épuisé SON TAS,
+     * il redémarre avec un tas plus grand (le tas, pas la mémoire du système).
+     *
+     * @param mb le tas de la reprise (Mo).
+     */
+    public String warmWorkerHeapRaised(int mb) {
+        return this == FRENCH
+                ? "le travailleur chaud a épuisé son tas — redémarrage à un"
+                        + " tas de " + mb + " Mo"
+                : "the warm worker exhausted its heap — restarting with a "
                         + mb + " MB heap";
     }
 

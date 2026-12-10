@@ -273,6 +273,40 @@ class ComponentsPackagerTest {
                 ComponentsPackager.pathTool("platform-34"));
     }
 
+    /**
+     * Les MARQUEURS DE RESSOURCE du frontal KSP (rapport appareil du 2026-12-09,
+     * 19:01) : sur ART le composant est dexé, ses entrées {@code .class} ont
+     * disparu — le frontal meurt en localisant son plugin par
+     * {@code getResource("/ksp/.../CompilerSystemProperties.class")}. Les deux
+     * entrées vides posées à côté du dex rendent la ressource localisable sans
+     * charger une classe ; le jar doit les porter, vides, après le dex.
+     */
+    @Test
+    void marqueursRessourcesKspPosesACoteDuDex() throws IOException {
+        Path dex = temporary.resolve("classes.dex");
+        Files.write(dex, "dex factice".getBytes(StandardCharsets.UTF_8));
+        Path archive = temporary.resolve("ksp-0.4.16.zip");
+        Map<String, byte[]> marqueurs = Map.of(
+                "ksp/org/jetbrains/kotlin/cli/common/CompilerSystemProperties.class",
+                new byte[0],
+                "ksp/org/jetbrains/kotlin/utils/PathUtil.class", new byte[0]);
+
+        ComponentsPackager.packJarDexed(List.of(dex), archive, "lib/ksp.jar",
+                List.of(), Map.of(), Map.of(), marqueurs);
+
+        try (ZipFile jar = new ZipFile(
+                jarInternal(archive, "lib/ksp.jar").toFile())) {
+            ZipEntry compiler = jar.getEntry(
+                    "ksp/org/jetbrains/kotlin/cli/common/CompilerSystemProperties.class");
+            ZipEntry pathUtil = jar.getEntry(
+                    "ksp/org/jetbrains/kotlin/utils/PathUtil.class");
+            assertNotNull(compiler, "le marqueur CompilerSystemProperties doit exister");
+            assertNotNull(pathUtil, "le marqueur PathUtil doit exister");
+            assertEquals(0, compiler.getSize(), "le marqueur est vide — ressource, pas classe");
+            assertEquals(0, pathUtil.getSize(), "le marqueur est vide — ressource, pas classe");
+        }
+    }
+
     // --- Plugin compilateur Compose (v0.2.15) -------------------------------------------
 
     /** Un jar de plugin façon compose-compiler : registrar + descripteurs de services. */

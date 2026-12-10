@@ -131,11 +131,26 @@ public final class BuildEngineServer {
      *                    trames.
      */
     public BuildEngineServer(OutputStream out, PrintStream diagnostics) {
+        this(out, diagnostics, engineHomeSinceEnvironment());
+    }
+
+    /**
+     * Crée le serveur sur les flux donnés, avec le répertoire du moteur POSÉ
+     * par l'hôte (lancement EN PROCESSUS — {@code InProcessEngine}) : la
+     * variable d'environnement {@code FORGE_ENGINE_DIR} n'existe pas dans
+     * l'application hôte, le répertoire doit donc voyager en argument.
+     *
+     * @param out         flux de sortie du canal de contrôle.
+     * @param diagnostics flux d'écroulement, jamais pour les trames.
+     * @param engineHome  répertoire du moteur installé, ou {@code null}.
+     */
+    public BuildEngineServer(OutputStream out, PrintStream diagnostics,
+                              java.nio.file.Path engineHome) {
         this.writer = new FrameWriter(out);
         this.diagnostics = diagnostics;
         this.buildExecutor = Executors.newCachedThreadPool();
         this.channel = new WriterChannel();
-        this.engineHome = engineHomeSinceEnvironment();
+        this.engineHome = engineHome;
         this.workspace = new WorkspaceService(engineHome, cachesShared());
     }
 

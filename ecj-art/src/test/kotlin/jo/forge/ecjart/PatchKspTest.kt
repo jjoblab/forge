@@ -129,6 +129,14 @@ class PatchKspTest {
                 "registre des modifications présent",
                 zip.getEntry("META-INF/ECJ-ART-MODIFICATIONS.txt") != null,
             )
+            // Rapport appareil du 2026-12-09 (19:01) : le frontal localise sa
+            // racine de plugin par PathUtil.getResourcePathForClass, puis y lit
+            // META-INF/extensions/compiler.xml — le patcheur ne doit pas perdre
+            // cette entrée en réécrivant le jar.
+            assertTrue(
+                "META-INF/extensions/compiler.xml conservé (la racine du plugin)",
+                zip.getEntry("META-INF/extensions/compiler.xml") != null,
+            )
         }
     }
 

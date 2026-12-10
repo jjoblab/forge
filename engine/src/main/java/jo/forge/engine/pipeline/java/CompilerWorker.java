@@ -379,14 +379,16 @@ final class CompilerWorker {
                                 .contains(WorkerChannel.REASON_MEMORY));
                 if (attempt == 0) {
                     if (memory) {
-                        int lower = lowerRung();
-                        if (lower <= 0) {
+                        boolean heap = mentionsHeapExhaustion();
+                        int next = heap ? higherRung() : lowerRung();
+                        if (next <= 0) {
                             break;
                         }
-                        rung = lower;
+                        rung = next;
                         sink.report(new Diagnostic(
                                 BuildEvent.Severity.WARNING, "", 0, 0, null,
-                                texts.warmWorkerHeapReduced(lower),
+                                heap ? texts.warmWorkerHeapRaised(next)
+                                        : texts.warmWorkerHeapReduced(next),
                                 EcjCompiler.TOOL));
                     } else {
                         sink.report(new Diagnostic(
@@ -529,7 +531,7 @@ final class CompilerWorker {
      * classpath que le moteur, les deux bouts vivent et sont livrés ensemble.
      */
     private void launch(int rung) throws IOException {
-        String classpath = System.getProperty("java.class.path");
+        String classpath = jo.forge.engine.server.EngineClasspath.classpath();
         if (classpath == null || classpath.isBlank()) {
             throw new IOException("classpath du moteur inconnu");
         }
@@ -621,6 +623,26 @@ final class CompilerWorker {
             }
         }
         return 0;
+    }
+
+    /**
+     * La marche SUPÉRIEURE de l'échelle au-dessus de la marche actuelle : le
+     * plafond du fourche (768), sinon zéro — un tas PLUS GRAND est la reprise
+     * d'un TAS épuisé, l'inverse d'une mémoire système manquante.
+     */
+    private int higherRung() {
+        return rung < HeadlessCompilerFork.HEAP_CAP_MB
+                ? HeadlessCompilerFork.HEAP_CAP_MB : 0;
+    }
+
+    /**
+     * Le stderr du travailleur dit-il un TAS épuisé (et non une mémoire
+     * système) ? Même classification que le fourche.
+     */
+    private boolean mentionsHeapExhaustion() {
+        synchronized (stderr) {
+            return HeadlessCompilerFork.heapExhausted(stderr);
+        }
     }
 
     /**

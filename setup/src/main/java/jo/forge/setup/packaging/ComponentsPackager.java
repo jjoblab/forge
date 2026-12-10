@@ -308,6 +308,30 @@ public final class ComponentsPackager {
             + "restent disponibles sur Maven Central.\n";
 
     /**
+     * Les MARQUEURS DE RESSOURCE du frontal KSP (rapport appareil du
+     * 2026-12-09, 19:01, kotlin-hilt) : le frontal relocalise le compilateur
+     * Kotlin sous {@code ksp/} et, à l'ouverture de son environnement,
+     * {@code KotlinCoreEnvironment} localise la racine du plugin par
+     * {@code PathUtil.getResourcePathForClass(CompilerSystemProperties.class)}
+     * — un {@code getResource("/ksp/.../CompilerSystemProperties.class")}.
+     * Sur la JVM, l'entrée {@code .class} du jar sert de ressource ; sur ART,
+     * le composant est DEXÉ et les entrées {@code .class} ont disparu : la
+     * ressource est introuvable, le frontal meurt avant la génération
+     * ({@code Resource not found: /ksp/org/jetbrains/kotlin/cli/common/
+     * CompilerSystemProperties.class}). Les deux entrées ci-dessous, posées à
+     * côté du dex, rendent la ressource localisable SANS charger une classe :
+     * {@code getResource} trouve l'entrée, {@code PathManager} en tire la
+     * racine (le jar lui-même), et le frontal y lit
+     * {@code META-INF/extensions/compiler.xml} (conservé par le packager).
+     * Le second marqueur couvre {@code PathUtil.pathUtilJar}, appelé par le
+     * chemin {@code kotlinPathsForCompiler} du même compilateur relocalisé.
+     */
+    private static final Map<String, byte[]> MARQUEURS_RESSOURCES_KSP = Map.of(
+            "ksp/org/jetbrains/kotlin/cli/common/CompilerSystemProperties.class",
+            new byte[0],
+            "ksp/org/jetbrains/kotlin/utils/PathUtil.class", new byte[0]);
+
+    /**
      * Notice StAX embarquée dans le jar du composant kotlin-compiler
      * (distribution.md §7) : l'API (JSR-173 standalone) est doublement
      * licenciée et l'implémentation aalto/stax2 est Apache-2.0.
@@ -692,11 +716,22 @@ public final class ComponentsPackager {
         List<Path> dexed = dexer(of8, androidJar, jars, work, id);
         Path archive = output.resolve(id + "-" + version + ".zip");
         packJarDexed(dexed, archive, pathDexed(id), jars, notices,
-                filesAdditional);
+                filesAdditional, marqueursRessources(id));
         System.out.println("[composant " + id + "] " + archive.getFileName() + " ("
                 + Files.size(archive) + " octets, " + dexed.size() + " dex) — "
                 + description);
         return manifestOf(archive, version, List.of("all"), dependencies, null);
+    }
+
+    /**
+     * Les entrées de ressource à poser à côté du dex d'un composant : les
+     * marqueurs du frontal KSP pour lui, rien pour les autres.
+     *
+     * @param id identifiant du composant.
+     * @return les entrées supplémentaires (chemin vers contenu), jamais nulles.
+     */
+    private static Map<String, byte[]> marqueursRessources(String id) {
+        return "ksp".equals(id) ? MARQUEURS_RESSOURCES_KSP : Map.of();
     }
 
     /**
@@ -1677,9 +1712,27 @@ public final class ComponentsPackager {
     static void packJarDexed(List<Path> dexed, Path archive, String pathDestination,
                                 List<Path> jarsSources, Map<String, String> notices,
                                 Map<String, Path> filesAdditional) throws IOException {
+        packJarDexed(dexed, archive, pathDestination, jarsSources, notices,
+                filesAdditional, Map.of());
+    }
+
+    /**
+     * Variante avec ENTRÉES DE RESSOURCE SUPPLÉMENTAIRES du jar dexé (chemin
+     * vers contenu) — les marqueurs du frontal KSP (voir
+     * {@link #MARQUEURS_RESSOURCES_KSP}), posés à côté du dex.
+     *
+     * @param entreesSupplementaires entrées à poser dans le jar, après les
+     *                                ressources des jars sources.
+     */
+    static void packJarDexed(List<Path> dexed, Path archive, String pathDestination,
+                                List<Path> jarsSources, Map<String, String> notices,
+                                Map<String, Path> filesAdditional,
+                                Map<String, byte[]> entreesSupplementaires)
+            throws IOException {
         Path work = Files.createTempFile("forge-jar-dexe", ".jar");
         try {
-            writeJarDexed(dexed, jarsSources, notices, work);
+            writeJarDexed(dexed, jarsSources, notices, work,
+                    entreesSupplementaires);
             if (filesAdditional.isEmpty()) {
                 zipFile(archive, work, pathDestination);
             } else {
@@ -1703,6 +1756,17 @@ public final class ComponentsPackager {
      */
     static void writeJarDexed(List<Path> dexed, List<Path> jarsSources,
                               Map<String, String> notices, Path output) throws IOException {
+        writeJarDexed(dexed, jarsSources, notices, output, Map.of());
+    }
+
+    /**
+     * Écrit le JAR DEXÉ LUI-MÊME avec des entrées de ressource supplémentaires
+     * — les marqueurs du frontal KSP, posés après les ressources conservées.
+     */
+    static void writeJarDexed(List<Path> dexed, List<Path> jarsSources,
+                              Map<String, String> notices, Path output,
+                              Map<String, byte[]> entreesSupplementaires)
+            throws IOException {
         Path temporary = output.resolveSibling(output.getFileName() + ".part");
         try (ZipOutputStream jar = new ZipOutputStream(
                 Files.newOutputStream(temporary))) {
@@ -1719,6 +1783,14 @@ public final class ComponentsPackager {
                 enteredResource.setTime(TIMESTAMP_FIXED);
                 jar.putNextEntry(enteredResource);
                 jar.write(resource.getValue());
+                jar.closeEntry();
+            }
+            for (Map.Entry<String, byte[]> entree
+                    : new TreeMap<>(entreesSupplementaires).entrySet()) {
+                ZipEntry entered = new ZipEntry(entree.getKey());
+                entered.setTime(TIMESTAMP_FIXED);
+                jar.putNextEntry(entered);
+                jar.write(entree.getValue());
                 jar.closeEntry();
             }
             for (Map.Entry<String, String> notice : new TreeMap<>(notices).entrySet()) {

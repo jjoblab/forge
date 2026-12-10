@@ -372,14 +372,24 @@ final class KspRunner {
             // de 33 lignes, c'était un compteur faux — la cause se compte
             // UNE fois.
             Throwable cause = causeOf(failure);
-            sink.report(Diagnostic.error(TOOL, cause.getMessage() == null
+            String detail = cause.getMessage() == null
                     || cause.getMessage().isBlank()
-                            ? "(" + cause.getClass().getName() + ")"
-                            : cause.getMessage()));
-            throw new IllegalStateException(texts.kspCrashed(module,
-                    cause.getMessage() == null || cause.getMessage().isBlank()
-                            ? "(" + cause.getClass().getName() + ")"
-                            : cause.getMessage()),
+                    ? "(" + cause.getClass().getName() + ")"
+                    : cause.getMessage();
+            // Rapport appareil du 2026-12-09 (19:01, kotlin-hilt) : sur ART,
+            // le frontal relocalisé cherche ses ressources .class dans le jar
+            // dexé — elles n'y sont plus. Les marqueurs posés par le packager
+            // (ComponentsPackager.MARQUEURS_RESSOURCES_KSP) les rendent
+            // localisables ; un composant installé SANS eux (moteur plus
+            // ancien, réparation incomplète) mérite le message qui dit la
+            // réparation, pas l'effet.
+            if (detail.startsWith("Resource not found: /ksp/")) {
+                String message = texts.kspResourceMarkersMissing(module);
+                sink.report(Diagnostic.error(TOOL, message));
+                throw new IllegalStateException(message, cause);
+            }
+            sink.report(Diagnostic.error(TOOL, detail));
+            throw new IllegalStateException(texts.kspCrashed(module, detail),
                     cause);
         } catch (IllegalStateException | IOException failure) {
             throw failure;

@@ -73,6 +73,44 @@ class HeadlessCompilerForkTest {
     }
 
     /**
+     * La classification d'une mort de mémoire (rapport JoIDE du 2026-12-09) :
+     * un TAS épuisé (« until OOM », « Java heap space », « GC overhead »)
+     * appelle un tas PLUS GRAND ; une allocation NATIVE refusée
+     * (« pthread_create », « Could not allocate a Thread ») dit la mémoire du
+     * SYSTÈME et appelle un tas plus petit. Un {@code OutOfMemoryError} nu est
+     * traité comme un tas épuisé — l'hypothèse qui peut encore réussir.
+     */
+    @Test
+    void heapExhaustionDistinguishedFromSystemMemory() {
+        assertTrue(HeadlessCompilerFork.heapExhausted(List.of(
+                "java.lang.OutOfMemoryError: Failed to allocate a 16777224 byte"
+                        + " allocation with 16777216 free bytes and 16MB until OOM.")));
+        assertTrue(HeadlessCompilerFork.heapExhausted(List.of(
+                "java.lang.OutOfMemoryError: Java heap space")));
+        assertTrue(HeadlessCompilerFork.heapExhausted(List.of(
+                "java.lang.OutOfMemoryError: GC overhead limit exceeded")));
+        assertTrue(HeadlessCompilerFork.heapExhausted(List.of(
+                "java.lang.OutOfMemoryError")));
+        assertTrue(!HeadlessCompilerFork.heapExhausted(List.of(
+                "java.lang.OutOfMemoryError: pthread_create (1040KB stack)"
+                        + " failed: Try again")));
+        assertTrue(!HeadlessCompilerFork.heapExhausted(List.of(
+                "java.lang.OutOfMemoryError: Could not allocate a Thread")));
+    }
+
+    /** Les deux directions de l'échelle (tas épuisé : monter ; système : descendre). */
+    @Test
+    void rungsAscendOnHeapAndDescendOnSystem() {
+        assertEquals(768, HeadlessCompilerFork.higherRung(512));
+        assertEquals(768, HeadlessCompilerFork.higherRung(600));
+        assertEquals(0, HeadlessCompilerFork.higherRung(768));
+        assertEquals(384, HeadlessCompilerFork.lowerRung(512));
+        assertEquals(256, HeadlessCompilerFork.lowerRung(384));
+        assertEquals(0, HeadlessCompilerFork.lowerRung(256));
+        assertEquals(512, HeadlessCompilerFork.lowerRung(768));
+    }
+
+    /**
      * L'abordabilité (v0.4.9, rapport appareil) : le TAS de l'enfant — la
      * mémoire vive qu'il peut commiter au plus haut — doit tenir dans la
      * MOITIÉ de la mémoire vive disponible ; la réservation d'ADRESSE (~2× le
