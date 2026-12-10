@@ -7,8 +7,8 @@ package jo.forge.engine.server;
  * <p>Dans le lancement historique, le moteur vit dans son propre
  * {@code app_process} et {@code System.getProperty("java.class.path")} EST le
  * classpath des jars dexés du moteur. Dans un lancement EN PROCESSUS (le
- * moteur chargé par un hôte dans un {@code DexClassLoader} — le choix de
- * CodeAssist, D-01 revisité), {@code java.class.path} est le classpath de
+ * moteur chargé par un hôte dans un {@code DexClassLoader} — la décision D-01
+ * reconsidérée sur le terrain), {@code java.class.path} est le classpath de
  * l'application hôte, qui ne contient PAS les jars du moteur : le fourche
  * lançait alors un enfant incapable de trouver {@code HeadlessCompilerFork}.
  * L'hôte en processus pose ici le classpath réel du moteur avant de démarrer

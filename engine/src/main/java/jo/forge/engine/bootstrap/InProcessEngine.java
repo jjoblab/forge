@@ -14,7 +14,7 @@ import java.nio.file.Path;
  * {@link EngineMain}, mais sur des flux que l'hôte possède (des tubes), sans
  * {@code app_process} et sans {@code System.exit}.
  *
- * <p><b>Pourquoi</b> (le choix de CodeAssist, D-01 revisité) : le moteur
+ * <p><b>Pourquoi</b> (la décision D-01, reconsidérée sur le terrain) : le moteur
  * historique vit dans un {@code app_process} à part — un écroulement ne touche
  * jamais l'interface, mais l'appareil paie un tas de 1024 Mo EN PLUS de celui
  * de l'atelier, du travailleur de compilation et des serveurs LSP. Sur un
