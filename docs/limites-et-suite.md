@@ -126,6 +126,78 @@ tout non-vérifié est marqué tel quel).
     tests (signal rapide), le job « tests » porte la suite longue, la
     publication attend les TESTS.
 
+## Troisième session (2026-12-10, rapport de 09:56 — coquille 0.4.17, moteur 0.4.18) : le dexage des processeurs BORNÉ, jar par jar
+
+14. **Le constat des 335 minutes** : `di:kspDebugKotlin` de l'exemple
+    kotlin-hilt a vécu **335 min 28 s** sans verdict (la pulsation D-17
+    comptait, la tâche ne rendait rien) après DEUX morts silencieuses du
+    travailleur chaud (« le travailleur est mort sans mot dire » — un
+    SIGKILL du tueur mémoire du système, pas un OOM Java : le travailleur
+    qui le DECLINE aurait parlé). La maladie : le repli historique dexe la
+    fermeture Hilt ENTIÈRE (25 jars Maven, 16 Mo — hilt-compiler, dagger,
+    guava, javapoet, les stdlib) en UN SEUL passage d8 in-process sur la
+    fusion monolithique. Un tel passage est LIÉ AU RAMASSE-MIETTES dans un
+    tas applicatif étroit : mesuré en JVM au tas du travailleur (768 Mo),
+    il occupe ~586 Mo et prend 91 s sur un bureau — sur l'ART d'un appareil
+    de 3,5 Go qui porte déjà le moteur (1024 Mo) et la coquille, il broie
+    des HEURES. Le travailleur qui le tentait le premier était tué par le
+    système (le même passage, un tas de moins), puis le moteur broyait.
+    **Validation appareil requise avant publication.**
+15. **Le remède — le DEXAGE BORNÉ, jar par jar** (le geste du moteur de
+    référence pour son dexeur ART : un passage monolithique sur une grosse
+    fermeture y est lié au ramasse-miettes ; sa construction préfère un
+    dexage BORNÉ par bibliothèque) : chaque jar de processeurs est ASSAINI
+    SEUL (module-info, multi-release, classfiles vides, doublons du même
+    jar — les règles de la fusion, appliquées à un jar seul), puis DEXÉ
+    SEUL — le pic de mémoire devient celui du PLUS GROS jar, jamais celui
+    de la fermeture entière ; d8 court en outre sur DEUX fils sur ART (le
+    tas du moteur est étroit, les fils internes de d8 multiplient sa
+    pointe). Le `DexClassLoader` reçoit tous les jars dexés joints par le
+    séparateur de chemins : le PREMIER gagne à la résolution, la
+    sémantique de la fusion. Le CACHE PAR SOMME devient PAR JAR : une
+    fermeture qui s'agrandit ne re-dexe que les jars nouveaux. Deux gardes
+    honnêtes : (1) le jar de MARQUEURS sans aucune classe après
+    assainissement (le `listenablefuture-9999.0-empty-to-avoid-conflict-
+    with-guava` du rapport coquille du 2026-12-10, et les deux
+    `kotlin-stdlib-jdk7/jdk8` qui ne portent qu'un
+    `META-INF/versions/9/module-info.class`) ne se dexe PAS et ne fait
+    SURTOUT pas tomber la fermeture dans le repli monolithique ; (2) un
+    jar que d8 refuse SEUL ramène TOUTE la fermeture au passage fusionné
+    historique (dit en console), et un refus de d8 par le gestionnaire de
+    diagnostics est traduit en échec franc d'IOException — le repli
+    l'attrape, d8 reste l'autorité. Mesuré en JVM (tas 768 Mo) : la
+    fermeture réelle de hilt-compiler 2.56.2 passe de 91 s (monolithique)
+    à 49 s (bornée), 22 jars dexés, 3 marqueurs écartés. Bancs : chaque
+    jar dans SON jar dexé (vrai dex, W^X), cache par jar, fermeture
+    élargie qui réutilise les jars déjà dexés, marqueur écarté SANS
+    repli, repli dit et échec franc quand une classe morte refuse le
+    passage.
+16. **Le même rapport côté HÔTE (l'atelier qui embarque le moteur, journal
+    du 2026-12-10)** : « moteur mort sans verdict après 3 tentatives (sans
+    code de sortie) » huit secondes après le lancement d'un build — le
+    moteur VIVAIT (code null : le processus n'était pas mort), le verdict
+    attendait derrière la fenêtre de grâce de 2 s que l'hôte posait APRÈS
+    L'ACCUSSÉ DE DÉMARRAGE (un build réel dure des minutes : modèle,
+    résolution, compilation, KSP). Les trois tentatives renvoyaient la
+    même requête à un moteur qui construisait déjà (le serveur ignore un
+    identifiant déjà en cours — l'accusé repart, le verdict continue
+    orphelin), et l'empilement d'engins finissait en crash « code=2 »
+    (l'`InvocationTargetException` du journal : la pile d'un serveur tué
+    par un second build concurrent sur les mêmes fichiers d'état).
+    Le remède vit chez l'hôte : attendre le verdict TANT QUE LE CANAL
+    VIT (le différé est clos par le verdict OU par la MORT RÉELLE — EOF,
+    tueur du système), la grâce de 2 s ne jouant qu'après une mort
+    avérée pour un verdict déjà en vol. Côté moteur, le contrat est FIXÉ
+    par banc (`SortiesMoteurReelTest`, client) : le vrai moteur en
+    processus séparé, deux builds (le travail puis l'incrémental), chaque
+    invariant d'une hôte audité — identifiant du build sur chaque
+    événement, cycle de vie des tâches (démarrée : STARTED puis UN
+    terminal ; UP-TO-DATE/SKIPPED : jamais démarrée), progression
+    monotone close au total, lignes « > Task » composées PAR le moteur
+    (D-21), verdict TOUJOURS dernier, modèle d'espace de travail lisible
+    (protocole 15), canal intact après le verdict, arrêt propre code 0.
+    **Validation appareil requise avant publication.**
+
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 
 1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus

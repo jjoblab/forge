@@ -245,8 +245,8 @@ final class KspRunner {
         // Rapport du 2026-12-09, deuxième session (kotlin-hilt) : SUR
         // L'APPAREIL, les jars des processeurs ne se chargent pas (octets
         // .class indéfinissables — le mur documenté depuis v0.2.14) :
-        // ChargeurProcesseurs les DEXE par le d8 du moteur (fusion
-        // dédoublonnée, cache par somme, jar read-only W^X) et les sert par
+        // ChargeurProcesseurs les DEXE par le d8 du moteur (bornés jar par
+        // jar, cache par somme, jar read-only W^X) et les sert par
         // DexClassLoader — la génération KSP y devient POSSIBLE ; la JVM de
         // développement garde son chargeur d'URLs historique.
         List<String> console = new ArrayList<>();

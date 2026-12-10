@@ -43,12 +43,19 @@ import java.util.zip.ZipOutputStream;
  *       mourrait de « Invalid empty classfile », l'artefact
  *       {@code listenablefuture-1.0} porte un {@code ListenableFuture.class}
  *       de ZÉRO octet (un marqueur de conflit Maven, pas une classe) ;</li>
- *   <li><b>dexage in-process</b> (le d8 du moteur, {@code DexIndexed},
- *       {@code minApi 26} — l'appareil qui exécute le moteur) ;</li>
+ *   <li><b>dexage in-process BORNÉ, jar par jar</b> (rapport appareil du
+ *       2026-12-10, moteur 0.4.18 : {@code di:kspDebugKotlin} a vécu 335
+ *       minutes — le passage monolithique de la fermeture Hilt entière dans
+ *       le tas du moteur y était lié au ramasse-miettes, et le travailleur
+ *       chaud qui le tentait mourait tué par le système) : chaque jar est
+ *       assaini et dexé SEUL, le pic de mémoire devient celui du PLUS GROS
+ *       jar ; le {@code DexClassLoader} reçoit tous les jars dexés joints
+ *       par le séparateur de chemins (le premier gagne, comme la fusion) ;
+ *       le repli franc reste la fusion monolithique historique ;</li>
  *   <li><b>jar read-only</b> (règle W^X d'Android 14 : jamais un fichier à la
  *       fois inscriptible et exécutable) ;</li>
- *   <li><b>cache par somme</b> du contenu fusionné : une fermeture identique
- *       re-téléchargée ne re-dexe rien ;</li>
+ *   <li><b>cache par somme</b> du contenu, PAR JAR : une fermeture qui
+ *       s'agrandit ne re-dexe que les jars nouveaux ;</li>
  *   <li><b>{@code DexClassLoader}</b> dont le parent est le moteur (par
  *       réflexion : la classe n'existe que sur ART) — l'API KSP et la stdlib
  *       vivent DEXÉES dans le moteur, la délégation parent-d'abord les sert ;
@@ -106,14 +113,14 @@ public final class ChargeurProcesseurs {
             return new java.net.URLClassLoader(urls, parent);
         }
         try {
-            Path jarDexé = jarDexé(présents, tmp, console);
+            String chemin = cheminDexéBorné(présents, tmp, console);
             // DexClassLoader n'existe que sur ART : la réflexion compile sur
             // la JVM et ne s'exécute que là où elle a un sens.
             Class<?> classe = Class.forName("dalvik.system.DexClassLoader");
             return (ClassLoader) classe
                     .getConstructor(String.class, String.class, String.class,
                             ClassLoader.class)
-                    .newInstance(jarDexé.toString(), null, null, parent);
+                    .newInstance(chemin, null, null, parent);
         } catch (Exception échec) {
             throw new IllegalStateException(texts.kspDexageImpossible(module,
                     cause(échec)));
@@ -121,9 +128,110 @@ public final class ChargeurProcesseurs {
     }
 
     /**
-     * Le jar DEXÉ des processeurs, mis en cache par somme du contenu fusionné
-     * (une fermeture identique ne re-dexe jamais). Testable sur la JVM : d8 y
-     * tourne in-process, exactement comme pour le dex des bibliothèques.
+     * Le chemin dexPath BORNÉ, jar par jar (rapport appareil du 2026-12-10,
+     * moteur 0.4.18 : {@code di:kspDebugKotlin} a vécu 335 minutes sans un
+     * verdict — le travailleur chaud mourait tué par le système, puis le
+     * repli broyait la fermeture Hilt ENTIÈRE — hilt-compiler, dagger,
+     * guava, javapoet — dans le tas du moteur : un passage monolithique de
+     * d8 sur une grosse fermeture y est lié au ramasse-miettes, il tourne
+     * des HEURES au lieu de mourir). Chaque jar est assaini et dexé SEUL :
+     * le pic de mémoire devient celui du PLUS GROS jar, jamais celui de la
+     * fermeture entière, et le cache par somme de CHAQUE jar survit à un
+     * processeur ajouté (seul le nouveau re-dexe). Le chargeur reçoit tous
+     * les jars dexés joints par le séparateur de chemins de l'hôte : le
+     * PREMIER gagne à la résolution, la sémantique de la fusion.
+     *
+     * <p><b>Le repli franc</b> : un jar que d8 refuse SEUL ramène TOUTE la
+     * fermeture au passage fusionné historique — le résultat est celui
+     * d'avant ce correctif, DIT en console, jamais un échec silencieux.</p>
+     *
+     * @param jars      les jars des processeurs (l'ordre est l'ordre de
+     *                  résolution — le premier gagne sur les doublons).
+     * @param cacheRoot la racine du cache (créée au besoin).
+     * @param console   le journal console (diagnostics d8 discrets).
+     * @return le chemin passé au {@code DexClassLoader} : jars dexés
+     *         séparés par le séparateur de chemins de l'hôte.
+     * @throws IOException si la fusion ou le dexage échouent.
+     */
+    static String cheminDexéBorné(List<Path> jars, Path cacheRoot,
+            List<String> console) throws IOException {
+        StringBuilder chemin = new StringBuilder();
+        for (Path jar : jars) {
+            Path seul;
+            try {
+                seul = jarSeulDexé(jar, cacheRoot, console);
+            } catch (IOException refusSeul) {
+                console.add("d8 (processeurs) : " + jar.getFileName()
+                        + " refuse le passage seul (" + refusSeul.getMessage()
+                        + ") — repli sur la fusion complète");
+                return jarDexé(jars, cacheRoot, console).toString();
+            }
+            if (seul == null) {
+                continue; // Marqueurs sans classe : rien à charger.
+            }
+            if (chemin.length() > 0) {
+                chemin.append(java.io.File.pathSeparatorChar);
+            }
+            chemin.append(seul);
+        }
+        return chemin.toString();
+    }
+
+    /**
+     * Un jar SEUL, assaini puis dexé : les règles de la fusion
+     * ({@code module-info}, multi-release, classfiles vides, doublons du
+     * MÊME jar) s'appliquent à ce jar seul, puis UN passage d8 borné à son
+     * contenu. Le cache est la somme du CONTENU de ce jar : une fermeture
+     * qui s'agrandit ne re-dexe que les jars nouveaux.
+     *
+     * <p><b>Le jar de marqueurs</b> (le {@code listenablefuture} du rapport
+     * coquille du 2026-12-10 : un classfile VIDE de conflit Maven et rien
+     * d'autre) ne porte AUCUNE classe après assainissement — il ne se dexe
+     * pas (d8 refuserait une entrée vide) et il ne fait SURTOUT pas tomber
+     * la fermeture dans le repli monolithique : {@code null} le dit.</p>
+     *
+     * @param jar       le jar à dexer seul.
+     * @param cacheRoot la racine du cache (créée au besoin).
+     * @param console   le journal console (diagnostics d8 discrets).
+     * @return le chemin du jar read-only contenant les classes dexées, ou
+     *         {@code null} si l'assaini de ce jar ne porte aucune classe.
+     * @throws IOException si l'assainissement ou le dexage échouent.
+     */
+    static Path jarSeulDexé(Path jar, Path cacheRoot, List<String> console)
+            throws IOException {
+        Path cible = cacheRoot.resolve(somme(List.of(jar)))
+                .resolve("processeurs.jar");
+        if (!Files.isRegularFile(cible)) {
+            Path atelier = cible.resolveSibling("atelier");
+            removeTree(atelier);
+            Files.createDirectories(atelier);
+            Path assaini = fusionDédoublonnée(List.of(jar),
+                    atelier.resolve("entree.jar"));
+            if (sansClasses(assaini)) {
+                return null;
+            }
+            dexer(assaini, atelier, cible, console);
+        }
+        return cible;
+    }
+
+    /**
+     * L'assaini porte-t-il une seule classe ? Le jar de marqueurs du
+     * rapport coquille du 2026-12-10 ({@code listenablefuture-1.0} : un
+     * classfile VIDE de conflit Maven et RIEN d'autre) n'en porte aucune —
+     * d8 refuserait une entrée sans programme.
+     */
+    private static boolean sansClasses(Path jarAssaini) throws IOException {
+        try (ZipFile zip = new ZipFile(jarAssaini.toFile())) {
+            return !zip.entries().hasMoreElements();
+        }
+    }
+
+    /**
+     * Le jar DEXÉ de la fermeture FUSIONNÉE (le repli du chemin borné) :
+     * un seul passage d8 sur la fusion dédoublonnée, mis en cache par somme
+     * du contenu de la liste. Testable sur la JVM : d8 y tourne in-process,
+     * exactement comme pour le dex des bibliothèques.
      *
      * @param jars      les jars des processeurs.
      * @param cacheRoot la racine du cache (créée au besoin).
@@ -142,21 +250,51 @@ public final class ChargeurProcesseurs {
         removeTree(atelier);
         Files.createDirectories(atelier);
         Path fusion = fusionDédoublonnée(jars, atelier.resolve("entree.jar"));
+        return dexer(fusion, atelier, cible, console);
+    }
+
+    /**
+     * Le passage d8 d'une entrée assainie vers le jar cible : un d8
+     * in-process ({@code DexIndexed}, {@code minApi 26}), l'assemblage des
+     * dex produits, puis la règle W^X (Android 14) : le jar porteur de code
+     * n'est JAMAIS inscriptible — lecture seule avant le chargement.
+     */
+    private static Path dexer(Path entrée, Path atelier, Path cible,
+            List<String> console) throws IOException {
         Path dexes = atelier.resolve("dexes");
         Files.createDirectories(dexes);
         D8Command.Builder commande = D8Command.builder(discret(console))
-                .addProgramFiles(fusion)
+                .addProgramFiles(entrée)
                 .setMinApiLevel(26)
                 .setOutput(dexes, OutputMode.DexIndexed);
         try {
-            com.android.tools.r8.D8.run(commande.build());
+            if (EcjCompiler.onArt()) {
+                // ART : le tas du moteur est étroit et les fils internes de
+                // d8 multiplient sa pointe de mémoire — DEUX fils la bornent
+                // (la sagesse du fourche : mieux vaut un passage lent et
+                // vivant qu'un passage rapide et étouffé).
+                java.util.concurrent.ExecutorService borné =
+                        java.util.concurrent.Executors.newFixedThreadPool(2);
+                try {
+                    com.android.tools.r8.D8.run(commande.build(), borné);
+                } finally {
+                    borné.shutdown();
+                }
+            } else {
+                com.android.tools.r8.D8.run(commande.build());
+            }
         } catch (CompilationFailedException échec) {
             throw new IOException("d8 a refusé les processeurs dexés : "
                     + échec.getMessage(), échec);
+        } catch (IllegalStateException refusDiagnostic) {
+            // Le refus passe par le GESTIONNAIRE de diagnostics (discret y
+            // jette l'état illégal d'un message d'erreur) : même maladie,
+            // même remède — l'échec franc de d8 est UNE IOException, le
+            // repli du chemin borné l'attrape.
+            throw new IOException("d8 a refusé les processeurs dexés : "
+                    + refusDiagnostic.getMessage(), refusDiagnostic);
         }
         assembler(dexes, cible);
-        // Règle W^X (Android 14) : le jar porteur de code n'est JAMAIS
-        // inscriptible — lecture seule avant le chargement.
         cible.toFile().setReadOnly();
         return cible;
     }

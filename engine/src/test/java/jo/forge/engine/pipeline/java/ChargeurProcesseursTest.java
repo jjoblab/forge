@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -264,5 +265,117 @@ class ChargeurProcesseursTest {
                 fermable.close();
             }
         }
+    }
+
+    @Test
+    void cheminDexéBornéDexeChaqueJarSeulEtCacheParJar() throws IOException {
+        // Rapport appareil du 2026-12-10 (moteur 0.4.18) : la fermeture
+        // Hilt ENTIÈRE passait en UN dexage monolithique dans le tas du
+        // moteur — 335 minutes de ramasse-miettes à di:kspDebugKotlin. Le
+        // chemin borné dexe CHAQUE jar seul : le pic de mémoire devient
+        // celui du plus gros jar, et le cache PAR JAR survit à un processeur
+        // ajouté.
+        Map<String, byte[]> classes = compiler(
+                "    public static int un() { return 1; }",
+                "    public static String salut() {\n"
+                        + "        return Classe0.un() == 1 ? \"a\" : \"?\";\n"
+                        + "    }");
+        Map<String, byte[]> jarA = new LinkedHashMap<>();
+        jarA.put("demo/Classe1.class", classes.get("demo/Classe1.class"));
+        jarA.put("demo/Classe0.class", classes.get("demo/Classe0.class"));
+        Map<String, byte[]> jarB = new LinkedHashMap<>();
+        jarB.put("demo/Classe0.class", classes.get("demo/Classe0.class")); // DOUBLON
+
+        Path jarUn = jar(jarA);
+        Path jarDeux = jar(jarB);
+        Path cache = tmp.resolve("ksp-processeurs");
+        String chemin = ChargeurProcesseurs.cheminDexéBorné(
+                List.of(jarUn, jarDeux), cache, new ArrayList<>());
+
+        String[] composants = chemin.split(java.util.regex.Pattern.quote(
+                String.valueOf(java.io.File.pathSeparatorChar)));
+        assertEquals(2, composants.length,
+                "chaque jar vit dans SON jar dexé, joints par le séparateur : "
+                        + chemin);
+        for (String composant : composants) {
+            Path dexé = Path.of(composant);
+            assertTrue(Files.isRegularFile(dexé), "le jar dexé existe : " + dexé);
+            assertFalse(dexé.toFile().canWrite(),
+                    "règle W^X : le jar porteur de code est en lecture seule");
+            try (ZipFile zip = new ZipFile(dexé.toFile())) {
+                assertNotNull(zip.getEntry("classes.dex"),
+                        "le jar dexé porte un vrai dex : " + dexé);
+            }
+        }
+        // Cache PAR JAR : la même fermeture rend le MÊME chemin, sans re-dexer.
+        assertEquals(chemin, ChargeurProcesseurs.cheminDexéBorné(
+                List.of(jarUn, jarDeux), cache, new ArrayList<>()),
+                "cache par jar : chemins identiques, re-dexage aucun");
+        // Un processeur S'AJOUTE : les jars déjà dexés sont INTACTS en tête
+        // du chemin élargi — seul le nouveau jar a été dexé.
+        Map<String, byte[]> jarC = new LinkedHashMap<>();
+        jarC.put("demo/ClasseC.class", classes.get("demo/Classe0.class"));
+        Path jarTrois = jar(jarC);
+        String cheminÉlargi = ChargeurProcesseurs.cheminDexéBorné(
+                List.of(jarUn, jarDeux, jarTrois), cache, new ArrayList<>());
+        assertTrue(cheminÉlargi.startsWith(chemin),
+                "la fermeture élargie réutilise les jars déjà dexés : "
+                        + cheminÉlargi);
+    }
+
+    @Test
+    void cheminDexéBornéÉcarteLeJarDeMarqueursSansRepli() throws IOException {
+        // Le jar de marqueurs du rapport coquille du 2026-12-10
+        // (listenablefuture-1.0 : un ListenableFuture.class VIDE de conflit
+        // Maven et RIEN d'autre) : assaini, il ne porte AUCUNE classe — il
+        // ne se dexe pas ET il ne fait pas tomber la fermeture dans le
+        // repli monolithique (le geste qui rendait le build interminable).
+        Map<String, byte[]> jarMarqueur = new LinkedHashMap<>();
+        jarMarqueur.put("com/google/common/util/concurrent/ListenableFuture.class",
+                new byte[0]);
+        Map<String, byte[]> classes = compiler(
+                "    public static int quatre() { return 4; }");
+        Map<String, byte[]> jarBonne = new LinkedHashMap<>();
+        jarBonne.put("demo/Classe0.class", classes.get("demo/Classe0.class"));
+
+        List<String> console = new ArrayList<>();
+        String chemin = ChargeurProcesseurs.cheminDexéBorné(
+                List.of(jar(jarMarqueur), jar(jarBonne)),
+                tmp.resolve("ksp-processeurs"), console);
+
+        assertEquals(1, chemin.split(java.util.regex.Pattern.quote(
+                        String.valueOf(java.io.File.pathSeparatorChar))).length,
+                "seul le jar de CLASSES est chargé, le marqueur est écarté : "
+                        + chemin);
+        assertTrue(console.stream().noneMatch(ligne -> ligne.contains("repli")),
+                "aucun repli monolithique : " + console);
+    }
+
+    @Test
+    void cheminDexéBornéReplieFranchemQuandUnJarRefuseSeul() throws IOException {
+        // Une classe MORTE (magie CAFEBABE puis des octets qui ne veulent
+        // rien dire — HUIT octets, elle passe le filtre des vides) : d8 la
+        // refuse SEULE, la fusion la porte telle quelle et d8 la refuse
+        // AUSSI — le repli s'engage, se DIT en console, et l'échec reste
+        // FRANC (d8 reste l'autorité, jamais un résultat faux).
+        byte[] morte = {(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE,
+                0, 0, 99, 99};
+        Map<String, byte[]> jarMort = new LinkedHashMap<>();
+        jarMort.put("demo/Morte.class", morte);
+        Map<String, byte[]> classes = compiler(
+                "    public static int cinq() { return 5; }");
+        Map<String, byte[]> jarBonne = new LinkedHashMap<>();
+        jarBonne.put("demo/Classe0.class", classes.get("demo/Classe0.class"));
+
+        List<String> console = new ArrayList<>();
+        assertThrows(IOException.class, () ->
+                ChargeurProcesseurs.cheminDexéBorné(
+                        List.of(jar(jarBonne), jar(jarMort)),
+                        tmp.resolve("ksp-processeurs"), console),
+                "d8 reste l'autorité : le refus franc traverse le repli");
+        assertTrue(console.stream().anyMatch(ligne ->
+                        ligne.contains("refuse le passage seul")
+                                && ligne.contains("repli sur la fusion")),
+                "le repli s'engage et se DIT : " + console);
     }
 }
