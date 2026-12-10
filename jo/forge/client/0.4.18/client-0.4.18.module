@@ -1,0 +1,92 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "jo.forge",
+    "module": "client",
+    "version": "0.4.18",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.10.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "jo.forge",
+          "module": "api",
+          "version": {
+            "requires": "0.4.18"
+          }
+        },
+        {
+          "group": "jo.forge",
+          "module": "json",
+          "version": {
+            "requires": "0.4.18"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "client-0.4.18.jar",
+          "url": "client-0.4.18.jar",
+          "size": 47310,
+          "sha512": "194cb6b8d815b3abf548269744da2810085b9ed2f904628ace2cb26c6245b9e37ca9e53d34a426b481cbb247d32c1466770661d20658e3ffa7361c5f36f7c61a",
+          "sha256": "7d98d85db812fba3776acbcca92ca10466e2bd87d883e68f526d983abf8a311b",
+          "sha1": "6c4b86384e88f0d1545585d2aacbc12892b29b54",
+          "md5": "cafc2ebb79190a65aead2c75aee4847f"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "jo.forge",
+          "module": "api",
+          "version": {
+            "requires": "0.4.18"
+          }
+        },
+        {
+          "group": "jo.forge",
+          "module": "json",
+          "version": {
+            "requires": "0.4.18"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "client-0.4.18.jar",
+          "url": "client-0.4.18.jar",
+          "size": 47310,
+          "sha512": "194cb6b8d815b3abf548269744da2810085b9ed2f904628ace2cb26c6245b9e37ca9e53d34a426b481cbb247d32c1466770661d20658e3ffa7361c5f36f7c61a",
+          "sha256": "7d98d85db812fba3776acbcca92ca10466e2bd87d883e68f526d983abf8a311b",
+          "sha1": "6c4b86384e88f0d1545585d2aacbc12892b29b54",
+          "md5": "cafc2ebb79190a65aead2c75aee4847f"
+        }
+      ]
+    }
+  ]
+}
