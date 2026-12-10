@@ -42,20 +42,24 @@ class HeadlessCompilerForkTest {
 
     /**
      * Le tas de l'enfant (v0.4.8) : au moins 512 Mo (le cas du mode basse
-     * mémoire, parent à 256 Mo), PLAFONNÉ à 768 — un enfant de compilation
+     * mémoire, parent à 256 Mo), PLAFONNÉ — un enfant de compilation
      * n'a pas besoin du tas dimensionné pour le dexage du moteur, et chaque
      * gigaoctet demandé en plus est un gigaoctet que l'appareil, qui porte
-     * déjà l'atelier et le moteur, doit pouvoir prêter (rapport atelier
-     * v0.4.7 : enfant à 1024 Mo = panne « mémoire vive épuisée au niveau du
-     * système »).
+     * déjà l'atelier et le moteur, doit pouvoir prêter. Le plafond monte à
+     * 1024 (v0.4.18, rapport JoIDE du 2026-12-10 : projet Kt2, 46 sources et
+     * 63 entrées de classpath — l'app_process historique vivait à 1024, le
+     * projet y mourait à l'étroit à 768).
      */
     @Test
     void heapOfChildFlooredAndCapped() {
         assertEquals(512, HeadlessCompilerFork.heapMbChild(256L * 1024 * 1024));
         assertEquals(512, HeadlessCompilerFork.heapMbChild(64L * 1024 * 1024));
         assertEquals(512, HeadlessCompilerFork.heapMbChild(512L * 1024 * 1024));
-        assertEquals(768, HeadlessCompilerFork.heapMbChild(1024L * 1024 * 1024));
-        assertEquals(768, HeadlessCompilerFork.heapMbChild(2048L * 1024 * 1024));
+        // Un parent SOUS le plafond donne sa propre taille (768 → 768) : le
+        // plafond borne, il n'agrandit pas.
+        assertEquals(768, HeadlessCompilerFork.heapMbChild(768L * 1024 * 1024));
+        assertEquals(1024, HeadlessCompilerFork.heapMbChild(1024L * 1024 * 1024));
+        assertEquals(1024, HeadlessCompilerFork.heapMbChild(2048L * 1024 * 1024));
     }
 
     /**
@@ -70,6 +74,10 @@ class HeadlessCompilerForkTest {
                 HeadlessCompilerFork.ladder(512));
         assertEquals(List.of(600, 512, 384, 256),
                 HeadlessCompilerFork.ladder(600));
+        // v0.4.18 : le souhaité à 1024 descend pareil — le souhaité d'abord,
+        // les marches sous lui ensuite.
+        assertEquals(List.of(1024, 512, 384, 256),
+                HeadlessCompilerFork.ladder(1024));
     }
 
     /**
@@ -98,16 +106,23 @@ class HeadlessCompilerForkTest {
                 "java.lang.OutOfMemoryError: Could not allocate a Thread")));
     }
 
-    /** Les deux directions de l'échelle (tas épuisé : monter ; système : descendre). */
+    /**
+     * Les deux directions de l'échelle (tas épuisé : monter ; système :
+     * descendre). v0.4.18 : la marche du plafond (1024) reste AU-DESSUS de
+     * 768 — monter depuis 768 est désormais possible (rapport JoIDE du
+     * 2026-12-10 : mourir à 768 ne doit plus être une impasse).
+     */
     @Test
     void rungsAscendOnHeapAndDescendOnSystem() {
-        assertEquals(768, HeadlessCompilerFork.higherRung(512));
-        assertEquals(768, HeadlessCompilerFork.higherRung(600));
-        assertEquals(0, HeadlessCompilerFork.higherRung(768));
+        assertEquals(1024, HeadlessCompilerFork.higherRung(512));
+        assertEquals(1024, HeadlessCompilerFork.higherRung(600));
+        assertEquals(1024, HeadlessCompilerFork.higherRung(768));
+        assertEquals(0, HeadlessCompilerFork.higherRung(1024));
         assertEquals(384, HeadlessCompilerFork.lowerRung(512));
         assertEquals(256, HeadlessCompilerFork.lowerRung(384));
         assertEquals(0, HeadlessCompilerFork.lowerRung(256));
         assertEquals(512, HeadlessCompilerFork.lowerRung(768));
+        assertEquals(512, HeadlessCompilerFork.lowerRung(1024));
     }
 
     /**
@@ -129,6 +144,11 @@ class HeadlessCompilerForkTest {
         // Le plafond 768 exige 1536 Mo disponibles.
         assertTrue(!HeadlessCompilerFork.affordable(768, 1500));
         assertTrue(HeadlessCompilerFork.affordable(768, 3072));
+        // Le plafond 1024 (v0.4.18) exige 2048 Mo disponibles — l'estimation
+        // peut le refuser ; la MARCHE reste tentée quand même (le fourche y
+        // fait confiance à la sonde, pas à l'estimation).
+        assertTrue(!HeadlessCompilerFork.affordable(1024, 2000));
+        assertTrue(HeadlessCompilerFork.affordable(1024, 4096));
         // LE CAS DU RAPPORT APPAREIL v0.4.9 : 799 Mo disponibles portent 384
         // (l'ancienne règle l'écartait — le build mourait au plancher).
         assertTrue(HeadlessCompilerFork.affordable(384, 799));
@@ -139,7 +159,7 @@ class HeadlessCompilerForkTest {
         assertTrue(!HeadlessCompilerFork.affordable(384, 600));
         assertTrue(HeadlessCompilerFork.affordable(256, 1100));
         // Mémoire disponible inconnue : rien n'est écarté d'avance.
-        assertTrue(HeadlessCompilerFork.affordable(768, 0));
+        assertTrue(HeadlessCompilerFork.affordable(1024, 0));
     }
 
     /**

@@ -36,9 +36,13 @@ import java.util.zip.ZipOutputStream;
  *   <li><b>fusion dédoublonnée</b> des jars de processeurs (le PREMIER gagne) :
  *       deux processeurs partagent souvent des fermetures transitives
  *       (guava, javax.inject) et d8 refuse les classes définies deux fois ;
- *       {@code module-info.class} et les classes multi-release
- *       ({@code META-INF/versions/…}) sont écartés (mêmes règles que le jar
- *       assaini pour le dex des bibliothèques) ;</li>
+ *       {@code module-info.class}, les classes multi-release
+ *       ({@code META-INF/versions/…}) et les CLASSFILES VIDES sont écartés
+ *       (mêmes règles que le jar assaini pour le dex des bibliothèques) — le
+ *       rapport coquille du 2026-12-10 (kotlin-hilt, moteur 0.4.17) : d8 y
+ *       mourrait de « Invalid empty classfile », l'artefact
+ *       {@code listenablefuture-1.0} porte un {@code ListenableFuture.class}
+ *       de ZÉRO octet (un marqueur de conflit Maven, pas une classe) ;</li>
  *   <li><b>dexage in-process</b> (le d8 du moteur, {@code DexIndexed},
  *       {@code minApi 26} — l'appareil qui exécute le moteur) ;</li>
  *   <li><b>jar read-only</b> (règle W^X d'Android 14 : jamais un fichier à la
@@ -56,6 +60,13 @@ import java.util.zip.ZipOutputStream;
  * {@code KspRunner.fournisseurs}.</p>
  */
 public final class ChargeurProcesseurs {
+
+    /**
+     * La taille minimale d'un classfile VALIDE (magie CAFEBABE + versions) :
+     * ce qui est plus court ne peut être qu'un marqueur vide ou un tronqué —
+     * d8 refuse les deux (« Invalid empty classfile »).
+     */
+    static final int EN_TÊTE_MINIMAL = 8;
 
     private ChargeurProcesseurs() {
     }
@@ -152,8 +163,12 @@ public final class ChargeurProcesseurs {
 
     /**
      * La fusion des jars, classes DÉDOUBLONNÉES (le premier gagne), sans
-     * {@code module-info.class} ni classes multi-release : d8 refuse les
-     * définitions multiples et les versions de plate-forme multiples.
+     * {@code module-info.class}, sans classes multi-release, sans CLASSFILES
+     * VIDES : d8 refuse les définitions multiples, les versions de plate-forme
+     * multiples, et les classfiles de moins de 8 octets (« Invalid empty
+     * classfile » — un en-tête de classfile est 8 octets au minimum : magie
+     * CAFEBABE + versions ; les marqueurs de conflit Maven en ZÉRO octet ne
+     * sont pas des classes, aucun ART n'en voudrait).
      *
      * @param jars  les jars d'entrée (l'ordre est l'ordre de résolution).
      * @param cible le jar fusionné à écrire.
@@ -180,6 +195,14 @@ public final class ChargeurProcesseurs {
                         if (nom.equals("module-info.class")
                                 || nom.startsWith("META-INF/versions/")) {
                             continue; // Mêmes règles que le jar assaini pour d8.
+                        }
+                        long taille = entrée.getSize();
+                        if (taille >= 0 && taille < EN_TÊTE_MINIMAL) {
+                            continue; // Classfile VIDE ou tronqué — le marqueur
+                            // de conflit Maven (listenablefuture-1.0) : d8 y
+                            // mourrait de « Invalid empty classfile » (rapport
+                            // coquille du 2026-12-10). Taille inconnue (-1) :
+                            // l'entrée reste, d8 sera l'autorité.
                         }
                         if (!vues.add(nom)) {
                             continue; // Le PREMIER gagne (fermetures partagées).

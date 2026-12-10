@@ -627,8 +627,9 @@ final class CompilerWorker {
 
     /**
      * La marche SUPÉRIEURE de l'échelle au-dessus de la marche actuelle : le
-     * plafond du fourche (768), sinon zéro — un tas PLUS GRAND est la reprise
-     * d'un TAS épuisé, l'inverse d'une mémoire système manquante.
+     * plafond du fourche (1024 depuis v0.4.18), sinon zéro — un tas PLUS
+     * GRAND est la reprise d'un TAS épuisé, l'inverse d'une mémoire système
+     * manquante.
      */
     private int higherRung() {
         return rung < HeadlessCompilerFork.HEAP_CAP_MB

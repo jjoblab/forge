@@ -102,14 +102,23 @@ class ChargeurProcesseursTest {
 
     @Test
     void fusionPremierGagneEtÉcarteModuleInfoEtMultiRelease() throws IOException {
+        // Les octets .class factices font AU MOINS 8 octets (un en-tête de
+        // classfile) : la fusion écarte les classfiles VIDES et TRONQUÉS
+        // (v0.4.18, rapport coquille du 2026-12-10) — les marqueurs de
+        // moins de 8 octets ne sont pas des classes.
+        byte[] enTête = {(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE, 0, 0, 0, 52};
         Map<String, byte[]> jarA = new LinkedHashMap<>();
-        jarA.put("a/A.class", new byte[] {1, 2, 3});
-        jarA.put("commun/Partage.class", new byte[] {9, 9});
-        jarA.put("module-info.class", new byte[] {7});
-        jarA.put("META-INF/versions/9/v/V.class", new byte[] {8});
+        jarA.put("a/A.class", enTête);
+        jarA.put("commun/Partage.class", new byte[] {(byte) 0xCA, (byte) 0xFE,
+            (byte) 0xBA, (byte) 0xBE, 9, 9, 9, 9, 9});
+        jarA.put("module-info.class", enTête);                 // écarté par le NOM
+        jarA.put("META-INF/versions/9/v/V.class", enTête);     // écarté par le NOM
         jarA.put("META-INF/services/x", new byte[] {0}); // ressource : ignorée
+        jarA.put("vide/ListenableFuture.class", new byte[0]);  // marqueur Maven : VIDE
+        jarA.put("trois/TroisOctets.class", new byte[] {1, 2, 3}); // tronqué : < 8
         Map<String, byte[]> jarB = new LinkedHashMap<>();
-        jarB.put("b/B.class", new byte[] {4, 5, 6});
+        jarB.put("b/B.class", new byte[] {(byte) 0xCA, (byte) 0xFE,
+            (byte) 0xBA, (byte) 0xBE, 4, 5, 6, 7});
         jarB.put("commun/Partage.class", new byte[] {1, 1}); // AUTRES octets
 
         Path fusion = ChargeurProcesseurs.fusionDédoublonnée(
@@ -127,8 +136,10 @@ class ChargeurProcesseursTest {
         }
         assertEquals(Set.of("a/A.class", "b/B.class", "commun/Partage.class"),
                 fusionnées.keySet(),
-                "les classes une seule fois chacune, rien d'autre : " + fusionnées);
-        assertArrayEquals(new byte[] {9, 9}, fusionnées.get("commun/Partage.class"),
+                "les classes une seule fois chacune, rien d'autre (le marqueur"
+                        + " VIDE et le tronqué partent) : " + fusionnées);
+        assertArrayEquals(new byte[] {(byte) 0xCA, (byte) 0xFE, (byte) 0xBA,
+                (byte) 0xBE, 9, 9, 9, 9, 9}, fusionnées.get("commun/Partage.class"),
                 "le PREMIER gagne (octets du jar A) : " + fusionnées);
     }
 
@@ -171,6 +182,67 @@ class ChargeurProcesseursTest {
         assertEquals(jarDexé, ChargeurProcesseurs.jarDexé(
                 List.of(jarUn, jarDeux), cache, new ArrayList<>()),
                 "cache par somme : chemin identique, re-dexage aucun");
+    }
+
+    @Test
+    void fusionÉcarteLesClassfilesVides() throws IOException {
+        // Le marqueur de conflit Maven (listenablefuture-1.0) : un
+        // ListenableFuture.class de ZÉRO octet — d8 y meurt de
+        // « Invalid empty classfile » (rapport coquille du 2026-12-10,
+        // kotlin-hilt, di:kspDebugKotlin).
+        Map<String, byte[]> jarMarqueur = new LinkedHashMap<>();
+        jarMarqueur.put("com/google/common/util/concurrent/ListenableFuture.class",
+                new byte[0]);
+        jarMarqueur.put("com/google/common/other/TroisOctets.class", new byte[] {1, 2, 3});
+        Map<String, byte[]> classes = compiler(
+                "    public static int trois() { return 3; }");
+        jarMarqueur.put("demo/Classe0.class", classes.get("demo/Classe0.class"));
+
+        Path fusion = ChargeurProcesseurs.fusionDédoublonnée(
+                List.of(jar(jarMarqueur)),
+                tmp.resolve("fusion").resolve("entree.jar"));
+
+        Map<String, byte[]> fusionnées = new LinkedHashMap<>();
+        try (ZipFile zip = new ZipFile(fusion.toFile())) {
+            var entrées = zip.entries();
+            while (entrées.hasMoreElements()) {
+                ZipEntry entrée = entrées.nextElement();
+                fusionnées.put(entrée.getName(),
+                        zip.getInputStream(entrée).readAllBytes());
+            }
+        }
+        assertEquals(Set.of("demo/Classe0.class"), fusionnées.keySet(),
+                "le marqueur VIDE et le tronqué partent, la vraie classe reste : "
+                        + fusionnées);
+    }
+
+    @Test
+    void jarDexéSurvitAuMarqueurVideDeMaven() throws IOException {
+        // LA régression du rapport coquille du 2026-12-10 (moteur 0.4.17,
+        // kotlin-hilt) : le dexage des processeurs mourrait de
+        // « d8 (processeurs) : Invalid empty classfile » AVANT la fusion
+        // écartée — le build n'arrivait jamais à :di:kspDebugKotlin.
+        Map<String, byte[]> classes = compiler(
+                "    public static int quatre() { return 4; }");
+        Map<String, byte[]> jarProcesseur = new LinkedHashMap<>();
+        jarProcesseur.put("demo/Classe0.class", classes.get("demo/Classe0.class"));
+        jarProcesseur.put("com/google/common/util/concurrent/ListenableFuture.class",
+                new byte[0]);
+
+        Path jarDexé = ChargeurProcesseurs.jarDexé(
+                List.of(jar(jarProcesseur)), tmp.resolve("ksp-processeurs"),
+                new ArrayList<>());
+
+        assertTrue(Files.isRegularFile(jarDexé), "le jar dexé existe : " + jarDexé);
+        try (ZipFile zip = new ZipFile(jarDexé.toFile())) {
+            ZipEntry entrée = zip.getEntry("classes.dex");
+            assertNotNull(entrée, "le jar porte un classes.dex malgré le marqueur vide");
+            assertTrue(entrée.getSize() > 0, "le dex n'est pas vide");
+            byte[] dex = zip.getInputStream(entrée).readAllBytes();
+            assertTrue(new String(dex, java.nio.charset.StandardCharsets.ISO_8859_1)
+                            .contains("Classe0"),
+                    "le dex contient la vraie classe du processeur");
+        }
     }
 
     @Test

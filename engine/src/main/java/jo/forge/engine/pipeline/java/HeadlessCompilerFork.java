@@ -94,11 +94,17 @@ public final class HeadlessCompilerFork {
     /** Le standard du tas enfant (v0.4.7 : le minimum historique). */
     static final int HEAP_STD_MB = 512;
 
-    /** Le plafond du tas enfant (v0.4.8) : un enfant de compilation n'a pas
+    /** Le plafond du tas enfant (v0.4.18) : un enfant de compilation n'a pas
      * besoin du tas dimensionné pour le DEXAGE du moteur (D-02) — et chaque
      * gigaoctet demandé en plus est un gigaoctet que l'appareil, qui porte
-     * déjà l'atelier et le moteur, doit pouvoir prêter. */
-    static final int HEAP_CAP_MB = 768;
+     * déjà l'atelier et le moteur, doit pouvoir prêter. Le plafond monte à
+     * 1024 (rapport JoIDE du 2026-12-10, moteur 0.4.17, projet Kt2 : 46
+     * sources et 63 entrées de classpath mouraient à l'étroit à 768 — l'app
+     * process historique vivait avec 1024) ; la SONDE et l'arbitrage de la
+     * mémoire DISPONIBLE restent l'autorité, la marche du plafond est TOUJOURS
+     * tentée : une ESTIMATION (la moitié du disponible) ne doit pas tuer le
+     * dernier espoir d'un appareil qui porte bien la mémoire réelle. */
+    static final int HEAP_CAP_MB = 1024;
 
     /**
      * La part de la mémoire vive DISPONIBLE que le tas de l'enfant peut
@@ -214,8 +220,16 @@ public final class HeadlessCompilerFork {
             if (heapDeath) {
                 int higher = higherRung(rung);
                 if (higher > 0 && !tried.contains(higher)
-                        && (higher == HEAP_MIN_MB
+                        && (higher == HEAP_CAP_MB
+                        || higher == HEAP_MIN_MB
                         || affordable(higher, available))) {
+                    // v0.4.18 : la marche du PLAFOND est toujours tentée — la
+                    // sonde décide si la VM l'obtient, une mort réelle en
+                    // cours de route reste une mort DÉTECTÉE (descente). Une
+                    // estimation (la moitié du disponible) ne doit pas tuer le
+                    // dernier espoir d'un appareil à la mémoire réelle plus
+                    // large (rapport JoIDE du 2026-12-10 : 46 sources, 63
+                    // entrées, l'app_process historique vivait à 1024).
                     sink.report(new Diagnostic(BuildEvent.Severity.WARNING,
                             "", 0, 0, null,
                             texts.ecjForkHeapSteppedUp(higher),
@@ -283,7 +297,7 @@ public final class HeadlessCompilerFork {
 
     /**
      * La marche SUPÉRIEURE de l'échelle au-dessus d'une marche donnée : le
-     * plafond du fourche (768), sinon rien (zéro).
+     * plafond du fourche (1024 depuis v0.4.18), sinon rien (zéro).
      */
     static int higherRung(int rung) {
         return rung < HEAP_CAP_MB ? HEAP_CAP_MB : 0;
