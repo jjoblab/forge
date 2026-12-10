@@ -8,6 +8,19 @@ lecture anonyme par GitHub (`raw.githubusercontent.com`), pour que les IDE
   moteur (contrat, supervision VM, installateur signé), purs JVM Java 17 —
   et `jo.forge:ecj-art` (le compilateur ECJ 3.40.0 patché ART, EPL-2.0,
   ex-JitPack `com.github.jjoblab.forge`).
+- **0.4.16 (10/12/2026)** : correctifs moteur et OUVERTURE EN PROCESSUS —
+  (1) le frontal KSP2 retrouve ses ressources `.class` sur ART : le composant
+  `ksp` porte deux marqueurs de ressource vides (`CompilerSystemProperties`,
+  `PathUtil`) que `PathUtil.getResourcePathForClass` attend, la génération
+  Hilt/Room/Moshi ne meurt plus de `Resource not found` ; (2) le fourche de
+  compilation distingue un TAS épuisé (il monte à 768 Mo) d'une mémoire
+  SYSTÈME manquante (il descend), et le message final dit la vraie maladie ;
+  (3) le moteur peut vivre EN PROCESSUS dans l'atelier (le choix CodeAssist) :
+  `InProcessEngine` sert le même protocole sur des tubes, `EngineClasspath`
+  donne aux enfants de compilation le classpath des jars du moteur, et
+  `BuildEngineServer` accepte le répertoire du moteur en argument — un tas
+  de moins sur l'appareil. Aucun changement de contrat : api, json, client
+  et setup republiés à l'identique ; `ecj-art` inchangé (3.40.0-1).
 - **0.4.15 (09/12/2026)** : correctif MOTEUR seul — la SECONDE ombre d'Unsafe
   pour le paquet RELOCALISÉ du frontal KSP (rapport appareil du 09/12 :
   `di:kspDebugKotlin` mourait par `NoSuchMethodException: copyMemory` —
