@@ -8,6 +8,7 @@ import jo.forge.engine.model.ModelException;
 import jo.forge.engine.model.ModuleDependency;
 import jo.forge.engine.model.ModuleType;
 import jo.forge.engine.pipeline.ProjectLayout;
+import jo.forge.engine.text.Texts;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -138,20 +139,13 @@ public final class GradleModelBuilder {
      * l'exécution ÉCHOUE — l'import REFUSE plutôt que de promettre un build
      * qui ne peut pas tenir. Les plugins serialization et parcelize en sont
      * SORTIS au chantier 10 : leurs jars compilateurs sont LIVRÉS (registre
-     * KotlinCompilerPlugins, activation par déclaration).
+     * KotlinCompilerPlugins, activation par déclaration). La rupture se
+     * compose dans la langue du build (pluginGeneratingCodeBreakage).
      */
-    private static final java.util.Map<String, String> PLUGINS_GENERATING_CODE =
-            java.util.Map.of(
-                    "androidx.navigation.safeargs",
-                            "les classes Directions/Args de la navigation ne seront pas"
-                                    + " générées — la compilation échouera sur ces symboles",
-                    "androidx.navigation.safeargs.kotlin",
-                            "les classes Directions/Args de la navigation ne seront pas"
-                                    + " générées — la compilation échouera sur ces symboles",
-                    "com.google.gms.google-services",
-                            "les ressources Firebase ne seront pas générées depuis"
-                                    + " google-services.json — Firebase échouera à"
-                                    + " l'exécution");
+    private static final Set<String> PLUGINS_GENERATING_CODE = Set.of(
+            "androidx.navigation.safeargs",
+            "androidx.navigation.safeargs.kotlin",
+            "com.google.gms.google-services");
 
     /** Mots-clés du langage : bruit d'expression, jamais des constructions Gradle. */
     private static final Set<String> LANGUAGE_KEYWORDS = Set.of(
@@ -194,18 +188,40 @@ public final class GradleModelBuilder {
      */
     private String projectName;
 
-    private GradleModelBuilder(Path root) {
+    /**
+     * La langue du rapport d'import (suite de D-26) : avertissements,
+     * informations et exceptions se composent dedans — le lecteur statique
+     * ne parle plus une langue codée en dur.
+     */
+    private final Texts texts;
+
+    private GradleModelBuilder(Path root, Texts texts) {
         this.root = root;
+        this.texts = texts;
     }
 
     /**
-     * Prépare le constructeur pour une racine de projet Gradle.
+     * Prépare le constructeur pour une racine de projet Gradle — en
+     * français (la langue historique des bancs existants).
      *
      * @param projectRoot la racine (contient {@code settings.gradle[.kts]}).
      * @return le constructeur.
      */
     public static GradleModelBuilder on(Path projectRoot) {
-        return new GradleModelBuilder(projectRoot);
+        return on(projectRoot, Texts.FRENCH);
+    }
+
+    /**
+     * Prépare le constructeur pour une racine de projet Gradle, dans la
+     * LANGUE du build (suite de D-26 : le rapport d'import se compose
+     * dedans — avertissements, informations et exceptions).
+     *
+     * @param projectRoot la racine (contient {@code settings.gradle[.kts]}).
+     * @param texts       le catalogue de la langue du build.
+     * @return le constructeur.
+     */
+    public static GradleModelBuilder on(Path projectRoot, Texts texts) {
+        return new GradleModelBuilder(projectRoot, texts);
     }
 
     /**
@@ -235,8 +251,7 @@ public final class GradleModelBuilder {
     public ForgeModel build() {
         Path settings = firstExisting(root, SETTINGS_FILES);
         if (settings == null) {
-            throw new ModelException("Aucun settings.gradle dans " + root
-                    + " : ce n'est pas un projet Gradle");
+            throw new ModelException(texts.importNoSettings(root.toString()));
         }
         List<GradleScriptParser.Node> settingsNodes = parseScript(settings, null);
         // Lot L2 : les valeurs interpolées se résolvent — gradle.properties,
@@ -253,7 +268,7 @@ public final class GradleModelBuilder {
                         moduleNames.add(stripColon(inclusion.value()));
                     } else {
                         report.warn(settingsName(settings), call.line(), call.column(),
-                                "include non compris, ignoré : " + render(arg));
+                                texts.importIncludeIgnored(render(arg)));
                     }
                 }
                 continue;
@@ -261,7 +276,7 @@ public final class GradleModelBuilder {
             visitSettingsStatement(settings, settingsName(settings), node);
         }
         if (moduleNames.isEmpty()) {
-            throw new ModelException("settings.gradle n'inclut aucun module");
+            throw new ModelException(texts.importNoModules());
         }
 
         // Dépôts du build racine (réplique de la sémantique de repli de Gradle).
@@ -290,9 +305,8 @@ public final class GradleModelBuilder {
                                 && repositories.name().equals("repositories")) {
                             readRepositories(repositories, rootName);
                             report.info(rootName, block.line(), block.column(),
-                                    "dépôts de « " + block.name()
-                                            + " » importés (s'appliquent à tous"
-                                            + " les modules)");
+                                    texts.importRepositoriesImported(
+                                            block.name()));
                         } else {
                             visitOutOfScopeStatement(child, rootName);
                         }
@@ -327,12 +341,10 @@ public final class GradleModelBuilder {
             Set<String> hooks = hooksOfCustomTask.getOrDefault(name, Set.of());
             String type = task.getValue() == null ? "?" : task.getValue();
             String dependence = hooks.isEmpty()
-                    ? "aucune tâche du build n'en dépend"
-                    : String.join(", ", hooks) + " en dépend";
+                    ? texts.importCustomTaskNoHook()
+                    : texts.importCustomTaskHook(String.join(", ", hooks));
             report.warn(file, position[0], position[1],
-                    "tâche personnalisée « " + name + " » (" + type
-                            + ") non exécutée — " + dependence
-                            + " ; les sorties peuvent différer de Gradle");
+                    texts.importCustomTaskNotRun(name, type, dependence));
         }
     }
 
@@ -370,8 +382,7 @@ public final class GradleModelBuilder {
         }
         if (taskName == null) {
             report.warn(fileName, line, column,
-                    "déclaration de tâche non exécutée (nom non lisible) : "
-                            + render(node));
+                    texts.importTaskDeclarationNoName(render(node)));
             return;
         }
         if (customTasks.putIfAbsent(taskName, type) == null) {
@@ -428,7 +439,7 @@ public final class GradleModelBuilder {
             if (block.name().equals("pluginManagement")) {
                 // Dépôts de PLUGINS, jamais résolus par Forge : hors périmètre.
                 report.info(fileName, block.line(), block.column(),
-                        "pluginManagement ignoré (dépôts de plugins hors périmètre)");
+                        texts.importPluginManagementIgnored());
                 return;
             }
         }
@@ -443,8 +454,7 @@ public final class GradleModelBuilder {
                 "build.gradle", "build.gradle.kts");
         if (script == null) {
             report.warn(name, 0, 0,
-                    "module " + name + " : aucun build.gradle, module java-library "
-                            + "vide supposé");
+                    texts.importModuleNoBuildGradle(name));
             return new ForgeModule(name, ModuleType.JAVA_LIBRARY,
                     ForgeModule.DEFAULT_JAVA_RELEASE,
                     List.of("src/main/java"), List.of("src/main/resources"),
@@ -512,9 +522,7 @@ public final class GradleModelBuilder {
         for (String plugin : plugins) {
             if (plugin.startsWith("org.jetbrains.kotlin.multiplatform")) {
                 report.warn(fileName, 0, 0,
-                        "module " + name + " : Kotlin Multiplatform non livré — import "
-                                + "best-effort comme un module Kotlin (ensembles de "
-                                + "sources non reconnus)");
+                        texts.importKmpNotDelivered(name));
                 language = ForgeModule.LANGUAGE_KOTLIN;
             } else if (plugin.startsWith("org.jetbrains.kotlin.")) {
                 language = ForgeModule.LANGUAGE_KOTLIN;
@@ -561,8 +569,7 @@ public final class GradleModelBuilder {
                 }
             }
             report.warn(fileName, childLine(child), childColumn(child),
-                    "énoncé ksp non compris (seuls arg(\"clef\", \"valeur\")"
-                            + " statiques sont lus) : " + render(child));
+                    texts.importKspStatementUnrecognized(render(child)));
         }
     }
 
@@ -660,7 +667,7 @@ public final class GradleModelBuilder {
                 }
             }
             report.warn(fileName, childLine(child), childColumn(child),
-                    "plugin non reconnu, ignoré : " + render(child));
+                    texts.importPluginUnrecognized(render(child)));
         }
         return plugins;
     }
@@ -680,31 +687,42 @@ public final class GradleModelBuilder {
             // Chantier 10 : plugin compilateur LIVRÉ, activation par
             // DÉCLARATION — dit en INFO, jamais muet (règle 0.3).
             report.info(fileName, line, column,
-                    "plugin " + id + " pris en charge : le plugin compilateur "
-                            + livré.idGradle() + " est livré avec le moteur"
-                            + " (chantier 10)");
+                    texts.importPluginCompilerBundled(id, livré.idGradle()));
             return;
         }
         if (PLUGINS_SUPPORTED.contains(id)
                 || id.startsWith("org.jetbrains.kotlin.multiplatform")) {
             return;
         }
-        String breakage = PLUGINS_GENERATING_CODE.get(id);
+        String breakage = pluginGeneratingCodeBreakage(id);
         if (breakage != null) {
-            throw new ModelException("plugin " + id + " non pris en charge : "
-                    + breakage + " (supprimez-le ou migrez — l'import refuse un build"
-                    + " qui ne peut pas tenir ; script " + fileName + ":" + line + ")");
+            throw new ModelException(texts.importPluginRefused(id, breakage,
+                    fileName + ":" + line));
         }
         if ("kotlin-kapt".equals(id) || "org.jetbrains.kotlin.kapt".equals(id)) {
             report.warn(fileName, line, column,
-                    "plugin " + id + " non pris en charge : kapt n'est pas livrable sous"
-                            + " Forge (KSP est le chemin exécuté — les kapt(…) sont"
-                            + " signalés séparément)");
+                    texts.importPluginKapt(id));
             return;
         }
         report.warn(fileName, line, column,
-                "plugin " + id + " non pris en charge — aucun effet sous Forge :"
-                        + " le build peut différer de Gradle");
+                texts.importPluginNoEffect(id));
+    }
+
+    /**
+     * La rupture d'un plugin générateur de code (constat F3), localisée
+     * (suite de D-26) : la carte historique portait des chaînes françaises
+     * — la rupture se compose dans la langue du build.
+     */
+    private String pluginGeneratingCodeBreakage(String id) {
+        if (id == null || !PLUGINS_GENERATING_CODE.contains(id)) {
+            return null;
+        }
+        switch (id) {
+            case "com.google.gms.google-services":
+                return texts.importPluginGoogleServicesBreakage();
+            default:
+                return texts.importPluginNavigationBreakage();
+        }
     }
 
     /**
@@ -728,7 +746,7 @@ public final class GradleModelBuilder {
                 }
                 if (call.name().equals("mavenLocal")) {
                     report.warn(fileName, call.line(), call.column(),
-                            "mavenLocal non importé (le moteur a sa réplique locale)");
+                            texts.importMavenLocalIgnored());
                     continue;
                 }
             }
@@ -741,32 +759,29 @@ public final class GradleModelBuilder {
                     // n'avait aucune raison de le refuser.
                     repositories.add(url);
                     report.info(fileName, blockMaven.line(), blockMaven.column(),
-                            "dépôt maven importé : " + url);
+                            texts.importMavenRepositoryImported(url));
                     continue;
                 }
                 report.warn(fileName, blockMaven.line(), blockMaven.column(),
-                        "dépôt maven sans URL lisible, ignoré"
-                                + " : dépôts personnalisés hors périmètre");
+                        texts.importMavenRepositoryNoUrl());
                 continue;
             }
             if (child instanceof GradleScriptParser.Block blockIvy
                     && blockIvy.name().equals("ivy")) {
                 String url = findUrl(blockIvy);
                 report.warn(fileName, blockIvy.line(), blockIvy.column(),
-                        "dépôt ivy non reconnu, ignoré"
-                                + (url == null ? "" : " (URL " + url + ")")
-                                + " : dépôts personnalisés hors périmètre");
+                        texts.importIvyRepositoryIgnored(url));
                 continue;
             }
             report.warn(fileName, childLine(child), childColumn(child),
-                    "dépôt non reconnu, ignoré : " + render(child));
+                    texts.importRepositoryUnrecognized(render(child)));
         }
     }
 
     /** Dépôts sans bloc : repositories google() d'une seule ligne. */
     private void readRepositoriesCall(GradleScriptParser.Call call, String fileName) {
         report.warn(fileName, call.line(), call.column(),
-                "dépôt non reconnu, ignoré : " + render(call));
+                texts.importRepositoryUnrecognized(render(call)));
     }
 
     /** Cherche un {@code url '…'} dans un bloc de dépôt (pour le message). */
@@ -837,16 +852,14 @@ public final class GradleModelBuilder {
                     if (coordinate != null) {
                         annotationProcessors.add(coordinate);
                         report.info(fileName, call.line(), call.column(),
-                                "processeur d'annotations lu : " + coordinate
-                                        + " (exécuté à la compilation Java du module)");
+                                texts.importAnnotationProcessorRead(coordinate));
                     }
                     continue;
                 }
                 if ("testAnnotationProcessor".equals(call.name())) {
                     report.warn(fileName, call.line(), call.column(),
-                            "testAnnotationProcessor n'est pas exécuté (pas d'apt au"
-                                    + " source set de test — limite documentée) : "
-                                    + render(child));
+                            texts.importTestAnnotationProcessorNotRun(
+                                    render(child)));
                     continue;
                 }
                 // ksp(...) (v0.4.4) : le processeur S'EXÉCUTE — tâche
@@ -858,8 +871,7 @@ public final class GradleModelBuilder {
                     if (coordinate != null) {
                         kspProcessors.add(coordinate);
                         report.info(fileName, call.line(), call.column(),
-                                "processeur KSP lu : " + coordinate
-                                        + " (exécuté à la tâche kspKotlin du module)");
+                                texts.importKspProcessorRead(coordinate));
                     }
                     continue;
                 }
@@ -867,9 +879,8 @@ public final class GradleModelBuilder {
                     String coordinate = processorOf(call, fileName, render(child));
                     if (coordinate != null) {
                         report.warn(fileName, call.line(), call.column(),
-                                call.name() + " n'est pas exécuté (pas de génération"
-                                        + " KSP au source set de test — limite"
-                                        + " documentée) : " + coordinate);
+                                texts.importKspTestNotRun(call.name(),
+                                        coordinate));
                     }
                     continue;
                 }
@@ -878,33 +889,27 @@ public final class GradleModelBuilder {
                     if (coordinate != null) {
                         kaptProcessors.add(coordinate);
                         report.warn(fileName, call.line(), call.column(),
-                                call.name() + " lu mais jamais exécuté — kapt"
-                                        + " exige le frontal javac et sa génération de"
-                                        + " stubs, non livrable ici : " + coordinate
-                                        + " ; la compilation du module échouera"
-                                        + " d'un diagnostic honnête — déclarez le"
-                                        + " processeur en ksp(...) (le chemin KSP"
-                                        + " s'exécute, lui) ou voir"
-                                        + " docs/limites-et-suite.md");
+                                texts.importKaptNeverRun(call.name(),
+                                        coordinate));
                     }
                     continue;
                 }
                 // Configurations propres (kotlinCompiler, composeCompiler) et
                 // dépendances de formes inconnues : signalées, jamais perdues.
                 report.warn(fileName, call.line(), call.column(),
-                        "dépendance non reconnue, ignorée : " + render(child));
+                        texts.importDependencyUnrecognized(render(child)));
                 continue;
             }
             if (child instanceof GradleScriptParser.Block underBlock) {
                 report.warn(fileName, underBlock.line(), underBlock.column(),
-                        "sous-bloc non importé : " + underBlock.name());
+                        texts.importUnderBlockNotImported(underBlock.name()));
                 continue;
             }
             if (child instanceof GradleScriptParser.Unknown) {
                 continue; // déjà signalé par l'analyseur, localisé
             }
             report.warn(fileName, childLine(child), childColumn(child),
-                    "dépendance non reconnue, ignorée : " + render(child));
+                    texts.importDependencyUnrecognized(render(child)));
         }
     }
 
@@ -919,7 +924,7 @@ public final class GradleModelBuilder {
                                  String display) {
         if (call.args().isEmpty()) {
             report.warn(fileName, call.line(), call.column(),
-                    "processeur sans argument, ignoré : " + display);
+                    texts.importProcessorNoArgument(display));
             return null;
         }
         GradleScriptParser.Arg arg = call.args().get(0);
@@ -934,7 +939,7 @@ public final class GradleModelBuilder {
                 return resolved;
             }
             report.warn(fileName, call.line(), call.column(),
-                    "processeur non reconnu, ignoré : " + display);
+                    texts.importProcessorUnrecognized(display));
             return null;
         }
         if (arg instanceof GradleScriptParser.IdentArg ident
@@ -942,23 +947,21 @@ public final class GradleModelBuilder {
             String accessor = ident.name().substring("libs.".length());
             if (catalog == null) {
                 report.warn(fileName, call.line(), call.column(),
-                        "processeur par catalogue non résolu (pas de"
-                                + " gradle/libs.versions.toml) : " + display);
+                        texts.importProcessorCatalogMissing(display));
                 return null;
             }
             return catalog.library(accessor).map(library -> {
                 if (library.version() == null) {
                     report.warn(fileName, call.line(), call.column(),
-                            "version manquante pour l'alias libs." + accessor
-                                    + " — ajoutez-la au catalogue");
+                            texts.importCatalogVersionMissing(accessor));
                     return null;
                 }
                 return library.group() + ":" + library.artifact() + ":"
                         + library.version();
             }).orElseGet(() -> {
                 report.warn(fileName, call.line(), call.column(),
-                        "alias de catalogue inconnu : libs." + accessor
-                                + " (connus : " + catalog.libraryAliases() + ")");
+                        texts.importCatalogAliasUnknown(accessor,
+                                catalog.libraryAliases()));
                 return null;
             });
         }
@@ -971,7 +974,7 @@ public final class GradleModelBuilder {
             }
         }
         report.warn(fileName, call.line(), call.column(),
-                "processeur non reconnu, ignoré : " + display);
+                texts.importProcessorUnrecognized(display));
         return null;
     }
 
@@ -990,8 +993,7 @@ public final class GradleModelBuilder {
             boolean main = sourceSet.name().equals("main");
             if (!main && !sourceSet.name().equals("test")) {
                 report.info(fileName, sourceSet.line(), sourceSet.column(),
-                        "ensemble de sources " + sourceSet.name()
-                                + " hors périmètre, ignoré");
+                        texts.importSourceSetIgnored(sourceSet.name()));
                 continue;
             }
             for (GradleScriptParser.Node child : sourceSet.children()) {
@@ -1004,8 +1006,8 @@ public final class GradleModelBuilder {
                 if (directories == null) {
                     report.warn(fileName, statementLine(child),
                             statementColumn(child),
-                            "sourceSets." + sourceSet.name() + "." + name
-                                    + " non compris, ignoré");
+                            texts.importSourceSetStatementUnrecognized(
+                                    sourceSet.name(), name));
                     continue;
                 }
                 List<String> target = main ? mainSources : testSources;
@@ -1014,8 +1016,8 @@ public final class GradleModelBuilder {
                 }
                 target.addAll(directories);
                 report.info(fileName, statementLine(child), statementColumn(child),
-                        "sourceSets." + sourceSet.name() + "." + name
-                                + " appliqué : " + directories);
+                        texts.importSourceSetStatementApplied(sourceSet.name(),
+                                name, directories.toString()));
             }
         }
     }
@@ -1059,7 +1061,7 @@ public final class GradleModelBuilder {
         };
         if (call.args().isEmpty()) {
             report.warn(fileName, call.line(), call.column(),
-                    "dépendance sans argument, ignorée : " + display);
+                    texts.importDependencyNoArgument(display));
             return null;
         }
         GradleScriptParser.Arg arg = call.args().get(0);
@@ -1078,8 +1080,7 @@ public final class GradleModelBuilder {
             }
             if (nested.name().equals("platform") || nested.name().equals("enforcedPlatform")) {
                 report.warn(fileName, call.line(), call.column(),
-                        "BOM non importé (contraintes d'alignement à venir) : "
-                                + display);
+                        texts.importBomNotImported(display));
                 return null;
             }
         }
@@ -1093,7 +1094,7 @@ public final class GradleModelBuilder {
             }
         }
         report.warn(fileName, call.line(), call.column(),
-                "dépendance non reconnue, ignorée : " + display);
+                texts.importDependencyUnrecognized(display));
         return null;
     }
 
@@ -1108,15 +1109,13 @@ public final class GradleModelBuilder {
         String accessor = ident.name().substring("libs.".length());
         if (catalog == null) {
             report.warn(fileName, call.line(), call.column(),
-                    "dépendance par catalogue non résolue (pas de"
-                            + " gradle/libs.versions.toml) : " + display);
+                    texts.importDependencyCatalogMissing(display));
             return null;
         }
         return catalog.library(accessor).map(library -> {
             if (library.version() == null) {
                 report.warn(fileName, call.line(), call.column(),
-                        "version manquante pour l'alias libs." + accessor
-                                + " — ajoutez-la au catalogue");
+                        texts.importCatalogVersionMissing(accessor));
                 return null;
             }
             return (ModuleDependency) new ModuleDependency.MavenDependency(
@@ -1124,8 +1123,8 @@ public final class GradleModelBuilder {
                     library.version(), scope);
         }).orElseGet(() -> {
             report.warn(fileName, call.line(), call.column(),
-                    "alias de catalogue inconnu : libs." + accessor
-                            + " (connus : " + catalog.libraryAliases() + ")");
+                    texts.importCatalogAliasUnknown(accessor,
+                            catalog.libraryAliases()));
             return null;
         });
     }
@@ -1142,9 +1141,8 @@ public final class GradleModelBuilder {
         final String accessor = bootstrap;
         if (accessor == null || catalog == null) {
             report.warn(fileName, call.line(), call.column(),
-                    "alias non résolu (catalogue " + (catalog == null ? "absent"
-                            + " : gradle/libs.versions.toml" : "sans cet alias") + ") : "
-                            + render(call));
+                    texts.importAliasUnresolved(catalog == null,
+                            render(call)));
             return;
         }
         catalog.plugin(accessor).ifPresentOrElse(
@@ -1153,7 +1151,7 @@ public final class GradleModelBuilder {
                     plugins.add(plugin.id());
                 },
                 () -> report.warn(fileName, call.line(), call.column(),
-                        "alias de plugin inconnu : libs.plugins." + accessor));
+                        texts.importPluginAliasUnknown(accessor)));
     }
 
     /**
@@ -1168,16 +1166,14 @@ public final class GradleModelBuilder {
         String resolved = properties.resolve(coordinate);
         if (resolved == null) {
             report.warn(fileName, call.line(), call.column(),
-                    "version interpolée non résolue (" + coordinate + ") — déclarez la"
-                            + " valeur dans gradle.properties, ext ou val ; la coordonnée"
-                            + " passe telle quelle");
+                    texts.importInterpolatedVersion(coordinate));
             resolved = coordinate;
         }
         String[] parts = resolved.split(":");
         if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank()
                 || parts[2].isBlank()) {
             report.warn(fileName, call.line(), call.column(),
-                    "dépendance non reconnue, ignorée : " + display);
+                    texts.importDependencyUnrecognized(display));
             return null;
         }
         return new ModuleDependency.MavenDependency(parts[0], parts[1], parts[2], scope);
@@ -1274,8 +1270,8 @@ public final class GradleModelBuilder {
             return false;
         }
         report.warn(fileName, 0, 0,
-                "propriété " + key + " non comprise : " + cleaned
-                        + " (booléen attendu) — le défaut " + fallback + " suit");
+                texts.importBooleanPropertyUnrecognized(key, cleaned,
+                        String.valueOf(fallback)));
         return fallback;
     }
 
@@ -1315,8 +1311,7 @@ public final class GradleModelBuilder {
                         }
                 releaseSeen = true;
                 report.info(fileName, type.line(), type.column(),
-                        "buildTypes.release lu (chantier 7) — minification, règles"
-                                + " ProGuard et signature release construites");
+                        texts.importReleaseRead());
                 for (GradleScriptParser.Node releaseStatement : type.children()) {
                     String name = statementName(releaseStatement);
                     List<GradleScriptParser.Arg> args = statementArgs(releaseStatement);
@@ -1328,8 +1323,8 @@ public final class GradleModelBuilder {
                             } else {
                                 report.warn(fileName, childLine(releaseStatement),
                                         childColumn(releaseStatement),
-                                        "minifyEnabled non compris : "
-                                                + render(releaseStatement));
+                                        texts.importMinifyUnrecognized(
+                                                render(releaseStatement)));
                             }
                         }
                         case "shrinkResources", "isShrinkResources" -> {
@@ -1339,8 +1334,8 @@ public final class GradleModelBuilder {
                             } else {
                                 report.warn(fileName, childLine(releaseStatement),
                                         childColumn(releaseStatement),
-                                        "shrinkResources non compris : "
-                                                + render(releaseStatement));
+                                        texts.importShrinkUnrecognized(
+                                                render(releaseStatement)));
                             }
                         }
                         case "proguardFiles", "proguardFile" -> {
@@ -1356,9 +1351,7 @@ public final class GradleModelBuilder {
                                     report.info(fileName,
                                             childLine(releaseStatement),
                                             childColumn(releaseStatement),
-                                            "getDefaultProguardFile lu — les règles"
-                                                    + " par défaut d'AGP sont"
-                                                    + " EMBARQUÉES dans le moteur");
+                                            texts.importDefaultProguardRead());
                                     continue;
                                 }
                                 String file = fileOf(arg);
@@ -1367,8 +1360,8 @@ public final class GradleModelBuilder {
                                 } else {
                                     report.warn(fileName, childLine(releaseStatement),
                                             childColumn(releaseStatement),
-                                            "règle proguard non comprise : "
-                                                    + renderArg(arg));
+                                            texts.importProguardRuleUnrecognized(
+                                                    renderArg(arg)));
                                 }
                             }
                         }
@@ -1384,8 +1377,8 @@ public final class GradleModelBuilder {
                             } else {
                                 report.warn(fileName, childLine(releaseStatement),
                                         childColumn(releaseStatement),
-                                        "signingConfig non compris : "
-                                                + render(releaseStatement));
+                                        texts.importSigningConfigUnrecognized(
+                                                render(releaseStatement)));
                             }
                         }
                         case "buildConfigField" -> {
@@ -1396,8 +1389,8 @@ public final class GradleModelBuilder {
                             } else {
                                 report.warn(fileName, childLine(releaseStatement),
                                         childColumn(releaseStatement),
-                                        "buildConfigField de release non compris : "
-                                                + render(releaseStatement));
+                                        texts.importReleaseBuildConfigFieldUnrecognized(
+                                                render(releaseStatement)));
                             }
                         }
                         case "resValue" -> {
@@ -1408,14 +1401,14 @@ public final class GradleModelBuilder {
                             } else {
                                 report.warn(fileName, childLine(releaseStatement),
                                         childColumn(releaseStatement),
-                                        "resValue de release non compris : "
-                                                + render(releaseStatement));
+                                        texts.importReleaseResValueUnrecognized(
+                                                render(releaseStatement)));
                             }
                         }
                         default -> report.info(fileName, childLine(releaseStatement),
                                 childColumn(releaseStatement),
-                                "énoncé buildTypes.release non compris, ignoré : "
-                                        + render(releaseStatement));
+                                texts.importReleaseStatementIgnored(
+                                        render(releaseStatement)));
                     }
                 }
             }
@@ -1454,10 +1447,8 @@ public final class GradleModelBuilder {
                             // l'environnement du processus (jamais écrits).
                             report.info(fileName, childLine(statement),
                                     childColumn(statement),
-                                    "énoncé signingConfig." + configuration
-                                            + " non compris (les mots de passe"
-                                            + " arrivent par l'environnement) : "
-                                            + render(statement));
+                                    texts.importSigningStatementIgnored(
+                                            configuration, render(statement)));
                         }
                     }
                 }
@@ -1549,8 +1540,8 @@ public final class GradleModelBuilder {
                             features.put("viewBinding", enabled);
                         } else {
                             report.warn(fileName, childLine(child), childColumn(child),
-                                    "énoncé viewBinding non compris (seul enabled"
-                                            + " est lu) : " + render(child));
+                                    texts.importViewBindingUnrecognized(
+                                            render(child)));
                         }
                     }
                     return javaRelease;
@@ -1568,18 +1559,13 @@ public final class GradleModelBuilder {
                                         resValues, javaRelease);
                             }
                             report.info(fileName, type.line(), type.column(),
-                                    "buildTypes.debug lu (Forge construit la variante"
-                                            + " debug) — champs, resValue et suffixe"
-                                            + " d'identifiant appliqués");
+                                    texts.importDebugRead());
                         } else if (child instanceof GradleScriptParser.Block type) {
                             if ("release".equals(type.name())) {
                                 continue; // Lu par readReleaseType (chantier 7).
                             }
                             report.info(fileName, type.line(), type.column(),
-                                    "buildTypes." + type.name() + " ignoré — Forge"
-                                            + " construit les variantes debug et"
-                                            + " release, cette variante n'existera"
-                                            + " pas");
+                                    texts.importBuildTypeIgnored(type.name()));
                         }
                     }
                     return javaRelease;
@@ -1595,28 +1581,23 @@ public final class GradleModelBuilder {
                         // Constat F1 : ce bloc peut changer les sorties du build
                         // — WARN, jamais une disparition silencieuse.
                         report.warn(fileName, block.line(), block.column(),
-                                "bloc android « " + block.name() + " » ignoré"
-                                        + " — il peut changer les sorties"
-                                        + " (les liaisons, ressources ou signatures"
-                                        + " qu'il déclare n'existeront pas)");
+                                texts.importAndroidBlockIgnored(block.name()));
                         return javaRelease;
                     }
                     if (ANDROID_BLOCKS_OUT_OF_SCOPE.contains(block.name())
                             || LANGUAGE_KEYWORDS.contains(block.name())) {
                         report.info(fileName, block.line(), block.column(),
-                                "bloc android « " + block.name() + " » hors périmètre"
-                                        + " (documenté), ignoré");
+                                texts.importAndroidBlockOutOfScope(block.name()));
                         return javaRelease;
                     }
                     if (CONTROL_CONSTRUCTS.contains(block.name())) {
                         report.warn(fileName, block.line(), block.column(),
-                                "condition jamais évaluée (import statique, D-24) : "
-                                        + block.name());
+                                texts.importConditionNotEvaluated(block.name()));
                         return javaRelease;
                     }
                     report.warn(fileName, block.line(), block.column(),
-                            "construction non comprise dans android, ignorée : "
-                                    + block.name());
+                            texts.importAndroidConstructionUnrecognized(
+                                    block.name()));
                     return javaRelease;
                 }
             }
@@ -1630,7 +1611,7 @@ public final class GradleModelBuilder {
         }
         if (LANGUAGE_KEYWORDS.contains(name) || CONTROL_CONSTRUCTS.contains(name)) {
             report.info(fileName, statementLine(node), statementColumn(node),
-                    "expression du langage ignorée : " + name);
+                    texts.importLanguageExpressionIgnored(name));
             return javaRelease;
         }
         List<GradleScriptParser.Arg> args = statementArgs(node);
@@ -1677,32 +1658,27 @@ public final class GradleModelBuilder {
                         resValues.add(new AndroidFacet.ResValue(type, resName, value));
                     } else {
                         report.warn(fileName, statementLine(node), statementColumn(node),
-                                "resValue non reconnu (valeurs statiques attendues) : "
-                                        + render(node));
+                                texts.importResValueStaticExpected(
+                                        render(node)));
                     }
                 } else {
                     report.warn(fileName, statementLine(node), statementColumn(node),
-                            "resValue non reconnu : " + render(node));
+                            texts.importResValueUnrecognized(render(node)));
                 }
                 return javaRelease;
             }
             case "dataBinding", "aidl", "renderScript", "shaders", "prefab" -> {
                 // Constat F4 : un message DÉDIÉ par feature non prise en charge —
                 // le WARN générique ne disait pas ce qui casserait.
+                String reason = switch (name) {
+                    case "dataBinding" -> texts.importFeatureDataBinding();
+                    case "aidl" -> texts.importFeatureAidl();
+                    case "renderScript" -> texts.importFeatureRenderScript();
+                    case "shaders" -> texts.importFeatureShaders();
+                    default -> texts.importFeatureNative();
+                };
                 report.warn(fileName, statementLine(node), statementColumn(node),
-                        "build feature " + name + " non prise en charge — "
-                                + switch (name) {
-                            case "dataBinding" -> "les layouts <layout> échoueront"
-                                    + " à aapt2 (pas de génération de liaisons)";
-                            case "aidl" -> "les interfaces .aidl ne seront ni"
-                                    + " compilées ni générées";
-                            case "renderScript" -> "les scripts .rs ne seront pas"
-                                    + " compilés (déprécié par Android lui-même)";
-                            case "shaders" -> "les shaders déclarés ne seront pas"
-                                    + " compilés automatiquement";
-                            default -> "les modules natifs préfabriqués ne seront"
-                                    + " pas consommés";
-                        });
+                        texts.importBuildFeatureNotSupported(name, reason));
                 return javaRelease;
             }
             case "buildConfigField" -> {
@@ -1715,7 +1691,8 @@ public final class GradleModelBuilder {
                                 value));
                     } else {
                         report.warn(fileName, statementLine(node), statementColumn(node),
-                                "buildConfigField non reconnu : " + render(node));
+                                texts.importBuildConfigFieldUnrecognized(
+                                        render(node)));
                     }
                 }
                 return javaRelease;
@@ -1731,21 +1708,20 @@ public final class GradleModelBuilder {
                         } else {
                             report.warn(fileName, statementLine(node),
                                     statementColumn(node),
-                                    "entrée manifestPlaceholders non reconnue : "
-                                            + entry.getKey());
+                                    texts.importPlaceholderUnrecognized(
+                                            entry.getKey()));
                         }
                     }
                 } else {
                     report.warn(fileName, statementLine(node), statementColumn(node),
-                            "manifestPlaceholders multi-lignes non reconnu — "
-                                    + "déclarez-les dans forge.json");
+                            texts.importPlaceholderMultiline());
                 }
                 return javaRelease;
             }
             default -> {
                 report.warn(fileName, statementLine(node), statementColumn(node),
-                        "construction non comprise dans android, ignorée : "
-                                + render(node));
+                        texts.importAndroidConstructionUnrecognized(
+                                render(node)));
                 return javaRelease;
             }
         }
@@ -1817,8 +1793,7 @@ public final class GradleModelBuilder {
             release = readCompatibility(child, release);
         }
         report.info(fileName, block.line(), block.column(),
-                "bloc " + block.name() + "{} lu pour sourceCompatibility, le reste"
-                        + " hors périmètre");
+                texts.importCompileOptionsBlockRead(block.name()));
         return release;
     }
 
@@ -1834,17 +1809,13 @@ public final class GradleModelBuilder {
                                       Map<String, String> kspOptions,
                                       List<String> pluginsCompiler) {
         if (android == null) {
-            throw new ModelException("module " + name + " : ni namespace ni "
-                    + "applicationId dans le bloc android — précisez-en un pour "
-                    + "l'import (le modèle Forge l'exige)");
+            throw new ModelException(texts.importNamespaceMissing(name));
         }
         if (android.namespace().startsWith("import.") && application
                 && android.namespace().equals("import." + name.replace(':', '.'))) {
             // Un namespace par défaut ne suffit pas à une application : le message
             // reste honnête (le modèle exige un namespace réel).
-            throw new ModelException("module " + name + " : ni namespace ni "
-                    + "applicationId dans le bloc android — précisez-en un pour "
-                    + "l'import (le modèle Forge l'exige)");
+            throw new ModelException(texts.importNamespaceMissing(name));
         }
         List<String> sources = ForgeModule.LANGUAGE_KOTLIN.equals(language)
                 ? List.of("src/main/kotlin", "src/main/java")
@@ -1910,9 +1881,7 @@ public final class GradleModelBuilder {
                     }
                 }
                 report.warn(fileName, statementLine(node), statementColumn(node),
-                        "construction « " + name + " » ignorée — elle peut"
-                                + " changer les sorties du build (tâches ou"
-                                + " sources déclarées ici ne s'exécuteront pas)");
+                        texts.importConstructionIgnored(name));
                 return;
             }
             if (name.equals("tasks.named") || name.equals("tasks.withType")
@@ -1936,9 +1905,7 @@ public final class GradleModelBuilder {
                     }
                 }
                 report.warn(fileName, statementLine(node), statementColumn(node),
-                        "construction « " + name + " » ignorée — elle peut"
-                                + " changer les sorties du build (tâches ou"
-                                + " sources déclarées ici ne s'exécuteront pas)");
+                        texts.importConstructionIgnored(name));
                 return;
             }
             if (MODULE_BLOCKS_CHANGING_OUTPUTS.contains(name)
@@ -1947,9 +1914,7 @@ public final class GradleModelBuilder {
                 // du build (tâches accrochées, ensembles de sources, script
                 // appliqué) — WARN, avec le pourquoi, jamais un silence.
                 report.warn(fileName, statementLine(node), statementColumn(node),
-                        "construction « " + name + " » ignorée — elle peut"
-                                + " changer les sorties du build (tâches ou"
-                                + " sources déclarées ici ne s'exécuteront pas)");
+                        texts.importConstructionIgnored(name));
                 return;
             }
             if ("rootProject.name".equals(name)) {
@@ -1968,18 +1933,17 @@ public final class GradleModelBuilder {
             if (MODULE_BLOCKS_OUT_OF_SCOPE.contains(name)
                     || OUT_OF_SCOPE_PREFIXES.stream().anyMatch(name::startsWith)) {
                 report.info(fileName, statementLine(node), statementColumn(node),
-                        "construction hors périmètre (documentée), ignorée : " + name);
+                        texts.importConstructionOutOfScope(name));
                 return;
             }
             if (LANGUAGE_KEYWORDS.contains(name)) {
                 report.info(fileName, statementLine(node), statementColumn(node),
-                        "expression du langage ignorée : " + name);
+                        texts.importLanguageExpressionIgnored(name));
                 return;
             }
             if (CONTROL_CONSTRUCTS.contains(name)) {
                 report.warn(fileName, statementLine(node), statementColumn(node),
-                        "condition ou boucle jamais évaluée (import statique, D-24) : "
-                                + name);
+                        texts.importConditionOrLoopNotEvaluated(name));
                 return;
             }
         }
@@ -1989,14 +1953,14 @@ public final class GradleModelBuilder {
             // (L2) quand elle est statique ; un calcul reste hors périmètre,
             // jamais évalué (D-24).
             report.info(fileName, assign.line(), assign.column(),
-                    "valeur locale « " + assign.key() + " » collectée si statique");
+                    texts.importLocalValueCollected(assign.key()));
             return;
         }
         if (node instanceof GradleScriptParser.Unknown) {
             return; // déjà signalé par l'analyseur, localisé
         }
         report.warn(fileName, statementLine(node), statementColumn(node),
-                "construction non comprise, ignorée : " + render(node));
+                texts.importConstructionUnrecognized(render(node)));
     }
 
     // ---- Utilitaires -----------------------------------------------------------
@@ -2007,8 +1971,8 @@ public final class GradleModelBuilder {
         try {
             source = Files.readString(script);
         } catch (IOException e) {
-            throw new ModelException("Lecture impossible de " + script + " : "
-                    + e.getMessage(), e);
+            throw new ModelException(texts.importScriptUnreadable(
+                    script.toString(), e.getMessage()), e);
         }
         return GradleScriptParser.parse(source, scriptName(script), report);
     }

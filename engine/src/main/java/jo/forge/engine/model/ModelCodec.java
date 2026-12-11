@@ -1,5 +1,6 @@
 package jo.forge.engine.model;
 
+import jo.forge.engine.text.Texts;
 import jo.forge.json.Json;
 import jo.forge.json.JsonException;
 
@@ -42,18 +43,31 @@ public final class ModelCodec {
      * @throws ModelException si le fichier manque, est illisible ou invalide.
      */
     public static ForgeModel read(Path projectRoot) {
+        return read(projectRoot, jo.forge.engine.text.Texts.FRENCH);
+    }
+
+    /**
+     * Lit et valide le modèle d'un projet, dans la LANGUE du build (suite
+     * de D-26 : les exceptions de validation se composent dedans).
+     *
+     * @param projectRoot racine du projet (répertoire contenant {@code forge.json}).
+     * @param texts       le catalogue de la langue du build.
+     * @return le modèle validé.
+     * @throws ModelException si le fichier manque, est illisible ou invalide.
+     */
+    public static ForgeModel read(Path projectRoot, Texts texts) {
         Path file = projectRoot.resolve(MODEL_FILE);
         if (!Files.isRegularFile(file)) {
-            throw new ModelException("Aucun " + MODEL_FILE + " dans " + projectRoot
-                    + " : répertoire non projet ?");
+            throw new ModelException(texts.codecNoModelFile(projectRoot.toString()));
         }
         String text;
         try {
             text = Files.readString(file);
         } catch (IOException e) {
-            throw new ModelException("Lecture impossible de " + file + " : " + e.getMessage(), e);
+            throw new ModelException(texts.codecUnreadable(file.toString(),
+                    e.getMessage()), e);
         }
-        return parse(text);
+        return parse(text, texts);
     }
 
     /**
@@ -64,42 +78,56 @@ public final class ModelCodec {
      * @throws ModelException si le contenu est invalide (champ fautif cité).
      */
     public static ForgeModel parse(String json) {
+        return parse(json, jo.forge.engine.text.Texts.FRENCH);
+    }
+
+    /**
+     * Analyse et valide un contenu {@code forge.json}, dans la LANGUE du
+     * build (suite de D-26 : les exceptions de validation se composent
+     * dedans — le champ fautif reste cité tel quel, le verbe se traduit).
+     *
+     * @param json  le texte du modèle.
+     * @param texts le catalogue de la langue du build.
+     * @return le modèle validé.
+     * @throws ModelException si le contenu est invalide (champ fautif cité).
+     */
+    public static ForgeModel parse(String json, Texts texts) {
         Object root;
         try {
             root = Json.parse(json);
         } catch (JsonException e) {
-            throw new ModelException("forge.json malformé : " + e.getMessage(), e);
+            throw new ModelException(texts.codecMalformedJson(e.getMessage()), e);
         }
-        Map<String, Object> object = asObject(root, "$");
-        int version = asInt(object.get("modelVersion"), "$.modelVersion");
+        Map<String, Object> object = asObject(root, "$", texts);
+        int version = asInt(object.get("modelVersion"), "$.modelVersion", texts);
         // Précédence : la version se vérifie avant tout le reste (un modèle d'une
         // version future peut ne pas être compris — on ne dit rien de son contenu).
         if (version != ForgeModel.CURRENT_MODEL_VERSION) {
-            throw new ModelException("Version de modèle non supportée : " + version
-                    + " (attendue : " + ForgeModel.CURRENT_MODEL_VERSION
-                    + ") — mettez à jour le moteur");
+            throw new ModelException(texts.codecModelVersionUnsupported(
+                    String.valueOf(version),
+                    String.valueOf(ForgeModel.CURRENT_MODEL_VERSION)));
         }
         List<String> repositories = asStringList(object.get("repositories"),
-                "$.repositories", List.of());
+                "$.repositories", List.of(), texts);
         List<Map<String, Object>> modulesRaw = asObjectList(object.get("modules"),
-                "$.modules", null);
+                "$.modules", null, texts);
         if (modulesRaw == null) {
-            throw new ModelException("Champ $.modules manquant (liste des modules)");
+            throw new ModelException(texts.codecModulesMissing());
         }
         if (modulesRaw.isEmpty()) {
-            throw new ModelException("$.modules est vide : un projet déclare au moins un module");
+            throw new ModelException(texts.codecModulesEmpty());
         }
 
         Set<String> names = new HashSet<>();
         List<ForgeModule> modules = new ArrayList<>();
         for (int i = 0; i < modulesRaw.size(); i++) {
-            ForgeModule module = readModule(modulesRaw.get(i), "$.modules[" + i + "]");
+            ForgeModule module = readModule(modulesRaw.get(i), "$.modules[" + i + "]", texts);
             if (!names.add(module.name())) {
-                throw new ModelException("Nom de module dupliqué : " + module.name());
+                throw new ModelException(texts.codecDuplicateModuleName(module.name()));
             }
             modules.add(module);
         }
-        checkProjectDependencies(modules);
+        checkProjectDependencies(modules, texts);
         return new ForgeModel(version, repositories, modules);
     }
 
@@ -319,73 +347,74 @@ public final class ModelCodec {
      * (les deux langages cohabitent — le Kotlin compile d'abord, le Java contre ses
      * classes). Une liste explicite, même vide, désactive la convention.</p>
      */
-    private static ForgeModule readModule(Map<String, Object> raw, String path) {
-        String name = asString(raw.get("name"), path + ".name");
+    private static ForgeModule readModule(Map<String, Object> raw, String path,
+        Texts texts) {
+        String name = asString(raw.get("name"), path + ".name", texts);
         ModuleType type = ModuleType.fromWire(
-                asString(raw.get("type"), path + ".type"));
+                asString(raw.get("type"), path + ".type", texts));
         String language = asString(raw.get("language"), path + ".language",
-                ForgeModule.LANGUAGE_JAVA);
+                ForgeModule.LANGUAGE_JAVA, texts);
         int javaRelease = asInt(raw.get("javaRelease"), path + ".javaRelease",
-                ForgeModule.DEFAULT_JAVA_RELEASE);
+                ForgeModule.DEFAULT_JAVA_RELEASE, texts);
         // Convention des sources : Java → src/main/java ; Kotlin → src/main/kotlin
         // PUIS src/main/java (les deux langages cohabitent dans un module Kotlin —
         // le Java compile après le Kotlin, contre ses classes). Une liste
         // explicite, même vide, désactive la convention.
         List<String> sources = raw.containsKey("sources")
-                ? asStringList(raw.get("sources"), path + ".sources", List.of())
+                ? asStringList(raw.get("sources"), path + ".sources", List.of(), texts)
                 : ForgeModule.LANGUAGE_KOTLIN.equals(language)
                 ? List.of("src/main/kotlin", "src/main/java")
                 : List.of("src/main/java");
         List<String> resources = raw.containsKey("resources")
-                ? asStringList(raw.get("resources"), path + ".resources", List.of())
+                ? asStringList(raw.get("resources"), path + ".resources", List.of(), texts)
                 : List.of("src/main/resources");
         List<ModuleDependency> dependencies = readDependencies(
-                asObjectList(raw.get("dependencies"), path + ".dependencies", List.of()),
-                path + ".dependencies");
+                asObjectList(raw.get("dependencies"), path + ".dependencies", List.of(), texts),
+                path + ".dependencies", texts);
         // Source set de test (L3) : conventions quand absent — src/test/java
         // (plus src/test/kotlin pour un module Kotlin) et src/test/resources.
         List<String> testSources = raw.containsKey("testSources")
-                ? asStringList(raw.get("testSources"), path + ".testSources", List.of())
+                ? asStringList(raw.get("testSources"), path + ".testSources", List.of(), texts)
                 : ForgeModule.LANGUAGE_KOTLIN.equals(language)
                 ? List.of("src/test/kotlin", "src/test/java")
                 : List.of("src/test/java");
         List<String> testResources = raw.containsKey("testResources")
-                ? asStringList(raw.get("testResources"), path + ".testResources", List.of())
+                ? asStringList(raw.get("testResources"), path + ".testResources", List.of(), texts)
                 : List.of("src/test/resources");
         List<ModuleDependency> testDependencies = readDependencies(
                 asObjectList(raw.get("testDependencies"), path + ".testDependencies",
-                        List.of()),
-                path + ".testDependencies");
+                        List.of(), texts),
+                path + ".testDependencies", texts);
         // Processeurs d'annotations (v0.4.3) : coordonnées Maven, listes vides par
         // défaut. Chaque coordonnée doit avoir la forme g:a:v (le résolveur sinon
         // échouera plus loin avec un message moins précis — le refus ici est le
         // plus proche du fichier fautif).
         List<String> annotationProcessors = asStringList(
                 raw.get("annotationProcessors"), path + ".annotationProcessors",
-                List.of());
+                List.of(), texts);
         List<String> kaptProcessors = asStringList(
-                raw.get("kaptProcessors"), path + ".kaptProcessors", List.of());
+                raw.get("kaptProcessors"), path + ".kaptProcessors", List.of(), texts);
         // v0.4.4 : les processeurs KSP s'exécutent (tâche <module>:kspKotlin).
         List<String> kspProcessors = asStringList(
-                raw.get("kspProcessors"), path + ".kspProcessors", List.of());
+                raw.get("kspProcessors"), path + ".kspProcessors", List.of(), texts);
         for (String coordinate : annotationProcessors) {
-            checkCoordinate(coordinate, path + ".annotationProcessors");
+            checkCoordinate(coordinate, path + ".annotationProcessors", texts);
         }
         for (String coordinate : kaptProcessors) {
-            checkCoordinate(coordinate, path + ".kaptProcessors");
+            checkCoordinate(coordinate, path + ".kaptProcessors", texts);
         }
         for (String coordinate : kspProcessors) {
-            checkCoordinate(coordinate, path + ".kspProcessors");
+            checkCoordinate(coordinate, path + ".kspProcessors", texts);
         }
         // Constat F7 : les options ksp { arg(...) } statiques, paires chaînes.
         Map<String, String> kspOptions = new java.util.LinkedHashMap<>();
         Map<String, Object> kspOptionsRaw = asObject(
                 raw.getOrDefault("kspOptions", java.util.Map.of()),
-                path + ".kspOptions");
+                path + ".kspOptions", texts);
         for (Map.Entry<String, Object> entered : kspOptionsRaw.entrySet()) {
             if (!(entered.getValue() instanceof String value)) {
-                throw new ModelException(path + ".kspOptions." + entered.getKey()
-                        + " : chaîne attendue");
+                throw new ModelException(texts.codecStringExpected(
+                        path + ".kspOptions." + entered.getKey()));
             }
             kspOptions.put(entered.getKey(), value);
         }
@@ -395,24 +424,21 @@ public final class ModelCodec {
         // fichier fautif).
         List<String> kotlinCompilerPlugins = asStringList(
                 raw.get("kotlinCompilerPlugins"),
-                path + ".kotlinCompilerPlugins", List.of());
+                path + ".kotlinCompilerPlugins", List.of(), texts);
         for (String id : kotlinCompilerPlugins) {
             if (jo.forge.engine.pipeline.java.KotlinCompilerPlugins.ofDeclared(id)
                     == null) {
-                throw new ModelException(path + ".kotlinCompilerPlugins : "
-                        + "identifiant Gradle inconnu « " + id + " » (attendu : "
-                        + "org.jetbrains.kotlin.plugin.serialization ou"
-                        + " org.jetbrains.kotlin.plugin.parcelize)");
+                throw new ModelException(texts.codecPluginIdUnknown(path, id));
             }
         }
         Optional<AndroidFacet> android = raw.containsKey("android")
                 ? Optional.of(readAndroidFacet(
-                        asObject(raw.get("android"), path + ".android"), path + ".android"))
+                        asObject(raw.get("android"), path + ".android", texts), path + ".android", texts))
                 : Optional.empty();
-        checkRelativePaths(name, sources, "sources");
-        checkRelativePaths(name, resources, "resources");
-        checkRelativePaths(name, testSources, "testSources");
-        checkRelativePaths(name, testResources, "testResources");
+        checkRelativePaths(name, sources, "sources", texts);
+        checkRelativePaths(name, resources, "resources", texts);
+        checkRelativePaths(name, testSources, "testSources", texts);
+        checkRelativePaths(name, testResources, "testResources", texts);
         return new ForgeModule(name, type, javaRelease, sources, resources, dependencies,
                 android, language, testSources, testResources, testDependencies,
                 annotationProcessors, kaptProcessors, kspProcessors, kspOptions,
@@ -439,24 +465,24 @@ public final class ModelCodec {
      * Lit les dépendances d'un module.
      */
     private static List<ModuleDependency> readDependencies(List<Map<String, Object>> raw,
-                                                           String path) {
+                                                           String path, Texts texts) {
         List<ModuleDependency> deps = new ArrayList<>();
         for (int i = 0; i < raw.size(); i++) {
             String c = path + "[" + i + "]";
             Map<String, Object> of = raw.get(i);
             DependencyScope scope = of.containsKey("scope")
-                    ? DependencyScope.fromWire(asString(of.get("scope"), c + ".scope"))
+                    ? DependencyScope.fromWire(asString(of.get("scope"), c + ".scope", texts))
                     : DependencyScope.IMPLEMENTATION;
             if (of.containsKey("project") && of.containsKey("maven")) {
-                throw new ModelException(c + " : une dépendance est soit project, soit maven");
+                throw new ModelException(texts.codecDependencyKind(c));
             }
             if (of.containsKey("project")) {
                 deps.add(new ModuleDependency.ProjectDependency(
-                        asString(of.get("project"), c + ".project"), scope));
+                        asString(of.get("project"), c + ".project", texts), scope));
             } else if (of.containsKey("maven")) {
-                deps.add(parseCoordinate(asString(of.get("maven"), c + ".maven"), scope));
+                deps.add(parseCoordinate(asString(of.get("maven"), c + ".maven", texts), scope, texts));
             } else {
-                throw new ModelException(c + " : champ project ou maven attendu");
+                throw new ModelException(texts.codecDependencyField(c));
             }
         }
         return deps;
@@ -466,12 +492,11 @@ public final class ModelCodec {
      * Analyse une coordonnée Maven de la forme {@code groupe:artefact:version}.
      */
     private static ModuleDependency.MavenDependency parseCoordinate(String coord,
-                                                                    DependencyScope scope) {
+                                                                    DependencyScope scope, Texts texts) {
         String[] parts = coord.split(":");
         if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank()
                 || parts[2].isBlank()) {
-            throw new ModelException("Coordonnée Maven mal formée : \"" + coord
-                    + "\" (attendu groupe:artefact:version)");
+            throw new ModelException(texts.codecCoordinateMalformed(coord));
         }
         return new ModuleDependency.MavenDependency(parts[0], parts[1], parts[2], scope);
     }
@@ -483,70 +508,71 @@ public final class ModelCodec {
      * (position d'AGP 8 — un projet qui n'a rien demandé n'obtient pas de
      * classes surprises).
      */
-    private static AndroidFacet readAndroidFacet(Map<String, Object> raw, String path) {
-        List<String> res = asStringList(raw.get("res"), path + ".res", List.of());
-        List<String> assets = asStringList(raw.get("assets"), path + ".assets", List.of());
+    private static AndroidFacet readAndroidFacet(Map<String, Object> raw, String path,
+        Texts texts) {
+        List<String> res = asStringList(raw.get("res"), path + ".res", List.of(), texts);
+        List<String> assets = asStringList(raw.get("assets"), path + ".assets", List.of(), texts);
         Map<String, Object> features = asObject(
                 raw.getOrDefault("buildFeatures", java.util.Map.of()),
-                path + ".buildFeatures");
+                path + ".buildFeatures", texts);
         List<AndroidFacet.BuildConfigField> fields = new ArrayList<>();
         List<Map<String, Object>> fieldsRaw = asObjectList(
                 raw.get("buildConfigFields"), path + ".buildConfigFields",
-                List.of());
+                List.of(), texts);
         for (int i = 0; i < fieldsRaw.size(); i++) {
             String c = path + ".buildConfigFields[" + i + "]";
             Map<String, Object> field = fieldsRaw.get(i);
             fields.add(new AndroidFacet.BuildConfigField(
-                    asString(field.get("type"), c + ".type"),
-                    asString(field.get("name"), c + ".name"),
-                    asString(field.get("value"), c + ".value")));
+                    asString(field.get("type"), c + ".type", texts),
+                    asString(field.get("name"), c + ".name", texts),
+                    asString(field.get("value"), c + ".value", texts)));
         }
         Map<String, String> markers = new java.util.LinkedHashMap<>();
         Map<String, Object> markersRaw = asObject(
                 raw.getOrDefault("manifestPlaceholders", java.util.Map.of()),
-                path + ".manifestPlaceholders");
+                path + ".manifestPlaceholders", texts);
         for (Map.Entry<String, Object> entered : markersRaw.entrySet()) {
             if (!(entered.getValue() instanceof String value) || value.isBlank()) {
-                throw new ModelException(path + ".manifestPlaceholders."
-                        + entered.getKey() + " : chaîne non vide attendue");
+                throw new ModelException(texts.codecPlaceholderNotString(path,
+                        entered.getKey()));
             }
             markers.put(entered.getKey(), value);
         }
         AndroidFacet facet = new AndroidFacet(
-                asString(raw.get("manifest"), path + ".manifest"),
+                asString(raw.get("manifest"), path + ".manifest", texts),
                 res,
                 assets,
-                asInt(raw.get("minSdk"), path + ".minSdk"),
-                asInt(raw.get("targetSdk"), path + ".targetSdk"),
+                asInt(raw.get("minSdk"), path + ".minSdk", texts),
+                asInt(raw.get("targetSdk"), path + ".targetSdk", texts),
                 raw.containsKey("applicationId")
-                        ? asString(raw.get("applicationId"), path + ".applicationId")
+                        ? asString(raw.get("applicationId"), path + ".applicationId", texts)
                         : null,
-                asString(raw.get("namespace"), path + ".namespace"),
+                asString(raw.get("namespace"), path + ".namespace", texts),
                 asInt(raw.get("versionCode"), path + ".versionCode",
-                        AndroidFacet.DEFAULT_VERSION_CODE),
+                        AndroidFacet.DEFAULT_VERSION_CODE, texts),
                 asString(raw.get("versionName"), path + ".versionName",
-                        AndroidFacet.DEFAULT_VERSION_NAME),
+                        AndroidFacet.DEFAULT_VERSION_NAME, texts),
                 new AndroidFacet.BuildFeatures(
                         asBoolean(features.get("buildConfig"),
-                                path + ".buildFeatures.buildConfig", false),
+                                path + ".buildFeatures.buildConfig", false, texts),
                         asBoolean(features.get("viewBinding"),
-                                path + ".buildFeatures.viewBinding", false),
+                                path + ".buildFeatures.viewBinding", false, texts),
                         asBoolean(features.get("compose"),
-                                path + ".buildFeatures.compose", false)),
+                                path + ".buildFeatures.compose", false, texts)),
                 fields,
                 markers,
-                readResValues(raw, path),
-                readReleaseType(raw, path),
+                readResValues(raw, path, texts),
+                readReleaseType(raw, path, texts),
                 // Chantier 8 : clés optionnelles — un modèle d'avant les
                 // ignore et les défauts suivent (targetSdk, AGP 8).
                 asInt(raw.get("compileSdk"), path + ".compileSdk",
-                        asInt(raw.get("targetSdk"), path + ".targetSdk")),
+                        asInt(raw.get("targetSdk"), path + ".targetSdk", texts), texts),
                 asBoolean(raw.get("nonTransitiveRClass"),
-                        path + ".nonTransitiveRClass", true),
+                        path + ".nonTransitiveRClass", true, texts),
                 asBoolean(raw.get("nonFinalResIds"),
-                        path + ".nonFinalResIds", true));
-        checkRelativePaths(path, res, "res");
-        checkRelativePaths(path, assets, "assets");
+                        path + ".nonFinalResIds", true, texts));
+        checkRelativePaths(path, res, "res", texts);
+        checkRelativePaths(path, assets, "assets", texts);
         return facet;
     }
 
@@ -556,48 +582,48 @@ public final class ModelCodec {
      * (les défauts d'AGP, clé de débogage avec AVERTISSEMENT à la signature).
      */
     private static AndroidFacet.ReleaseBuildType readReleaseType(Map<String, Object> raw,
-                                                                 String path) {
+                                                                 String path, Texts texts) {
         if (!(raw.get("release") instanceof Map<?, ?>)) {
             return AndroidFacet.ReleaseBuildType.NONE;
         }
-        Map<String, Object> release = asObject(raw.get("release"), path + ".release");
+        Map<String, Object> release = asObject(raw.get("release"), path + ".release", texts);
         List<AndroidFacet.BuildConfigField> fields = new ArrayList<>();
         List<Map<String, Object>> fieldsRaw = asObjectList(
                 release.get("buildConfigFields"), path + ".release.buildConfigFields",
-                List.of());
+                List.of(), texts);
         for (int i = 0; i < fieldsRaw.size(); i++) {
             String c = path + ".release.buildConfigFields[" + i + "]";
             Map<String, Object> field = fieldsRaw.get(i);
             fields.add(new AndroidFacet.BuildConfigField(
-                    asString(field.get("type"), c + ".type"),
-                    asString(field.get("name"), c + ".name"),
-                    asString(field.get("value"), c + ".value")));
+                    asString(field.get("type"), c + ".type", texts),
+                    asString(field.get("name"), c + ".name", texts),
+                    asString(field.get("value"), c + ".value", texts)));
         }
         List<AndroidFacet.ResValue> resValues = new ArrayList<>();
         List<Map<String, Object>> resRaw = asObjectList(
-                release.get("resValues"), path + ".release.resValues", List.of());
+                release.get("resValues"), path + ".release.resValues", List.of(), texts);
         for (int i = 0; i < resRaw.size(); i++) {
             String c = path + ".release.resValues[" + i + "]";
             Map<String, Object> entry = resRaw.get(i);
             resValues.add(new AndroidFacet.ResValue(
-                    asString(entry.get("type"), c + ".type"),
-                    asString(entry.get("name"), c + ".name"),
-                    asString(entry.get("value"), c + ".value")));
+                    asString(entry.get("type"), c + ".type", texts),
+                    asString(entry.get("name"), c + ".name", texts),
+                    asString(entry.get("value"), c + ".value", texts)));
         }
         return new AndroidFacet.ReleaseBuildType(
                 asBoolean(release.get("minifyEnabled"),
-                        path + ".release.minifyEnabled", false),
+                        path + ".release.minifyEnabled", false, texts),
                 asBoolean(release.get("shrinkResources"),
-                        path + ".release.shrinkResources", false),
+                        path + ".release.shrinkResources", false, texts),
                 asStringList(release.get("proguardFiles"),
-                        path + ".release.proguardFiles", List.of()),
+                        path + ".release.proguardFiles", List.of(), texts),
                 release.containsKey("signingStoreFile")
                         ? asString(release.get("signingStoreFile"),
-                                path + ".release.signingStoreFile")
+                                path + ".release.signingStoreFile", texts)
                         : null,
                 release.containsKey("signingKeyAlias")
                         ? asString(release.get("signingKeyAlias"),
-                                path + ".release.signingKeyAlias")
+                                path + ".release.signingKeyAlias", texts)
                         : null,
                 fields, resValues);
     }
@@ -607,17 +633,17 @@ public final class ModelCodec {
      * {@code [{type, name, value}]} — vide par défaut.
      */
     private static List<AndroidFacet.ResValue> readResValues(Map<String, Object> raw,
-                                                             String path) {
+                                                             String path, Texts texts) {
         List<AndroidFacet.ResValue> resValues = new ArrayList<>();
         List<Map<String, Object>> rawList = asObjectList(
-                raw.get("resValues"), path + ".resValues", List.of());
+                raw.get("resValues"), path + ".resValues", List.of(), texts);
         for (int i = 0; i < rawList.size(); i++) {
             String c = path + ".resValues[" + i + "]";
             Map<String, Object> entry = rawList.get(i);
             resValues.add(new AndroidFacet.ResValue(
-                    asString(entry.get("type"), c + ".type"),
-                    asString(entry.get("name"), c + ".name"),
-                    asString(entry.get("value"), c + ".value")));
+                    asString(entry.get("type"), c + ".type", texts),
+                    asString(entry.get("name"), c + ".name", texts),
+                    asString(entry.get("value"), c + ".value", texts)));
         }
         return resValues;
     }
@@ -625,19 +651,20 @@ public final class ModelCodec {
     /**
      * Vérifie que les dépendances de projet pointent vers des modules connus.
      */
-    private static void checkProjectDependencies(List<ForgeModule> modules) {
+    private static void checkProjectDependencies(List<ForgeModule> modules,
+            Texts texts) {
         Set<String> names = new HashSet<>();
         modules.forEach(m -> names.add(m.name()));
         for (ForgeModule module : modules) {
             for (ModuleDependency dep : module.dependencies()) {
                 if (dep instanceof ModuleDependency.ProjectDependency project) {
                     if (project.module().equals(module.name())) {
-                        throw new ModelException("Le module " + module.name()
-                                + " dépend de lui-même");
+                        throw new ModelException(texts.codecModuleSelfDependency(
+                                module.name()));
                     }
                     if (!names.contains(project.module())) {
-                        throw new ModelException("Le module " + module.name()
-                                + " dépend d'un module inconnu : " + project.module());
+                        throw new ModelException(texts.codecModuleUnknownDependency(
+                                module.name(), project.module()));
                     }
                 }
             }
@@ -645,13 +672,12 @@ public final class ModelCodec {
             for (ModuleDependency dep : module.testDependencies()) {
                 if (dep instanceof ModuleDependency.ProjectDependency project) {
                     if (project.module().equals(module.name())) {
-                        throw new ModelException("Le module " + module.name()
-                                + " dépend de lui-même (test)");
+                        throw new ModelException(texts.codecModuleSelfDependencyTest(
+                                module.name()));
                     }
                     if (!names.contains(project.module())) {
-                        throw new ModelException("Le module " + module.name()
-                                + " dépend d'un module inconnu (test) : "
-                                + project.module());
+                        throw new ModelException(texts.codecModuleUnknownDependencyTest(
+                                module.name(), project.module()));
                     }
                 }
             }
@@ -661,12 +687,12 @@ public final class ModelCodec {
     /**
      * Refuse les chemins absolus et les remontées de répertoire.
      */
-    private static void checkRelativePaths(String owner, List<String> paths, String field) {
+    private static void checkRelativePaths(String owner, List<String> paths,
+            String field, Texts texts) {
         for (String path : paths) {
             Path p = Path.of(path);
             if (p.isAbsolute() || path.contains("..")) {
-                throw new ModelException(owner + " : chemin " + field
-                        + " interdit (doit être relatif au module, sans remontée) : " + path);
+                throw new ModelException(texts.codecForbiddenPath(owner, field, path));
             }
         }
     }
@@ -676,29 +702,30 @@ public final class ModelCodec {
      * ({@code g:a:v} — exactement deux deux-points, aucune partie vide) : le refus
      * au plus près du champ fautif vaut mieux qu'un échec tardif du résolveur.
      */
-    private static void checkCoordinate(String coordinate, String field) {
+    private static void checkCoordinate(String coordinate, String field, Texts texts) {
         String[] parts = coordinate == null ? new String[0] : coordinate.split(":");
         if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank()
                 || parts[2].isBlank()) {
-            throw new ModelException(field + " : coordonnée Maven invalide « "
-                    + coordinate + " » (attendu : groupe:artefact:version)");
+            throw new ModelException(texts.codecCoordinateInvalid(field, coordinate));
         }
     }
 
     /** Convertit en objet JSON avec message d'erreur contextualisé. */
-    private static Map<String, Object> asObject(Object value, String path) {
+    private static Map<String, Object> asObject(Object value, String path,
+        Texts texts) {
         if (value instanceof Map<?, ?> map) {
             @SuppressWarnings("unchecked")
             Map<String, Object> result = (Map<String, Object>) map;
             return result;
         }
-        throw new ModelException(path + " : objet attendu, trouvé "
-                + descriptionType(value));
+        throw new ModelException(texts.codecObjectExpected(path,
+                descriptionType(value, texts)));
     }
 
     /** Convertit en liste d'objets JSON (valeur par défaut si absent). */
     private static List<Map<String, Object>> asObjectList(Object value, String path,
-                                                          List<Map<String, Object>> defaultValue) {
+                                                          List<Map<String, Object>> defaultValue,
+                                                          Texts texts) {
         if (value == null) {
             if (defaultValue == null) {
                 return null;
@@ -706,67 +733,69 @@ public final class ModelCodec {
             return defaultValue;
         }
         if (!(value instanceof List<?> list)) {
-            throw new ModelException(path + " : liste attendue, trouvé "
-                    + descriptionType(value));
+            throw new ModelException(texts.codecListExpected(path,
+                    descriptionType(value, texts)));
         }
         List<Map<String, Object>> result = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
-            result.add(asObject(list.get(i), path + "[" + i + "]"));
+            result.add(asObject(list.get(i), path + "[" + i + "]", texts));
         }
         return result;
     }
 
     /** Convertit en chaîne non vide. */
-    private static String asString(Object value, String path, String defaultValue) {
-        return value == null ? defaultValue : asString(value, path);
+    private static String asString(Object value, String path, String defaultValue,
+        Texts texts) {
+        return value == null ? defaultValue : asString(value, path, texts);
     }
 
-    private static String asString(Object value, String path) {
+    private static String asString(Object value, String path, Texts texts) {
         if (value instanceof String s && !s.isBlank()) {
             return s;
         }
-        throw new ModelException(path + " : chaîne non vide attendue, trouvé "
-                + descriptionType(value));
+        throw new ModelException(texts.codecNonEmptyStringExpected(path,
+                descriptionType(value, texts)));
     }
 
     /** Convertit en entier (valeur par défaut si absent). */
-    private static int asInt(Object value, String path, int defaultValue) {
+    private static int asInt(Object value, String path, int defaultValue,
+            Texts texts) {
         if (value == null) {
             return defaultValue;
         }
-        return asInt(value, path);
+        return asInt(value, path, texts);
     }
 
     /** Convertit en entier obligatoire. */
-    private static int asInt(Object value, String path) {
+    private static int asInt(Object value, String path, Texts texts) {
         if (value instanceof Long l) {
             if (l < Integer.MIN_VALUE || l > Integer.MAX_VALUE) {
-                throw new ModelException(path + " : entier hors bornes : " + l);
+                throw new ModelException(texts.codecIntegerOutOfRange(path, l));
             }
             return l.intValue();
         }
         if (value instanceof Double of && of == Math.floor(of) && !of.isInfinite()) {
             return (int) (double) of;
         }
-        throw new ModelException(path + " : entier attendu, trouvé "
-                + descriptionType(value));
+        throw new ModelException(texts.codecIntegerExpected(path,
+                descriptionType(value, texts)));
     }
 
     /** Convertit en liste de chaînes (valeur par défaut si absent). */
     private static List<String> asStringList(Object value, String path,
-                                             List<String> defaultValue) {
+                                             List<String> defaultValue,
+                                             Texts texts) {
         if (value == null) {
             return defaultValue;
         }
         if (!(value instanceof List<?> list)) {
-            throw new ModelException(path + " : liste de chaînes attendue, trouvé "
-                    + descriptionType(value));
+            throw new ModelException(texts.codecStringListExpected(path,
+                    descriptionType(value, texts)));
         }
         List<String> result = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
             if (!(list.get(i) instanceof String s) || s.isBlank()) {
-                throw new ModelException(path + "[" + i
-                        + "] : chaîne non vide attendue");
+                throw new ModelException(texts.codecIndexedNonEmptyString(path, i));
             }
             result.add(s);
         }
@@ -774,34 +803,35 @@ public final class ModelCodec {
     }
 
     /** Convertit en booléen (valeur par défaut si absent). */
-    private static boolean asBoolean(Object value, String path, boolean defaultValue) {
+    private static boolean asBoolean(Object value, String path,
+            boolean defaultValue, Texts texts) {
         if (value == null) {
             return defaultValue;
         }
         if (value instanceof Boolean b) {
             return b;
         }
-        throw new ModelException(path + " : booléen attendu, trouvé "
-                + descriptionType(value));
+        throw new ModelException(texts.codecBooleanExpected(path,
+                descriptionType(value, texts)));
     }
 
     /** Description du type JSON trouvé, pour les messages d'erreur. */
-    private static String descriptionType(Object value) {
+    private static String descriptionType(Object value, Texts texts) {
         if (value == null) {
-            return "absent";
+            return texts.codecTypeAbsent();
         }
         if (value instanceof String) {
-            return "la chaîne \"" + value + "\"";
+            return texts.codecTypeString(value);
         }
         if (value instanceof Long || value instanceof Double) {
-            return "le nombre " + value;
+            return texts.codecTypeNumber(value);
         }
         if (value instanceof Boolean) {
-            return "le booléen " + value;
+            return texts.codecTypeBoolean(value);
         }
         if (value instanceof List) {
-            return "une liste";
+            return texts.codecTypeList();
         }
-        return "un objet";
+        return texts.codecTypeObject();
     }
 }

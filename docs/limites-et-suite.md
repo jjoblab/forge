@@ -249,6 +249,31 @@ tout non-vérifié est marqué tel quel).
     le patch la LÈVE, l'audit se TAIT, et la classe patchée
     s'EXÉCUTE. **Validation appareil requise avant publication.**
 
+## Cinquième session (2026-12-11, la demande du terrain : « lance les chantiers restants du fichier limite ») : le lot i18n du modèle
+
+20. **Le chantier 0 de la feuille de route, LIVRÉ** — la suite de D-26
+    (voir « Prochaines étapes », point 0, ci-dessus, marqué FAIT en
+    `v0.4.21`). L'inventaire d'ouverture : 86 sites d'émission dans
+    `GradleModelBuilder`, 27 lancements d'exception dans `ModelCodec`,
+    3 messages au chargeur — tous en français codé en dur, la langue du
+    build ne les atteignait pas (« ils ne passent pas par la console de
+    tâches »). Le lot dédié dans `Texts` : ~90 méthodes fr/en (les
+    messages gardent leur voix française à l'octet près — les or
+    existants ne bougent pas). Le câblage traverse le lecteur statique
+    entier, y compris la carte historique des plugins générateurs de
+    code (ses chaînes françaises devenaient des méthodes localisées).
+    Le banc `ImportLangueTest` : un projet bavard (plugin méconnu, dépôt
+    ivy, BOM, kapt, alias sans catalogue, processeur mal formé, feature
+    aidl, condition jamais évaluée, variante ignorée) importé dans les
+    DEUX langues — chaque famille se dit dans la langue demandée, aucune
+    trace accentuée ne reste dans le rapport anglais, les exceptions de
+    validation traduisent le VERBE et citent le champ fautif tel quel.
+    Les autres chantiers restants de la feuille de route restent ce
+    qu'ils sont : les validations appareil (le terrain), l'incrémental
+    fin Kotlin, les notices de licences, A-8/A-9/A-10 du registre —
+    aucun n'était lancable du bac à sable sans risque ce jour-ci, la
+    priorité est allée au seul chantier entièrement local et testable.
+
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 
 1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus
@@ -935,15 +960,25 @@ StAX dédiée verts ; voir les inconnues listées dans « Manques »).
 
 ## Prochaines étapes (après la Phase 4)
 
-0. **i18n du modèle (suite de D-26)** — la langue des sorties du moteur est un
-   argument depuis `v0.4.2` (protocole 8 : catalogue `Texts`, français/anglais,
-   fichiers d'or des deux langues). Restent en français cette version, par
-   choix de périmètre documenté : les AVERTISSEMENTS D'IMPORT du modèle (les
-   constructions Gradle non comprises, `ProjectModelLoader`/`ImportGradle`,
-   préfixés « import du modèle : »/« model import: » localisés) et les
-   EXCEPTIONS de validation du modèle (`ModelCodec`, `GradleModelBuilder`) —
-   ils ne passent pas par la console de tâches ; leur traduction exige de
-   câbler `Texts` dans le lecteur de modèle statique (un lot dédié).
+0. **i18n du modèle (suite de D-26)** — **FAIT en `v0.4.21`** (chantier
+   lancé à la demande du terrain le 2026-12-11) : la langue des sorties du
+   moteur est un argument depuis `v0.4.2` (protocole 8 : catalogue
+   `Texts`, français/anglais, fichiers d'or des deux langues). Le lot
+   dédié est livré : les AVERTISSEMENTS D'IMPORT du modèle (les 86 sites
+   d'émission de `GradleModelBuilder` — plugins, dépôts, dépendances,
+   processeurs, catalogues, sourceSets, buildTypes, android, features,
+   placeholders, constructions — plus les 3 du chargeur) et les
+   EXCEPTIONS de validation (`ModelCodec` : les 27 lancements + les six
+   rendus de type trouvé, `GradleModelBuilder` : les refus d'import) se
+   composent dans la langue du build. Le câblage : `GradleModelBuilder`
+   porte un `Texts` (`on(racine, texts)`), `ImportGradle.importWarned`
+   et `ModelCodec.parse/read` gagnent leurs surcharges localisées (les
+   anciennes restent françaises — la compatibilité des or), la CLÉ DU
+   CACHE DÉRIVÉ comprend la langue (un build anglais ne relit pas des
+   avertissements écrits en français), et le banc `ImportLangueTest`
+   prouve qu'un même projet bavard parle chaque langue SEULE — aucune
+   trace accentuée dans le rapport anglais, le champ fautif reste cité
+   tel quel dans les exceptions.
 1. **Vérification sur appareil réel (ART)** — le build Java complet est validé
    (`multi-modules-java`, `v0.2.7`, rapports du 2026-11-20 ; re-confirmé `v0.2.8`,
    801 ms) et **la chaîne Android complète est validée jusqu'à l'APK signé**

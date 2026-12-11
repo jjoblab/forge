@@ -114,43 +114,45 @@ public final class ProjectModelLoader {
      */
     public static LoadedModel load(Path projectRoot, jo.forge.engine.text.Texts texts) {
         if (settingsFile(projectRoot) != null) {
-            return loadFromGradleScripts(projectRoot);
+            return loadFromGradleScripts(projectRoot, texts);
         }
         // Repli hérité : forge.json, déprécié depuis v0.3.0 (lot L4) — il
         // cessera d'être lu à la v0.5.0 ; l'avertissement le dit, jamais un
         // silence.
         List<String> warnings = new ArrayList<>();
         warnings.add(texts.forgeJsonDeprecated());
-        return new LoadedModel(ModelCodec.read(projectRoot), warnings);
+        return new LoadedModel(ModelCodec.read(projectRoot, texts), warnings);
     }
 
     /** Charge depuis les scripts Gradle : cache dérivé d'abord, import ensuite. */
-    private static LoadedModel loadFromGradleScripts(Path projectRoot) {
-        String key = keyOfCache(projectRoot);
+    private static LoadedModel loadFromGradleScripts(
+            Path projectRoot, jo.forge.engine.text.Texts texts) {
+        String key = keyOfCache(projectRoot, texts);
         Path cache = projectRoot.resolve(".forge").resolve("model")
                 .resolve(key + ".json");
         if (Files.isRegularFile(cache)) {
             try {
-                ForgeModel model = ModelCodec.parse(Files.readString(cache));
+                ForgeModel model = ModelCodec.parse(
+                        Files.readString(cache), texts);
                 List<String> warnings = readWarnings(
                         cache.resolveSibling(key + ".warnings.txt"));
                 List<String> infos = readWarnings(
                         cache.resolveSibling(key + ".infos.txt"));
-                return strict(projectRoot, new LoadedModel(model, warnings, infos));
+                return strict(projectRoot, new LoadedModel(model, warnings, infos), texts);
             } catch (IOException | ModelException unreadable) {
                 // Un cache corrompu n'est JAMAIS fatal : on ré-importe.
             }
         }
         List<String> warnings = new ArrayList<>();
         if (Files.isRegularFile(projectRoot.resolve(ModelCodec.MODEL_FILE))) {
-            warnings.add("forge.json ignoré : les scripts Gradle sont la"
-                    + " source du modèle quand settings.gradle existe");
+            warnings.add(texts.loaderForgeJsonIgnored());
         }
-        ImportGradle.ResultImport result = ImportGradle.importWarned(projectRoot);
+        ImportGradle.ResultImport result = ImportGradle.importWarned(
+                projectRoot, texts);
         warnings.addAll(result.warnings());
         LoadedModel loaded = strict(projectRoot,
                 new LoadedModel(result.model(), warnings, result.infos(),
-                        result.projectName()));
+                        result.projectName()), texts);
         writeCache(cache, loaded);
         return loaded;
     }
@@ -160,12 +162,11 @@ public final class ProjectModelLoader {
      * projet) : chaque avertissement d'import devient une erreur — citée
      * (fichier:ligne:colonne), jamais générique.
      */
-    private static LoadedModel strict(Path projectRoot, LoadedModel loaded) {
+    private static LoadedModel strict(Path projectRoot, LoadedModel loaded,
+            jo.forge.engine.text.Texts texts) {
         if (!loaded.warnings().isEmpty() && strictRequested(projectRoot)) {
-            throw new ModelException("forge.strict=true : "
-                    + loaded.warnings().size() + " avertissement(s) d'import"
-                    + " refusé(s) en mode strict — corrigez les scripts (le"
-                    + " premier : " + loaded.warnings().get(0) + ")");
+            throw new ModelException(texts.loaderStrictRefused(
+                    loaded.warnings().size(), loaded.warnings().get(0)));
         }
         return loaded;
     }
@@ -192,17 +193,21 @@ public final class ProjectModelLoader {
     /**
      * La clé du cache : hachage du CONTENU de toutes les entrées de l'import
      * (scripts settings/build — tous niveaux, gradle.properties,
-     * gradle/libs.versions.toml) et de la version du moteur (une autre
-     * version du moteur importe autrement : son cache est le sien).
+     * gradle/libs.versions.toml), de la version du moteur (une autre
+     * version du moteur importe autrement : son cache est le sien) ET de
+     * la LANGUE (suite de D-26 : les avertissements rendus y sont écrits —
+     * un build en anglais ne relit pas un cache écrit en français).
      */
-    private static String keyOfCache(Path projectRoot) {
+    private static String keyOfCache(Path projectRoot,
+            jo.forge.engine.text.Texts texts) {
         MessageDigest condensed;
         try {
             condensed = MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException algorithmUnknown) {
             throw new IllegalStateException("SHA-256 absent", algorithmUnknown);
         }
-        condensed.update((EngineVersion.CURRENT + "\n").getBytes(StandardCharsets.UTF_8));
+        condensed.update((EngineVersion.CURRENT + "\n"
+                + texts.code() + "\n").getBytes(StandardCharsets.UTF_8));
         try (Stream<Path> files = Files.walk(projectRoot, 4)) {
             files.filter(Files::isRegularFile)
                     .filter(ProjectModelLoader::enteredOfImport)

@@ -59,7 +59,22 @@ public final class ImportGradle {
      * @return le modèle, les avertissements et les entrées d'information.
      */
     public static ResultImport importWarned(Path rootGradle) {
-        GradleModelBuilder builder = GradleModelBuilder.on(rootGradle);
+        return importWarned(rootGradle,
+                jo.forge.engine.text.Texts.FRENCH);
+    }
+
+    /**
+     * Importe DANS LA LANGUE du build (suite de D-26) : avertissements,
+     * entrées d'information et exceptions de l'import se composent dans
+     * le catalogue donné.
+     *
+     * @param racineGradle racine du projet Gradle.
+     * @param texts        le catalogue de la langue du build.
+     * @return le modèle, les avertissements et les entrées d'information.
+     */
+    public static ResultImport importWarned(Path rootGradle,
+            jo.forge.engine.text.Texts texts) {
+        GradleModelBuilder builder = GradleModelBuilder.on(rootGradle, texts);
         ForgeModel model = builder.build();
         return new ResultImport(model, builder.report().warnings(),
                 builder.report().infos(), builder.projectName());

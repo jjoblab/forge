@@ -11,7 +11,7 @@ package jo.forge.engine;
 public final class EngineVersion {
 
     /** Version courante. */
-    public static final String CURRENT = "0.4.20";
+    public static final String CURRENT = "0.4.21";
 
     private EngineVersion() {
     }

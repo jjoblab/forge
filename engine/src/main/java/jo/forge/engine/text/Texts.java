@@ -874,6 +874,1022 @@ public enum Texts {
     }
 
     // ------------------------------------------------------------------
+    // Import du modèle — le lecteur statique (suite de D-26) : les
+    // constructions Gradle non comprises, localisées (chantier 0 de la
+    // feuille de route de limites-et-suite.md).
+    // ------------------------------------------------------------------
+
+    /** Aucun settings.gradle : le répertoire n'est pas un projet Gradle. */
+    public String importNoSettings(String root) {
+        return this == FRENCH
+                ? "Aucun settings.gradle dans " + root
+                        + " : ce n'est pas un projet Gradle"
+                : "No settings.gradle in " + root + ": not a Gradle project";
+    }
+
+    /** Un include non compris (WARN). */
+    public String importIncludeIgnored(String rendered) {
+        return this == FRENCH
+                ? "include non compris, ignoré : " + rendered
+                : "unrecognized include, ignored: " + rendered;
+    }
+
+    /** Le settings.gradle sans aucun module (échec d'import). */
+    public String importNoModules() {
+        return this == FRENCH
+                ? "settings.gradle n'inclut aucun module"
+                : "settings.gradle includes no module";
+    }
+
+    /** Les dépôts d'un bloc settings importés (INFO). */
+    public String importRepositoriesImported(String name) {
+        return this == FRENCH
+                ? "dépôts de « " + name + " » importés (s'appliquent à tous"
+                        + " les modules)"
+                : "repositories of '" + name + "' imported (they apply to"
+                        + " all modules)";
+    }
+
+    /** Une tâche personnalisée déclarée, non exécutée (WARN). */
+    public String importCustomTaskNotRun(String name, String type,
+            String dependence) {
+        return this == FRENCH
+                ? "tâche personnalisée « " + name + " » (" + type
+                        + ") non exécutée — " + dependence
+                        + " ; les sorties peuvent différer de Gradle"
+                : "custom task '" + name + "' (" + type + ") not run — "
+                        + dependence + "; outputs may differ from Gradle";
+    }
+
+    /** Aucune tâche du build ne dépend d'une tâche personnalisée. */
+    public String importCustomTaskNoHook() {
+        return this == FRENCH
+                ? "aucune tâche du build n'en dépend"
+                : "no build task depends on it";
+    }
+
+    /** Les tâches du build qui dépendent d'une tâche personnalisée. */
+    public String importCustomTaskHook(String hooks) {
+        return this == FRENCH
+                ? hooks + " en dépend"
+                : hooks + " depends on it";
+    }
+
+    /** La rupture safeargs : les classes de navigation non générées. */
+    public String importPluginNavigationBreakage() {
+        return this == FRENCH
+                ? "les classes Directions/Args de la navigation ne seront"
+                        + " pas générées — la compilation échouera sur ces"
+                        + " symboles"
+                : "the navigation Directions/Args classes will not be"
+                        + " generated — the compilation will fail on these"
+                        + " symbols";
+    }
+
+    /** La rupture google-services : les ressources Firebase non générées. */
+    public String importPluginGoogleServicesBreakage() {
+        return this == FRENCH
+                ? "les ressources Firebase ne seront pas générées depuis"
+                        + " google-services.json — Firebase échouera à"
+                        + " l'exécution"
+                : "the Firebase resources will not be generated from"
+                        + " google-services.json — Firebase will fail at"
+                        + " runtime";
+    }
+
+    /** Une déclaration de tâche au nom non lisible (WARN). */
+    public String importTaskDeclarationNoName(String rendered) {
+        return this == FRENCH
+                ? "déclaration de tâche non exécutée (nom non lisible) : "
+                        + rendered
+                : "task declaration not run (unreadable name): " + rendered;
+    }
+
+    /** pluginManagement, hors périmètre (INFO). */
+    public String importPluginManagementIgnored() {
+        return this == FRENCH
+                ? "pluginManagement ignoré (dépôts de plugins hors"
+                        + " périmètre)"
+                : "pluginManagement ignored (plugin repositories out of"
+                        + " scope)";
+    }
+
+    /** Un module sans build.gradle (WARN). */
+    public String importModuleNoBuildGradle(String name) {
+        return this == FRENCH
+                ? "module " + name + " : aucun build.gradle, module"
+                        + " java-library vide supposé"
+                : "module " + name + ": no build.gradle, empty java-library"
+                        + " module assumed";
+    }
+
+    /** Un module Kotlin Multiplatform, import best-effort (WARN). */
+    public String importKmpNotDelivered(String name) {
+        return this == FRENCH
+                ? "module " + name + " : Kotlin Multiplatform non livré"
+                        + " — import best-effort comme un module Kotlin"
+                        + " (ensembles de sources non reconnus)"
+                : "module " + name + ": Kotlin Multiplatform not delivered"
+                        + " — best-effort import as a Kotlin module (source"
+                        + " sets unrecognized)";
+    }
+
+    /** Un énoncé ksp non compris (WARN). */
+    public String importKspStatementUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "énoncé ksp non compris (seuls arg(\"clef\", \"valeur\")"
+                        + " statiques sont lus) : " + rendered
+                : "unrecognized ksp statement (only static"
+                        + " arg(\"key\", \"value\") are read): " + rendered;
+    }
+
+    /** Un plugin non reconnu (WARN). */
+    public String importPluginUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "plugin non reconnu, ignoré : " + rendered
+                : "unrecognized plugin, ignored: " + rendered;
+    }
+
+    /** Un plugin dont le compilateur est livré avec le moteur (INFO). */
+    public String importPluginCompilerBundled(String id, String idGradle) {
+        return this == FRENCH
+                ? "plugin " + id + " pris en charge : le plugin compilateur "
+                        + idGradle + " est livré avec le moteur"
+                        + " (chantier 10)"
+                : "plugin " + id + " supported: compiler plugin " + idGradle
+                        + " ships with the engine (worksite 10)";
+    }
+
+    /** Un plugin qui casse : l'import refuse un build qui ne peut pas
+     *  tenir (échec d'import). */
+    public String importPluginRefused(String id, String breakage,
+            String script) {
+        return this == FRENCH
+                ? "plugin " + id + " non pris en charge : " + breakage
+                        + " (supprimez-le ou migrez — l'import refuse un"
+                        + " build qui ne peut pas tenir ; script " + script
+                        + ")"
+                : "plugin " + id + " not supported: " + breakage
+                        + " (remove or migrate it — the import refuses a"
+                        + " build that cannot hold; script " + script + ")";
+    }
+
+    /** Le plugin kapt, non livrable (WARN). */
+    public String importPluginKapt(String id) {
+        return this == FRENCH
+                ? "plugin " + id + " non pris en charge : kapt n'est pas"
+                        + " livrable sous Forge (KSP est le chemin exécuté"
+                        + " — les kapt(…) sont signalés séparément)"
+                : "plugin " + id + " not supported: kapt is not deliverable"
+                        + " under Forge (KSP is the executed path —"
+                        + " kapt(…) entries are reported separately)";
+    }
+
+    /** Un plugin sans effet sous Forge (WARN). */
+    public String importPluginNoEffect(String id) {
+        return this == FRENCH
+                ? "plugin " + id + " non pris en charge — aucun effet sous"
+                        + " Forge : le build peut différer de Gradle"
+                : "plugin " + id + " not supported — no effect under Forge:"
+                        + " the build may differ from Gradle";
+    }
+
+    /** mavenLocal, non importé (WARN). */
+    public String importMavenLocalIgnored() {
+        return this == FRENCH
+                ? "mavenLocal non importé (le moteur a sa réplique locale)"
+                : "mavenLocal not imported (the engine has its local"
+                        + " replica)";
+    }
+
+    /** Un dépôt maven importé (INFO). */
+    public String importMavenRepositoryImported(String url) {
+        return this == FRENCH
+                ? "dépôt maven importé : " + url
+                : "maven repository imported: " + url;
+    }
+
+    /** Un dépôt maven sans URL lisible (WARN). */
+    public String importMavenRepositoryNoUrl() {
+        return this == FRENCH
+                ? "dépôt maven sans URL lisible, ignoré : dépôts"
+                        + " personnalisés hors périmètre"
+                : "maven repository without a readable URL, ignored:"
+                        + " custom repositories out of scope";
+    }
+
+    /** Un dépôt ivy non reconnu (WARN). */
+    public String importIvyRepositoryIgnored(String url) {
+        String suffixe = url == null ? "" : " (URL " + url + ")";
+        return this == FRENCH
+                ? "dépôt ivy non reconnu, ignoré" + suffixe
+                        + " : dépôts personnalisés hors périmètre"
+                : "unrecognized ivy repository, ignored" + suffixe
+                        + ": custom repositories out of scope";
+    }
+
+    /** Un dépôt non reconnu (WARN). */
+    public String importRepositoryUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "dépôt non reconnu, ignoré : " + rendered
+                : "unrecognized repository, ignored: " + rendered;
+    }
+
+    /** Un processeur d'annotations lu (INFO). */
+    public String importAnnotationProcessorRead(String coordinate) {
+        return this == FRENCH
+                ? "processeur d'annotations lu : " + coordinate
+                        + " (exécuté à la compilation Java du module)"
+                : "annotation processor read: " + coordinate
+                        + " (run at the module's Java compilation)";
+    }
+
+    /** testAnnotationProcessor, non exécuté (WARN). */
+    public String importTestAnnotationProcessorNotRun(String rendered) {
+        return this == FRENCH
+                ? "testAnnotationProcessor n'est pas exécuté (pas d'apt au"
+                        + " source set de test — limite documentée) : "
+                        + rendered
+                : "testAnnotationProcessor is not run (no apt on the test"
+                        + " source set — documented limit): " + rendered;
+    }
+
+    /** Un processeur KSP lu (INFO). */
+    public String importKspProcessorRead(String coordinate) {
+        return this == FRENCH
+                ? "processeur KSP lu : " + coordinate
+                        + " (exécuté à la tâche kspKotlin du module)"
+                : "KSP processor read: " + coordinate
+                        + " (run at the module's kspKotlin task)";
+    }
+
+    /** Un énoncé KSP de test, non exécuté (WARN). */
+    public String importKspTestNotRun(String name, String coordinate) {
+        return this == FRENCH
+                ? name + " n'est pas exécuté (pas de génération KSP au"
+                        + " source set de test — limite documentée) : "
+                        + coordinate
+                : name + " is not run (no KSP generation on the test source"
+                        + " set — documented limit): " + coordinate;
+    }
+
+    /** Un énoncé kapt lu mais jamais exécuté (WARN). */
+    public String importKaptNeverRun(String name, String coordinate) {
+        return this == FRENCH
+                ? name + " lu mais jamais exécuté — kapt exige le frontal"
+                        + " javac et sa génération de stubs, non livrable"
+                        + " ici : " + coordinate + " ; la compilation du"
+                        + " module échouera d'un diagnostic honnête —"
+                        + " déclarez le processeur en ksp(...) (le chemin"
+                        + " KSP s'exécute, lui) ou voir"
+                        + " docs/limites-et-suite.md"
+                : name + " read but never run — kapt requires the javac"
+                        + " frontend and its stub generation, not"
+                        + " deliverable here: " + coordinate + "; the"
+                        + " module compilation will fail with an honest"
+                        + " diagnostic — declare the processor with"
+                        + " ksp(...) (the KSP path does run) or see"
+                        + " docs/limites-et-suite.md";
+    }
+
+    /** Une dépendance non reconnue (WARN). */
+    public String importDependencyUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "dépendance non reconnue, ignorée : " + rendered
+                : "unrecognized dependency, ignored: " + rendered;
+    }
+
+    /** Un sous-bloc de configuration non importé (WARN). */
+    public String importUnderBlockNotImported(String name) {
+        return this == FRENCH
+                ? "sous-bloc non importé : " + name
+                : "sub-block not imported: " + name;
+    }
+
+    /** Un processeur sans argument (WARN). */
+    public String importProcessorNoArgument(String display) {
+        return this == FRENCH
+                ? "processeur sans argument, ignoré : " + display
+                : "processor without argument, ignored: " + display;
+    }
+
+    /** Un processeur non reconnu (WARN). */
+    public String importProcessorUnrecognized(String display) {
+        return this == FRENCH
+                ? "processeur non reconnu, ignoré : " + display
+                : "unrecognized processor, ignored: " + display;
+    }
+
+    /** Un processeur par catalogue, sans catalogue (WARN). */
+    public String importProcessorCatalogMissing(String display) {
+        return this == FRENCH
+                ? "processeur par catalogue non résolu (pas de"
+                        + " gradle/libs.versions.toml) : " + display
+                : "catalog-based processor unresolved (no"
+                        + " gradle/libs.versions.toml): " + display;
+    }
+
+    /** Une version d'alias manquante au catalogue (WARN). */
+    public String importCatalogVersionMissing(String accessor) {
+        return this == FRENCH
+                ? "version manquante pour l'alias libs." + accessor
+                        + " — ajoutez-la au catalogue"
+                : "version missing for alias libs." + accessor
+                        + " — add it to the catalog";
+    }
+
+    /** Un alias de catalogue inconnu (WARN). */
+    public String importCatalogAliasUnknown(String accessor, List<String> known) {
+        return this == FRENCH
+                ? "alias de catalogue inconnu : libs." + accessor
+                        + " (connus : " + known + ")"
+                : "unknown catalog alias: libs." + accessor
+                        + " (known: " + known + ")";
+    }
+
+    /** Un ensemble de sources hors périmètre (INFO). */
+    public String importSourceSetIgnored(String name) {
+        return this == FRENCH
+                ? "ensemble de sources " + name + " hors périmètre, ignoré"
+                : "source set " + name + " out of scope, ignored";
+    }
+
+    /** Un énoncé sourceSets non compris (WARN). */
+    public String importSourceSetStatementUnrecognized(String sourceSet,
+            String name) {
+        return this == FRENCH
+                ? "sourceSets." + sourceSet + "." + name
+                        + " non compris, ignoré"
+                : "sourceSets." + sourceSet + "." + name
+                        + " unrecognized, ignored";
+    }
+
+    /** Un énoncé sourceSets appliqué (INFO). */
+    public String importSourceSetStatementApplied(String sourceSet,
+            String name, String directories) {
+        return this == FRENCH
+                ? "sourceSets." + sourceSet + "." + name + " appliqué : "
+                        + directories
+                : "sourceSets." + sourceSet + "." + name + " applied: "
+                        + directories;
+    }
+
+    /** Une dépendance sans argument (WARN). */
+    public String importDependencyNoArgument(String display) {
+        return this == FRENCH
+                ? "dépendance sans argument, ignorée : " + display
+                : "dependency without argument, ignored: " + display;
+    }
+
+    /** Un BOM non importé (WARN). */
+    public String importBomNotImported(String display) {
+        return this == FRENCH
+                ? "BOM non importé (contraintes d'alignement à venir) : "
+                        + display
+                : "BOM not imported (alignment constraints to come): "
+                        + display;
+    }
+
+    /** Une dépendance par catalogue, sans catalogue (WARN). */
+    public String importDependencyCatalogMissing(String display) {
+        return this == FRENCH
+                ? "dépendance par catalogue non résolue (pas de"
+                        + " gradle/libs.versions.toml) : " + display
+                : "catalog-based dependency unresolved (no"
+                        + " gradle/libs.versions.toml): " + display;
+    }
+
+    /** Un alias non résolu — le catalogue absent ou sans l'alias (WARN). */
+    public String importAliasUnresolved(boolean catalogueAbsent,
+            String rendered) {
+        String motif = catalogueAbsent
+                ? (this == FRENCH
+                        ? "absent : gradle/libs.versions.toml"
+                        : "missing: gradle/libs.versions.toml")
+                : (this == FRENCH ? "sans cet alias"
+                                  : "without this alias");
+        return this == FRENCH
+                ? "alias non résolu (catalogue " + motif + ") : " + rendered
+                : "unresolved alias (catalog " + motif + "): " + rendered;
+    }
+
+    /** Un alias de plugin inconnu (WARN). */
+    public String importPluginAliasUnknown(String accessor) {
+        return this == FRENCH
+                ? "alias de plugin inconnu : libs.plugins." + accessor
+                : "unknown plugin alias: libs.plugins." + accessor;
+    }
+
+    /** Une version interpolée non résolue (WARN). */
+    public String importInterpolatedVersion(String coordinate) {
+        return this == FRENCH
+                ? "version interpolée non résolue (" + coordinate
+                        + ") — déclarez la valeur dans gradle.properties,"
+                        + " ext ou val ; la coordonnée passe telle quelle"
+                : "interpolated version unresolved (" + coordinate
+                        + ") — declare the value in gradle.properties, ext"
+                        + " or val; the coordinate passes as is";
+    }
+
+    /** Une propriété booléenne non comprise (WARN). */
+    public String importBooleanPropertyUnrecognized(String key,
+            String cleaned, String fallback) {
+        return this == FRENCH
+                ? "propriété " + key + " non comprise : " + cleaned
+                        + " (booléen attendu) — le défaut " + fallback
+                        + " suit"
+                : "property " + key + " unrecognized: " + cleaned
+                        + " (boolean expected) — default " + fallback
+                        + " follows";
+    }
+
+    /** buildTypes.release lu (INFO). */
+    public String importReleaseRead() {
+        return this == FRENCH
+                ? "buildTypes.release lu (chantier 7) — minification,"
+                        + " règles ProGuard et signature release construites"
+                : "buildTypes.release read (worksite 7) — minification,"
+                        + " ProGuard rules and release signing built";
+    }
+
+    /** minifyEnabled non compris (WARN). */
+    public String importMinifyUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "minifyEnabled non compris : " + rendered
+                : "minifyEnabled unrecognized: " + rendered;
+    }
+
+    /** shrinkResources non compris (WARN). */
+    public String importShrinkUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "shrinkResources non compris : " + rendered
+                : "shrinkResources unrecognized: " + rendered;
+    }
+
+    /** getDefaultProguardFile lu (INFO). */
+    public String importDefaultProguardRead() {
+        return this == FRENCH
+                ? "getDefaultProguardFile lu — les règles par défaut d'AGP"
+                        + " sont EMBARQUÉES dans le moteur"
+                : "getDefaultProguardFile read — AGP's default rules are"
+                        + " EMBEDDED in the engine";
+    }
+
+    /** Une règle proguard non comprise (WARN). */
+    public String importProguardRuleUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "règle proguard non comprise : " + rendered
+                : "proguard rule unrecognized: " + rendered;
+    }
+
+    /** signingConfig non compris (WARN). */
+    public String importSigningConfigUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "signingConfig non compris : " + rendered
+                : "signingConfig unrecognized: " + rendered;
+    }
+
+    /** Un buildConfigField de release non compris (WARN). */
+    public String importReleaseBuildConfigFieldUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "buildConfigField de release non compris : " + rendered
+                : "release buildConfigField unrecognized: " + rendered;
+    }
+
+    /** Un resValue de release non compris (WARN). */
+    public String importReleaseResValueUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "resValue de release non compris : " + rendered
+                : "release resValue unrecognized: " + rendered;
+    }
+
+    /** Un énoncé buildTypes.release non compris (INFO). */
+    public String importReleaseStatementIgnored(String rendered) {
+        return this == FRENCH
+                ? "énoncé buildTypes.release non compris, ignoré : "
+                        + rendered
+                : "unrecognized buildTypes.release statement, ignored: "
+                        + rendered;
+    }
+
+    /** Un énoncé signingConfig non compris (INFO). */
+    public String importSigningStatementIgnored(String configuration,
+            String rendered) {
+        return this == FRENCH
+                ? "énoncé signingConfig." + configuration + " non compris"
+                        + " (les mots de passe arrivent par l'environnement)"
+                        + " : " + rendered
+                : "unrecognized signingConfig." + configuration
+                        + " statement (passwords arrive through the"
+                        + " environment): " + rendered;
+    }
+
+    /** Un énoncé viewBinding non compris (WARN). */
+    public String importViewBindingUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "énoncé viewBinding non compris (seul enabled est lu) : "
+                        + rendered
+                : "unrecognized viewBinding statement (only enabled is"
+                        + " read): " + rendered;
+    }
+
+    /** buildTypes.debug lu (INFO). */
+    public String importDebugRead() {
+        return this == FRENCH
+                ? "buildTypes.debug lu (Forge construit la variante debug)"
+                        + " — champs, resValue et suffixe d'identifiant"
+                        + " appliqués"
+                : "buildTypes.debug read (Forge builds the debug variant)"
+                        + " — fields, resValue and identifier suffix"
+                        + " applied";
+    }
+
+    /** Une variante non construite (INFO). */
+    public String importBuildTypeIgnored(String name) {
+        return this == FRENCH
+                ? "buildTypes." + name + " ignoré — Forge construit les"
+                        + " variantes debug et release, cette variante"
+                        + " n'existera pas"
+                : "buildTypes." + name + " ignored — Forge builds the debug"
+                        + " and release variants, this variant will not"
+                        + " exist";
+    }
+
+    /** Un bloc android ignoré — il peut changer les sorties (WARN). */
+    public String importAndroidBlockIgnored(String name) {
+        return this == FRENCH
+                ? "bloc android « " + name + " » ignoré — il peut changer"
+                        + " les sorties (les liaisons, ressources ou"
+                        + " signatures qu'il déclare n'existeront pas)"
+                : "android block '" + name + "' ignored — it can change the"
+                        + " outputs (the bindings, resources or signatures"
+                        + " it declares will not exist)";
+    }
+
+    /** Un bloc android hors périmètre documenté (INFO). */
+    public String importAndroidBlockOutOfScope(String name) {
+        return this == FRENCH
+                ? "bloc android « " + name + " » hors périmètre"
+                        + " (documenté), ignoré"
+                : "android block '" + name + "' out of scope (documented),"
+                        + " ignored";
+    }
+
+    /** Une condition jamais évaluée (WARN). */
+    public String importConditionNotEvaluated(String name) {
+        return this == FRENCH
+                ? "condition jamais évaluée (import statique, D-24) : "
+                        + name
+                : "condition never evaluated (static import, D-24): "
+                        + name;
+    }
+
+    /** Une construction non comprise dans android (WARN). */
+    public String importAndroidConstructionUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "construction non comprise dans android, ignorée : "
+                        + rendered
+                : "unrecognized construction in android, ignored: "
+                        + rendered;
+    }
+
+    /** Une expression du langage ignorée (INFO). */
+    public String importLanguageExpressionIgnored(String name) {
+        return this == FRENCH
+                ? "expression du langage ignorée : " + name
+                : "language expression ignored: " + name;
+    }
+
+    /** Un resValue à valeurs non statiques (WARN). */
+    public String importResValueStaticExpected(String rendered) {
+        return this == FRENCH
+                ? "resValue non reconnu (valeurs statiques attendues) : "
+                        + rendered
+                : "unrecognized resValue (static values expected): "
+                        + rendered;
+    }
+
+    /** Un resValue non reconnu (WARN). */
+    public String importResValueUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "resValue non reconnu : " + rendered
+                : "unrecognized resValue: " + rendered;
+    }
+
+    /** Une build feature non prise en charge (WARN) — la raison dit ce qui
+     *  cassera. */
+    public String importBuildFeatureNotSupported(String name, String reason) {
+        return this == FRENCH
+                ? "build feature " + name + " non prise en charge — "
+                        + reason
+                : "build feature " + name + " not supported — " + reason;
+    }
+
+    /** La raison dataBinding : les layouts <layout> échoueront. */
+    public String importFeatureDataBinding() {
+        return this == FRENCH
+                ? "les layouts <layout> échoueront à aapt2 (pas de"
+                        + " génération de liaisons)"
+                : "<layout> layouts will fail at aapt2 (no binding"
+                        + " generation)";
+    }
+
+    /** La raison aidl : les interfaces ne seront ni compilées ni générées. */
+    public String importFeatureAidl() {
+        return this == FRENCH
+                ? "les interfaces .aidl ne seront ni compilées ni générées"
+                : ".aidl interfaces will be neither compiled nor generated";
+    }
+
+    /** La raison renderScript : les scripts ne seront pas compilés. */
+    public String importFeatureRenderScript() {
+        return this == FRENCH
+                ? "les scripts .rs ne seront pas compilés (déprécié par"
+                        + " Android lui-même)"
+                : ".rs scripts will not be compiled (deprecated by Android"
+                        + " itself)";
+    }
+
+    /** La raison shaders : pas de compilation automatique. */
+    public String importFeatureShaders() {
+        return this == FRENCH
+                ? "les shaders déclarés ne seront pas compilés"
+                        + " automatiquement"
+                : "declared shaders will not be compiled automatically";
+    }
+
+    /** La raison générique : les modules natifs préfabriqués. */
+    public String importFeatureNative() {
+        return this == FRENCH
+                ? "les modules natifs préfabriqués ne seront pas consommés"
+                : "prefab native modules will not be consumed";
+    }
+
+    /** Un buildConfigField non reconnu (WARN). */
+    public String importBuildConfigFieldUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "buildConfigField non reconnu : " + rendered
+                : "unrecognized buildConfigField: " + rendered;
+    }
+
+    /** Une entrée manifestPlaceholders non reconnue (WARN). */
+    public String importPlaceholderUnrecognized(String key) {
+        return this == FRENCH
+                ? "entrée manifestPlaceholders non reconnue : " + key
+                : "unrecognized manifestPlaceholders entry: " + key;
+    }
+
+    /** Un manifestPlaceholders multi-lignes (WARN). */
+    public String importPlaceholderMultiline() {
+        return this == FRENCH
+                ? "manifestPlaceholders multi-lignes non reconnu —"
+                        + " déclarez-les dans forge.json"
+                : "multi-line manifestPlaceholders unrecognized — declare"
+                        + " them in forge.json";
+    }
+
+    /** Un bloc lu pour sourceCompatibility, le reste hors périmètre (INFO). */
+    public String importCompileOptionsBlockRead(String name) {
+        return this == FRENCH
+                ? "bloc " + name + "{} lu pour sourceCompatibility, le"
+                        + " reste hors périmètre"
+                : "block " + name + "{} read for sourceCompatibility, the"
+                        + " rest out of scope";
+    }
+
+    /** Ni namespace ni applicationId : l'import refuse (échec d'import). */
+    public String importNamespaceMissing(String name) {
+        return this == FRENCH
+                ? "module " + name + " : ni namespace ni applicationId"
+                        + " dans le bloc android — précisez-en un pour"
+                        + " l'import (le modèle Forge l'exige)"
+                : "module " + name + ": neither namespace nor"
+                        + " applicationId in the android block — provide"
+                        + " one for the import (the Forge model requires it)";
+    }
+
+    /** Une construction ignorée — elle peut changer les sorties (WARN). */
+    public String importConstructionIgnored(String name) {
+        return this == FRENCH
+                ? "construction « " + name + " » ignorée — elle peut"
+                        + " changer les sorties du build (tâches ou sources"
+                        + " déclarées ici ne s'exécuteront pas)"
+                : "construction '" + name + "' ignored — it can change the"
+                        + " build outputs (tasks or sources declared here"
+                        + " will not run)";
+    }
+
+    /** Une construction hors périmètre documentée (INFO). */
+    public String importConstructionOutOfScope(String name) {
+        return this == FRENCH
+                ? "construction hors périmètre (documentée), ignorée : "
+                        + name
+                : "construction out of scope (documented), ignored: " + name;
+    }
+
+    /** Une condition ou boucle jamais évaluée (WARN). */
+    public String importConditionOrLoopNotEvaluated(String name) {
+        return this == FRENCH
+                ? "condition ou boucle jamais évaluée (import statique,"
+                        + " D-24) : " + name
+                : "condition or loop never evaluated (static import,"
+                        + " D-24): " + name;
+    }
+
+    /** Une valeur locale collectée si statique (INFO). */
+    public String importLocalValueCollected(String key) {
+        return this == FRENCH
+                ? "valeur locale « " + key + " » collectée si statique"
+                : "local value '" + key + "' collected if static";
+    }
+
+    /** Une construction non comprise (WARN). */
+    public String importConstructionUnrecognized(String rendered) {
+        return this == FRENCH
+                ? "construction non comprise, ignorée : " + rendered
+                : "unrecognized construction, ignored: " + rendered;
+    }
+
+    /** Un script illisible (échec d'import). */
+    public String importScriptUnreadable(String script, String message) {
+        return this == FRENCH
+                ? "Lecture impossible de " + script + " : " + message
+                : "Cannot read " + script + ": " + message;
+    }
+
+    // ------------------------------------------------------------------
+    // Validation du modèle — ModelCodec et ProjectModelLoader (suite de
+    // D-26) : les exceptions de lecture et de validation, localisées.
+    // ------------------------------------------------------------------
+
+    /** Aucun forge.json (échec de lecture). */
+    public String codecNoModelFile(String root) {
+        return this == FRENCH
+                ? "Aucun forge.json dans " + root
+                        + " : répertoire non projet ?"
+                : "No forge.json in " + root + ": not a project directory?";
+    }
+
+    /** Un fichier illisible (échec de lecture). */
+    public String codecUnreadable(String file, String message) {
+        return this == FRENCH
+                ? "Lecture impossible de " + file + " : " + message
+                : "Cannot read " + file + ": " + message;
+    }
+
+    /** Un forge.json malformé (échec d'analyse). */
+    public String codecMalformedJson(String message) {
+        return this == FRENCH
+                ? "forge.json malformé : " + message
+                : "malformed forge.json: " + message;
+    }
+
+    /** Une version de modèle non supportée (échec d'analyse). */
+    public String codecModelVersionUnsupported(String version,
+            String expected) {
+        return this == FRENCH
+                ? "Version de modèle non supportée : " + version
+                        + " (attendue : " + expected + ") — mettez à jour"
+                        + " le moteur"
+                : "Unsupported model version: " + version + " (expected: "
+                        + expected + ") — update the engine";
+    }
+
+    /** Le champ $.modules manquant (échec de validation). */
+    public String codecModulesMissing() {
+        return this == FRENCH
+                ? "Champ $.modules manquant (liste des modules)"
+                : "$.modules field missing (module list)";
+    }
+
+    /** Le champ $.modules vide (échec de validation). */
+    public String codecModulesEmpty() {
+        return this == FRENCH
+                ? "$.modules est vide : un projet déclare au moins un module"
+                : "$.modules is empty: a project declares at least one"
+                        + " module";
+    }
+
+    /** Un nom de module dupliqué (échec de validation). */
+    public String codecDuplicateModuleName(String name) {
+        return this == FRENCH
+                ? "Nom de module dupliqué : " + name
+                : "duplicate module name: " + name;
+    }
+
+    /** Une chaîne attendue (échec de validation). */
+    public String codecStringExpected(String path) {
+        return this == FRENCH
+                ? path + " : chaîne attendue"
+                : path + ": string expected";
+    }
+
+    /** Un identifiant de plugin inconnu (échec de validation). */
+    public String codecPluginIdUnknown(String path, String id) {
+        return this == FRENCH
+                ? path + ".kotlinCompilerPlugins : identifiant Gradle"
+                        + " inconnu « " + id + " » (attendu :"
+                        + " org.jetbrains.kotlin.plugin.serialization ou"
+                        + " org.jetbrains.kotlin.plugin.parcelize)"
+                : path + ".kotlinCompilerPlugins: unknown Gradle identifier"
+                        + " '" + id + "' (expected:"
+                        + " org.jetbrains.kotlin.plugin.serialization or"
+                        + " org.jetbrains.kotlin.plugin.parcelize)";
+    }
+
+    /** Une dépendance ni project ni maven (échec de validation). */
+    public String codecDependencyKind(String coordinate) {
+        return this == FRENCH
+                ? coordinate + " : une dépendance est soit project, soit"
+                        + " maven"
+                : coordinate + ": a dependency is either project or maven";
+    }
+
+    /** Ni champ project ni champ maven (échec de validation). */
+    public String codecDependencyField(String coordinate) {
+        return this == FRENCH
+                ? coordinate + " : champ project ou maven attendu"
+                : coordinate + ": project or maven field expected";
+    }
+
+    /** Une coordonnée Maven mal formée (échec de validation). */
+    public String codecCoordinateMalformed(String coordinate) {
+        return this == FRENCH
+                ? "Coordonnée Maven mal formée : \"" + coordinate
+                        + "\" (attendu groupe:artefact:version)"
+                : "malformed Maven coordinate: \"" + coordinate
+                        + "\" (expected group:artifact:version)";
+    }
+
+    /** Un placeholder non chaîne (échec de validation). */
+    public String codecPlaceholderNotString(String path, String key) {
+        return this == FRENCH
+                ? path + ".manifestPlaceholders." + key
+                        + " : chaîne non vide attendue"
+                : path + ".manifestPlaceholders." + key
+                        + ": non-empty string expected";
+    }
+
+    /** Un module dépend de lui-même (échec de validation). */
+    public String codecModuleSelfDependency(String name) {
+        return this == FRENCH
+                ? "Le module " + name + " dépend de lui-même"
+                : "module " + name + " depends on itself";
+    }
+
+    /** Une dépendance de module inconnue (échec de validation). */
+    public String codecModuleUnknownDependency(String name, String dep) {
+        return this == FRENCH
+                ? "Le module " + name + " dépend d'un module inconnu : "
+                        + dep
+                : "module " + name + " depends on an unknown module: "
+                        + dep;
+    }
+
+    /** Un module dépend de lui-même, par un test (échec de validation). */
+    public String codecModuleSelfDependencyTest(String name) {
+        return this == FRENCH
+                ? "Le module " + name + " dépend de lui-même (test)"
+                : "module " + name + " depends on itself (test)";
+    }
+
+    /** Une dépendance de test inconnue (échec de validation). */
+    public String codecModuleUnknownDependencyTest(String name, String dep) {
+        return this == FRENCH
+                ? "Le module " + name + " dépend d'un module inconnu"
+                        + " (test) : " + dep
+                : "module " + name + " depends on an unknown module (test): "
+                        + dep;
+    }
+
+    /** Un chemin interdit — remontée hors du module (échec de validation). */
+    public String codecForbiddenPath(String owner, String field, String path) {
+        return this == FRENCH
+                ? owner + " : chemin " + field + " interdit (doit être"
+                        + " relatif au module, sans remontée) : " + path
+                : owner + ": forbidden path " + field + " (must be"
+                        + " module-relative, no traversal): " + path;
+    }
+
+    /** Une coordonnée invalide dans un champ (échec de validation). */
+    public String codecCoordinateInvalid(String field, String coordinate) {
+        return this == FRENCH
+                ? field + " : coordonnée Maven invalide « " + coordinate
+                        + " » (attendu : groupe:artefact:version)"
+                : field + ": invalid Maven coordinate '" + coordinate
+                        + "' (expected: group:artifact:version)";
+    }
+
+    /** Un objet attendu (échec d'analyse). */
+    public String codecObjectExpected(String path, String found) {
+        return this == FRENCH
+                ? path + " : objet attendu, trouvé " + found
+                : path + ": object expected, found " + found;
+    }
+
+    /** Une liste attendue (échec d'analyse). */
+    public String codecListExpected(String path, String found) {
+        return this == FRENCH
+                ? path + " : liste attendue, trouvé " + found
+                : path + ": list expected, found " + found;
+    }
+
+    /** Une chaîne non vide attendue (échec d'analyse). */
+    public String codecNonEmptyStringExpected(String path, String found) {
+        return this == FRENCH
+                ? path + " : chaîne non vide attendue, trouvé " + found
+                : path + ": non-empty string expected, found " + found;
+    }
+
+    /** Un entier hors bornes (échec d'analyse). */
+    public String codecIntegerOutOfRange(String path, long value) {
+        return this == FRENCH
+                ? path + " : entier hors bornes : " + value
+                : path + ": integer out of range: " + value;
+    }
+
+    /** Un entier attendu (échec d'analyse). */
+    public String codecIntegerExpected(String path, String found) {
+        return this == FRENCH
+                ? path + " : entier attendu, trouvé " + found
+                : path + ": integer expected, found " + found;
+    }
+
+    /** Une liste de chaînes attendue (échec d'analyse). */
+    public String codecStringListExpected(String path, String found) {
+        return this == FRENCH
+                ? path + " : liste de chaînes attendue, trouvé " + found
+                : path + ": string list expected, found " + found;
+    }
+
+    /** Une chaîne non vide attendue, dans une liste (échec d'analyse). */
+    public String codecIndexedNonEmptyString(String path, int index) {
+        return this == FRENCH
+                ? path + "[" + index + "] : chaîne non vide attendue"
+                : path + "[" + index + "]: non-empty string expected";
+    }
+
+    /** Un booléen attendu (échec d'analyse). */
+    public String codecBooleanExpected(String path, String found) {
+        return this == FRENCH
+                ? path + " : booléen attendu, trouvé " + found
+                : path + ": boolean expected, found " + found;
+    }
+
+    /** Le type JSON trouvé : rien (absent). */
+    public String codecTypeAbsent() {
+        return this == FRENCH ? "absent" : "missing";
+    }
+
+    /** Le type JSON trouvé : une chaîne. */
+    public String codecTypeString(Object value) {
+        return this == FRENCH ? "la chaîne \"" + value + "\""
+                              : "the string \"" + value + "\"";
+    }
+
+    /** Le type JSON trouvé : un nombre. */
+    public String codecTypeNumber(Object value) {
+        return this == FRENCH ? "le nombre " + value
+                              : "the number " + value;
+    }
+
+    /** Le type JSON trouvé : un booléen. */
+    public String codecTypeBoolean(Object value) {
+        return this == FRENCH ? "le booléen " + value
+                              : "the boolean " + value;
+    }
+
+    /** Le type JSON trouvé : une liste. */
+    public String codecTypeList() {
+        return this == FRENCH ? "une liste" : "a list";
+    }
+
+    /** Le type JSON trouvé : un objet. */
+    public String codecTypeObject() {
+        return this == FRENCH ? "un objet" : "an object";
+    }
+
+    /** forge.json ignoré devant les scripts Gradle (WARN du chargeur). */
+    public String loaderForgeJsonIgnored() {
+        return this == FRENCH
+                ? "forge.json ignoré : les scripts Gradle sont la source"
+                        + " du modèle quand settings.gradle existe"
+                : "forge.json ignored: Gradle scripts are the model source"
+                        + " when settings.gradle exists";
+    }
+
+    /** Le mode strict refuse les avertissements d'import (échec). */
+    public String loaderStrictRefused(int count, String first) {
+        return this == FRENCH
+                ? "forge.strict=true : " + count + " avertissement(s)"
+                        + " d'import refusé(s) en mode strict — corrigez"
+                        + " les scripts (le premier : " + first + ")"
+                : "forge.strict=true: " + count + " import warning(s)"
+                        + " refused in strict mode — fix the scripts"
+                        + " (first: " + first + ")";
+    }
+
+    // ------------------------------------------------------------------
     // Tâches — compilation Java et Kotlin, tests, résolution, jar.
     // ------------------------------------------------------------------
 
