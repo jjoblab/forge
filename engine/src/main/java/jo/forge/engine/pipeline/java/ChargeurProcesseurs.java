@@ -52,6 +52,15 @@ import java.util.zip.ZipOutputStream;
  *       jar ; le {@code DexClassLoader} reçoit tous les jars dexés joints
  *       par le séparateur de chemins (le premier gagne, comme la fusion) ;
  *       le repli franc reste la fusion monolithique historique ;</li>
+ *   <li><b>patch ART AVANT le dexage</b> (rapport appareil du 2026-12-10
+ *       18:43, moteur 0.4.19 : le frontal KSP mourait de
+ *       « No virtual method trySetAccessible()Z in Constructor » — une
+ *       méthode ABSENTE de la plate-forme Android, Java 9 jamais adoptée,
+ *       que la JVM du bac à sable porte sans le voir) :
+ *       {@link PatchProcesseursArt} redirige les invocations visées vers
+ *       la cale {@link AccessibleArt}, à l'exécution — les processeurs
+ *       sont résolus SUR l'appareil, leur mur se lève là où leur jar
+ *       arrive ;</li>
  *   <li><b>jar read-only</b> (règle W^X d'Android 14 : jamais un fichier à la
  *       fois inscriptible et exécutable) ;</li>
  *   <li><b>cache par somme</b> du contenu, PAR JAR : une fermeture qui
@@ -210,7 +219,18 @@ public final class ChargeurProcesseurs {
             if (sansClasses(assaini)) {
                 return null;
             }
-            dexer(assaini, atelier, cible, console);
+            // Le patch ART d'abord (rapport appareil du 2026-12-10 18:43) :
+            // une invocation d'une méthode ABSENTE de la plate-forme
+            // (trySetAccessible : Java 9, jamais adoptée par Android) tuait
+            // le frontal KSP au premier processeur qui la porte. Sur la
+            // JVM, la méthode existe et le patcheur ne voit jamais
+            // l'invocation visée.
+            Path àDexer = assaini;
+            if (PatchProcesseursArt.àPatcher(assaini)) {
+                àDexer = atelier.resolve("patche-art.jar");
+                PatchProcesseursArt.patcher(assaini, àDexer, console);
+            }
+            dexer(àDexer, atelier, cible, console);
         }
         return cible;
     }

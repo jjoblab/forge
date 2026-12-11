@@ -198,6 +198,57 @@ tout non-vérifié est marqué tel quel).
     (protocole 15), canal intact après le verdict, arrêt propre code 0.
     **Validation appareil requise avant publication.**
 
+## Quatrième session (2026-12-10, rapport de 18:43 — coquille 0.4.17, moteur 0.4.19) : le patch ART des processeurs À L'EXÉCUTION, et le harnais « vrai mobile ART »
+
+17. **Le dexage borné a tenu, le mur suivant est un mur de CONTRAT
+    d'API** : le build de 335 minutes est mort — 5 min 21 s, un verdict
+    FRANC, un arrêt propre (code 0). `di:kspDebugKotlin` échoue
+    maintenant de « No virtual method trySetAccessible()Z in class
+    java.lang.reflect.Constructor ». L'appel vient de la FERMETURE DU
+    PROCESSEUR (le `dagger-spi` 2.56.2 porte trois lambdas de Room
+    ombrées, `typeVarName*`, qui lisent des noms de variables de types
+    par réflexion). La méthode vit sur la JVM depuis Java 9 ; la
+    plate-forme Android ne l'a JAMAIS portée (la référence publique ne
+    la compte pas, l'android.jar du SDK non plus). La JVM du bac à
+    sable est trop clémente pour voir le mur — et la leçon d'écriture :
+    `javap -cp android.jar` résout `java.*` depuis SON PROPRE JDK avant
+    le classpath, il MONTRAIT la méthode ; un vidage ASM des octets du
+    stub dit la vérité (deux `setAccessible`, un `isAccessible`, rien
+    d'autre).
+18. **Le remède — le PATCH des jars de processeurs, À L'EXÉCUTION** : le
+    frontal KSP vit dans un COMPOSANT patché à l'assemblage (décision
+    D-42), mais les processeurs sont des coordonnées Maven libres,
+    résolues SUR l'appareil au premier build — leur mur se lève là où
+    leur jar arrive. `PatchProcesseursArt` (ASM 9.7, dexé AVEC le cœur
+    du moteur dans engine-core — le jar ASM rejoint le composant) :
+    pré-tri par octets (le nom vit au pool de constantes), réécriture
+    CIBLÉE des seules classes qui INVOQUENT la méthode (le `Invokable`
+    de guava DÉCLARE la sienne — il repart octet pour octet), la
+    redirection `X.trySetAccessible()` → `AccessibleArt.trySet(X)` (le
+    récepteur devient premier argument, pile identique, `setAccessible`
+    est l'API publique niveau 1), et la GARDE de re-scan : toute
+    invocation résiduelle fait échouer le dexage, jamais un build muet.
+    Le patch vit dans `jarSeulDexé`, AVANT le passage d8 — chaque
+    redirection se DIT en console.
+19. **Le harnais « vrai mobile ART »** (la demande du terrain : que le
+    bac à sable agisse comme l'appareil) — `ContratArt` (banc, client
+    des tests du moteur) : l'AUDIT des références d'un jar contre la
+    surface de liaison d'un android.jar RÉEL, lu en octets par ASM (pas
+    javap : il préfère son JDK), avec la marche du chargeur — la
+    plate-forme d'abord (le parent), la FERMETURE elle-même ensuite
+    (javax.inject vit dans les jars, pas dans Android). Mesuré sur la
+    fermeture réelle de hilt-compiler 2.56.2 (25 jars) : **3
+    trySetAccessible** (Constructor, Field, Method — la table de
+    propriétaires du patcheur les couvre toutes), 6 autres méthodes
+    absentes sur des chemins morts de guava (MethodHandle.invokeExact,
+    getAnnotatedReturnType/ParameterTypes), 1145 classes absentes — le
+    chemin javac de dagger-compiler (javax.lang.model, javax.tools)
+    que KSP n'exécute jamais. Le banc `ContratArtTest` prouve la
+    boucle : l'audit DIT l'absence du terrain sur la fermeture réelle
+    (propriété `-Dforge.contrat.art.fermeture=<répertoire de jars>`),
+    le patch la LÈVE, l'audit se TAIT, et la classe patchée
+    s'EXÉCUTE. **Validation appareil requise avant publication.**
+
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 
 1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus

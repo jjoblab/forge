@@ -52,6 +52,18 @@ public object ReferencesArt {
         ("java/io/InputStream" to "readNBytes") to "InputStream.readNBytes — API 33+ (minSdk 26 ⇒ shim)",
         ("java/io/InputStream" to "transferTo") to "InputStream.transferTo — API 33+ (minSdk 26 ⇒ shim)",
         ("java/lang/Runtime" to "version") to "Runtime.version() → Runtime.Version — ABSENT d'ART",
+        // Rapport appareil du 2026-12-10 18:43 (moteur 0.4.19, SM-A235M
+        // Android 14, kotlin-hilt) : « No virtual method trySetAccessible()Z
+        // in Constructor ». ABSENTE de la plate-forme — elle vit sur la JVM
+        // depuis Java 9, la référence publique d'Android ne la porte pas,
+        // l'android.jar du SDK non plus (un vidage ASM des octets du stub le
+        // prouve ; javap, lui, résout java.* depuis son PROPRE JDK avant le
+        // classpath et la montrait à tort). Les jars de COMPOSANTS (ce que
+        // ce scanner garde) qui la citent doivent être patchés d'une
+        // directive ; les jars de PROCESSEURS (résolus au runtime) sont
+        // patchés par PatchProcesseursArt vers la cale AccessibleArt.trySet
+        // (setAccessible, l'API publique).
+        ("java/lang/reflect/AccessibleObject" to "trySetAccessible") to "AccessibleObject.trySetAccessible — ABSENTE d'ART (Java 9 jamais adoptée — rapport appareil du 2026-12-10)",
     )
 }
 

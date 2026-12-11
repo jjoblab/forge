@@ -150,6 +150,18 @@ dependencies {
     implementation 'com.android.tools:r8:8.13.19'
     implementation 'com.android.tools.build:apksig:8.5.2'
 
+    // Réécriture de bytecode (BSD-3, mêmes fichiers que le patcheur d'ecj-art,
+    // version 9.7 alignée) : le moteur PATCHE LES PROCESSEURS KSP au dexage —
+    // rapport appareil du 2026-12-10 18:43 (moteur 0.4.19, SM-A235M Android 14,
+    // kotlin-hilt) : le frontal KSP mourrait de « No virtual method
+    // trySetAccessible()Z in Constructor » — une méthode ABSENTE de la
+    // plate-forme Android (Java 9 jamais adoptée ; la JVM du bac à sable la
+    // porte sans le voir). Les processeurs sont résolus À L'EXÉCUTION sur
+    // l'appareil : leur patchage vit AUSSI à l'exécution (PatchProcesseursArt,
+    // redirection vers la cale AccessibleArt). Le jar rejoint le composant
+    // engine-core (tâche « composants ») — voir docs/distribution.md §7.
+    implementation 'org.ow2.asm:asm:9.7'
+
     // Compilateur Kotlin (Apache-2.0) : ~56 Mo + ~6 Mo de dépendances runtime du
     // POM, en réflexion uniquement. La bibliothèque standard fait partie de
     // l'ensemble résolu (le compilateur ne la porte PAS lui-même) : elle est dexée
@@ -251,6 +263,11 @@ tasks.named('test') {
     // Les tests réseau opt-in (ex. ExempleApplicationAndroidRéseauTest) se
     // déclenchent depuis la ligne de commande : -Dforge.network.example=1.
     systemProperty 'forge.network.example', System.getProperty('forge.network.example', '')
+    // La fermeture réelle des processeurs (harnais « vrai mobile ART »,
+    // ContratArtTest) : -Dforge.contrat.art.fermeture=<répertoire de jars
+    // résolus> — le bac à sable y pose la fermeture d'un processeur (celle
+    // de hilt-compiler 2.56.2 : 25 jars) et l'audit la dit comme l'appareil.
+    systemProperty 'forge.contrat.art.fermeture', System.getProperty('forge.contrat.art.fermeture', '')
     // Régénération délibérée des fichiers d'or de la console (R8, tests
     // ConsoleGoldenTest) : -Dforge.golden.regenerate=true — relire le diff
     // ensuite, un fichier d'or ne se réécrit jamais par accident.
@@ -455,6 +472,10 @@ tasks.register('assembleComponents', JavaExec) {
     // ecj-<chiffre> : le jar du MODULE ecj-art s'appelle ecj-art-<version>.jar —
     // ne jamais le confondre avec le jar ecj patché (ecj-3.40.0-art.jar).
     def ecjJar = configurations.runtimeClasspath.find { it.name ==~ /ecj-[0-9].*/ }
+    // ASM du patcheur runtime des processeurs KSP (rapport appareil du
+    // 2026-12-10 18:43) : dexé AVEC le cœur du moteur — le composant
+    // engine-core le porte, l'appareil le charge avec lui.
+    def asmJar = configurations.runtimeClasspath.find { it.name ==~ /asm-9\..*/ }
     // La stdlib accomplice du composant java-compiler (chantier 8.3) : les
     // cales d'ecj-art sont compilées Kotlin — sur l'appareil, la stdlib doit
     // être DEXÉE DANS LE MÊME composant qu'ECJ (la leçon du composant
@@ -480,6 +501,7 @@ tasks.register('assembleComponents', JavaExec) {
                      project(':json').tasks.jar.archiveFile.get().asFile.absolutePath,
                      project(':client').tasks.jar.archiveFile.get().asFile.absolutePath,
                      project(':engine').tasks.jar.archiveFile.get().asFile.absolutePath,
+                     asmJar?.absolutePath,
                      '--compat-art',
                      project(':setup').file('src/compatArt/java').absolutePath,
                      // Shims du composant kotlin-compiler (correctif v0.2.14) :
@@ -529,6 +551,13 @@ tasks.register('assembleComponents', JavaExec) {
     // l'embarquable seul meurt à l'exécution (NoClassDefFoundError coroutines,
     // constaté) et la stdlib doit vivre dans le même composant dexé.
     doFirst {
+        // Le patcheur runtime des processeurs KSP vit dans le cœur du moteur :
+        // sans ASM, le composant engine-core serait MUET en plein build.
+        if (asmJar == null) {
+            throw new GradleException("asm-9 introuvable sur le classpath "
+                    + "d'exécution — le patcheur runtime des processeurs KSP "
+                    + "en a besoin (rapport appareil du 2026-12-10 18:43)")
+        }
         // Le composant java-compiler (chantier 8.3) : ECJ 3.40 ecj-art ET la
         // stdlib de ses cales Kotlin, DEXÉS ENSEMBLE — résolu ici aussi (même
         // économie que l'ensemble Kotlin : jamais à la configuration).
