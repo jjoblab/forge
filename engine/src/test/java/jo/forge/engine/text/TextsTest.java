@@ -86,6 +86,10 @@ class TextsTest {
                 arguments[i] = true;
             } else if (type == List.class) {
                 arguments[i] = List.of("x");
+            } else if (type == Object.class) {
+                // Les rendus de type trouvé (suite de D-26) acceptent
+                // l'objet JSON tel quel — sa valeur factice rend "x".
+                arguments[i] = "x";
             } else if (type.isEnum()) {
                 arguments[i] = type.getEnumConstants()[0];
             } else {
