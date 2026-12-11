@@ -2652,6 +2652,18 @@ public enum Texts {
                 : "dexing: " + index + "/" + total + " — " + program;
     }
 
+    /** La progression du dexage d'un LOT de bibliothèques (D-20) : une
+     *  invocation d8 pour tout le groupe. */
+    public String dexProgressLot(int index, int total, int libraries,
+            String example) {
+        return this == FRENCH
+                ? "dexage : lot " + index + "/" + total + " — " + libraries
+                        + " bibliothèque" + s(libraries) + " (" + example + "…)"
+                : "dexing: batch " + index + "/" + total + " — " + libraries
+                        + " librar" + (libraries > 1 ? "ies" : "y")
+                        + " (" + example + "…)";
+    }
+
     /** Le décompte des seaux de dex, avec les reprises du cache. */
     public String dexBuckets(int count, boolean wayFinal, int resumes) {
         if (this == FRENCH) {

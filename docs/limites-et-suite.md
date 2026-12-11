@@ -274,6 +274,44 @@ tout non-vérifié est marqué tel quel).
     aucun n'était lancable du bac à sable sans risque ce jour-ci, la
     priorité est allée au seul chantier entièrement local et testable.
 
+## Sixième session (2026-12-11, rapport de 22:06 — coquille 0.4.17, moteur 0.4.21) : le dexage des bibliothèques en LOTS (D-20), le mur de dexBuilder tombé
+
+21. **Le diagnostic du rapport de 22:06, complet** — la chaîne tient de
+    bout en bout sur l'appareil (KSP, kotlinc 2.2.10 joint, ECJ, hilt
+    UP-TO-DATE), l'i18n de la 0.4.21 s'y voit (« KSP processor read »,
+    « project name ») — mais `app:dexBuilderDebug` avance à ~73 s par
+    BIBLIOTHÈQUE (37 bibliothèques : ~45 minutes), et jspecify (quelques
+    octets d'annotations) coûte comme kotlin-stdlib : le coût est FIXE
+    par invocation d8. Le coupable : la voie finale (minSdk 28 par
+    défaut) dexe chaque jar dans UNE invocation séparée qui recharge la
+    bibliothèque de RÉFÉRENCE — tout `android.jar` de la plate-forme 34
+    — et sur le moteur dexé, interprété, de l'appareil, cette analyse
+    répétée 37 fois domine tout.
+22. **D-20 livrée (v0.4.22) : les bibliothèques Maven se groupent en
+    LOTS** — tri stable par (nom, taille), remplissage glouton borné
+    par les OCTETS CUMULÉS d'entrées (plafond 8 Mo, au plus 64
+    membres : l'esprit de D-16 garde la frontière de mémoire — le pic
+    d'une invocation reste borné par le plafond du lot, jamais par la
+    fermeture entière) — et UNE invocation d8 par lot : la référence
+    est analysée une fois par lot au lieu d'une fois par jar. La clé du
+    seau devient l'empreinte des empreintes de contenu des membres
+    (triées) : un membre change, SON lot seul se re-dexe ; l'ordre des
+    membres ne compte pas. Le cache distant (chantier 6, D-36) reste au
+    protocole PAR JAR : tous les membres servis → le seau de lot se
+    SYNTHÉTISE par copie renumérotée des seaux rapportés, sans d8 (les
+    seaux rapportés atterrissent à leur clé de contenu habituelle et
+    re-servent). Les programmes (module, frères) gardent leurs seaux
+    par jar : l'ordre APK les garde distincts, ils sont peu nombreux,
+    et leurs anciens seaux reprennent. Attente sur le projet du
+    rapport : 37 invocations → ~6 lots, ~45 min → ~8 min au premier
+    build, puis reprise ; l'assemblage par copie (D-19) ne bouge pas.
+    Bancs : trois nouveaux à `LibraryDexTaskTest` (bornes et
+    déterminisme des lots, insertion à la place de tri ; voie finale —
+    une invocation, toutes les classes des membres définies, reprise
+    immédiate, re-dex au seul changement d'un membre ; voie
+    intermédiaire — un .dex par classe de l'union, vérifiés tous) et
+    les cinq anciens repassent tels quels.
+
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 
 1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus

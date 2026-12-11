@@ -48,7 +48,7 @@ import java.util.Map;
 public final class DexTask implements Task {
 
     /** Version du code de cette tâche. */
-    static final String TASK_VERSION = "5";
+    static final String TASK_VERSION = "6";
 
     private final ForgeModule module;
     private final ProjectLayout layout;
@@ -241,17 +241,28 @@ public final class DexTask implements Task {
 
         // Dexage PAR BIBLIOTHÈQUE (D-16) : clé de contenu seul dès minApi 26 (pas de
         // désucrage) ; sous 26, le désucrage dépend de l'ensemble — l'empreinte
-        // d'univers entre dans la clé des seaux.
+        // d'univers entre dans la clé des seaux. D-20 : les bibliothèques Maven
+        // se groupent en LOTS bornés — une invocation d8 par lot, la bibliothèque
+        // de référence analysée une fois par lot (constat appareil du 2026-12-10 :
+        // ~73 s FIXES par invocation, la référence dominait, pas le jar).
         LibraryDexTask dexer = new LibraryDexTask(rootCache, minSdk,
                 minSdk < 26 ? LibraryDexTask.fingerprintUniverse(order) : "");
 
+        List<Path> programmes = new ArrayList<>();
+        programmes.add(jarModule);
+        programmes.addAll(programsDeps);
+        List<List<Path>> lots = LibraryDexTask.lotsDe(jarsMaven);
         List<Path> buckets = new ArrayList<>();
         int resumes = 0;
         long classesRedexees = 0;
-        for (int i = 0; i < order.size(); i++) {
+        int unités = programmes.size() + lots.size();
+        int unité = 0;
+        // Les programmes (module, frères) gardent leurs seaux par jar : l'ordre
+        // APK les garde distincts, et ils sont peu nombreux.
+        for (Path program : programmes) {
             context.checkCancelled();
-            Path program = order.get(i);
-            context.progress(context.texts().dexProgress(i + 1, order.size(),
+            unité++;
+            context.progress(context.texts().dexProgress(unité, unités,
                     program.getFileName().toString()));
             LibraryDexTask.SeauDexe seau = dexer.bucketOfDetaille(program, androidJar,
                     context);
@@ -261,6 +272,26 @@ public final class DexTask implements Task {
             buckets.add(seau.seau());
             if (seau.reconstruit()) {
                 classesRedexees += countClasses(program);
+            } else {
+                resumes++;
+            }
+        }
+        // Les bibliothèques Maven : un seau PAR LOT (D-20).
+        for (List<Path> lot : lots) {
+            context.checkCancelled();
+            unité++;
+            context.progress(context.texts().dexProgressLot(unité, unités,
+                    lot.size(), lot.get(0).getFileName().toString()));
+            LibraryDexTask.SeauDexe seau = dexer.lotOfDetaille(lot, androidJar,
+                    context);
+            if (buckets.contains(seau.seau())) {
+                continue; // Deux chemins vers le même lot : un seul seau.
+            }
+            buckets.add(seau.seau());
+            if (seau.reconstruit()) {
+                for (Path member : lot) {
+                    classesRedexees += countClasses(member);
+                }
             } else {
                 resumes++;
             }
@@ -352,24 +383,29 @@ public final class DexTask implements Task {
         }
 
         // Les jars : seaux D-16/D-19 comme avant, avec reprise du cache — et
-        // consultation du DISTANT d'abord (chantier 6, D-36).
+        // consultation du DISTANT d'abord (chantier 6, D-36). D-20 : les
+        // bibliothèques Maven se groupent en LOTS bornés — une invocation d8
+        // par lot, la bibliothèque de référence analysée une fois par lot.
         LibraryDexTask dexer = new LibraryDexTask(rootCache, minSdk, "", remote);
         List<Path> buckets = new ArrayList<>();
         int resumes = 0;
         long classesLibraries = 0;
-        for (int i = 0; i < jarsMaven.size(); i++) {
+        List<List<Path>> lots = LibraryDexTask.lotsDe(jarsMaven);
+        for (int i = 0; i < lots.size(); i++) {
             context.checkCancelled();
-            Path program = jarsMaven.get(i);
-            context.progress(context.texts().dexProgress(i + 1, jarsMaven.size(),
-                    program.getFileName().toString()));
-            LibraryDexTask.SeauDexe seau = dexer.bucketOfDetaille(program, androidJar,
+            List<Path> lot = lots.get(i);
+            context.progress(context.texts().dexProgressLot(i + 1, lots.size(),
+                    lot.size(), lot.get(0).getFileName().toString()));
+            LibraryDexTask.SeauDexe seau = dexer.lotOfDetaille(lot, androidJar,
                     context);
             if (buckets.contains(seau.seau())) {
-                continue; // Deux chemins vers le même artefact : un seul seau.
+                continue; // Deux chemins vers le même lot : un seul seau.
             }
             buckets.add(seau.seau());
             if (seau.reconstruit()) {
-                classesLibraries += countClasses(program);
+                for (Path member : lot) {
+                    classesLibraries += countClasses(member);
+                }
             } else {
                 resumes++;
             }

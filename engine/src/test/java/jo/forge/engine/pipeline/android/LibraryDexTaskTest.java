@@ -342,4 +342,151 @@ class LibraryDexTaskTest {
             assertEquals(1, products.size(), "un seul classes.dex : le seau vide n'y est pas");
         }
     }
+
+    // ------------------------------------------------------------------
+    // D-20 : les LOTS de bibliothèques — une invocation d8 par groupe,
+    // la bibliothèque de référence analysée une fois par lot (constat
+    // appareil du 2026-12-10 : ~73 s FIXES par invocation sur ART).
+    // ------------------------------------------------------------------
+
+    /** Un fichier d'une taille donnée (le contenu ne compte pas pour lotsDe). */
+    private Path fileOf(String name, long taille) throws IOException {
+        Path file = tmp.resolve(name);
+        try (java.io.RandomAccessFile opened =
+                     new java.io.RandomAccessFile(file.toFile(), "rw")) {
+            opened.setLength(taille);
+        }
+        return file;
+    }
+
+    @Test
+    void lotsDéterministesBornésEtStables() throws IOException {
+        // Bornes : neuf jars de 2 Mo → trois lots de 8 Mo (le plafond), pas un
+        // monolithe de 18 Mo — l'esprit de D-16 garde la frontière de mémoire.
+        List<Path> petits = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            petits.add(fileOf("petit-" + i + ".jar", 2L * 1024 * 1024));
+        }
+        List<List<Path>> lots = LibraryDexTask.lotsDe(petits);
+        assertEquals(3, lots.size(), "2 Mo × 9 → trois lots de 8 Mo");
+        for (List<Path> lot : lots) {
+            long octets = 0;
+            for (Path jar : lot) {
+                octets += Files.size(jar);
+            }
+            assertTrue(octets <= LibraryDexTask.CAP_LOT_OCTETS,
+                    "chaque lot respecte le plafond (" + octets + " octets)");
+        }
+        // Un jar plus GROS que le plafond a son lot à lui — jamais monolithe.
+        List<List<Path>> gros = LibraryDexTask.lotsDe(List.of(
+                fileOf("gros.jar", 3 * LibraryDexTask.CAP_LOT_OCTETS),
+                fileOf("petit-a.jar", 1024)));
+        assertEquals(2, gros.size(), "le gros jar vit seul dans son lot");
+
+        // Déterminisme : l'ordre d'entrée ne compte pas (tri par nom, taille).
+        java.util.Collections.shuffle(petits, new java.util.Random(42));
+        List<List<Path>> mélangés = LibraryDexTask.lotsDe(petits);
+        assertEquals(lots, mélangés, "le même ensemble donne les mêmes lots");
+
+        // Stabilité : ajouter un jar l'insère à SA place de tri (jamais un
+        // re-groupage au hasard) — le lot d'accueil l'absorbe s'il a de la
+        // place, le débordement ne déplace que les lots en aval du point
+        // d'insertion, jamais ceux d'avant. L'ensemble reste DÉTERMINISTE.
+        List<Path> avecNouveau = new ArrayList<>(petits);
+        avecNouveau.add(fileOf("0-nouveau.jar", 1024));
+        java.util.Collections.shuffle(avecNouveau, new java.util.Random(7));
+        List<List<Path>> aprèsAjout = LibraryDexTask.lotsDe(avecNouveau);
+        List<Path> ordreInverse = new ArrayList<>(avecNouveau);
+        java.util.Collections.reverse(ordreInverse);
+        List<List<Path>> aprèsAjout2 = LibraryDexTask.lotsDe(ordreInverse);
+        assertEquals(aprèsAjout, aprèsAjout2,
+                "le même ensemble donne les mêmes lots, quel que soit l'ordre d'entrée");
+        assertEquals("0-nouveau.jar",
+                aprèsAjout.get(0).get(0).getFileName().toString(),
+                "le nouveau jar tombe à sa place de tri (en tête, par son nom)");
+    }
+
+    @Test
+    void wayFinalLotOfDexeUneInvocationEtReprend() throws IOException {
+        Path androidJar = jo.forge.engine.testutil.AndroidTestTools.androidJar();
+        Assumptions.assumeTrue(androidJar != null,
+                "android.jar requis (la CI l'installe)");
+        Context context = new Context();
+
+        // Trois bibliothèques d'un lot : UNE invocation d8, un seau, TOUTES
+        // les classes des trois membres définies dans ses dex.
+        Path jarA = jarOf("lot-a", Map.of(
+                "A.java", "public class A { public static int un() { return 1; } }"));
+        Path jarB = jarOf("lot-b", Map.of(
+                "B.java", "public class B { public static int deux() { return 2; } }",
+                "C.java", "public class C {}"));
+        Path jarC = jarOf("lot-c", Map.of(
+                "D.java", "package p; public class D {}"));
+        LibraryDexTask dexer = new LibraryDexTask(tmp.resolve("cache-lot"), 28);
+        LibraryDexTask.SeauDexe seau = dexer.lotOfDetaille(
+                List.of(jarA, jarB, jarC), androidJar, context);
+        assertTrue(seau.reconstruit(), "premier passage : le lot se dex");
+        assertTrue(Files.isRegularFile(seau.seau().resolve(".bucket-complete")),
+                "le seau de lot se scelle");
+        java.util.Set<String> defined = new java.util.HashSet<>();
+        for (Path dex : LibraryDexTask.dexFiniauxOfBucket(seau.seau())) {
+            defined.addAll(DexDefinedClasses.read(dex));
+        }
+        for (String attendue : List.of("LA;", "LB;", "LC;", "Lp/D;")) {
+            assertTrue(defined.contains(attendue),
+                    "la classe " + attendue + " est définie dans le lot : " + defined);
+        }
+
+        // Deuxième passage : reprise immédiate, ZÉRO re-dexage — et la clé ne
+        // dépend pas de l'ORDRE des membres (empreintes triées).
+        LibraryDexTask.SeauDexe repris = dexer.lotOfDetaille(
+                List.of(jarC, jarA, jarB), androidJar, context);
+        assertFalse(repris.reconstruit(), "reprise immédiate du lot complet");
+        assertEquals(seau.seau(), repris.seau(),
+                "l'ordre des membres ne change pas la clé du lot");
+
+        // Un membre CHANGE (une classe de plus) : SON lot seul se re-dexe,
+        // la clé suit les empreintes des membres.
+        Path jarB2 = jarOf("lot-b-v2", Map.of(
+                "B.java", "public class B { public static int deux() { return 2; } }",
+                "C.java", "public class C {}",
+                "E.java", "public class E {}"));
+        LibraryDexTask.SeauDexe reDexé = dexer.lotOfDetaille(
+                List.of(jarA, jarB2, jarC), androidJar, context);
+        assertTrue(reDexé.reconstruit(), "un membre change → le lot se re-dexe");
+        assertTrue(reDexé.seau().getFileName().toString().startsWith("lot-"),
+                "le seau de lot vit sous son préfixe");
+    }
+
+    @Test
+    void lotIntermédiaireSous26VérifieChaqueClasse() throws IOException {
+        Path androidJar = jo.forge.engine.testutil.AndroidTestTools.androidJar();
+        Assumptions.assumeTrue(androidJar != null,
+                "android.jar requis (la CI l'installe)");
+        Context context = new Context();
+
+        // La voie intermédiaire (minApi 21, désucrage à la fusion) groupe
+        // AUSSI : un .dex par classe de l'UNION des membres, vérifiés tous.
+        Path jarA = jarOf("inter-a", Map.of(
+                "A.java", "public class A { public static int un() { return 1; } }"));
+        Path jarB = jarOf("inter-b", Map.of(
+                "B.java", "public class B {}"));
+        LibraryDexTask dexer = new LibraryDexTask(
+                tmp.resolve("cache-inter-lot"), 21, "univers-test");
+        LibraryDexTask.SeauDexe seau = dexer.lotOfDetaille(
+                List.of(jarA, jarB), androidJar, context);
+        assertTrue(seau.reconstruit());
+        assertTrue(Files.isRegularFile(seau.seau().resolve("A.dex")),
+                "la classe A vit au chemin par classe de d8");
+        assertTrue(Files.isRegularFile(seau.seau().resolve("B.dex")),
+                "la classe B vit au chemin par classe de d8");
+        assertTrue(Files.isRegularFile(seau.seau().resolve(".bucket-complete")),
+                "le seau de lot intermédiaire se scelle");
+        // La fusion des seaux de lot reste celle de D-16 (les .dex par classe
+        // se regroupent en lots de fusion) : le lot n'y change rien.
+        Path exited = tmp.resolve("dex-inter-lot");
+        dexer.merge(List.of(seau.seau()), exited, androidJar, context);
+        assertTrue(Files.isRegularFile(exited.resolve("classes.dex")),
+                "la fusion par lots produit toujours le classes.dex");
+    }
 }

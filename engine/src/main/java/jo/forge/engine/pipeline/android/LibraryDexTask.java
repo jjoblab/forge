@@ -56,6 +56,25 @@ import java.util.List;
  * son {@code .dex} dans le seau (un dexeur peut réussir en silenciant des classes —
  * leçon du moteur de référence).</p>
  *
+ * <p><strong>D-20 (v0.4.22) — dexage des bibliothèques en LOTS</strong> : le constat
+ * appareil du 2026-12-10 (moteur 0.4.21, kotlin-hilt, SM-A235M) a déplacé le mur — la
+ * voie finale tient de bout en bout (KSP, kotlinc joint, ECJ, assemblage par copie),
+ * mais {@code dexBuilderDebug} passe ~73 s PAR BIBLIOTHÈQUE, jspecify (quelques
+ * annotations) coûtant comme une grosse bibliothèque : le coût est FIXE par invocation,
+ * dominé par l'analyse de la bibliothèque de RÉFÉRENCE (tout {@code android.jar},
+ * plate-forme 34) que chaque invocation d8 recharifie — sur le moteur dexé et
+ * interprété de l'appareil, trente-sept invocations, c'est trois quarts d'heure. Les
+ * bibliothèques Maven se groupent donc en lots DÉTERMINISTES bornés par la taille
+ * cumulée de leurs entrées ({@link #CAP_LOT_OCTETS}, au plus {@link #MAX_MEMBRES_LOT}
+ * membres) : UNE invocation d8 par lot, la référence analysée une fois par lot —
+ * l'esprit de D-16 garde la frontière de mémoire (le pic reste borné par le plafond
+ * du lot, jamais par la fermeture entière), la clé du seau devient l'empreinte des
+ * empreintes de ses membres (triées) : un membre change, SON lot seul se re-dexe. Le
+ * cache distant (chantier 6, D-36) reste au protocole PAR JAR — la synthèse d'un lot
+ * rapporté se fait par copie renumérotée des seaux membres, sans d8. Les programmes
+ * (le module, les frères) gardent leurs seaux par jar : l'ordre APK les garde
+ * distincts, et ils sont peu nombreux.</p>
+ *
  * <p>Clé de seau : hash du CONTENU du jar assaini (sans {@code module-info.class},
  * copie déterministe — horodatages fixes, entrées triées) ;{@code minApi} et format
  * dans le chemin parent. Dès {@code minApi 26} la clé est de contenu seul (pas de
@@ -80,6 +99,28 @@ final class LibraryDexTask {
      * passe par défaut à 6 000 classes par lot).
      */
     private static final int MAX_PER_BATCH = 6000;
+
+    /**
+     * Plafond d'un lot de bibliothèques en OCTETS D'ENTRÉES (D-20) : le pic de
+     * mémoire d'une invocation d8 reste borné par ce plafond (l'esprit de D-16
+     * garde sa frontière) tandis que la bibliothèque de référence (tout
+     * {@code android.jar}) n'est analysée qu'UNE fois par lot au lieu d'une
+     * fois par jar. Constat appareil du 2026-12-10 : ~73 s fixes par
+     * invocation sur la voie finale, jspecify coûtant comme kotlin-stdlib.
+     */
+    static final long CAP_LOT_OCTETS = 8L * 1024 * 1024;
+
+    /**
+     * Nombre maximal de membres d'un lot (D-20) : les petits jars
+     * s'accumulent vite sans jamais approcher le plafond d'octets.
+     */
+    private static final int MAX_MEMBRES_LOT = 64;
+
+    /**
+     * Préfixe des seaux de lot (D-20) : jamais en collision avec les seaux par
+     * jar (empreintes pures), et repérable dans le cache partagé.
+     */
+    private static final String PREFIXE_LOT = "lot-";
 
     /** Niveau d'API minimal du module (clé de seau, borne d8). */
     private final int minApi;
@@ -237,6 +278,185 @@ final class LibraryDexTask {
     }
 
     /**
+     * Les LOTS déterministes de bibliothèques (D-20) : tri stable par
+     * (nom, taille) — ajouter une bibliothèque ne l'insère qu'à SA place, les
+     * autres lots reprennent — puis remplissage glouton borné par les octets
+     * cumulés ({@link #CAP_LOT_OCTETS}) et le nombre de membres
+     * ({@link #MAX_MEMBRES_LOT}).
+     *
+     * @param jars les jars à grouper.
+     * @return les lots, chacun borné (un jar plus gros que le plafond a son lot à lui).
+     * @throws IOException si la taille d'un jar est illisible.
+     */
+    static List<List<Path>> lotsDe(List<Path> jars) throws IOException {
+        java.util.Map<Path, Long> tailles = new java.util.HashMap<>();
+        for (Path jar : jars) {
+            tailles.put(jar, Files.size(jar));
+        }
+        List<Path> triés = new ArrayList<>(jars);
+        triés.sort(Comparator
+                .comparing((Path jar) -> jar.getFileName().toString())
+                .thenComparingLong(tailles::get));
+        List<List<Path>> lots = new ArrayList<>();
+        List<Path> courant = new ArrayList<>();
+        long octets = 0;
+        for (Path jar : triés) {
+            long taille = tailles.get(jar);
+            if (!courant.isEmpty()
+                    && (octets + taille > CAP_LOT_OCTETS
+                        || courant.size() >= MAX_MEMBRES_LOT)) {
+                lots.add(List.copyOf(courant));
+                courant = new ArrayList<>();
+                octets = 0;
+            }
+            courant.add(jar);
+            octets += taille;
+        }
+        if (!courant.isEmpty()) {
+            lots.add(List.copyOf(courant));
+        }
+        return lots;
+    }
+
+    /**
+     * Dexe un LOT de jars dans son seau (ou reprend le seau existant) — D-20 :
+     * UNE invocation d8 pour tout le lot, la bibliothèque de référence
+     * n'est analysée qu'une fois. La clé du seau est l'empreinte des
+     * empreintes de contenu des membres (triées) : un membre change → SON lot
+     * seul se re-dexe. Le cache distant (chantier 6, D-36) est consulté
+     * MEMBRE PAR MEMBRE (protocole par jar inchangé) : tous servis → le seau
+     * de lot se SYNTHÉTISE par copie renumérotée, sans d8.
+     *
+     * @param jars       les jars du lot (assainis au passage).
+     * @param androidJar jar de la plate-forme (bibliothèque de référence d8).
+     * @param context    contexte d'exécution (progression, annulation, diagnostics).
+     * @return le seau et son origine (reconstruit = dexé pendant l'appel).
+     * @throws IOException si le dexage ou la vérification échoue.
+     */
+    SeauDexe lotOfDetaille(List<Path> jars, Path androidJar, TaskContext context)
+            throws IOException {
+        List<Path> assainis = new ArrayList<>();
+        for (Path jar : jars) {
+            assainis.add(assainir(jar, context));
+        }
+        List<String> empreintes = new ArrayList<>();
+        for (Path jar : assainis) {
+            empreintes.add(fingerprint(jar));
+        }
+        List<String> triées = new ArrayList<>(empreintes);
+        triées.sort(String::compareTo);
+        Path bucket = rootBuckets()
+                .resolve(PREFIXE_LOT + fingerprintOfStrings(triées));
+        if (Files.isRegularFile(bucket.resolve(SENTINEL))) {
+            return new SeauDexe(bucket, false); // Lot complet d'un build précédent.
+        }
+        if (modeFinal && remote != null
+                && synthèseDistale(assainis, empreintes, bucket, context)) {
+            context.counter("seauxDistaux", 1);
+            return new SeauDexe(bucket, false); // Synthétisé de seaux rapportés.
+        }
+        removeTree(bucket);
+        Files.createDirectories(bucket);
+        if (modeFinal) {
+            dexFinal(assainis, bucket, androidJar, jars, context);
+        } else {
+            dexIntermediate(assainis, bucket, androidJar, jars, context);
+        }
+        int attendues = 0;
+        for (Path jar : assainis) {
+            attendues += classesOf(jar).size();
+        }
+        sceller(bucket, attendues);
+        return new SeauDexe(bucket, true);
+    }
+
+    /**
+     * La synthèse distale d'un lot (D-36 + D-20) : chaque membre se demande
+     * au cache distant — le protocole PAR JAR est inchangé, les seaux
+     * rapportés atterrissent à leur clé de contenu habituelle (ils
+     * re-servent à d'autres lots) — puis le seau de lot se compose par COPIE
+     * renumérotée des dex finaux rapportés (l'assemblage D-19 appliqué à
+     * l'intérieur du seau). Un seul membre manquant (ou une anomalie) vaut
+     * synthèse abandonnée : le lot se dexera localement, DIT en WARN par la
+     * récupération du distant elle-même.
+     */
+    private boolean synthèseDistale(List<Path> membres, List<String> empreintes,
+            Path lot, TaskContext context) throws IOException {
+        List<Path> seaux = new ArrayList<>();
+        try {
+            for (int i = 0; i < membres.size(); i++) {
+                Path seau = rootBuckets().resolve(empreintes.get(i));
+                if (!Files.isRegularFile(seau.resolve(SENTINEL))) {
+                    String source = jo.forge.engine.deps.RemoteDerivedCache
+                            .sha256(Files.readAllBytes(membres.get(i)));
+                    if (!remote.fetchDexBucket(
+                            rootBuckets().getFileName() + "/" + empreintes.get(i),
+                            seau, source, context)) {
+                        return false;
+                    }
+                }
+                seaux.add(seau);
+            }
+        } catch (IOException | RuntimeException anomalie) {
+            return false; // Une anomalie vaut calcul local (le rejet est DIT ailleurs).
+        }
+        int classes = 0;
+        int index = 0;
+        for (Path seau : seaux) {
+            for (Path dex : dexFiniauxOfBucket(seau)) {
+                Files.copy(dex, lot.resolve(nameDex(index++)),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+            classes += compteDuSeau(seau);
+        }
+        if (index == 0) {
+            return false; // Rien de dexable rapporté : le calcul local décidera.
+        }
+        sceller(lot, classes);
+        return true;
+    }
+
+    /** Le compte de classes inscrit à la sentinelle d'un seau (0 si absente). */
+    private static int compteDuSeau(Path seau) throws IOException {
+        Path sentinelle = seau.resolve(SENTINEL);
+        if (!Files.isRegularFile(sentinelle)) {
+            return 0;
+        }
+        return Integer.parseInt(Files.readString(sentinelle).trim());
+    }
+
+    /** L'empreinte d'une liste d'empreintes (triées) : l'identité d'un lot. */
+    private static String fingerprintOfStrings(List<String> empreintes) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String empreinte : empreintes) {
+                digest.update(empreinte
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                digest.update((byte) 0x1F);
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest.digest()) {
+                if (hex.length() >= 24) {
+                    break;
+                }
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit((b & 0xF), 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 absent de la plate-forme",
+                    impossible);
+        }
+    }
+
+    /** L'étiquette d'une unité de dexage : le nom du premier artefact, suivi
+     *  du compte des autres membres du lot le cas échéant. */
+    private static String étiquette(List<Path> jars) {
+        String name = jars.get(0).getFileName().toString();
+        return jars.size() == 1 ? name : name + " +" + (jars.size() - 1);
+    }
+
+    /**
      * Dexage intermédiaire (un {@code .dex} par classe) puis vérification de
      * présence fichier par fichier — le mode historique de D-16, requis sous
      * {@code minApi 26} (le désucrage y dépend de l'univers des jars, réglé à la
@@ -244,6 +464,11 @@ final class LibraryDexTask {
      */
     private void dexIntermediate(Path sanitized, Path bucket, Path androidJar, Path jar,
                                   TaskContext context) throws IOException {
+        dexIntermediate(List.of(sanitized), bucket, androidJar, List.of(jar), context);
+    }
+
+    private void dexIntermediate(List<Path> sanitized, Path bucket, Path androidJar,
+                                  List<Path> jars, TaskContext context) throws IOException {
         D8Command.Builder command = D8Command.builder(new DexerDiagnostics(context, false))
                 .addProgramFiles(sanitized)
                 .addLibraryFiles(androidJar)
@@ -256,21 +481,22 @@ final class LibraryDexTask {
         } catch (CompilationFailedException failure) {
             removeTree(bucket);
             throw new IOException(context.texts().libraryDexFailed(
-                    jar.getFileName().toString()), failure);
+                    étiquette(jars)), failure);
         }
         // Exactitude : chaque classe dexable du jar doit avoir son .dex — un dexeur
         // peut « réussir » en silenciant des classes (leçon du moteur de référence).
-        List<String> classesExpected = classesOf(sanitized);
         List<String> missing = new ArrayList<>();
-        for (String clazz : classesExpected) {
-            if (!Files.isRegularFile(bucket.resolve(clazz + ".dex"))) {
-                missing.add(clazz);
+        for (Path jar : sanitized) {
+            for (String clazz : classesOf(jar)) {
+                if (!Files.isRegularFile(bucket.resolve(clazz + ".dex"))) {
+                    missing.add(clazz);
+                }
             }
         }
         if (!missing.isEmpty()) {
             removeTree(bucket);
             throw new IOException(context.texts().d8DroppedClasses(
-                    jar.getFileName().toString(), missing.size(), missing.get(0)));
+                    étiquette(jars), missing.size(), missing.get(0)));
         }
     }
 
@@ -283,6 +509,11 @@ final class LibraryDexTask {
      */
     private void dexFinal(Path sanitized, Path bucket, Path androidJar, Path jar,
                           TaskContext context) throws IOException {
+        dexFinal(List.of(sanitized), bucket, androidJar, List.of(jar), context);
+    }
+
+    private void dexFinal(List<Path> sanitized, Path bucket, Path androidJar,
+                          List<Path> jars, TaskContext context) throws IOException {
         D8Command.Builder command = D8Command.builder(new DexerDiagnostics(context, false))
                 .addProgramFiles(sanitized)
                 .addLibraryFiles(androidJar)
@@ -293,27 +524,29 @@ final class LibraryDexTask {
         } catch (CompilationFailedException failure) {
             removeTree(bucket);
             throw new IOException(context.texts().libraryDexFinalFailed(
-                    jar.getFileName().toString()), failure);
+                    étiquette(jars)), failure);
         }
         List<String> missing = classesMissing(bucket, sanitized);
         if (!missing.isEmpty()) {
             removeTree(bucket);
             throw new IOException(context.texts().d8DroppedClasses(
-                    jar.getFileName().toString(), missing.size(), missing.get(0)));
+                    étiquette(jars), missing.size(), missing.get(0)));
         }
     }
 
-    /** Les classes du jar absentes des {@code class_defs} des dex du seau. */
-    private static List<String> classesMissing(Path bucket, Path sanitized)
+    /** Les classes des jars absentes des {@code class_defs} des dex du seau. */
+    private static List<String> classesMissing(Path bucket, List<Path> sanitized)
             throws IOException {
         java.util.Set<String> defined = new java.util.HashSet<>();
         for (Path dex : dexFiniauxOfBucket(bucket)) {
             defined.addAll(DexDefinedClasses.read(dex));
         }
         List<String> missing = new ArrayList<>();
-        for (String clazz : classesOf(sanitized)) {
-            if (!defined.contains("L" + clazz + ";")) {
-                missing.add(clazz);
+        for (Path jar : sanitized) {
+            for (String clazz : classesOf(jar)) {
+                if (!defined.contains("L" + clazz + ";")) {
+                    missing.add(clazz);
+                }
             }
         }
         return missing;
