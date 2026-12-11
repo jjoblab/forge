@@ -362,6 +362,19 @@ tout non-vérifié est marqué tel quel).
     `garantir` détourne les deux propriétés vers le remplaçant quand
     le défaut est inutilisable, ne touche RIEN quand il est utilisable.
 
+    **Au passage, le flacon de la course CI 232 (même commit que la
+    course 233 verte)** : `SortiesMoteurReelTest` (« la progression ne
+    recule jamais ») est tombé — un événement done=1 rendu APRÈS un
+    done ≥ 2. La cause est une COURSE dans l'émission de progression
+    de `TaskExecutor` : le compte (terminé + bloqué, deux atomiques
+    monotones lus en deux temps) et l'envoi au canal partaient de fils
+    concurrents SANS ordre — le compte ne fait que croître, mais un
+    événement calculé tôt pouvait atteindre le fil APRÈS un plus
+    récent. Corrigé sur main (pas encore publié au tag 0.4.23 — la
+    prochaine version l'embarque) : `emitProgress` lit le compte et
+    l'émet sous UN MÊME verrou — l'ordre du verrou devient l'ordre
+    des valeurs ; les quatre sites d'émission passent par lui.
+
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 
 1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus

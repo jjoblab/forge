@@ -242,6 +242,9 @@ public final class TaskExecutor {
     /** Période de la pulsation des tâches longues (décision D-17), en millisecondes. */
     static final long PERIOD_HEARTBEAT_MS = 30000;
 
+    /** Le moniteur de l'émission de progression (voir {@link #emitProgress}). */
+    private final Object progressLock = new Object();
+
     /**
      * Période de la PROGRESSION continue des tâches (constat B8, §10) : le
      * message posé par {@code context.progress()} part sur le canal au plus
@@ -396,7 +399,7 @@ public final class TaskExecutor {
                 blockable.incrementAndGet();
             }
             if (blockable.get() > 0) {
-                events.progress(graph.size(), finishedCount.get() + blockable.get());
+                emitProgress(graph.size(), finishedCount, blockable);
             }
         } finally {
             heartbeatHandle.cancel(false);
@@ -697,7 +700,7 @@ public final class TaskExecutor {
             halted.set(true);
         }
         finishedCount.incrementAndGet();
-        events.progress(graph.size(), finishedCount.get() + blockable.get());
+        emitProgress(graph.size(), finishedCount, blockable);
         for (String dependent : dependents.getOrDefault(task.name(), List.of())) {
             if (!succeeded) {
                 // Échec ou annulation : les dépendants sont bloqués transitivement —
@@ -722,16 +725,14 @@ public final class TaskExecutor {
                     // événement ni compte (réforme D-44).
                     if (blocked.add(dependent)) {
                         blockable.incrementAndGet();
-                        events.progress(graph.size(),
-                                finishedCount.get() + blockable.get());
+                        emitProgress(graph.size(), finishedCount, blockable);
                     }
                 } else if (halted.get()) {
                     // Arrêt posé : la tâche prête ne démarre pas — la
                     // COMPTABILITÉ la ferme (comme l'annulation, B-2).
                     if (blocked.add(dependent)) {
                         blockable.incrementAndGet();
-                        events.progress(graph.size(),
-                                finishedCount.get() + blockable.get());
+                        emitProgress(graph.size(), finishedCount, blockable);
                     }
                 } else {
                     submit(graph.task(dependent), pool, inProgress, remaining,
@@ -745,6 +746,26 @@ public final class TaskExecutor {
     /**
      * Marque bloquées (transitivement) les tâches qui dépendent d'une tâche bloquée.
      */
+    /**
+     * L'émission de progression sous VERREU : le compte (terminé + bloqué)
+     * se lit d'un seul geste ET part sur le canal DANS l'ordre. Le compte ne
+     * fait que croître (deux atomiques monotones), mais sa LECTURE en deux
+     * temps et son ENVOI depuis des fils concurrents pouvaient s'entrelacer
+     * À L'ENVERS — la course de la CI du 2026-12-11 (course 232) : un
+     * événement done=1 rendu APRÈS un done ≥ 2, l'audit client « la
+     * progression ne recule jamais » est tombé.
+     *
+     * @param total    le nombre total de tâches du graphe.
+     * @param finishedCount le compte des tâches terminées (croissant).
+     * @param blockable     le compte des tâches fermées sans tourner (croissant).
+     */
+    private void emitProgress(int total, AtomicInteger finishedCount,
+            AtomicInteger blockable) {
+        synchronized (progressLock) {
+            events.progress(total, finishedCount.get() + blockable.get());
+        }
+    }
+
     private static void finishBlocked(String name, Map<String, List<String>> dependents,
                                  AtomicInteger blockable, CounterIssues issues,
                                  Set<String> blocked) {
