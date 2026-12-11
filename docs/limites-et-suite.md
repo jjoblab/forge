@@ -332,6 +332,36 @@ tout non-vérifié est marqué tel quel).
     lots sont PLUS RAPIDES, l'alerte « +25 % » du bac à sable est le
     bruit de la machine face à une référence du 2026-12-05.
 
+## Septième session (2026-12-11, rapport de 22:50 — coquille 0.4.17, moteur 0.4.21) : le répertoire temporaire garanti au démarrage
+
+23. **Le diagnostic du rapport de 22:50** (projet kotlin-ksp) :
+    `db:kspDebugKotlin` meurt — room-compiler 2.7.0 embarque
+    sqlite-jdbc, qui EXTRAIT SA BIBLIOTHÈQUE NATIVE dans le répertoire
+    temporaire et le VALIDE avant : `The temp dir [/tmp] needs to be a
+    directory, must be readable, writable and allow executables…
+    'org.sqlite.tmpdir'`. Sur Android, un processus applicatif n'a PAS
+    de `/tmp` — et c'est sqlite-jdbc qui lit le répertoire
+    (`org.sqlite.tmpdir` à défaut `java.io.tmpdir`), pas nous : aucun
+    correctif local possible. Le précédent v0.4.9 (même `/tmp` absent,
+    `packageApk` mort, corrigé DANS SwapLibrary) annonçait le remède
+    systémique : le garantir au démarrage du PROCESSUS moteur.
+24. **Livré (v0.4.23)** : `bootstrap/Temporaire.garantir()` appelé par
+    `EngineMain.main` avant tout serveur — le défaut de
+    `java.io.tmpdir` est validé (répertoire, lisible, inscriptible,
+    EXÉCUTABLE — l'exigence du message de sqlite-jdbc) ; inutilisable →
+    un répertoire dédié est créé sous le FOYER
+    (`FORGE_ENGINE_DIR` = `<foyer>/engines/<version>` → `<foyer>/tmp`,
+    l'espace applicatif garanti exécutable) et les DEUX propriétés y
+    pointent (`java.io.tmpdir` pour tous les outils,
+    `org.sqlite.tmpdir` pour sqlite-jdbc, cité nommément par son
+    erreur). Sur JVM (bac à sable, CI), `/tmp` existe : no-op franc,
+    aucune écriture. Sans foyer connu : le manque est DIT au stderr,
+    rien n'est inventé. Bancs : `TemporaireTest` — le remplaçant créé
+    sous le foyer avec les quatre droits ; la propriété
+    `forge.engineDir` en repli de l'env ; sans foyer : null ;
+    `garantir` détourne les deux propriétés vers le remplaçant quand
+    le défaut est inutilisable, ne touche RIEN quand il est utilisable.
+
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 
 1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus

@@ -67,6 +67,13 @@ public final class EngineMain {
         PrintStream channel = System.out;
         PrintStream diagnostics = System.err;
         System.setOut(diagnostics);
+        // Le répertoire temporaire UTILISABLE avant tout : sur Android, le
+        // défaut (/tmp) n'existe pas pour un processus applicatif et
+        // sqlite-jdbc — embarqué par room-compiler — le VALIDE et y extrait
+        // sa bibliothèque native (rapport du 2026-12-10 22:50 : le frontend
+        // KSP de kotlin-ksp en est mort). Une fois par vie du processus,
+        // avant que le moindre processeur ne lise les propriétés.
+        Temporaire.garantir(diagnostics);
         languageDefault(args);
         boolean fake = Arrays.asList(args).contains("--fake");
         Runnable server = fake
