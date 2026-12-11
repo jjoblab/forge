@@ -1,0 +1,85 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "jo.forge",
+    "module": "setup",
+    "version": "0.4.23",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.10.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "jo.forge",
+          "module": "json",
+          "version": {
+            "requires": "0.4.23"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "setup-0.4.23.jar",
+          "url": "setup-0.4.23.jar",
+          "size": 91265,
+          "sha512": "8ab566b7a99f5c9d355f2a3c60839d57340e8bac2875dbf88c5a43a62a5723b4149d2d127a98b1e7cac8a6ceede7078345ecf88f21fc35190c3334f716546e97",
+          "sha256": "db0a140c3edeb45606438cd89fee28ee4d8b900d20a14d64e5ccdbf0f92ccc47",
+          "sha1": "90cc71aba3710ea0c277811d433acc07987517e4",
+          "md5": "916919a12520c12e1b2a4455ffd16c0f"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "jo.forge",
+          "module": "ecj-art",
+          "version": {
+            "requires": "3.40.0-1"
+          }
+        },
+        {
+          "group": "jo.forge",
+          "module": "json",
+          "version": {
+            "requires": "0.4.23"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "setup-0.4.23.jar",
+          "url": "setup-0.4.23.jar",
+          "size": 91265,
+          "sha512": "8ab566b7a99f5c9d355f2a3c60839d57340e8bac2875dbf88c5a43a62a5723b4149d2d127a98b1e7cac8a6ceede7078345ecf88f21fc35190c3334f716546e97",
+          "sha256": "db0a140c3edeb45606438cd89fee28ee4d8b900d20a14d64e5ccdbf0f92ccc47",
+          "sha1": "90cc71aba3710ea0c277811d433acc07987517e4",
+          "md5": "916919a12520c12e1b2a4455ffd16c0f"
+        }
+      ]
+    }
+  ]
+}
