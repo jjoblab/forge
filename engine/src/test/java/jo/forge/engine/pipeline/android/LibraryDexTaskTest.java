@@ -489,4 +489,74 @@ class LibraryDexTaskTest {
         assertTrue(Files.isRegularFile(exited.resolve("classes.dex")),
                 "la fusion par lots produit toujours le classes.dex");
     }
+
+    @Test
+    void synthèseDuLotParCopieQuandLesSeauxMembresExistent() throws IOException {
+        Path androidJar = jo.forge.engine.testutil.AndroidTestTools.androidJar();
+        Assumptions.assumeTrue(androidJar != null,
+                "android.jar requis (la CI l'installe)");
+        Context context = new Context();
+
+        // LE constat du banc CI du 2026-12-11 (échauffement de kotlin-hilt :
+        // app:dexBuilderDebug tombé sur NoSuchFileException — la synthèse
+        // copiait dans un répertoire de lot absent) : quand les seaux PAR JAR
+        // des membres EXISTENT déjà (un cache restauré d'une version
+        // précédente, ou des seaux rapportés par le distant), le lot se
+        // SYNTHÉTISE par copie, SANS d8 — et le répertoire doit être créé
+        // AVANT d'y copier.
+        Path jarA = jarOf("symb-a", Map.of(
+                "A.java", "public class A { public static int un() { return 1; } }"));
+        Path jarB = jarOf("symb-b", Map.of(
+                "B.java", "public class B {}"));
+        // 1. Les seaux PAR JAR d'abord (comme un cache de la version
+        //    précédente les aurait laissés — le distant n'est pas consulté).
+        LibraryDexTask dexerParJar = new LibraryDexTask(tmp.resolve("cache-symb"), 28);
+        dexerParJar.bucketOf(jarA, androidJar, context);
+        dexerParJar.bucketOf(jarB, androidJar, context);
+
+        // 2. Le MÊME cache, un lot des deux jars, un distant RÉEL mais
+        //    inatteignable (port fermé : toute demande vaut échec franc —
+        //    ici les seaux membres existent, la synthèse ne le consulte pas).
+        String avant = System.getProperty("forge.cacheDistant");
+        System.setProperty("forge.cacheDistant", "http://127.0.0.1:1/absent");
+        try {
+            jo.forge.engine.deps.RemoteDerivedCache distant =
+                    jo.forge.engine.deps.RemoteDerivedCache.of(true, false);
+            LibraryDexTask dexer = new LibraryDexTask(
+                    tmp.resolve("cache-symb"), 28, "", distant);
+            LibraryDexTask.SeauDexe seau = dexer.lotOfDetaille(
+                    List.of(jarA, jarB), androidJar, context);
+            // La synthèse a réussi : le lot est COMPLET sans d8 local —
+            // c'était le crash (NoSuchFileException) avant le correctif.
+            assertFalse(seau.reconstruit(),
+                    "un lot synthétisé de seaux existants ne se dex pas localement");
+            assertTrue(Files.isRegularFile(seau.seau().resolve(".bucket-complete")),
+                    "le seau de lot synthétisé se scelle");
+            assertTrue(Files.isRegularFile(seau.seau().resolve("classes.dex")),
+                    "les dex des membres y sont copiés renumérotés");
+            java.util.Set<String> defined = new java.util.HashSet<>();
+            for (Path dex : LibraryDexTask.dexFiniauxOfBucket(seau.seau())) {
+                defined.addAll(DexDefinedClasses.read(dex));
+            }
+            assertTrue(defined.containsAll(List.of("LA;", "LB;")),
+                    "toutes les classes des membres sont définies : " + defined);
+
+            // 3. Un membre SANS seau local et un distant muet : la synthèse
+            //    s'abandonne, le lot se dex LOCALEMENT — repli franc.
+            Path jarC = jarOf("symb-c", Map.of(
+                    "C.java", "public class C {}"));
+            LibraryDexTask.SeauDexe local = dexer.lotOfDetaille(
+                    List.of(jarA, jarC), androidJar, context);
+            assertTrue(local.reconstruit(),
+                    "un membre manquant au distant : le lot se dex localement");
+            assertTrue(Files.isRegularFile(local.seau().resolve(".bucket-complete")),
+                    "le seau du lot dexé localement se scelle");
+        } finally {
+            if (avant == null) {
+                System.clearProperty("forge.cacheDistant");
+            } else {
+                System.setProperty("forge.cacheDistant", avant);
+            }
+        }
+    }
 }

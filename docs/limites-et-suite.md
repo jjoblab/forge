@@ -312,6 +312,26 @@ tout non-vérifié est marqué tel quel).
     intermédiaire — un .dex par classe de l'union, vérifiés tous) et
     les cinq anciens repassent tels quels.
 
+    **L'incident de la première 0.4.22, attrapé par le banc CI et
+    corrigé** : l'échauffement de kotlin-hilt tombait
+    (`app:dexBuilderDebug` : `NoSuchFileException`) dès que les seaux
+    PAR JAR des membres existaient déjà — le cas d'un cache de seaux
+    restauré d'une version précédente (la CI restaure le cache du
+    foyer du banc ; le distant y est actif par défaut, et les seaux
+    membres existants court-circuitent sa consultation) : la synthèse
+    copiait dans le répertoire du lot… qui n'était pas encore créé.
+    Reproduit au bac à sable à l'identique (cache 0.4.21 pur + séquence
+    `--ci` complète + moteur 0.4.22 — la trace nommait la pile), la
+    synthèse POSSÈDE désormais son répertoire (créée avant d'y copier)
+    et toute anomalie vaut calcul local ; le banc
+    `synthèseDuLotParCopieQuandLesSeauxMembresExistent` couvre le
+    chemin (seaux membres existants → lot par copie sans d8 ; un
+    membre manquant au distant muet → lot dexé localement). Au passage,
+    la mesure croisée sur la MÊME machine : S4 de kotlin-hilt sous
+    0.4.21 = 13 506-13 815 ms, sous 0.4.22 = 12 651-12 937 ms — les
+    lots sont PLUS RAPIDES, l'alerte « +25 % » du bac à sable est le
+    bruit de la machine face à une référence du 2026-12-05.
+
 ## Correctifs du rapport appareil v0.4.12 (2026-12-09) — branche fix/bugs-rapport-appareil-0.4.12
 
 1. **Résolution parallèle par vagues** (rapport : 135 paquets / 8-10 Mo en plus

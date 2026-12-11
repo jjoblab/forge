@@ -376,14 +376,21 @@ final class LibraryDexTask {
      * rapportés atterrissent à leur clé de contenu habituelle (ils
      * re-servent à d'autres lots) — puis le seau de lot se compose par COPIE
      * renumérotée des dex finaux rapportés (l'assemblage D-19 appliqué à
-     * l'intérieur du seau). Un seul membre manquant (ou une anomalie) vaut
-     * synthèse abandonnée : le lot se dexera localement, DIT en WARN par la
-     * récupération du distant elle-même.
+     * l'intérieur du seau). La synthèse POSSÈDE le répertoire du lot : elle
+     * le crée avant d'y copier (le constat du banc CI du 2026-12-11 :
+     * NoSuchFileException — la copie courait dans un répertoire absent, dès
+     * que les seaux membres existaient — par exemple restaurés d'un cache
+     * d'une version précédente). Un seul membre manquant, une anomalie
+     * quelconque (seau membre corrompu, copie impossible) : synthèse
+     * abandonnée, le lot se dexera localement — le rejet du distant est DIT
+     * par la récupération elle-même.
      */
     private boolean synthèseDistale(List<Path> membres, List<String> empreintes,
             Path lot, TaskContext context) throws IOException {
-        List<Path> seaux = new ArrayList<>();
+        removeTree(lot);
+        Files.createDirectories(lot);
         try {
+            List<Path> seaux = new ArrayList<>();
             for (int i = 0; i < membres.size(); i++) {
                 Path seau = rootBuckets().resolve(empreintes.get(i));
                 if (!Files.isRegularFile(seau.resolve(SENTINEL))) {
@@ -397,23 +404,23 @@ final class LibraryDexTask {
                 }
                 seaux.add(seau);
             }
-        } catch (IOException | RuntimeException anomalie) {
-            return false; // Une anomalie vaut calcul local (le rejet est DIT ailleurs).
-        }
-        int classes = 0;
-        int index = 0;
-        for (Path seau : seaux) {
-            for (Path dex : dexFiniauxOfBucket(seau)) {
-                Files.copy(dex, lot.resolve(nameDex(index++)),
-                        StandardCopyOption.REPLACE_EXISTING);
+            int classes = 0;
+            int index = 0;
+            for (Path seau : seaux) {
+                for (Path dex : dexFiniauxOfBucket(seau)) {
+                    Files.copy(dex, lot.resolve(nameDex(index++)),
+                            StandardCopyOption.REPLACE_EXISTING);
+                }
+                classes += compteDuSeau(seau);
             }
-            classes += compteDuSeau(seau);
+            if (index == 0) {
+                return false; // Rien de dexable rapporté : le calcul local décidera.
+            }
+            sceller(lot, classes);
+            return true;
+        } catch (IOException | RuntimeException anomalie) {
+            return false; // Une anomalie vaut calcul local — le seau se recrée.
         }
-        if (index == 0) {
-            return false; // Rien de dexable rapporté : le calcul local décidera.
-        }
-        sceller(lot, classes);
-        return true;
     }
 
     /** Le compte de classes inscrit à la sentinelle d'un seau (0 si absente). */
