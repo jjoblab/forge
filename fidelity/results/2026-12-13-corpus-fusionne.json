@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-13",
+  "moteur": "0.4.23",
+  "projets": [
+    {
+      "classement": "NON_PRIS_EN_CHARGE_SIGNALÉ",
+      "detail": "Forge a refusé : 2 tâches actionnables : 2 échouées",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "nowinandroid",
+      "categories": [
+        "kotlin",
+        "compose",
+        "hilt",
+        "ksp",
+        "room",
+        "multimodule",
+        "dsl-kotlin",
+        "catalogue"
+      ],
+      "commit": "2982e63cb691ad49cd009aab43dc206fee6699c2"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "1 tâche actionnable : 1 échouée ; dernières lignes :  | * Ce qui s'est passé : | Exécution échouée pour la tâche ':app:resolveDependencies'. | > Échec de app:resolveDependencies : androidx.glance:glance-appwidget:1.2.0 exige un niveau d'API de compilation 35 (minCompileSdk de ses métadonnées AAR) — le module cible 34 : montez targetSdk du module dans forge.json |  | * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/ | BUILD ÉCHOUÉ en 53s | 1 tâche actionnable : 1 échouée",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "compose-jetchat",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "1 tâche actionnable : 1 échouée ; dernières lignes :  | * Ce qui s'est passé : | Exécution échouée pour la tâche ':app:resolveDependencies'. | > Échec de app:resolveDependencies : androidx.activity:activity:1.13.0 exige un niveau d'API de compilation 36 (minCompileSdk de ses métadonnées AAR) — le module cible 34 : montez targetSdk du module dans forge.json |  | * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/ | BUILD ÉCHOUÉ en 12s | 1 tâche actionnable : 1 échouée",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "compose-jetnews",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
+    },
+    {
+      "classement": "NON_PRIS_EN_CHARGE_SIGNALÉ",
+      "detail": "Forge a refusé : plugin androidx.navigation.safeargs.kotlin non pris en charge : les classes Directions/Args de la navigation ne seront pas générées — la compilation échouera sur ces symboles (supprimez-le ou migrez — l'import refuse un build qui ne peut pas tenir ; script app/build.gradle.kts:9)",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "libretube",
+      "categories": [
+        "kotlin",
+        "compose",
+        "dsl-kotlin"
+      ],
+      "commit": "21f35280164c16801e3191e4915ee1b544006c2f"
+    },
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : code 1 : ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug -x lint — > Run with --info or --debug option to get more log output. | > Run with --scan to get full insights from a Build Scan (powered by Develocity). | > Get more help at https://help.gradle.org. |  | BUILD FAILED in 14s | 13 actionable tasks: 1 executed, 12 up-to-date",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "grocy-android",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "8921b9f8b6e72fa1df9963594dd8843451c4e46a"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "2 tâches actionnables : 1 exécutée, 1 échouée ; dernières lignes : error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:52:16 — The method show(File, FragmentManager) in the type FileInfoDialog is not applicable for the arguments (FragmentManager, String) | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:58:12 — Dialog cannot be resolved to a type | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:58:34 — Bundle cannot be resolved to a type | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:59:34 — The method getArguments() is undefined for the type FileInfoDialog | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:61:9 — LayoutInflater cannot be resolved to a type | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:61:35 — LayoutInflater cannot be resolved | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:61:55 — The method getActivity() is undefined for the type FileInfoDialog | error: /home/runner/work/forge/forge/fidelity/build/fidelity/forge/markor/app/src/main/java/net/gsantner/markor/frontend/FileInfoDialog.java:65:9 — Window cannot be resolved to a type",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "markor",
+      "categories": [
+        "java"
+      ],
+      "commit": "11803e48286ddf26372da7730f9cc575786087f4"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "5 tâches actionnables : 4 exécutées, 1 échouée ; dernières lignes :  | * Ce qui s'est passé : | Exécution échouée pour la tâche ':app:kspDebugKotlin'. | > unexpected jvm signature V (2 erreurs) |  | * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/ | BUILD ÉCHOUÉ en 40s | 5 tâches actionnables : 4 exécutées, 1 échouée",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "architecture-samples",
+      "categories": [
+        "kotlin",
+        "dsl-groovy"
+      ],
+      "commit": "ee66e1526b84c026615df032c705842b7d2a521f"
+    },
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : code 1 : ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug -x lint —     Possible solution: Make sure the project directory exists and is writable. |  | * Try: | > Run with --scan to get full insights from a Build Scan (powered by Develocity). |  | BUILD FAILED in 5s",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "quickstart-messaging",
+      "categories": [
+        "kotlin",
+        "plugins-non-supportes"
+      ],
+      "commit": "1876477ba95b0fbb893379fdf0b244a87a3d9329"
+    }
+  ]
+}
