@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-20",
+  "moteur": "0.4.23",
+  "projets": [
+    {
+      "classement": "NON_PRIS_EN_CHARGE_SIGNALÉ",
+      "detail": "Forge a refusé : 2 tâches actionnables : 2 échouées",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "nowinandroid",
+      "categories": [
+        "kotlin",
+        "compose",
+        "hilt",
+        "ksp",
+        "room",
+        "multimodule",
+        "dsl-kotlin",
+        "catalogue"
+      ],
+      "commit": "2982e63cb691ad49cd009aab43dc206fee6699c2"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "1 tâche actionnable : 1 échouée ; dernières lignes :  | * Ce qui s'est passé : | Exécution échouée pour la tâche ':app:resolveDependencies'. | > Échec de app:resolveDependencies : POM introuvable pour org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.0 — dépôts essayés : introuvable : https://dl.google.com/dl/android/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0/kotlin-stdlib-jdk8-2.5.0.pom ; https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0/kotlin-stdlib-jdk8-2.5.0.pom : HTTP 429 pour https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0/kotlin-stdlib-jdk8-2.5.0.pom ; |  | * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/ | BUILD ÉCHOUÉ en 1s | 1 tâche actionnable : 1 échouée",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "compose-jetchat",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "1 tâche actionnable : 1 échouée ; dernières lignes :  | * Ce qui s'est passé : | Exécution échouée pour la tâche ':app:resolveDependencies'. | > Échec de app:resolveDependencies : POM introuvable pour org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.0 — dépôts essayés : introuvable : https://dl.google.com/dl/android/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0/kotlin-stdlib-jdk8-2.5.0.pom ; https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0/kotlin-stdlib-jdk8-2.5.0.pom : HTTP 429 pour https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0/kotlin-stdlib-jdk8-2.5.0.pom ; |  | * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/ | BUILD ÉCHOUÉ en 1s | 1 tâche actionnable : 1 échouée",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "compose-jetnews",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "924e1b5587f54f1a8b48c39aee0f30c2f503f97d"
+    },
+    {
+      "classement": "NON_PRIS_EN_CHARGE_SIGNALÉ",
+      "detail": "Forge a refusé : plugin androidx.navigation.safeargs.kotlin non pris en charge : les classes Directions/Args de la navigation ne seront pas générées — la compilation échouera sur ces symboles (supprimez-le ou migrez — l'import refuse un build qui ne peut pas tenir ; script app/build.gradle.kts:9)",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "libretube",
+      "categories": [
+        "kotlin",
+        "compose",
+        "dsl-kotlin"
+      ],
+      "commit": "21f35280164c16801e3191e4915ee1b544006c2f"
+    },
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : code 1 : ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug -x lint — > Run with --info or --debug option to get more log output. | > Run with --scan to get full insights from a Build Scan (powered by Develocity). | > Get more help at https://help.gradle.org. |  | BUILD FAILED in 9s | 13 actionable tasks: 1 executed, 12 up-to-date",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "grocy-android",
+      "categories": [
+        "kotlin",
+        "compose"
+      ],
+      "commit": "8921b9f8b6e72fa1df9963594dd8843451c4e46a"
+    },
+    {
+      "classement": "ÉCHEC",
+      "detail": "1 tâche actionnable : 1 échouée ; dernières lignes :  | * Ce qui s'est passé : | Exécution échouée pour la tâche ':app:resolveDependencies'. | > Échec de app:resolveDependencies : POM introuvable pour com.vladsch.flexmark:flexmark:0.64.8 — dépôts essayés : https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark/0.64.8/flexmark-0.64.8.pom : HTTP 429 pour https://repo.maven.apache.org/maven2/com/vladsch/flexmark/flexmark/0.64.8/flexmark-0.64.8.pom ; introuvable : https://maven.google.com/com/vladsch/flexmark/flexmark/0.64.8/flexmark-0.64.8.pom ; introuvable : https://jitpack.io/com/vladsch/flexmark/flexmark/0.64.8/flexmark-0.64.8.pom ; introuvable : https://dl.google.com/dl/android/maven2/com/vladsch/flexmark/flexmark/0.64.8/flexmark-0.64.8.pom ; |  | * Essayez : relancer en mode détaillé (INFO) pour le contexte, en mode complet (DEBUG) pour la pile — la trace complète reste dans .forge/traces/ | BUILD ÉCHOUÉ en 8s | 1 tâche actionnable : 1 échouée",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "markor",
+      "categories": [
+        "java"
+      ],
+      "commit": "11803e48286ddf26372da7730f9cc575786087f4"
+    },
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : code 1 : ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug -x lint — > Run with --stacktrace option to get the stack trace. | > Run with --info or --debug option to get more log output. | > Run with --scan to get full insights. | > Get more help at https://help.gradle.org. |  | BUILD FAILED in 3s",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "architecture-samples",
+      "categories": [
+        "kotlin",
+        "dsl-groovy"
+      ],
+      "commit": "ee66e1526b84c026615df032c705842b7d2a521f"
+    },
+    {
+      "classement": "RÉFÉRENCE_EN_ÉCHEC",
+      "detail": "build Gradle en échec : code 1 : ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process assembleDebug -x lint —     Possible solution: Make sure the project directory exists and is writable. |  | * Try: | > Run with --scan to get full insights from a Build Scan (powered by Develocity). |  | BUILD FAILED in 4s",
+      "classesRéférence": 0,
+      "classesForge": 0,
+      "écarts": [],
+      "nom": "quickstart-messaging",
+      "categories": [
+        "kotlin",
+        "plugins-non-supportes"
+      ],
+      "commit": "1876477ba95b0fbb893379fdf0b244a87a3d9329"
+    }
+  ]
+}
